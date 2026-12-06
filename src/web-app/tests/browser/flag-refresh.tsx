@@ -1,9 +1,10 @@
+import { resolveReviewLocation } from "../review-route-fixture"
 import { useMemo, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { ReviewPage } from "../../src/features/reviews/review-page"
 import { useReviewFindings } from "../../src/features/reviews/use-review-findings"
-import { emptyReviewFilters, flagDetail, parseReviewRoute } from "../../src/features/reviews/finding-navigation"
+import { emptyReviewFilters, flagDetail } from "../../src/features/reviews/finding-navigation"
 import type { EvidenceRevision, FlagDetail, FlagSummary, FlagVerdict, ReviewSnapshot } from "../../src/features/reviews/review-contracts"
 import type { ReviewGateway } from "../../src/features/reviews/review-gateway"
 import { localFlagSource } from "./flag-detail-fixtures"
@@ -90,7 +91,8 @@ function FlagRefresh() {
   const fixture = useMemo(() => createFixture(id => setReads(current => [...current, id]),
     command => setDecisions(current => [...current, command])), [])
   const hash = useSyncExternalStore(subscribeToRoute, () => window.location.hash)
-  const route = parseReviewRoute(hash || "#/workspace/review/flags")
+  const location = resolveReviewLocation(hash || "#/workspace/review/flags")
+  const route = location?.page === "review" ? location : undefined
   const feed = useReviewFindings(fixture.gateway, true, route?.record)
   const flag = route?.record ? flagDetail(feed.model, route.record.id) : null
   return <>

@@ -1,4 +1,5 @@
-import { expect, test, type FrameLocator, type Page } from "@playwright/test"
+import { expect, type FrameLocator, type Page } from "@playwright/test"
+import { test } from "./fixtures/test"
 
 test.use({ viewport: { width: 1920, height: 1080 } })
 

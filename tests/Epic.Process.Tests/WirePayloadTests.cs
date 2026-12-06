@@ -9,13 +9,12 @@ namespace Epic.Process.Tests;
 [ParallelGroup("Published hosts")]
 public sealed class WirePayloadTests
 {
-    private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
-        """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
+    private static string Sut => ServerProcess.PublishRoot;
 
     [Test]
     public async Task EpicOpen_CatalogOnlyHost_PublishesNoView(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("workspace-catalog", capabilities: s_apps);
+        await using ServerProcess host = await ServerProcess.StartAsync("workspace-catalog", Sut);
         await WebPayload.CaptureAsync(host.Client, "epic_open", "no-view", new(), cancellationToken);
     }
 
@@ -25,7 +24,7 @@ public sealed class WirePayloadTests
     public async Task EpicOpen_IndexLaunch_ProjectsTheWorkspaceAccessList(bool readable, string scenario, CancellationToken cancellationToken)
     {
         string actions = readable ? "workspace.read,index.read" : "index.read";
-        await using ServerProcess host = await ServerProcess.StartAsync("index,designer", seedCatalog: true,
+        await using ServerProcess host = await ServerProcess.StartAsync("index,designer", Sut, seedCatalog: true,
             extra: new() { ["MCP_ALLOWED_ACTIONS"] = actions });
         CallToolResult opened = await host.Client.CallToolAsync("epic_open", new Dictionary<string, object?> { ["module"] = "index" },
             cancellationToken: cancellationToken);
@@ -48,38 +47,15 @@ public sealed class WirePayloadTests
     [Test]
     public async Task Designer_CapturesTheWorkspacePickerCatalog(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("designer", seedCatalog: true,
+        await using ServerProcess host = await ServerProcess.StartAsync("designer", Sut, seedCatalog: true,
             extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read,designer.read" });
         await WebPayload.CaptureAsync(host.Client, "designer_workspace_list", "seeded", new(), cancellationToken);
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task EpicOpen_DefaultWorkspaceCannotOpen_ProjectsTheRecoveryLaunch(bool readable, CancellationToken cancellationToken)
-    {
-        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index", seedCatalog: true, capabilities: s_apps,
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = readable ? null : "index.read" });
-        if (!readable)
-        {
-            CallToolResult denied = await host.Client.CallToolAsync("epic_open", cancellationToken: cancellationToken);
-            await WebPayload.MatchAsync("epic_open", "recovered-access-denied", denied, cancellationToken);
-            return;
-        }
-
-        CallToolResult stale = await host.Client.CallToolAsync("epic_open",
-            new Dictionary<string, object?> { ["workspaceId"] = new Guid("10000000-0000-0000-0000-000000000042") },
-            cancellationToken: cancellationToken);
-        await WebPayload.MatchAsync("epic_open", "recovered-stale-workspace", stale, cancellationToken);
-        CallToolResult unresolved = await host.Client.CallToolAsync("epic_open",
-            new Dictionary<string, object?> { ["context"] = new { authority = "wire-tests" } }, cancellationToken: cancellationToken);
-        await WebPayload.MatchAsync("epic_open", "recovered-context-error", unresolved, cancellationToken);
-    }
-
-    [Test]
     public async Task Index_CapturesTheDocumentAndDossierWorkflow(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("index", seedCatalog: true, capabilities: s_apps);
+        await using ServerProcess host = await ServerProcess.StartAsync("index", Sut, seedCatalog: true, capabilities: ServerProcess.AppsClient);
         Dictionary<string, object?> scope = new() { ["workspaceId"] = CatalogSeed.Workspace, ["shortKey"] = "wire" };
         Dictionary<string, string> generated = new(StringComparer.OrdinalIgnoreCase);
         Guid uploadId = new("10000000-0000-0000-0000-000000000021");
@@ -160,7 +136,7 @@ public sealed class WirePayloadTests
     [Test]
     public async Task Workspace_CapturesTheLaunchAndThreadSwitch(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", seedCatalog: true, capabilities: s_apps);
+        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", Sut, seedCatalog: true, capabilities: ServerProcess.AppsClient);
         Dictionary<string, string> generated = new();
         var context = new { authority = "wire-tests", threadId = "thread", projectId = "project" };
         Task<JsonElement> Capture(string tool, string scenario, Dictionary<string, object?> arguments) =>
@@ -193,10 +169,9 @@ public sealed class WirePayloadTests
         Dictionary<string, object?> link = new() { ["context"] = context, ["workspaceId"] = workspaceId, ["scope"] = "thread" };
         await Capture("workspace_context_link", "confirmation", link);
         await Capture("workspace_context_link", "confirmed", new(link) { ["confirmed"] = true });
-        await Capture("workspace_context_resolve", "seeded", new() { ["context"] = context });
         await Capture("epic_open", "workspace-entry", new() { ["module"] = "workspace", ["context"] = context });
         JsonElement launched = await Capture("epic_open", "workspace-linked", new() { ["module"] = "index", ["context"] = context });
-        await Assert.That(launched.GetProperty("linkedWorkspaceId").GetGuid()).IsEqualTo(workspaceId);
+        await Assert.That(launched.GetProperty("workspaceId").GetGuid()).IsEqualTo(workspaceId);
         await Capture("workspace_context_unlink", "seeded", new() { ["context"] = context, ["scope"] = "thread" });
         await Capture("workspace_findings_list", "empty", new() { ["workspaceId"] = workspaceId });
     }

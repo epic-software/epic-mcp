@@ -29,7 +29,7 @@ export const reviewParsers = {
   reviews_pull_request_detail: pullRequestDetail,
 }
 
-export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?: string, reviewsAvailable = false): WorkspaceReviewGateway {
+export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?: string): WorkspaceReviewGateway {
   const { scoped } = workspaceToolClient(bridge, reviewParsers, workspaceId)
   return {
     openExternalLink: url => openExternalLink(bridge, url),
@@ -45,7 +45,6 @@ export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?:
     }),
     readFlagDetail: (flagId, signal) => scoped("reviews_flag_detail", { flagId }, signal),
     readReviewCatalog: async (signal) => {
-      if (!reviewsAvailable) throw new Error("Enable the Reviews module to browse pull requests.")
       const [catalog, membership] = await Promise.all([
         scoped("reviews_catalog", {}, signal),
         scoped("reviews_list", {}, signal).then(

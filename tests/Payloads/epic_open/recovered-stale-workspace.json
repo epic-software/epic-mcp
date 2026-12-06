@@ -14,6 +14,7 @@
       "name": "Fixture workspace"
     }
   ],
-  "reviewsAvailable": false,
-  "canLinkWorkspaces": true
+  "reviewsAvailable": true,
+  "canLinkWorkspaces": true,
+  "catalogError": null
 }

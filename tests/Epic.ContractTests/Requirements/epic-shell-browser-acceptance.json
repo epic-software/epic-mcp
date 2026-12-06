@@ -1,0 +1,8 @@
+{
+  "requirements": {
+    "epic-shell-browser-draft-retention": {
+      "suite": "browser",
+      "description": "Switching views retains open drafts. Page links and workspace changes ask before discarding affected drafts. A page discard preserves workspace review state, loaded results, filters and pending decisions. Untouched suggestions and published issues never need discard confirmation. Workspace setup keeps its draft or saved registration and repository identities through catalog discovery. Setup has one main landmark and no page links. Index keeps same-owner uploads when creating an index, guards browse-only changes, and opens its dashboard from Epic home. Returning from a browse-only choice to the shared workspace keeps its inherited link. The launch link asks once per workspace and context."
+    }
+  }
+}

@@ -1,54 +1,9 @@
 import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge"
-import type { Parser } from "@epic/web-ui/payload"
-import { designerParsers } from "../../../src/features/designer/designer-payloads"
-import { indexParsers } from "../../../src/features/index/index-payloads"
-import * as workspace from "../../../src/lib/workspace-payloads"
-import * as review from "../../../src/features/reviews/review-payloads"
-import * as pullRequest from "../../../src/features/reviews/pull-request-payloads"
-import { readEpicLaunch, readWorkspaceEntry } from "../../../src/shell/launch"
+import { parsers } from "../../web-wire-parsers"
 
 type Call = Parameters<NonNullable<AppBridge["oncalltool"]>>[0]
 type Result = Awaited<ReturnType<NonNullable<AppBridge["oncalltool"]>>>
 export type Tool = (args: Call["arguments"], name: string) => Result | undefined | Promise<Result | undefined>
-
-function required(read: (value: unknown) => unknown, expected: string): Parser<unknown> {
-  return value => {
-    const result = read(value)
-    if (result === undefined) throw new Error(`the result must be ${expected}`)
-    return result
-  }
-}
-
-// The parser the app applies to each tool the fake host answers.
-const parsers: Record<string, Parser<unknown>> = {
-  ...designerParsers,
-  epic_open: required(readEpicLaunch, "an Epic launch"),
-  workspace_open: required(readWorkspaceEntry, "a Workspace entry"),
-  workspace_launch: workspace.workspaceIdentity,
-  workspace_context_link: workspace.workspaceContextSelection,
-  workspace_context_unlink: workspace.workspaceContextSelection,
-  repository_changes_list: workspace.repositoryChangeList,
-  settings_pages_list: workspace.settingsPages,
-  settings_page_get: workspace.settingsValues,
-  settings_page_save: workspace.settingsValues,
-  workspace_findings_list: review.reviewSnapshot,
-  workspace_flag_decide: review.flagDecisionReceipt,
-  reviews_finding_detail: review.findingDetail,
-  reviews_finding_issue_target: review.findingIssueTarget,
-  reviews_flag_detail: review.flagDetail,
-  reviews_catalog: pullRequest.reviewCatalog,
-  reviews_list: pullRequest.reviewMembership,
-  reviews_pull_request_detail: pullRequest.pullRequestDetail,
-  index_catalog: indexParsers.catalog,
-  index_sources: indexParsers.sources,
-  index_create: indexParsers.create,
-  index_document_read: indexParsers.read,
-  index_dossier_activity: indexParsers.dossierActivity,
-  index_dossier_list: indexParsers.dossiers,
-  index_dossier_read: indexParsers.dossier,
-  index_dossier_upload: indexParsers.dossierUpload,
-  index_upload: indexParsers.upload,
-}
 
 const unparsed = new WeakSet<object>()
 

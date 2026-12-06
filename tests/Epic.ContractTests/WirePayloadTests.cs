@@ -16,10 +16,12 @@ namespace Epic.ContractTests;
 [Property("Requirement", "frontend-wire-payloads")]
 public sealed class WirePayloadTests
 {
+    private static DesignerModule Sut => new();
+
     [Test]
     public async Task DesignerRead_EmptyDefinitionsAndProviders_UseTheFrontendWireContract(CancellationToken cancellationToken)
     {
-        await using WireFixture host = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture host = await WireFixture.StartAsync(Sut);
         await CatalogSeed.EnsureRepositoryAsync(host.DatabasePath, cancellationToken: cancellationToken);
         Dictionary<string, object?> arguments = new() { ["workspaceId"] = CatalogSeed.Workspace };
         foreach (string tool in new[] { "designer_domain_list", "designer_work_item_provider_list" })
@@ -32,7 +34,7 @@ public sealed class WirePayloadTests
     [Test]
     public async Task Designer_CapturesTheScenarioAndFlowWorkflow(CancellationToken cancellationToken)
     {
-        await using WireFixture host = await WireFixture.StartAsync(new DesignerModule(), configure: services =>
+        await using WireFixture host = await WireFixture.StartAsync(Sut, configure: services =>
         {
             DesignerTests.GitReader git = new();
             services.AddSingleton<IHostedGitSourceReader>(git);

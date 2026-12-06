@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { indexHref } from "../../src/features/index/routes"
 import { IndexApp } from "../../src/features/index/index-app.tsx"
 import { createIndexGateway, type IndexGateway, type IndexRequests } from "../../src/features/index/gateway.ts"
 import type { IndexRoute } from "../../src/features/index/index-navigation.ts"
@@ -103,7 +104,7 @@ function createUploadFixture(options: UploadOptions) {
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations, releaseEarlierRead }] = useState(() => createUploadFixture(options))
   const [route, setRoute] = useState<IndexRoute>({})
-  return <><IndexApp gateway={uploadGateway} workspaceScope={scope} route={route} onRoute={setRoute} /><button type="button" onClick={() =>
+  return <><IndexApp gateway={uploadGateway} workspaceScope={scope} route={route} hash={indexHref(route)} onRoute={setRoute} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" />
     {options.overlapReads && <button type="button" onClick={releaseEarlierRead}>Release earlier source read</button>}</>

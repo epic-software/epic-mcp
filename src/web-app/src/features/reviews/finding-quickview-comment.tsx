@@ -1,4 +1,3 @@
-import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { useId, useLayoutEffect, useRef, useState, useTransition, type Dispatch, type SetStateAction } from "react"
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, ListPlus, Pencil, Send } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
@@ -35,12 +34,13 @@ export type CommentAttempt = {
 type CommentAttemptProps = { attempt?: CommentAttempt; setAttempt: Dispatch<SetStateAction<CommentAttempt | undefined>> }
 type CommentRequest = { operationKey: string; kind: "post" | "check"; controller: AbortController }
 
-export function FindingQuickviewComment({ row, initialContent, openLink, onPostComment, onCheckComment, attempt, setAttempt }: CommentAttemptProps & {
+export function FindingQuickviewComment({ row, initialContent, openLink, onPostComment, onCheckComment, onDirtyChange, attempt, setAttempt }: CommentAttemptProps & {
   row: ReviewRowViewModel
   initialContent?: ConcernContentRevisionViewModel
   openLink: (url: string) => Promise<void>
   onPostComment: CommentWrite
   onCheckComment: CommentRead
+  onDirtyChange?: (dirty: boolean) => void
 }) {
   const revisionId = attempt?.command.revisionId
   const [showInitial, setShowInitial] = useState(revisionId !== undefined && revisionId === initialContent?.id)
@@ -49,20 +49,21 @@ export function FindingQuickviewComment({ row, initialContent, openLink, onPostC
   const content = isInitial ? initialContent : row.content
   const retiredRevision = revisionId !== undefined && revisionId !== row.content.id && revisionId !== initialContent?.id
   return <FindingCommentVersion key={content.id} row={row} content={content} retiredRevision={retiredRevision} openLink={openLink}
-    onPostComment={onPostComment} onCheckComment={onCheckComment} attempt={attempt} setAttempt={setAttempt}
+    onPostComment={onPostComment} onCheckComment={onCheckComment} onDirtyChange={onDirtyChange} attempt={attempt} setAttempt={setAttempt}
     versionLabel={isInitial ? "Initial version" : "Current version"}
     previousDisabled={isInitial || !hasPreviousVersion}
     nextDisabled={!isInitial}
     onPrevious={() => setShowInitial(true)} onNext={() => setShowInitial(false)} />
 }
 
-function FindingCommentVersion({ row, content, retiredRevision, openLink, onPostComment, onCheckComment, attempt, setAttempt, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: CommentAttemptProps & {
+function FindingCommentVersion({ row, content, retiredRevision, openLink, onPostComment, onCheckComment, onDirtyChange, attempt, setAttempt, versionLabel, previousDisabled, nextDisabled, onPrevious, onNext }: CommentAttemptProps & {
   row: ReviewRowViewModel
   content: ConcernContentRevisionViewModel
   retiredRevision: boolean
   openLink: (url: string) => Promise<void>
   onPostComment: CommentWrite
   onCheckComment: CommentRead
+  onDirtyChange?: (dirty: boolean) => void
   versionLabel: string
   previousDisabled: boolean
   nextDisabled: boolean
@@ -120,6 +121,9 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const needsHistory = row.publicationHistoryUnavailable?.comments && !posted && !uncertain
   const canPost = hasPullRequest && !request && !posted && !backendUncertain
     && (Boolean(localUncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
+
+  const dirty = Boolean(request || localUncertain) || (!posted && (commentText !== defaultText || lines !== defaultLines || includesChanged))
+  useLayoutEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false) }, [dirty, onDirtyChange])
 
   useLayoutEffect(() => {
     // When history settles an attempt restored on reopening, keep the receipt beside a fresh draft.
@@ -272,8 +276,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
     </div>
     {lineError && <p id={`${linesId}-error`} role="alert" className="text-xs text-destructive">{lineError}</p>}
     {/* A backend receipt returns with the Finding after a switch, so only a local attempt or changed text needs the guard. */}
-    <DraftGuard label="Reviews comment"
-      dirty={editing || Boolean(request || localUncertain) || (!posted && (commentText !== defaultText || lines !== defaultLines || includesChanged))} />
+
     {recoveredPost && !posted && <p role="status" className="text-xs text-muted-foreground">
       The previous comment was posted to the PR.
     </p>}

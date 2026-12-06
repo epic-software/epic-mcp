@@ -157,7 +157,8 @@ test("a Designer rejection keeps the tool's message and missing data identifies 
     structuredContent: { writeOutcome: "Rejected" } })
   await assert.rejects(rejected, error => {
     assert.ok(error instanceof Error)
-    assert.notEqual(error.constructor, Error)
+    assert.ok(error instanceof ToolError)
+    assert.equal(error.kind, "write-rejected")
     assert.equal(error.message, "The scenario changed.")
     return true
   })

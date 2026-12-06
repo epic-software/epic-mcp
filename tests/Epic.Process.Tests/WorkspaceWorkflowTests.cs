@@ -29,7 +29,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         CallToolResult opened = await Sut.CallToolAsync("epic_open", args, cancellationToken: cancellationToken);
 
         // Assert
-        await Assert.That(opened.StructuredContent!.Value.GetProperty("linkedWorkspaceId").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+        await Assert.That(opened.StructuredContent!.Value.GetProperty("workspaceId").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
     }
 
     [Test, Property("Requirement", "workspace-context-links")]

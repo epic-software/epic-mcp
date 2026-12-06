@@ -8,13 +8,13 @@ export interface ChangesNavigation {
   onSelect: () => void
 }
 
-export function changesPage(navigation?: ChangesNavigation): { id: string; title: string; breadcrumbs: AppBreadcrumb[] } {
-  if (!navigation) return { id: "changes", title: "Changes", breadcrumbs: [{ title: "Changes" }] }
-  return { id: "changes", title: "Changes", breadcrumbs: [
+export function changesBreadcrumbs(navigation?: ChangesNavigation): AppBreadcrumb[] {
+  if (!navigation) return [{ title: "Changes" }]
+  return [
     { title: "Changes", onSelect: navigation.onSelect },
     { title: navigation.repositoryName, onSelect: navigation.onSelect },
     { title: navigation.headError ? "Commit unavailable" : navigation.headCommit === undefined ? "Reading commit..." : navigation.headCommit?.slice(0, 8) ?? "No commits yet" },
-  ] }
+  ]
 }
 
 export function nextCommitIndex(current: number, key: string, count: number): number {

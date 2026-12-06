@@ -34,13 +34,13 @@
         "repositories": []
       }
     ],
-    "reviewsAvailable": true,
-    "canLinkWorkspaces": true,
     "context": {
       "authority": "wire-tests",
       "threadId": "thread",
       "projectId": "project"
     },
     "selectionSource": "thread"
-  }
+  },
+  "reviewsAvailable": true,
+  "canLinkWorkspaces": true
 }

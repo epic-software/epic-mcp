@@ -1,8 +1,9 @@
+import { DraftGuard, followPage, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceDialogSelect } from "@epic/web-ui/components/app-breadcrumbs"
 import { navigateHash } from "@epic/web-ui/router"
 import { FindingQuickviewComment, type CommentAttempt } from "./finding-quickview-comment"
 import type { FindingCommentReceipt, PostFindingComment } from "./review-contracts"
-import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react"
+import { useCallback, useContext, useRef, useState, type Dispatch, type SetStateAction } from "react"
 import { useQuickviewDetail } from "./use-quickview-detail"
 import {
   ChevronDown,
@@ -142,6 +143,8 @@ export function FindingsPage({
   onReadDetail,
   openLink,
   onPostComment,
+  commentState,
+  guardComments,
 }: {
   model: ReviewWorkspaceViewModel
   collection: ReviewCollection
@@ -151,6 +154,8 @@ export function FindingsPage({
   setGrouping: (grouping: ReviewGrouping) => void
   onReadDetail: (kind: "Finding", id: string, signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
   openLink: (url: string) => Promise<void>
+  commentState: [Map<string, CommentAttempt>, Dispatch<SetStateAction<Map<string, CommentAttempt>>>]
+  guardComments: boolean
   onPostComment: (command: PostFindingComment) => Promise<FindingCommentReceipt>
 }) {
   const [columns, setColumns] = useState({
@@ -163,7 +168,10 @@ export function FindingsPage({
     id: string
     mode: "summary" | "comment"
   } | null>(null)
-  const [commentAttempts, setCommentAttempts] = useState(() => new Map<string, CommentAttempt>())
+  if (!guardComments && quickview) setQuickview(null)
+  const navigate = useContext(PageNavigation)
+  const [commentDirty, setCommentDirty] = useState(false)
+  const [commentAttempts, setCommentAttempts] = commentState
   const searchRef = useRef<HTMLInputElement>(null)
   const rows = reviewRows(model, collection)
   const filtered = filterReviewRows(rows, filters)
@@ -188,7 +196,7 @@ export function FindingsPage({
       else attempts.delete(selectedId)
       return attempts
     })
-  }, [selectedId])
+  }, [selectedId, setCommentAttempts])
   const selectedPosition = selectedId ? navigationIds.indexOf(selectedId) : -1
   const previousId = selectedPosition > 0 ? navigationIds[selectedPosition - 1] : undefined
   const nextId = selectedPosition >= 0 ? navigationIds[selectedPosition + 1] : undefined
@@ -530,7 +538,7 @@ export function FindingsPage({
                                 variant="link"
                                 className="h-auto max-w-full justify-start p-0 text-left font-mono text-xs font-semibold whitespace-normal wrap-anywhere text-foreground"
                               >
-                                <a href={href}>{row.displayId ?? row.id}</a>
+                                <a href={href} onClick={followPage(navigate, href)}>{row.displayId ?? row.id}</a>
                               </Button>
                             </div>
                             {reviewPublicationStatus(row) !== "Not posted" && (
@@ -555,7 +563,7 @@ export function FindingsPage({
                                 variant="link"
                                 className="h-auto min-w-0 max-w-full justify-start p-0 text-left text-xs leading-6 font-semibold whitespace-normal wrap-anywhere text-foreground"
                               >
-                                <a href={href}>
+                                <a href={href} onClick={followPage(navigate, href)}>
                                   {row.content.title}
                                 </a>
                               </Button>
@@ -626,7 +634,7 @@ export function FindingsPage({
                                 </Button>
                               </>}
                               <Button asChild size="icon-sm" variant="outline">
-                                <a href={href} aria-label={`Details ${row.displayId ?? row.id}`}>
+                                <a href={href} onClick={followPage(navigate, href)} aria-label={`Details ${row.displayId ?? row.id}`}>
                                   <Search />
                                 </a>
                               </Button>
@@ -644,6 +652,11 @@ export function FindingsPage({
           </p>
         </TabsContent>
       </Tabs>
+      <DraftGuard label="Reviews comment" dirty={guardComments && (commentDirty || [...commentAttempts.values()].some(attempt => {
+        const recorded = model.commentPublications?.find(receipt => receipt.operationKey === attempt.command.operationKey)
+        const status = recorded?.status ?? attempt.receipt?.status
+        return status === undefined
+      }))} />
       <Sheet
         open={Boolean(selectedRow)}
         onOpenChange={(open) => {
@@ -654,8 +667,8 @@ export function FindingsPage({
           <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-3 border-b bg-background px-6 py-4">
             <span className="text-sm text-muted-foreground">Quickview</span>
             <WorkspaceDialogSelect />
-            {selectedRow && <Button asChild variant="outline" size="sm" onClick={() => setQuickview(null)}>
-              <a href={findingHref(selectedRow.id, collection === "archive")}>Open finding</a>
+            {selectedRow && <Button asChild variant="outline" size="sm">
+              <a href={findingHref(selectedRow.id, collection === "archive")} onClick={followPage(navigate, findingHref(selectedRow.id, collection === "archive"))}>Open finding</a>
             </Button>}
             <SheetClose asChild>
               <Button type="button" variant="outline" size="icon" aria-label="Close quickview" className="ml-auto">
@@ -706,7 +719,7 @@ export function FindingsPage({
               {selectedDetail && <FindingQuickviewComment
                 key={`${selectedRow.id}:${selectedRow.content.id}`}
                 row={selectedRow} initialContent={selectedDetail.initialContent} openLink={openLink} onPostComment={onPostComment}
-                onCheckComment={retryDetail} attempt={commentAttempts.get(selectedRow.id)} setAttempt={setCommentAttempt} />}
+                onCheckComment={retryDetail} onDirtyChange={setCommentDirty} attempt={commentAttempts.get(selectedRow.id)} setAttempt={setCommentAttempt} />}
             </div>
           )}
         </SheetContent>

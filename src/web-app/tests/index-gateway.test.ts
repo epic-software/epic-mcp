@@ -208,8 +208,9 @@ test("timeouts become transport failures and aborted callers skip dispatch", asy
   const timedOut = refusal("Request timed out", "REQUEST_TIMEOUT")
   await assert.rejects(gatewayAnswering([() => { throw timedOut }]).call("catalog", {}), (error) => error instanceof ToolError && error.kind === "transport" && error.cause === timedOut)
 
-  const cancelled = refusal("Cancelled by navigation", -32800)
+  let dispatches = 0
   const abort = new AbortController()
   abort.abort()
-  await assert.rejects(gatewayAnswering([() => { throw cancelled }]).call("catalog", {}, abort.signal), (error) => error === abort.signal.reason)
+  await assert.rejects(gatewayAnswering([() => { dispatches++; throw new Error("Unexpected dispatch") }]).call("catalog", {}, abort.signal), (error) => error === abort.signal.reason)
+  assert.equal(dispatches, 0)
 })

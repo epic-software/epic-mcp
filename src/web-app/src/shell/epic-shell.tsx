@@ -1,10 +1,11 @@
-import { Activity, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { EpicBridge, FeatureRequirement, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
-import { activeDrafts, DraftInteractionLocked, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
+import { activeDrafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
+import { WorkspaceUnavailable } from "../lib/workspace-unavailable"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
@@ -14,7 +15,8 @@ import { workspaceToolClient } from "../lib/workspace-tool-client"
 import { createWorkspaceLinkTools } from "./workspace-links"
 import { launchParsers, type EpicLaunch } from "./launch"
 import { enabledViews } from "./registry"
-import { resolvePage, useEpicRoutes, type EpicView, type ViewFeature } from "./routes"
+import { resolvePage, useEpicRoutes, type EpicView, type Resolution, type ViewFeature } from "./routes"
+import { RegisterViewPicker, type ViewPicker } from "../lib/view-picker"
 import { initialWorkspace, useWorkspaceSelection } from "./workspace-selection"
 
 export function EpicShell({ launch, bridge, displayControl }: { launch: EpicLaunch; bridge: EpicBridge; displayControl?: ReactNode }) {
@@ -53,21 +55,23 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const catalog = entry?.workspaces ?? launch.workspaces
   const [registered, setRegistered] = useState<WorkspaceIdentity[]>([])
   const addWorkspace = useCallback((workspace: WorkspaceIdentity) => {
-    setRegistered(current => current.some(item => item.id === workspace.id) ? current : [...current, workspace])
+    setRegistered(current => [...current.filter(item => item.id !== workspace.id), workspace])
   }, [])
-  const [indexWorkspaces, setIndexWorkspaces] = useState<WorkspaceIdentity[]>([])
-  const [indexOverride, setIndexOverride] = useState<string>()
+  const [workspaceRevision, setWorkspaceRevision] = useState(0)
+  const [viewPicker, setViewPicker] = useState<ViewPicker>()
+  const reopenHome = useRef<() => void>(undefined)
+  const registerHome = useCallback((open: (() => void) | undefined) => { reopenHome.current = open }, [])
   const workspaces = registered.length ? [...(catalog ?? []), ...registered.filter(item => !catalog?.some(workspace => workspace.id === item.id))] : catalog
   const workspaceDestinations = useRef(new Map<string, string>())
   const setWorkspaceDestination = useCallback((hash: string, destination: string) => {
     workspaceDestinations.current.set(hash, destination)
   }, [])
   const linkContext = entry?.context ?? context
-  const canLinkWorkspaces = entry?.canLinkWorkspaces ?? launch.canLinkWorkspaces
+  const canLinkWorkspaces = launch.canLinkWorkspaces
   const selection = useWorkspaceSelection({
     initial: {
-      workspace: launch.workspaceEntry?.workspace ?? initialWorkspace(launch.workspaces, launch.workspaceId ?? launch.linkedWorkspaceId),
-      source: launch.workspaceEntry?.selectionSource ?? (launch.workspaceId ? "explicit" : launch.linkedSource),
+      workspace: launch.workspaceEntry?.workspace ?? launch.workspaces?.find(item => item.id === launch.workspaceId),
+      source: launch.workspaceEntry?.selectionSource ?? launch.selectionSource,
       opened: false, transition: { phase: "idle" },
     },
     context: canLinkWorkspaces ? linkContext : undefined,
@@ -75,12 +79,12 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     gateway,
     guards: activeDrafts,
     onCommit: (changed, committed) => {
-      if (changed || routes.active.id === "index") setIndexOverride(undefined)
       if (changed) {
+        setWorkspaceRevision(revision => revision + 1)
         routes.changeWorkspace(workspaceDestinations.current)
         workspaceDestinations.current.clear()
       }
-      if ((routes.active.id === "workspace" && entry?.mode === "setup") || (routes.active.id === "index" && indexOverride)) {
+      if (routes.active.id === "workspace" && entry?.mode === "setup") {
         navigateHash(routes.active.home, true)
       }
       if (committed && (launch.workspaceError || (!entry && committed.id !== requestedWorkspaceId))) setRecoveredWorkspaceId(committed.id)
@@ -103,32 +107,32 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const workspace = workspaces?.find(item => item.id === selection.workspace?.id) ?? selection.workspace
   const available = workspace && !workspaces?.some(item => item.id === workspace.id) ? [...(workspaces ?? []), workspace] : workspaces
-  const sharedRequest = launch.workspaceId ?? launch.linkedWorkspaceId
-  const indexRequest = indexOverride ?? workspace?.id ?? sharedRequest
-  const indexWorkspace = indexRequest ? indexWorkspaces.find(item => item.id === indexRequest)
-    : available === undefined ? indexWorkspaces[0] : initialWorkspace(indexWorkspaces)
+  const sharedRequest = launch.workspaceId
   const discoverWorkspaces = useCallback((discovered: WorkspaceIdentity[]) => {
-    setRegistered(current => [...current.filter(item => !discovered.some(workspace => workspace.id === item.id)), ...discovered])
+    setRegistered(current => {
+      const merged = new Map(current.map(item => [item.id, item]))
+      for (const workspace of discovered) {
+        const known = merged.get(workspace.id)
+        merged.set(workspace.id, { ...known, ...workspace, repositories: workspace.repositories ?? known?.repositories })
+      }
+      return [...merged.values()]
+    })
     const workspace = initialWorkspace(discovered, sharedRequest)
     if (workspace) adoptEntry(workspace)
   }, [adoptEntry, sharedRequest])
   const workspaceError = launchError ?? workspaceRead.error?.message
-  const workspaceEntry: WorkspaceEntry | undefined = selection.opened && entry?.mode === "setup"
-    ? { ...entry, mode: "workspace", workspace, workspaces: [...(available ?? [])] } : entry
-  const viewContext: PageContext = {
+  const workspaceEntry: WorkspaceEntry | undefined = entry?.mode === "setup"
+    ? { ...entry, mode: selection.opened ? "workspace" : "setup", workspace, workspaces: [...(available ?? [])] } : entry
+  const viewContext: Omit<PageContext, "active" | "leavePage"> = {
     workspace, workspaceEntry, workspaces: available, workspaceError,
+    requestedWorkspaceId: launch.workspaceId,
+    catalogError: workspace ? undefined : launch.catalogError,
     retryWorkspace: needsWorkspaceEntry ? workspaceRead.reload : undefined,
     workspacePending: routes.active.id === "workspace" && !entry && !workspaceError,
-    workspaceUnavailable: launch.workspaceId !== undefined && !workspace,
-    reviewsAvailable: launch.reviewsAvailable,
+    workspaceUnavailable: launch.selectionSource === "explicit" && !workspace,
     services: { bridge },
     addWorkspace,
     discoverWorkspaces,
-    indexWorkspace,
-    indexWorkspaceChosen: indexRequest !== undefined || indexWorkspaces.length === 1,
-    indexWorkspaceUnavailable: indexRequest !== undefined && !indexWorkspace,
-    setIndexWorkspaces,
-    openIndexWorkspace: setIndexOverride,
     setWorkspaceDestination,
     selectWorkspace: selection.select,
     holdWorkspaceSelection: selection.hold,
@@ -137,8 +141,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const linking = transition.phase === "linking"
   const switching = linking && transition.intent.kind !== "set-default"
   const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding" || selection.holding
-  const inIndex = routes.active.id === "index"
-  const showWorkspaceLinks = !inIndex || (workspace !== undefined && workspace.id === indexWorkspace?.id)
+  const showWorkspaceLinks = viewPicker?.usesSharedWorkspace ?? true
   const control = <>
     {views.length > 1 && <select aria-label="Epic module" value={routes.active.id}
       className="h-8 shrink-0 rounded-md border bg-background px-2 text-sm text-foreground"
@@ -162,16 +165,18 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const setup = routes.active.id === "workspace" && workspaceEntry?.mode === "setup"
   const navigation = setup ? [] : routes.active.features.flatMap(feature => !feature.enabled ? []
     : feature.pages.flatMap(({ nav }) => nav ? [{ ...nav, active: routes.pageHash === nav.href || routes.pageHash.startsWith(nav.href + "/") }] : []))
-  const leaveViewPage = (apply: () => void) => {
-    const view = routes.active.id
+  const leaveViewPage = (view: ViewId, apply: () => void) => {
     const root = document.querySelector(`[data-epic-module="${CSS.escape(view)}"]`)
     const labels = root ? activeDrafts(root) : []
     if (labels.length) setLeaving({ view, apply, labels })
     else apply()
   }
   const leavePage = (href: string) => {
-    if (href === routes.pageHash) return
-    if (routeView(href) === routes.active.id) leaveViewPage(() => navigateHash(href))
+    if (href === routes.pageHash) {
+      if (href === routes.active.home && reopenHome.current) leaveViewPage(routes.active.id, reopenHome.current)
+      return
+    }
+    if (routeView(href) === routes.active.id) leaveViewPage(routes.active.id, () => navigateHash(href))
     else navigateHash(href)
   }
   const draftGuard = transition.phase === "guarding"
@@ -182,35 +187,32 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
       setDiscarded(current => ({ ...current, [leaving.view]: (current[leaving.view] ?? 0) + 1 }))
       leaving.apply()
     } }
-  const pickerWorkspaces = inIndex ? indexWorkspaces : available
-  const pickerWorkspace = inIndex ? indexWorkspace : workspace
-  const workspaceNavigation = pickerWorkspaces?.length ? {
-    current: pickerWorkspace, workspaces: [...pickerWorkspaces], disabled: blocked, onSelect: (id: string) => {
-      if (id === pickerWorkspace?.id) return
-      const local = available?.find(item => item.id === id)
-      if (local) void selection.select(local)
-      else if (inIndex && indexWorkspaces.some(item => item.id === id)) leaveViewPage(() => {
-        setIndexOverride(id)
-        navigateHash(routes.active.home, true)
-      })
+  const sharedNavigation = available?.length ? {
+    current: workspace, workspaces: available, onSelect: (id: string) => {
+      const next = available.find(item => item.id === id)
+      if (next && id !== workspace?.id) void selection.select(next)
     },
   } : undefined
-  return <WorkspaceNavigation.Provider value={workspaceNavigation}><PageNavigation.Provider value={leavePage}>
+  const picker = viewPicker ? viewPicker.navigation : sharedNavigation
+  const workspaceNavigation = picker && { ...picker, disabled: blocked }
+  return <RegisterViewPicker.Provider value={setViewPicker}><PageHome.Provider value={registerHome}>
+    <WorkspaceNavigation.Provider value={workspaceNavigation}><PageNavigation.Provider value={leavePage}>
     <EpicChrome home={routes.active.home} navigation={navigation} controls={control}
       workspace={workspaceNavigation} onNavigate={leavePage}>
       {views.map(view => {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
         if (hash === undefined) return null
-        const page = <FeatureScopes features={view.features} context={viewContext} hash={hash}>
-          <RenderView view={view} hash={hash} context={viewContext} />
-        </FeatureScopes>
+        const resolution = resolvePage(view, hash)
+        const context: PageContext = { ...viewContext, active, leavePage: apply => leaveViewPage(view.id, apply) }
         return <Activity key={view.id} mode={active ? "visible" : "hidden"}>
           <DraftInteractionLocked.Provider value={switching}>
             <div className="flex min-w-0 flex-1 flex-col" inert={switching} data-epic-module={view.id}
-              data-workspace-id={view.id === "index" ? indexWorkspace?.id : workspace?.id}>
-              <ModuleErrorBoundary key={`${view.id === "index" ? indexOverride ?? workspace?.id : workspace?.id}/${discarded[view.id] ?? 0}`} name={view.title}>
-                {page}
+              data-workspace-id={workspace?.id}>
+              <ModuleErrorBoundary key={workspaceRevision} name={view.title}>
+                <FeatureScopes features={view.features} context={context} hash={hash} resolution={resolution}>
+                  <RenderView key={discarded[view.id] ?? 0} view={view} resolution={resolution} context={context} />
+                </FeatureScopes>
               </ModuleErrorBoundary>
             </div>
           </DraftInteractionLocked.Provider>
@@ -249,35 +251,32 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
       </DialogContent>
     </Dialog>
   </PageNavigation.Provider></WorkspaceNavigation.Provider>
+  </PageHome.Provider></RegisterViewPicker.Provider>
 }
 
 /** Feature scopes wrap the whole view, so their state outlives a page change within it. */
-function FeatureScopes({ features, context, hash, children }: {
-  features: readonly ViewFeature[]; context: PageContext; hash: string; children: ReactNode
+function FeatureScopes({ features, context, hash, resolution, children }: {
+  features: readonly ViewFeature[]; context: PageContext; hash: string; resolution?: Resolution; children: ReactNode
 }) {
   const [feature, ...rest] = features
   if (!feature) return children
-  const inner = <FeatureScopes features={rest} context={context} hash={hash}>{children}</FeatureScopes>
+  const inner = <FeatureScopes features={rest} context={context} hash={hash} resolution={resolution}>{children}</FeatureScopes>
   const { Scope } = feature
-  return Scope && feature.enabled ? <Scope context={context} hash={hash}>{inner}</Scope> : inner
+  return Scope && feature.enabled ? <Scope context={context} hash={hash} location={resolution?.feature === feature ? resolution.location : undefined}>{inner}</Scope> : inner
 }
 
 const requiredModules: Record<FeatureRequirement, string> = { reviews: "Reviews" }
 
-function RenderView({ view, hash, context }: { view: EpicView; hash: string; context: PageContext }) {
-  const resolved = resolvePage(view, hash)
+function RenderView({ view, resolution: resolved, context }: { view: EpicView; resolution?: Resolution; context: PageContext }) {
+  const navigate = useContext(PageNavigation)
   if (!resolved) return <Page title="Page not found">
-    <p className="p-6">Page not found. <a className="underline" href={view.home}>Go to {view.title} home</a></p>
+    <p className="p-6">Page not found. <a className="underline" href={view.home} onClick={followPage(navigate, view.home)}>Go to {view.title} home</a></p>
   </Page>
   const { enabled, requires } = resolved.feature
   if (!enabled && requires) return <Page title={`Enable the ${requiredModules[requires]} module`}>
     <p className="p-6">Enable the {requiredModules[requires]} module to open this page.</p>
   </Page>
-  if (resolved.page.needsWorkspace && !context.workspace) {
-    const message = context.workspaceUnavailable ? "The requested workspace is unavailable."
-      : context.workspaces === undefined || context.workspaces.length === 0 ? "No workspace is available to this Epic host."
-      : "Select a workspace."
-    return <Page title={view.title}><p role={context.workspaceUnavailable ? "alert" : "status"} className="p-6">{message}</p></Page>
-  }
+  if (!context.workspace && resolved.page.missingWorkspace) return resolved.page.missingWorkspace(context)
+  if (!context.workspace && resolved.page.needsWorkspace) return <Page title={view.title}><div className="p-6"><WorkspaceUnavailable context={context} /></div></Page>
   return resolved.render(context)
 }

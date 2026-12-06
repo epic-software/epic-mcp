@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -11,7 +13,9 @@ namespace Epic.Testing;
 /// </summary>
 internal static partial class WebPayload
 {
-    private static readonly JsonSerializerOptions FixtureJson = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions s_fixtureJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly ConcurrentDictionary<string, byte> s_captured = new(StringComparer.Ordinal);
+    private static readonly object s_captureLog = new();
 
     /// <summary>
     /// Captures a new fixture only when the explicit regeneration switch is set.
@@ -30,13 +34,21 @@ internal static partial class WebPayload
         if (Environment.GetEnvironmentVariable("EPIC_REGENERATE_WEB_PAYLOADS") == "1")
         {
             Directory.CreateDirectory(folder);
-            string formatted = JsonSerializer.Serialize(actual, FixtureJson);
+            string formatted = JsonSerializer.Serialize(actual, s_fixtureJson);
             await File.WriteAllTextAsync(file, formatted.ReplaceLineEndings("\r\n") + "\r\n", cancellationToken);
         }
 
         string expected = await File.ReadAllTextAsync(file, cancellationToken);
         await Assert.That(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual.GetRawText())))
             .IsTrue().Because($"The {tool}/{scenario} wire payload changed. Expected {expected}; received {actual.GetRawText()}");
+        if (Environment.GetEnvironmentVariable("EPIC_WEB_PAYLOAD_CAPTURE_DIR") is { } directory && s_captured.TryAdd(tool + "/" + scenario, 0))
+        {
+            lock (s_captureLog)
+            {
+                string log = Path.Combine(directory, typeof(WebPayload).Assembly.GetName().Name + ".log");
+                File.AppendAllText(log, tool + "/" + scenario + ".json\r\n");
+            }
+        }
     }
 
     /// <summary>

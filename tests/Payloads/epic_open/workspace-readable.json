@@ -13,8 +13,8 @@
     }
   ],
   "reviewsAvailable": false,
-  "workspaceId": null,
-  "linkedWorkspaceId": null,
+  "workspaceId": "10000000-0000-0000-0000-000000000010",
   "selectionSource": null,
-  "canLinkWorkspaces": false
+  "canLinkWorkspaces": false,
+  "catalogError": null
 }

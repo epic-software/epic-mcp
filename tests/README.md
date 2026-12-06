@@ -11,16 +11,16 @@
 | `dotnet test` | Projects in the root `Epic.slnx` | Default discovery cannot enter the process stage. |
 | `./epic.ps1 test` | The default .NET solution | One contributor entry point for normal checks and per-module TRX reports. |
 | `./epic.ps1 test -Suite dotnet` | The default .NET solution | Explicit selection of the same normal checks. |
-| `./epic.ps1 test -Suite integration` | Prepare packages and run `Epic.Process.Tests` | Verify the published executables through real host processes. |
+| `./epic.ps1 test -Suite integration` | Prepare packages and run `Epic.Process.Tests` | Verify the published executables and require a successful capture for every wire fixture. |
 | `./epic.ps1 test -Suite all` | Default .NET, integration, frontend, browser and installer suites | Full repository verification remains an explicit choice. |
-| `./epic.ps1 test -Suite web` | Frontend tests and production builds | Verify frontend changes without publishing hosts. |
+| `./epic.ps1 test -Suite web` | Frontend lint, unused-code checks, tests and production build | Verify frontend changes without publishing hosts. |
 | `./epic.ps1 test -Suite browser` | Browser workflows | Verify rendered interaction through Playwright. |
 | `npm run test:web:lint` | Discarded Promise diagnostics | Verify Epic UI imports resolve to checkout source and the lint gate rejects discarded Promises while accepting awaited calls. |
 | `./epic.ps1 test -Suite scripts` | Installer and source-update acceptance | Exercise activation, rollback and backup behavior. |
 
 - `test` accepts `-Configuration Debug` or `-Configuration Release`. Debug is the default. Package preparation and process execution use the same configuration.
-- Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7. Both app builds share the locked root install.
-- The [package smoke test](../scripts/release/smoke-package.mjs) reads the published Epic app, checks its compiled layout styles, and reads its Mermaid resource.
+- Module project references still build embedded frontend assets when their inputs change. A clean checkout needs the SDK pinned in `global.json`, Node 24 or later and PowerShell 7. The Epic app and shared UI use one locked root install.
+- The [package smoke test](../scripts/release/smoke-package.mjs) reads the published Epic app, checks its shared layout styles, and reads the shared Mermaid resource.
 
 ## Suite ownership
 
@@ -56,7 +56,7 @@
 - Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
 - An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.
 
-- Switching Epic modules or leaving the Settings route retains its drafts and pending saves. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
+- Switching Epic modules retains Settings drafts and pending saves. Leaving Settings through a page link asks before discarding a draft. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
 - The shell shares one theme preference and host context across all modules.
 - An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
 
@@ -103,7 +103,7 @@
 
 ## Prepared packages and IDE runs
 
-- Run `./epic.ps1 publish -Output artifacts/browser-package`, set `EPIC_PACKAGED_BROWSER_HOST` to that package's `Epic.Mcp.Host.dll`, and run `npm run test:published --workspace workspace-shell` to check the packaged Index in Chromium.
+- Run `./epic.ps1 publish -Output artifacts/browser-package`, set `EPIC_PACKAGED_BROWSER_HOST` to that package's `Epic.Mcp.Host.dll`, and run `npm run test:published --workspace epic-app` to check the packaged Index in Chromium.
 
 - Run `./epic.ps1 test -Suite integration` first. The command prints its run directory.
 - Set `EPIC_TEST_PACKAGE_ROOT` to that run's absolute `packages` path in the test runner environment.

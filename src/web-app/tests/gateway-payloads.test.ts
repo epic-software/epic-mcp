@@ -65,7 +65,6 @@ const valid: Record<string, unknown> = {
     fields: [{ id: "url", label: "Organization URL", editor: "url", readOnly: false, maximumLength: null }] }] },
   settings_page_get: { url: null, style: "Short sentences.", configured: true },
   settings_page_save: { url: "https://dev.azure.com/acme", style: "", configured: false },
-  workspace_context_resolve: { workspaceId: null, source: null, context: null },
   workspace_context_link: { workspaceId: "workspace", source: "thread", context: { authority: "client", threadId: "chat", projectId: null },
     requiresConfirmation: true, requestedWorkspaceId: "other" },
   workspace_context_unlink: { workspaceId: "workspace", source: "project", context: { authority: "client", threadId: null, projectId: "project" } },
@@ -97,7 +96,6 @@ const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   settings_pages_list: gateway => gateway.listSettingsPages(),
   settings_page_get: gateway => gateway.getSettingsPage("connector.ado"),
   settings_page_save: gateway => gateway.saveSettingsPage("connector.ado", {}),
-  workspace_context_resolve: gateway => gateway.resolveWorkspaceContext(context),
   workspace_context_link: gateway => gateway.linkWorkspaceContext("workspace", context, "thread"),
   workspace_context_unlink: gateway => gateway.unlinkWorkspaceContext(context, "thread"),
   workspace_browse_folders: gateway => gateway.browseFolders(),
@@ -111,7 +109,7 @@ function gatewayReturning(results: Record<string, unknown>) {
       if (!(request.name in results)) throw new Error("Unexpected tool " + request.name)
       return { content: [], structuredContent: results[request.name] as Record<string, unknown> }
     },
-  }, "workspace", true)
+  }, "workspace")
 }
 
 /** A copy of the valid result of one tool with one member replaced. The path uses dots, also for list positions. */
@@ -167,7 +165,6 @@ const mismatches: [operation: string, path: string, value: unknown, message: Reg
   ["repository_changes_patch", "state", "image", /repository_changes_patch: state must be one of binary, conflict, tooLarge, empty, directory/],
   ["repository_commits_list", "0.committedAt", 1767222000, /repository_commits_list: \[0\]\.committedAt must be text/],
   ["settings_pages_list", "pages.0.fields.0.editor", "password", /settings_pages_list: pages\[0\]\.fields\[0\]\.editor must be one of url, multiline, status, toggle/],
-  ["workspace_context_resolve", "source", "team", /workspace_context_resolve: source must be one of thread, project/],
   ["workspace_context_link", "context.authority", null, /workspace_context_link: context\.authority must be text, received null/],
   ["workspace_browse_folders", "folders", undefined, /workspace_browse_folders: folders must be a list, received nothing/],
   ["workspace_launch", "id", undefined, /workspace_launch: id must be text, received nothing/],

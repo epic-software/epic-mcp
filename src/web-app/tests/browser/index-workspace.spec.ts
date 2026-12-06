@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, type Page } from "@playwright/test"
+import { test } from "./fixtures/test"
 
 // Records the tools the app calls through the test host, in order.
 async function recordToolCalls(page: Page) {
@@ -84,7 +85,6 @@ test("an Index navigation that changes the route reads each dossier list once", 
   const rail = app.getByRole("navigation", { name: "Indexes", exact: true })
   const settled = async () => {
     await expect(app.getByText("0 dossiers")).toBeVisible()
-    await page.waitForTimeout(500)
     return calls("index_dossier_list")
   }
   const start = await settled()
@@ -151,6 +151,8 @@ test("Back during a dossier draft waits for Save and then shows the saved dossie
   await expect(app.getByRole("button", { name: "Edit dossier" })).toBeVisible()
   await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toHaveCount(0)
   expect(await hash()).toBe("#/index")
+  await app.getByRole("link", { name: "Epic home", exact: true }).click()
+  await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toBeVisible()
 })
 
 test("Discard drafts on a workspace switch stops a dossier batch before its next file", async ({ page }) => {
@@ -169,9 +171,17 @@ test("Discard drafts on a workspace switch stops a dossier batch before its next
   await expect(guard).toContainText("Index")
   await guard.getByRole("button", { name: "Discard drafts" }).click()
   await expect(picker).toHaveText("Operations")
+  await app.locator("body").evaluate(body => {
+    const frame = body.ownerDocument.defaultView!
+    const onReply = (event: MessageEvent) => {
+      if (!event.data?.result?.structuredContent?.revisionId) return
+      frame.removeEventListener("message", onReply)
+      frame.setTimeout(() => { body.dataset.heldUploadReply = "true" }, 0)
+    }
+    frame.addEventListener("message", onReply)
+  })
   await host.release()
-  // A further file would follow the released reply within milliseconds.
-  await page.waitForTimeout(500)
+  await expect(app.locator("body")).toHaveAttribute("data-held-upload-reply", "true")
   expect(await sent()).toEqual(["First.md", "Held.md"])
 })
 
@@ -247,7 +257,9 @@ test("Discard drafts stops an upload still preparing its bytes", async ({ page }
     frame.File.prototype.arrayBuffer = async function () {
       body.dataset.preparingUpload = "true"
       await new Promise<void>(resolve => frame.addEventListener("resume-prepare-upload", () => resolve(), { once: true }))
-      return read.call(this)
+      const bytes = await read.call(this)
+      frame.setTimeout(() => { body.dataset.finishedPreparingUpload = "true" }, 0)
+      return bytes
     }
   })
   await dropFiles(page, ["Preparing.md"])
@@ -258,7 +270,7 @@ test("Discard drafts stops an upload still preparing its bytes", async ({ page }
   await app.getByRole("button", { name: "Discard drafts" }).click()
   await expect(picker).toHaveText("Operations")
   await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.dispatchEvent(new Event("resume-prepare-upload")))
-  await page.waitForTimeout(300)
+  await expect(app.locator("body")).toHaveAttribute("data-finished-preparing-upload", "true")
   expect((await host.log()).uploads).toEqual([])
 })
 
@@ -274,4 +286,48 @@ test("an Index reader Back to top link scrolls without changing the app route", 
   await link.click()
   await expect.poll(scrollTop).toBe(0)
   expect(await appHash(page)()).toBe(hash)
+})
+
+test("creating an Index in the browsed owner keeps its failed dossier batch without a launch catalog", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&views=index,designer&guide&dossier&noCatalog")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await dropFiles(page, ["Duplicate.md", "Still queued.md"])
+  await expect(app.getByRole("button", { name: "Retry upload" })).toBeVisible()
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Create index" }).click()
+  const dialog = app.getByRole("dialog", { name: "Create index" })
+  await dialog.getByRole("combobox", { name: "Workspace" }).click()
+  await app.getByRole("option", { name: "Research (RSH)" }).click()
+  await dialog.getByLabel("Short key").fill("second")
+  await dialog.getByLabel("Title").fill("Second index")
+  await dialog.getByRole("button", { name: "Create index" }).click()
+  await expect(app.getByRole("button", { name: "Second index", exact: true })).toBeVisible()
+  await app.getByRole("button", { name: "Research brief", exact: true }).first().click()
+  await expect(app.getByRole("button", { name: "Retry upload" })).toBeVisible()
+  await expect(app.getByText("Still queued.md")).toBeVisible()
+})
+
+test("returning from Index browsing to a project default guards the draft without linking", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?view=index&views=index,workspace&foreignIndex&guide&dossier&collisionIndex&projectContext&linked=research&projectDefault")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(app.getByText("Project default", { exact: true })).toBeVisible()
+  await picker.click()
+  await expect(app.getByRole("option", { name: /Operations/ })).toContainText("OPS")
+  await app.getByRole("option", { name: /Operations/ }).click()
+  await app.getByRole("button", { name: "Create dossier" }).click()
+  await app.getByLabel("Dossier title").fill("Workspace draft")
+  await picker.click()
+  await app.getByRole("option", { name: /Research/ }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  await expect(app.getByLabel("Dossier title")).toHaveValue("Workspace draft")
+  await picker.click()
+  await app.getByRole("option", { name: /Research/ }).click()
+  await guard.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(app.getByText("Project default", { exact: true })).toBeVisible()
+  await expect(app.getByLabel("Dossier title")).toHaveCount(0)
+  expect(await calls("workspace_context_link")).toBe(0)
 })

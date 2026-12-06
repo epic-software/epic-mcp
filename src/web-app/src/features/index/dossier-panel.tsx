@@ -23,7 +23,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, keepUploading, onIndex, onSources, refreshSources, sourceErrors, onEditingChange }: {
+export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, keepUploading, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
@@ -37,6 +37,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   onSources: (index: KnowledgeIndex) => void
   refreshSources: (index: IndexScope) => Promise<void>
   sourceErrors?: ReadonlyMap<string, string>
+  onOpenChange?: (open: boolean) => void
   onEditingChange?: (editing: boolean) => void
 }) {
   const { call } = gateway
@@ -50,6 +51,8 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   const [error, setError] = useState("")
 
   const editing = Boolean(draft)
+  const hasOpenDossier = Boolean(opened || draft || busy)
+  useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
 
   const readGroup = useCallback(async (index: KnowledgeIndex) => {

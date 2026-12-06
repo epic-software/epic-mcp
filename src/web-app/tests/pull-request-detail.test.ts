@@ -1,7 +1,8 @@
+import { resolveReviewLocation } from "./review-route-fixture.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { pullRequestDetailFixture } from "./pull-request-detail-fixture.ts"
-import { lineTotals, parsePullRequestRoute, pullRequestHref, pullRequestReviewState, reviewerVote } from "../src/features/reviews/pull-request-detail.ts"
+import { lineTotals, pullRequestHref, pullRequestReviewState, reviewerVote } from "../src/features/reviews/pull-request-detail.ts"
 import { repositoriesHref } from "../src/features/reviews/routes.ts"
 
 test("pull request routes preserve provider repository identities and opaque references", () => {
@@ -9,7 +10,7 @@ test("pull request routes preserve provider repository identities and opaque ref
   const opaque = { repository: { provider: "alternate", organization: "https://code.example/team", nativeRepositoryId: "one/two" }, reference: "external:refs/reviews/42#comment" }
   for (const selected of [identity, opaque]) {
     const href = pullRequestHref("a/b with spaces", selected)
-    assert.deepEqual(parsePullRequestRoute(href), { repositoryId: "a/b with spaces", identity: selected })
+    assert.deepEqual(resolveReviewLocation(href), { page: "pull-request", repositoryId: "a/b with spaces", identity: selected })
   }
   const pullRequests = `${repositoriesHref}/a/pull-requests`
   for (const route of [
@@ -20,7 +21,7 @@ test("pull request routes preserve provider repository identities and opaque ref
     `${pullRequests}/ado/team/repo/%20%09`,
     `${pullRequestHref("a", identity)}/extra`,
   ])
-    assert.equal(parsePullRequestRoute(route), null, route)
+    assert.equal(resolveReviewLocation(route), undefined, route)
 })
 
 test("required reviewer decisions remain pending even when every check has passed", () => {

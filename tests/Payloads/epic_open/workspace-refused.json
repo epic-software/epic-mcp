@@ -8,7 +8,7 @@
   "workspaces": null,
   "reviewsAvailable": false,
   "workspaceId": null,
-  "linkedWorkspaceId": null,
   "selectionSource": null,
-  "canLinkWorkspaces": false
+  "canLinkWorkspaces": false,
+  "catalogError": null
 }
