@@ -15,6 +15,54 @@ async function recordToolCalls(page: Page) {
     .filter(call => call === tool).length, name)
 }
 
+type HostLog = { saves: { workspaceId: string; shortKey: string; title: string }[]; uploads: { fileName: string; workspaceId: string }[] }
+
+// Answers dossier saves on the test host and holds the upload of Held.md until release(). The host has no dossier save.
+async function interceptDossierWrites(page: Page) {
+  await page.addInitScript(() => {
+    if (window !== window.top) return
+    const log: HostLog = { saves: [], uploads: [] }
+    const held: MessageEvent[] = []
+    let released = false
+    const replayed = new WeakSet<MessageEvent>()
+    Object.assign(window, {
+      hostLog: log,
+      releaseHeld() {
+        released = true
+        for (const event of held.splice(0)) {
+          const copy = new MessageEvent("message", { data: event.data, source: event.source, origin: event.origin })
+          replayed.add(copy)
+          window.dispatchEvent(copy)
+        }
+      },
+    })
+    window.addEventListener("message", event => {
+      const data = event.data as { jsonrpc?: string; id?: number; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } }
+      if (data?.jsonrpc !== "2.0" || data.method !== "tools/call" || replayed.has(event)) return
+      const args = data.params?.arguments ?? {}
+      if (data.params?.name === "index_dossier_upload") {
+        log.uploads.push({ fileName: String(args.fileName), workspaceId: String(args.workspaceId) })
+        if (args.fileName === "Held.md" && !released) {
+          event.stopImmediatePropagation()
+          held.push(event)
+        }
+      }
+      if (data.params?.name === "index_dossier_save") {
+        event.stopImmediatePropagation()
+        const draft = args.draft as { dossierId: string; revisionId: string; title: string; description?: string }
+        log.saves.push({ workspaceId: String(args.workspaceId), shortKey: String(args.shortKey), title: draft.title })
+        ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: data.id, result: { content: [], structuredContent: {
+          id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description ?? "",
+        } } }, "*")
+      }
+    }, true)
+  })
+  return {
+    log: () => page.evaluate(() => (window as unknown as { hostLog: HostLog }).hostLog),
+    release: () => page.evaluate(() => (window as unknown as { releaseHeld: () => void }).releaseHeld()),
+  }
+}
+
 function appHash(page: Page) {
   return () => page.frameLocator("iframe[title=Epic]").locator("body").evaluate(body => body.ownerDocument.location.hash)
 }
@@ -67,4 +115,26 @@ test("Back to an index of the previous workspace keeps the selected workspace an
   await expect(app.getByRole("heading", { name: "Index not found" })).toBeVisible()
   await expect(app.getByRole("region", { name: "Research dossiers" })).toHaveCount(0)
   await expect(app.getByRole("button", { name: "Create dossier" })).toHaveCount(0)
+})
+
+test("Epic home during a dossier draft waits for Save and then shows the saved dossier", async ({ page }) => {
+  const host = await interceptDossierWrites(page)
+  await page.goto("/epic-app.html?guide&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const hash = appHash(page)
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await expect.poll(hash).toBe("#/index/GUIDE")
+  await app.getByRole("button", { name: "Create dossier" }).click()
+  await app.getByLabel("Dossier title").fill("Saved after home")
+  await app.getByRole("link", { name: "Epic home", exact: true }).click()
+  await expect.poll(hash).toBe("#/index")
+  await expect(app.getByLabel("Dossier title")).toHaveValue("Saved after home")
+
+  await app.getByLabel("Executive summary").fill("Summary")
+  await app.getByLabel("Page title").first().fill("Overview")
+  await app.getByRole("button", { name: "Save dossier" }).click()
+  await expect.poll(async () => (await host.log()).saves).toEqual([{ workspaceId: "workspace-1", shortKey: "GUIDE", title: "Saved after home" }])
+  await expect(app.getByRole("button", { name: "Edit dossier" })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toHaveCount(0)
+  expect(await hash()).toBe("#/index")
 })

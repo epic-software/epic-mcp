@@ -64,7 +64,9 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   }
   // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
   const shownKey = routeKey(workspaceScope?.id, route)
-  const [{ location, visit, key }, setShown] = useState(() => ({ location: indexLocation(route, workspaceScope?.id), visit: 0, key: shownKey }))
+  const [{ location, visit, key, held }, setShown] = useState(() => ({
+    location: indexLocation(route, workspaceScope?.id), visit: 0, key: shownKey, held: false,
+  }))
   const [ownerId, setOwnerId] = useState(workspaceScope?.id)
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
@@ -81,8 +83,14 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   }
 
   const hasDraft = editingDossier || Boolean(action) || dossierUploads.size > 0 || uploadRetries.size > 0
+  // A route change waits for an open dossier edit or Index dialog. After an edit the dossier panel stays
+  // mounted, so a saved dossier stays open at the new location instead of its list replacing it.
   if (key !== shownKey && !editingDossier && !action) {
-    setShown({ location: indexLocation(route, workspaceScope?.id), visit: visit + 1, key: shownKey })
+    setShown({ location: indexLocation(route, workspaceScope?.id), visit: held ? visit : visit + 1, key: shownKey, held: false })
+  } else if (key !== shownKey && editingDossier && !held) {
+    setShown({ location, visit, key, held: true })
+  } else if (key === shownKey && held) {
+    setShown({ location, visit, key, held: false })
   }
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
