@@ -1,0 +1,62 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { verifyMcp } from "../dev/Test-EpicMcp.mjs"
+
+// Run the same stdio probe for current release packages and a retained Index build.
+function fixture(legacy, layout) {
+  const app = "ui://epic/workspace/app.html"
+  const index = "ui://epic/index/app.html"
+  const views = ["index", "workspace"]
+  const tools = [
+    { name: "epic_open", title: "Open Epic", _meta: { ui: { resourceUri: app }, "openai/ui": { entrypoints: [{ type: "thread" }] } } },
+    { name: "workspace_open", _meta: { ui: { resourceUri: app } } },
+    { name: "create_workspace", _meta: { ui: { resourceUri: app, visibility: ["model"] } } },
+    ...["open_work_item", "settings_pages_list", "settings_page_get", "settings_page_save", "index_catalog"].map(name => ({ name })),
+    ...["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"].map(name =>
+      ({ name, _meta: { ui: { visibility: ["model", "app"] } } })),
+    legacy ? { name: "index_open", _meta: { ui: { resourceUri: index } } } : { name: "index_open" },
+  ]
+  const resources = [app, "epic://workspace/mermaid.js", ...(legacy ? [index, "epic://index/mermaid.js"] : [])].map(uri => ({ uri }))
+  const handlers = {
+    initialize: () => ({ capabilities: { tools: {}, resources: {} }, instructions: "create_workspace open_work_item" }),
+    "tools/list": () => ({ tools }),
+    "resources/list": () => ({ resources }),
+    "resources/read": ({ uri }) => ({ contents: [{ uri, ...(uri.startsWith("ui://")
+      ? { mimeType: "text/html;profile=mcp-app", text: '<main class="min-h-dvh"></main>' + (layout
+        ? '<style>.min-h-dvh{min-height:100dvh}</style>'
+        : '<script>const text = "<style>.min-h-dvh{min-height:100dvh}</style>"</script>') }
+      : { mimeType: "text/javascript", text: "export {}" }) }] }),
+    "tools/call": ({ name, arguments: args }) => ({ structuredContent: name === "epic_open"
+      ? { enabledModules: views, module: args.module, workspaceEntry: { mode: "workspace" } }
+      : name === "index_open" ? { opened: legacy } : { workspaces: [] } }),
+  }
+  return import("node:readline").then(({ createInterface }) => {
+    const input = createInterface({ input: process.stdin })
+    input.on("line", line => {
+      const { id, method, params } = JSON.parse(line)
+      if (id !== undefined) process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result: handlers[method](params) }) + "\n")
+    })
+  })
+}
+
+function verify({ legacy, release, layout = true }) {
+  return verifyMcp({
+    command: process.execPath,
+    args: ["--input-type=module", "-e", `await (${fixture.toString()})(${legacy}, ${layout})`],
+    env: { MCP_MODULES: "workspace,index" },
+    verifyPackagedAssets: release,
+  })
+}
+
+test("development activation accepts a retained build with standalone Index resources", async () => {
+  await verify({ legacy: true, release: false })
+})
+
+test("release smoke requires the shared Index app", async () => {
+  await verify({ legacy: false, release: true })
+  await assert.rejects(verify({ legacy: true, release: true }), /Index opens through the shared Epic app/)
+})
+
+test("release smoke requires a compiled layout rule", async () => {
+  await assert.rejects(verify({ legacy: false, release: true, layout: false }), /Missing Epic shell layout styles/)
+})

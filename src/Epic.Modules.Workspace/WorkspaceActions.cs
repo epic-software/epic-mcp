@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 
 namespace Epic.Modules.Workspace;
@@ -30,6 +31,6 @@ internal static class WorkspaceToolEnvelope
     /// Shared envelope: setup, repository, work item, argument and JSON faults reach the caller; everything else propagates.
     /// </summary>
     internal static ToolEnvelope Instance { get; } = new("Workspace access is not authorized.", error =>
-        error is WorkspaceSetupException or RepositoryChangesException or WorkItemReportAccessException
+        error is WorkspaceSetupException or WorkspaceStorageException or RepositoryChangesException or WorkItemReportAccessException
             or ArgumentException or JsonException or KeyNotFoundException);
 }

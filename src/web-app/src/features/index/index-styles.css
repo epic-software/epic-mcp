@@ -1,0 +1,8 @@
+.index-mermaid { @apply space-y-2; }
+.index-mermaid summary { @apply cursor-pointer text-sm text-muted-foreground; }
+.index-mermaid-message { @apply text-sm text-muted-foreground; }
+
+/* Keep Index dialogs stable and scrollable within the MCP host panel. */
+.index-dialog-content {
+  @apply max-h-[calc(100dvh-2rem)] overflow-y-auto animate-none;
+}

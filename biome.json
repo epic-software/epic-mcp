@@ -4,12 +4,12 @@
     "ignoreUnknown": true,
     "includes": [
       "src/web-app/**",
-      "src/index-app/**",
       "src/web-ui/**",
       "!!**/dist",
       "!!**/dist-mcp",
       "!!**/.vite",
       "!!**/artifacts",
+      "!!**/.claude",
       "!!**/coverage",
       "!!**/playwright-report",
       "!!**/test-results",
@@ -27,7 +27,17 @@
       "**/*.{js,jsx,ts,tsx,cjs,mjs,cts,mts}"
     ],
     "rules": {
-      "preset": "none",
+      "preset": "recommended",
+      "a11y": {
+        "noLabelWithoutControl": { "level": "error", "options": { "inputComponents": ["Input", "Textarea"] } },
+        "noNoninteractiveTabindex": "warn",
+        "noNoninteractiveElementToInteractiveRole": "warn",
+        "noStaticElementInteractions": "warn",
+        "useAriaPropsSupportedByRole": "warn",
+        "useFocusableInteractive": "warn",
+        "useKeyWithClickEvents": "warn",
+        "useSemanticElements": "warn"
+      },
       "correctness": {
         "useExhaustiveDependencies": "error"
       },
@@ -36,7 +46,8 @@
         "noUnsafeReturn": "warn"
       },
       "suspicious": {
-        "noExplicitAny": "warn"
+        "noExplicitAny": "warn",
+        "noArrayIndexKey": "warn"
       }
     }
   },

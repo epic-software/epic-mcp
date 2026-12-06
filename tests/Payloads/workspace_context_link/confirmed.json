@@ -1,0 +1,11 @@
+{
+  "workspaceId": "10000000-0000-0000-0000-000000000041",
+  "source": "thread",
+  "context": {
+    "authority": "wire-tests",
+    "threadId": "thread",
+    "projectId": "project"
+  },
+  "requiresConfirmation": false,
+  "requestedWorkspaceId": null
+}

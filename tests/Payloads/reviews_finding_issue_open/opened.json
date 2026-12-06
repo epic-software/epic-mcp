@@ -1,0 +1,22 @@
+{
+  "operationKey": "10000000-0000-0000-0000-000000000042",
+  "findingId": "finding",
+  "revisionId": "revision",
+  "title": "Exact title",
+  "body": "Exact **text**\r\n\r\nEvidence.",
+  "confirmedVisibility": "Internal",
+  "status": "Opened",
+  "issue": {
+    "repository": {
+      "provider": "github",
+      "organization": "https://github.com/acme",
+      "nativeRepositoryId": "42"
+    },
+    "number": 55,
+    "issueId": "6430608264",
+    "webUrl": "https://github.com/acme/repo/issues/55"
+  },
+  "message": null,
+  "openedAt": "1970-01-01T00:00:00+00:00",
+  "repositoryUrl": null
+}

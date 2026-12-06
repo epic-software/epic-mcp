@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "exports": {
     "./components/*": "./components/*.tsx",
     "./utils": "./utils.ts",
@@ -11,10 +14,23 @@
     "./diagram-renderer": "./diagram-renderer.ts",
     "./code-highlighting": "./code-highlighting.mjs",
     "./links": "./links.mjs",
+    "./contracts": "./contracts/epic-module.ts",
+    "./chrome/drafts": "./chrome/drafts.ts",
+    "./chrome/*": "./chrome/*.tsx",
+    "./router": "./router/route.ts",
+    "./tools": "./tools/tool-client.ts",
+    "./tool-read": "./tools/tool-read.ts",
     "./payload": "./payload.mjs",
     "./theme.css": "./theme.css"
   },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.3.5"
+  },
   "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "mermaid": "12.3.0",
     "dompurify": "3.5.0",
     "marked": "16.4.2"
   },

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createFindingIssueDraft } from "../src/lib/finding-issue-draft.ts"
-import { ReviewWriteRejected } from "../src/lib/review-gateway.ts"
-import type { FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, RepositoryVisibility } from "../src/lib/review-contracts.ts"
-import type { ConcernContentRevisionViewModel } from "../src/viewmodels/findings.ts"
+import { createFindingIssueDraft } from "../src/features/reviews/finding-issue-draft.ts"
+import { ReviewWriteRejected } from "../src/features/reviews/review-gateway.ts"
+import type { FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, RepositoryVisibility } from "../src/features/reviews/review-contracts.ts"
+import type { ConcernContentRevisionViewModel } from "../src/features/reviews/findings.ts"
 
 const content: ConcernContentRevisionViewModel = {
   id: "revision", repositoryId: "repository", title: "Order handler dereferences null", shortDescription: "The handler reads the order before the null check.",
@@ -39,6 +39,23 @@ test("public confirmation gates the exact edited command", async () => {
   assert.deepEqual(commands[0], { operationKey: commands[0].operationKey, findingId: "finding", revisionId: content.id,
     title: "Edited", body: "Evidence", confirmedVisibility: "Public" })
   assert.equal(draft.snapshot().phase, "opened")
+})
+
+test("edited text outlives a closed dialog and an audience confirmation does not", async () => {
+  const { draft } = scenario(opened, "Public")
+  await draft.start([])
+  assert.equal(draft.edited(), false)
+  draft.edit({ confirmed: true })
+  assert.equal(draft.edited(), true)
+  draft.close()
+  assert.equal(draft.edited(), false)
+  await draft.start([])
+  draft.edit({ title: "Edited" })
+  draft.close()
+  assert.equal(draft.edited(), true)
+  await draft.start([])
+  assert.equal(draft.snapshot().title, "Edited")
+  assert.equal(draft.snapshot().confirmed, false)
 })
 
 test("a lost acknowledgement retains the exact command until a read resolves it", async () => {

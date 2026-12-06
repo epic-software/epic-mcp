@@ -1,0 +1,46 @@
+{
+  "enabledModules": [
+    "workspace",
+    "index"
+  ],
+  "module": "workspace",
+  "workspaceEntry": {
+    "mode": "workspace",
+    "firstWorkspace": false,
+    "draftId": null,
+    "workspace": {
+      "id": "10000000-0000-0000-0000-000000000041",
+      "code": "00000000000000000041",
+      "name": "Second workspace",
+      "repositories": []
+    },
+    "workspaces": [
+      {
+        "id": "10000000-0000-0000-0000-000000000010",
+        "code": "fixture-workspace",
+        "name": "Fixture workspace",
+        "repositories": [
+          {
+            "id": "10000000-0000-0000-0000-000000000001",
+            "name": "Fixture 10000000-0000-0000-0000-000000000001",
+            "shortKey": "fixture-0001"
+          }
+        ]
+      },
+      {
+        "id": "10000000-0000-0000-0000-000000000041",
+        "code": "00000000000000000041",
+        "name": "Second workspace",
+        "repositories": []
+      }
+    ],
+    "context": {
+      "authority": "wire-tests",
+      "threadId": "thread",
+      "projectId": "project"
+    },
+    "selectionSource": "thread"
+  },
+  "reviewsAvailable": true,
+  "canLinkWorkspaces": true
+}

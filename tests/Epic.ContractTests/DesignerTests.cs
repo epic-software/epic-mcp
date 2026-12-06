@@ -1732,7 +1732,7 @@ public sealed class DesignerTests
         internal void Expire() => (_expiration ?? throw new InvalidOperationException("No timer was scheduled."))();
     }
 
-    private sealed class BoardProvider : IWorkspaceWorkItemProvider
+    internal sealed class BoardProvider : IWorkspaceWorkItemProvider
     {
         public string Provider => "AzureDevOps";
         public string Title { get; set; } = "Original board title";
@@ -1756,7 +1756,7 @@ public sealed class DesignerTests
         }
     }
 
-    private sealed class GitReader : IHostedGitSourceReader, IWorkspaceHostedRepositoryResolver
+    internal sealed class GitReader : IHostedGitSourceReader, IWorkspaceHostedRepositoryResolver
     {
         public bool Visible { get; set; } = true;
         public bool Unavailable { get; set; }

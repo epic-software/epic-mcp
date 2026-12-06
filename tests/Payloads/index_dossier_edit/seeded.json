@@ -1,0 +1,19 @@
+{
+  "dossierId": "10000000-0000-0000-0000-000000000022",
+  "revisionId": "10000000-0000-0000-0000-000000000023",
+  "expectedRevisionId": "10000000-0000-0000-0000-000000000023",
+  "title": "Contract dossier",
+  "description": "",
+  "executiveSummary": "One source",
+  "mainPage": {
+    "id": "10000000-0000-0000-0000-000000000024",
+    "title": "Overview",
+    "markdown": "Sample text",
+    "embeds": []
+  },
+  "subpages": [],
+  "sourceIds": [
+    "doc-0001"
+  ],
+  "statements": []
+}

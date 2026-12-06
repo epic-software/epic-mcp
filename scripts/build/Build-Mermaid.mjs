@@ -6,11 +6,13 @@ import { pathToFileURL } from "node:url"
 
 const appRequire = createRequire(resolve("package.json"))
 const { rolldown } = await import(pathToFileURL(appRequire.resolve("rolldown")).href)
-const { dependencies } = JSON.parse(await readFile(new URL("../../src/web-ui/package.json", import.meta.url), "utf8"))
+const webUiPackage = new URL("../../src/web-ui/package.json", import.meta.url)
+const webUiRequire = createRequire(webUiPackage)
+const { dependencies } = JSON.parse(await readFile(webUiPackage, "utf8"))
 const sanitizer = dependencies.dompurify
 
 // The upstream standalone bundles already contain a sanitizer. The core entry leaves it for our lockfile to select.
-const bundle = await rolldown({ input: appRequire.resolve("mermaid/dist/mermaid.core.mjs"), platform: "browser" })
+const bundle = await rolldown({ input: webUiRequire.resolve("mermaid/dist/mermaid.core.mjs"), platform: "browser" })
 try {
   const { output } = await bundle.generate({ format: "iife", name: "mermaid", codeSplitting: false, minify: true })
   assert.equal(output.length, 1, "The renderer must be one self-contained script")

@@ -1,0 +1,15 @@
+{
+  "path": "fixture",
+  "parent": "fixture-parent",
+  "folders": [
+    {
+      "name": "checkout",
+      "path": "fixture/checkout"
+    },
+    {
+      "name": "other-checkout",
+      "path": "fixture/other-checkout"
+    }
+  ],
+  "truncated": false
+}

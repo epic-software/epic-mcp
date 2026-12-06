@@ -1,7 +1,7 @@
 import { useState } from "react"
-import { useReviewFindings } from "../../../src/hooks/use-review-findings"
-import type { ReviewGateway } from "../../../src/lib/review-gateway"
-import type { FindingDetail, FlagDecisionReceipt, ReviewSnapshot } from "../../../src/lib/review-contracts"
+import { useReviewFindings } from "../../../src/features/reviews/use-review-findings"
+import type { ReviewGateway } from "../../../src/features/reviews/review-gateway"
+import type { FindingDetail, FlagDecisionReceipt, ReviewSnapshot } from "../../../src/features/reviews/review-contracts"
 import { evidence, finding, flag, receipt } from "./review-data"
 
 function deferred<T>() {
@@ -30,10 +30,10 @@ export function Reviews() {
   const [{ reviews, decision, detail }] = useState(createReviewsFixture)
   const [selected, select] = useState<string | null>(null)
   const feed = useReviewFindings(reviews, true, selected ? { kind: "Finding", id: selected } : null)
-  return <><button onClick={() => void feed.decideFlag("flag", "Dismissed", "revision")}>Decide Flag</button>
-    <button onClick={() => select("finding")}>Open Finding</button>
-    <button onClick={() => decision.resolve(receipt)}>Commit decision</button>
-    <button onClick={() => detail.resolve({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] })}>Deliver Finding</button>
+  return <><button type="button" onClick={() => void feed.decideFlag("flag", "Dismissed", "revision")}>Decide Flag</button>
+    <button type="button" onClick={() => select("finding")}>Open Finding</button>
+    <button type="button" onClick={() => decision.resolve(receipt)}>Commit decision</button>
+    <button type="button" onClick={() => detail.resolve({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] })}>Deliver Finding</button>
     <output aria-label="Review loading">{String(feed.overviewLoading || feed.detailStatus === "loading")}</output>
     <output aria-label="Review error">{String(feed.loadError)}</output>
     <output aria-label="Finding title">{feed.model.contentRevisions.find(row => row.id === "revision")?.title ?? ""}</output></>

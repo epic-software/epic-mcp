@@ -54,7 +54,7 @@ internal sealed class DesignerDefinitionTools(IDesignerDefinitions service, IWor
             new
             {
                 workspaces = catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId, cancellationToken)
-                .Select(workspace => new { workspace.Id, workspace.Name }).ToArray()
+                .Select(workspace => new { workspace.Id, workspace.Code, workspace.Name }).ToArray()
             });
 
     /// <summary>

@@ -1,0 +1,77 @@
+{
+  "summary": {
+    "id": "workflow-retry",
+    "displayId": "FLG-0001",
+    "scope": {
+      "repositoryId": "10000000-0000-0000-0000-000000000001",
+      "repositoryName": "fixture-0001",
+      "pullRequest": null
+    },
+    "revision": {
+      "id": "flag-revision",
+      "repositoryKey": "fixture-0001",
+      "title": "Retry loses the payload",
+      "description": "Retry starts with empty input.",
+      "severity": "Medium",
+      "reporter": null
+    },
+    "status": "Raised",
+    "raisedBy": {
+      "name": "Reviewer",
+      "raisedAt": "2026-01-01T00:00:00+00:00",
+      "flagDisplayId": "FLG-0001"
+    },
+    "decision": null,
+    "source": {
+      "branch": "feature/retry",
+      "commit": "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207",
+      "commitUrl": null
+    }
+  },
+  "revision": {
+    "id": "flag-revision",
+    "repositoryKey": "fixture-0001",
+    "title": "Retry loses the payload",
+    "description": "Retry starts with empty input.",
+    "severity": "Medium",
+    "evidence": {
+      "reporter": null,
+      "claimAssessment": null,
+      "codeExcerpts": [
+        {
+          "id": "retry",
+          "repositoryKey": "repo",
+          "path": "Queue.cs",
+          "sourceLines": "3-4",
+          "startLine": 3,
+          "text": "Retry();",
+          "commit": "source",
+          "highlightedRanges": []
+        }
+      ],
+      "chainOfEvents": [
+        {
+          "description": "The job starts without its payload.",
+          "codeExcerptId": "retry"
+        }
+      ],
+      "reproduction": {
+        "plan": "Retry with a payload.",
+        "runs": [
+          {
+            "outcome": "Reproduced",
+            "suppliedBy": null,
+            "output": "Input was empty."
+          }
+        ],
+        "verification": null
+      },
+      "citations": null
+    },
+    "presentation": {
+      "primaryCodeExcerptId": null,
+      "claimRationale": null,
+      "likelihood": null
+    }
+  }
+}

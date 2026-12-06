@@ -1,11 +1,13 @@
+import { resolveReviewLocation } from "../review-route-fixture"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
-import { ReviewPage, type ReviewPageFeed } from "@/components/review-page"
-import { emptyReviewFilters, findingDetail, parseReviewRoute } from "@/lib/finding-navigation"
-import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "@/lib/review-contracts"
-import { ReviewWriteRejected } from "@/lib/review-gateway"
-import type { ReviewWorkspaceViewModel } from "@/viewmodels/findings"
+import type { CommentAttempt } from "../../src/features/reviews/comment-attempt"
+import { ReviewPage, type ReviewPageFeed } from "../../src/features/reviews/review-page"
+import { emptyReviewFilters, findingDetail } from "../../src/features/reviews/finding-navigation"
+import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "../../src/features/reviews/review-contracts"
+import { ReviewWriteRejected } from "../../src/features/reviews/review-gateway"
+import type { ReviewWorkspaceViewModel } from "../../src/features/reviews/findings"
 import { reviewFindings } from "../review-fixtures"
 import "./finding-quickview.css"
 
@@ -50,10 +52,12 @@ function subscribeToRoute(onChange: () => void) {
   return () => window.removeEventListener("hashchange", onChange)
 }
 function Quickview() {
-  const pageId = useSyncExternalStore(subscribeToRoute, () => location.hash.slice(1) || (params.has("flags") ? "review/flags" : "review/findings"))
-  const route = parseReviewRoute(pageId)
+  const pageId = useSyncExternalStore(subscribeToRoute, () => location.hash || (params.has("flags") ? "#/workspace/review/flags" : "#/workspace/review"))
+  const matched = resolveReviewLocation(pageId)
+  const commentState = useState(() => new Map<string, CommentAttempt>())
+  const route = matched?.page === "review" ? matched : { page: "review", collection: "findings", record: null } as const
   const [filters, setFilters] = useState(emptyReviewFilters)
-  const [grouping, setGrouping] = useState<import("@/viewmodels/findings").ReviewGrouping>("severity")
+  const [grouping, setGrouping] = useState<import("../../src/features/reviews/findings").ReviewGrouping>("severity")
   const [url, setUrl] = useState("")
   const [publications, setPublications] = useState<FindingCommentReceipt[]>([])
   const [commentReceiptPending, setCommentReceiptPending] = useState(false)
@@ -212,7 +216,7 @@ function Quickview() {
     postComment,
     readIssueTarget, openIssue, readIssueAttempts }
   return <>
-    <ReviewPage route={route} collection="findings" feed={feed}
+    <ReviewPage route={route} commentState={commentState} collection="findings" feed={feed}
       listView={{ filters, setFilters, grouping, setGrouping }} finding={detail} flag={null}
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
     <output aria-label="Issue requests">{JSON.stringify(issueRequests)}</output>

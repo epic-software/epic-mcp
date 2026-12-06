@@ -1,16 +1,15 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { changesPage, nextCommitIndex, patchRows } from "../src/lib/repository-changes.ts"
+import { changesBreadcrumbs, nextCommitIndex, patchRows } from "../src/features/workspace/repository-changes.ts"
 
 test("Changes uses the shared breadcrumb with repository name and current HEAD only", () => {
   const onSelect = () => {}
-  const page = changesPage({ repositoryId: "repo", repositoryName: "Billing", headCommit: "abcdef0123456789", onSelect })
-  assert.equal(page.id, "changes")
-  assert.deepEqual(page.breadcrumbs.map(crumb => crumb.title), ["Changes", "Billing", "abcdef01"])
-  assert.equal(page.breadcrumbs[0].onSelect, onSelect)
-  assert.equal(page.breadcrumbs[1].onSelect, onSelect)
-  assert.equal(changesPage({ repositoryId: "repo", repositoryName: "Billing", headCommit: null, onSelect }).breadcrumbs[2].title, "No commits yet")
-  assert.equal(changesPage({ repositoryId: "repo", repositoryName: "Billing", headCommit: undefined, onSelect }).breadcrumbs[2].title, "Reading commit...")
+  const page = changesBreadcrumbs({ repositoryId: "repo", repositoryName: "Billing", headCommit: "abcdef0123456789", onSelect })
+  assert.deepEqual(page.map(crumb => crumb.title), ["Changes", "Billing", "abcdef01"])
+  assert.equal(page[0].onSelect, onSelect)
+  assert.equal(page[1].onSelect, onSelect)
+  assert.equal(changesBreadcrumbs({ repositoryId: "repo", repositoryName: "Billing", headCommit: null, onSelect })[2].title, "No commits yet")
+  assert.equal(changesBreadcrumbs({ repositoryId: "repo", repositoryName: "Billing", headCommit: undefined, onSelect })[2].title, "Reading commit...")
 })
 
 test("diff presentation hides Git metadata and preserves line numbers and authored whitespace", () => {

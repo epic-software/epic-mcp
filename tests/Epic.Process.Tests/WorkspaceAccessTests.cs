@@ -62,6 +62,9 @@ public sealed class WorkspaceAccessTests
 
         JsonElement workspaces = (await subject.Client.CallToolAsync("workspace_catalog")).StructuredContent!.Value.GetProperty("workspaces");
         await Assert.That((workspaces.EnumerateArray().Single()).GetProperty("id").GetGuid()).IsEqualTo(permitted);
+        JsonElement launch = (await subject.Client.CallToolAsync("epic_open", new Dictionary<string, object?> { ["module"] = "index" })).StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("workspaces").EnumerateArray().Single().GetProperty("id").GetGuid()).IsEqualTo(permitted);
+        await Assert.That(launch.GetProperty("workspaceId").GetGuid()).IsEqualTo(permitted);
         JsonElement finding = await Assert.That((await subject.ActionJsonAsync("reviews.query", new { })).EnumerateArray()).HasSingleItem();
         await Assert.That(finding.GetProperty("title").GetString()).IsEqualTo("Finding permitted");
         JsonElement catalog = (await subject.Client.CallToolAsync("index_catalog")).StructuredContent!.Value;

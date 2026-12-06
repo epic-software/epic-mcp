@@ -1,0 +1,112 @@
+import type { ComponentType, ReactNode } from "react"
+import { match, type Route, type RouteParams, type ViewId } from "../router/route.ts"
+import type { LinkBridge, MessageBridge, ToolBridge } from "../tools/tool-client.ts"
+import type { ResourceReader } from "../diagram-renderer.ts"
+
+export interface WorkspaceIdentity {
+  id: string
+  code: string
+  name: string
+  repositories?: WorkspaceRepositoryIdentity[]
+}
+
+export interface WorkspaceRepositoryIdentity {
+  id: string
+  name: string
+}
+
+export interface WorkspaceContext {
+  authority: string
+  threadId?: string | null
+  projectId?: string | null
+}
+
+export interface WorkspaceContextSelection {
+  workspaceId: string | null
+  source: "thread" | "project" | null
+  context: WorkspaceContext | null
+  requiresConfirmation?: boolean
+  requestedWorkspaceId?: string | null
+}
+
+export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
+  workspace?: WorkspaceIdentity
+  workspaces: WorkspaceIdentity[]
+  reviewsAvailable: boolean
+  canLinkWorkspaces: boolean
+  context?: WorkspaceContext
+  selectionSource?: "thread" | "project" | "explicit" | null
+}
+
+
+export type EpicBridge = ToolBridge & LinkBridge & MessageBridge & ResourceReader
+
+export interface PageContext {
+  workspace?: WorkspaceIdentity
+  workspaceEntry?: WorkspaceEntry
+  workspaces?: readonly WorkspaceIdentity[]
+  workspacePending: boolean
+  workspaceError?: string
+  catalogError?: string
+  hasLaunchCatalog: boolean
+  requestedWorkspaceId?: string
+  retryWorkspace?: () => void
+  workspaceUnavailable: boolean
+  active: boolean
+  leavePage: (apply: () => void) => void
+  services: { bridge: EpicBridge }
+  addWorkspace: (workspace: WorkspaceIdentity) => void
+  discoverWorkspaces: (workspaces: WorkspaceIdentity[]) => void
+  setWorkspaceDestination?: (hash: string, destination: string) => void
+  selectWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
+  /** Keeps the workspace selection until the work settles, for example a launch whose result will be opened. */
+  holdWorkspaceSelection: <T>(work: Promise<T>) => Promise<T>
+  openWithoutLinking: (workspace?: WorkspaceIdentity) => void
+}
+
+export interface EpicPage {
+  nav?: { label: string; href: string }
+  needsWorkspace?: boolean
+  missingWorkspace?: (context: PageContext) => ReactNode
+  workspaceDestination?: string
+  resolve(hash: string): ResolvedPage | undefined
+}
+
+export interface ResolvedPage {
+  location: unknown
+  render(context: PageContext): ReactNode
+}
+
+/** A host capability a feature needs. The shell maps each one to its availability. */
+export type FeatureRequirement = "reviews"
+
+export interface EpicFeature {
+  view: ViewId
+  title?: string
+  home?: string
+  requires?: FeatureRequirement
+  usesWorkspaceEntry?: boolean
+  showsNavigation?: (context: PageContext) => boolean
+  /** Provides state to every page of the feature's view, so it survives navigation between those pages. */
+  Scope?: ComponentType<{ context: PageContext; hash: string; location: unknown; children: ReactNode }>
+  pages: readonly EpicPage[]
+}
+
+export function page<P extends Route>(route: P, options: Omit<EpicPage, "resolve">,
+  render: (params: RouteParams<P>, context: PageContext, hash: string) => ReactNode): EpicPage
+export function page<P extends Route, Location>(route: P, options: Omit<EpicPage, "resolve">,
+  render: (params: Location, context: PageContext, hash: string) => ReactNode,
+  location: (params: RouteParams<P>) => Location): EpicPage
+export function page<P extends Route, Location = RouteParams<P>>(route: P, options: Omit<EpicPage, "resolve">,
+  render: (params: Location, context: PageContext, hash: string) => ReactNode,
+  location?: (params: RouteParams<P>) => Location): EpicPage {
+  return {
+    ...options,
+    resolve(hash) {
+      const params = match(route, hash)
+      if (!params) return
+      const resolved = location ? location(params) : params as Location
+      return { location: resolved, render: context => render(resolved, context, hash) }
+    },
+  }
+}

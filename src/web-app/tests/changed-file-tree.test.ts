@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { changedFileId, changedFileTree, changedFileType } from "../src/lib/changed-file-tree.ts"
-import type { ChangedFile } from "../src/lib/workspace-gateway.ts"
+import { changedFileId, changedFileTree, changedFileType } from "../src/features/workspace/changed-file-tree.ts"
+import type { ChangedFile } from "../src/features/workspace/workspace-contracts.ts"
 
 test("changed paths share folders, sort folders before files and retain the patch target", () => {
   const files: ChangedFile[] = [

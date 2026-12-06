@@ -1,3 +1,4 @@
+import { resolveReviewLocation } from "./review-route-fixture.ts"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
@@ -10,15 +11,14 @@ import {
   findingHref,
   flagHref,
   groupReviewRows,
-  parseReviewRoute,
   primaryCodeExcerpt,
   reviewRepositoryName,
   reviewRows,
-} from "../src/lib/finding-navigation.ts"
+} from "../src/features/reviews/finding-navigation.ts"
 import type {
   ReviewFilters,
   ReviewWorkspaceViewModel,
-} from "../src/viewmodels/findings.ts"
+} from "../src/features/reviews/findings.ts"
 
 const filters: ReviewFilters = {
   query: "",
@@ -29,37 +29,39 @@ const filters: ReviewFilters = {
 }
 
 test("review routes preserve collection and encoded record identity and reject malformed destinations", () => {
-  assert.deepEqual(parseReviewRoute("review"), {
+  assert.deepEqual(resolveReviewLocation("#/workspace/review"), {
+    page: "review",
     collection: "findings",
     record: null,
   })
-  assert.deepEqual(parseReviewRoute("review/findings"), {
-    collection: "findings",
-    record: null,
-  })
-  assert.deepEqual(parseReviewRoute("review/flags"), {
+  assert.equal(resolveReviewLocation("#/workspace/review/findings"), undefined)
+  assert.deepEqual(resolveReviewLocation("#/workspace/review/flags"), {
+    page: "review",
     collection: "flags",
     record: null,
   })
-  assert.deepEqual(parseReviewRoute("review/archive"), {
+  assert.deepEqual(resolveReviewLocation("#/workspace/review/archive"), {
+    page: "review",
     collection: "archive",
     record: null,
   })
   const id = "Finding / A#1"
-  assert.deepEqual(parseReviewRoute(findingHref(id).slice(1)), { collection: "findings", record: { kind: "Finding", id } })
-  assert.deepEqual(parseReviewRoute(flagHref(id).slice(1)), { collection: "flags", record: { kind: "Flag", id } })
-  assert.equal(collectionHref("findings"), "#review")
-  assert.equal(collectionHref("archive"), "#review/archive")
+  assert.deepEqual(resolveReviewLocation(findingHref(id)), { page: "review", collection: "findings", record: { kind: "Finding", id } })
+  assert.deepEqual(resolveReviewLocation(flagHref(id)), { page: "review", collection: "flags", record: { kind: "Flag", id } })
+  assert.equal(collectionHref("findings"), "#/workspace/review")
+  assert.equal(collectionHref("archive"), "#/workspace/review/archive")
   for (const route of [
-    "review/other",
-    "review/findings/",
-    "review/findings/%ZZ",
-    "review/findings/a/b",
-    "review/flags/",
-    "review/flags/%ZZ",
-    "review/flags/a/b",
+    `${collectionHref("findings")}/other`,
+    `${collectionHref("findings")}/findings/`,
+    `${collectionHref("findings")}/findings/%20%09`,
+    `${collectionHref("findings")}/findings/%E0%A4%A`,
+    `${findingHref("a")}/b`,
+    `${collectionHref("flags")}/`,
+    `${collectionHref("flags")}/%20%09`,
+    `${collectionHref("flags")}/%E0%A4%A`,
+    `${flagHref("a")}/b`,
   ])
-    assert.equal(parseReviewRoute(route), null)
+    assert.equal(resolveReviewLocation(route), undefined, route)
 })
 
 test("review collections retain Flag status and separate archived Findings without changing origin or publication", () => {

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createReviewFeed, ReviewDecisionConflict } from "../src/lib/review-feed.ts"
-import { ReviewDecisionRejected } from "../src/lib/review-gateway.ts"
-import { projectReviews } from "../src/lib/review-projection.ts"
-import { canDecideFlag, findingDetail, reviewPublicationStatus, reviewRows } from "../src/lib/finding-navigation.ts"
-import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, OpenFindingIssue, PostFindingComment, EvidenceRevision, FindingSummary, FlagDecisionReceipt, FlagSummary, ReviewSnapshot } from "../src/lib/review-contracts.ts"
+import { createReviewFeed, ReviewDecisionConflict } from "../src/features/reviews/review-feed.ts"
+import { ReviewDecisionRejected } from "../src/features/reviews/review-gateway.ts"
+import { projectReviews } from "../src/features/reviews/review-projection.ts"
+import { canDecideFlag, findingDetail, reviewPublicationStatus, reviewRows } from "../src/features/reviews/finding-navigation.ts"
+import type { FindingCommentReceipt, FindingDetail, FindingIssueReceipt, OpenFindingIssue, PostFindingComment, EvidenceRevision, FindingSummary, FlagDecisionReceipt, FlagSummary, ReviewSnapshot } from "../src/features/reviews/review-contracts.ts"
 
 function deferred<T>() {
   let resolve!: (value: T) => void

@@ -1,8 +1,9 @@
+import { ToolError } from "@epic/web-ui/tools"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { createMcpWorkspaceGateway } from "../src/lib/mcp-workspace-gateway.ts"
-import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/lib/review-gateway.ts"
+import { createMcpWorkspaceGateway } from "./workspace-test-gateway.ts"
+import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/features/reviews/review-gateway.ts"
 test("workspace setup sends the selected folders with editable repository names and short keys", async () => {
   const root = "C:\\Repositories"
   const listing = { path: root, parent: "C:\\", folders: ["api", "web"].map((name) => ({ name, path: `${root}\\${name}` })) }
@@ -85,7 +86,7 @@ test("repository browsing stays read-only and review and detail calls preserve t
       assert.equal(options?.signal, controller.signal)
       return { content: [], structuredContent: summary }
     },
-  }, "workspace-a", true)
+  }, "workspace-a")
   assert.deepEqual(await gateway.readReviewCatalog(controller.signal), [{ ...repositories[0], pullRequests: [summary] }])
   assert.deepEqual(await gateway.reviewPullRequest("repo", identity, controller.signal), summary)
   const detail = await gateway.readPullRequestDetail("repo", identity, controller.signal)
@@ -124,7 +125,7 @@ test("only HTTP and HTTPS destinations are passed to the MCP host", async () => 
       return {}
     },
   })
-  for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,hello", "file:///C:/notes.txt", "vscode://open", "/relative", "#settings", ""])
+  for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,hello", "file:///C:/notes.txt", "vscode://open", "/relative", "#/workspace/settings", ""])
     await assert.rejects(gateway.openExternalLink(url), /Only HTTP and HTTPS/)
   await gateway.openExternalLink("http://example.com/report")
   assert.deepEqual(calls, [{ url: "http://example.com/report" }])
@@ -152,19 +153,6 @@ test("repository changes use repository tools and pass the list endpoints to the
   ])
 })
 
-test("Workspace alone does not call Reviews catalog or membership tools", async () => {
-  const requests: string[] = []
-  const gateway = createMcpWorkspaceGateway({
-    async openLink() { return {} },
-    async callServerTool(request) {
-      requests.push(request.name)
-      throw new Error("A disabled module must not be called.")
-    },
-  }, "workspace-a", false)
-  await assert.rejects(gateway.readReviewCatalog(), /Enable the Reviews module/)
-  assert.deepEqual(requests, [])
-})
-
 test("an unavailable Reviews membership read preserves provider browsing and exposes a separate review error", async () => {
   const repositories = [{ workspaceName: "Workspace", repositoryName: "Repository", shortName: null, checkoutPath: null, repositoryId: "repo", loadError: null, pullRequests: [{
     identity: { repository: { provider: "ado", organization: "team", nativeRepositoryId: "native" }, reference: "number:42" },
@@ -179,7 +167,7 @@ test("an unavailable Reviews membership read preserves provider browsing and exp
       assert.equal(request.name, "reviews_list")
       return { isError: true, content: [{ type: "text", text: "Reviews access is not authorized." }] }
     },
-  }, "workspace-a", true)
+  }, "workspace-a")
   const catalog = await gateway.readReviewCatalog()
   assert.equal(catalog.length, 1)
   assert.equal(catalog[0].pullRequests.length, 1)
@@ -197,7 +185,7 @@ test("cancelling an optional membership read still cancels the catalog operation
       controller.abort()
       throw new DOMException("Cancelled", "AbortError")
     },
-  }, "workspace-a", true)
+  }, "workspace-a")
   await assert.rejects(gateway.readReviewCatalog(controller.signal), { name: "AbortError" })
 })
 
@@ -251,7 +239,7 @@ test("review overview continuations detail reads and explicit verdicts preserve 
       return { content: [], structuredContent: request.name === "workspace_findings_list" ? snapshot : request.name === "workspace_flag_decide" ? receipt
         : request.name === "reviews_finding_detail" ? finding : flag }
     },
-  }, "workspace", true)
+  }, "workspace")
   assert.deepEqual(await gateway.readReviewOverview({ pageSize: 2, findingCursor: 0, flagCursor: 50 }, controller.signal), snapshot)
   assert.deepEqual(await gateway.readFindingDetail("finding", controller.signal), finding)
   assert.deepEqual(await gateway.readFlagDetail("flag", controller.signal), flag)
@@ -276,13 +264,11 @@ test("context linking keeps host identities explicit and distinguishes thread ov
     },
     openLink: async () => ({}),
   }, "workspace")
-  assert.deepEqual(await gateway.resolveWorkspaceContext(context, controller.signal), selection)
   await gateway.linkWorkspaceContext("other", context, "thread", controller.signal)
   await gateway.linkWorkspaceContext("other", context, "project", controller.signal)
   await gateway.linkWorkspaceContext("other", context, "thread", controller.signal, true)
   await gateway.unlinkWorkspaceContext(context, "thread", controller.signal)
   assert.deepEqual(calls, [
-    [{ name: "workspace_context_resolve", arguments: { context } }, controller.signal],
     [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread" } }, controller.signal],
     [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "project" } }, controller.signal],
     [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread", confirmed: true } }, controller.signal],
@@ -302,7 +288,7 @@ test("Finding comment publication forwards exact text placement operation key wo
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected link") },
     async callServerTool(request, options) { requests.push(request); assert.equal(options?.signal, signal); return { content: [], structuredContent: receipt } },
-  }, "workspace", true)
+  }, "workspace")
   assert.deepEqual(await gateway.postFindingComment(command, signal), receipt)
   assert.deepEqual(requests, [{ name: "reviews_finding_comment_post", arguments: { workspaceId: "workspace", ...command } }])
 })
@@ -322,7 +308,7 @@ test("opening an issue reads its target and forwards exact title text key confir
       assert.equal(options?.signal, signal)
       return { content: [], structuredContent: request.name === "reviews_finding_issue_target" ? target : receipt }
     },
-  }, "workspace", true)
+  }, "workspace")
   assert.deepEqual(await gateway.readFindingIssueTarget("finding", signal), target)
   assert.deepEqual(await gateway.openFindingIssue(command, signal), receipt)
   assert.deepEqual(requests, [
@@ -375,7 +361,9 @@ test("a lost decision transport response remains uncertain", async () => {
     async callServerTool() { throw failure },
   }, "workspace")
   await assert.rejects(gateway.decideFlag("flag", "Accepted", "reviewed-revision"), error => {
-    assert.equal(error, failure)
+    assert.ok(error instanceof ToolError)
+    assert.equal(error.kind, "transport")
+    assert.equal(error.cause, failure)
     assert.equal(error instanceof ReviewDecisionRejected, false)
     return true
   })

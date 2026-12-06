@@ -27,7 +27,7 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
             return [];
         }
 
-        return unitOfWork.Read(
+        return unitOfWork.ReadWithStorageOutcome(
             db => new ContextBindingStore(db).List(organizationId, references)
                 .Where(row => access.Allows(row.WorkspaceId))
                 .Select(ContextBindingRowMapper.ToBinding)

@@ -1,0 +1,44 @@
+{
+  "update": {
+    "id": "10000000-0000-0000-0000-000000000038",
+    "stepId": "10000000-0000-0000-0000-000000000032",
+    "requirementId": "REQ-01",
+    "source": {
+      "id": "10000000-0000-0000-0000-000000000037",
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "providerConnectionId": "10000000-0000-0000-0000-000000000036",
+      "provider": "github",
+      "providerOrganization": "https://github.com/energy",
+      "nativeRepositoryId": "42",
+      "repositoryLocator": "energy/pricing",
+      "repositoryName": "pricing"
+    },
+    "baseline": {
+      "refName": "refs/heads/main",
+      "scannedHeadCommit": "2222222222222222222222222222222222222222",
+      "scannedAtUtc": "2026-01-01T00:00:00+00:00"
+    },
+    "assessment": "Implemented",
+    "summary": "Stores the quote.",
+    "gaps": null,
+    "recordedAtUtc": "2026-01-01T00:00:00+00:00",
+    "recordedBy": "Fixture assessor",
+    "sequence": 1,
+    "earlierRequirementWording": false,
+    "earlierStepWording": false
+  },
+  "reviewedRequirementDescription": "Preserve quoted price.",
+  "reviewedStepDescription": "Confirm quote",
+  "locations": [
+    {
+      "gitRepositorySourceId": "10000000-0000-0000-0000-000000000037",
+      "relativePath": "src/Pricing.cs",
+      "startLine": 1,
+      "endLine": 2,
+      "excerpt": "  quote = Build();\r\n  Store(quote);\r\n",
+      "lastChangedCommit": "1111111111111111111111111111111111111111",
+      "explanation": "Writes the quote.",
+      "archiveEntryPath": null
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 
 namespace Epic.Workspace;
@@ -17,6 +18,7 @@ public interface IWorkspaceRegistrationStorageService
     /// </summary>
     /// <param name="organizationId">The installation organization.</param>
     /// <param name="cancellationToken">Cancels enumeration of the registrations.</param>
+    /// <exception cref="WorkspaceStorageException">The workspace catalog cannot be read.</exception>
     RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default);
 
     /// <summary>

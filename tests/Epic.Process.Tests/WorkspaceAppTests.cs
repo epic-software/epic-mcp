@@ -16,9 +16,67 @@ public sealed class WorkspaceAppTests
 {
     private static string Sut => ServerProcess.PublishRoot;
 
-    private const string Uri = "ui://epic/workspace/v11/app.html";
+    private const string Uri = "ui://epic/workspace/v12/app.html";
     private static readonly ClientCapabilities s_apps = JsonSerializer.Deserialize<ClientCapabilities>(
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
+
+    [Test]
+    [Arguments("index")]
+    [Arguments("designer")]
+    [Arguments("workspace")]
+    public async Task OpenEpic_OptionalWorkspaceCatalogCanRecover(string module, CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,designer", seedCatalog: true, capabilities: s_apps);
+        string database = Path.ChangeExtension(server.ShutdownPath, ".db");
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
+        await connection.OpenAsync(cancellationToken);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "ALTER TABLE Workspaces RENAME TO UnavailableWorkspaces";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        Dictionary<string, object?> arguments = module == "workspace" ? new() : new() { ["module"] = module };
+        CallToolResult unavailable = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        await Assert.That(unavailable.IsError == true).IsFalse();
+        await Assert.That(unavailable.StructuredContent!.Value.GetProperty("module").GetString()).IsEqualTo(module);
+        await Assert.That(unavailable.StructuredContent!.Value.GetProperty("workspaces").ValueKind).IsEqualTo(JsonValueKind.Null);
+
+        await Assert.That(unavailable.StructuredContent!.Value.GetProperty("catalogError").GetString()).IsNotNull();
+
+        command.CommandText = "ALTER TABLE UnavailableWorkspaces RENAME TO Workspaces";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        CallToolResult recovered = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        JsonElement launch = recovered.StructuredContent!.Value;
+        JsonElement catalog = module == "workspace" ? launch.GetProperty("workspaceEntry") : launch;
+        await Assert.That(catalog.GetProperty("workspaces")[0].GetProperty("id").GetGuid())
+            .IsEqualTo(CatalogSeed.Workspace);
+    }
+
+    [Test]
+    public async Task OpenEpic_UnreadableContextBindings_PreservesTheChatContext(CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", seedCatalog: true, capabilities: s_apps);
+        string database = Path.ChangeExtension(server.ShutdownPath, ".db");
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
+        await connection.OpenAsync(cancellationToken);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "ALTER TABLE WorkspaceContextBindings RENAME TO UnavailableBindings";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        var arguments = new Dictionary<string, object?>
+        {
+            ["context"] = new { authority = "wire-tests", threadId = "thread-17" },
+        };
+        CallToolResult recovered = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        CallToolResult unavailable = await server.Client.CallToolAsync("workspace_open", arguments, cancellationToken: cancellationToken);
+
+        await Assert.That(recovered.IsError).IsNotEqualTo(true);
+        JsonElement launch = recovered.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("workspaceContext").GetProperty("threadId").GetString()).IsEqualTo("thread-17");
+        await Assert.That(launch.GetProperty("workspaces").GetArrayLength()).IsEqualTo(1);
+        await Assert.That(unavailable.IsError).IsTrue();
+        await Assert.That(unavailable.Content.OfType<TextContentBlock>().Single().Text)
+            .IsEqualTo(launch.GetProperty("workspaceError").GetString());
+    }
 
     [Test]
     public async Task HttpUi_UsesOnlyTheValidatedListener(CancellationToken cancellationToken)
@@ -45,7 +103,7 @@ public sealed class WorkspaceAppTests
     {
         // Arrange
         await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", Sut,
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "index.read" }, capabilities: s_apps);
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "index.read" }, capabilities: s_apps, seedCatalog: true);
 
         // Act
         CallToolResult opened = await server.Client.CallToolAsync("epic_open", cancellationToken: cancellationToken);
@@ -53,11 +111,73 @@ public sealed class WorkspaceAppTests
         CallToolResult workspace = await server.Client.CallToolAsync("workspace_open", cancellationToken: cancellationToken);
 
         // Assert
+        await WebPayload.MatchAsync("epic_open", "recovered-access-denied", opened, cancellationToken);
         JsonElement entry = opened.StructuredContent!.Value;
         await Assert.That(entry.GetProperty("workspaceError").GetString()).IsEqualTo("Workspace access is not authorized.");
         await Assert.That(entry.TryGetProperty("workspaceEntry", out _)).IsFalse();
+        await Assert.That(entry.TryGetProperty("workspaces", out _)).IsFalse();
         await Assert.That(index.IsError).IsNotEqualTo(true);
         await Assert.That(workspace.IsError).IsTrue();
+    }
+
+    [Test]
+    public async Task OpenEpic_AuthorityOnlyContextOnDefaultView_ReturnsAuthorizedCatalog(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,designer", Sut,
+            capabilities: s_apps, seedCatalog: true);
+        Dictionary<string, object?> arguments = new() { ["context"] = new { authority = "wire-tests" } };
+
+        // Act
+        CallToolResult opened = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(opened.IsError == true).IsFalse();
+        JsonElement launch = opened.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo("workspace");
+        await WebPayload.MatchAsync("epic_open", "recovered-context-error", opened, cancellationToken);
+        await Assert.That(launch.GetProperty("workspaceError").GetString()).IsEqualTo("Provide a stable thread or project identifier.");
+        await Assert.That(launch.GetProperty("workspaces")[0].GetProperty("id").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+    }
+
+    [Test]
+    public async Task OpenEpic_StaleExplicitWorkspaceOnDefaultView_ReturnsAuthorizedCatalog(CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", Sut,
+            capabilities: s_apps, seedCatalog: true);
+        Dictionary<string, object?> arguments = new() { ["workspaceId"] = new Guid("10000000-0000-0000-0000-000000000042") };
+
+        CallToolResult opened = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        await Assert.That(opened.IsError == true).IsFalse();
+        JsonElement launch = opened.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo("workspace");
+        await WebPayload.MatchAsync("epic_open", "recovered-stale-workspace", opened, cancellationToken);
+        await Assert.That(launch.GetProperty("workspaceError").GetString()).Contains("not registered");
+        await Assert.That(launch.GetProperty("workspaces")[0].GetProperty("id").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+        await Assert.That(launch.GetProperty("reviewsAvailable").GetBoolean()).IsTrue();
+
+        arguments.Add("module", "workspace");
+        CallToolResult explicitOpen = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        await Assert.That(explicitOpen.IsError).IsTrue();
+    }
+
+    [Test]
+    [Arguments("index")]
+    [Arguments("designer")]
+    public async Task OpenEpic_AuthorityWithoutStableIdentities_LaunchesUnlinked(string module, CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("index,designer", Sut, capabilities: s_apps, seedCatalog: true);
+        CallToolResult opened = await server.Client.CallToolAsync("epic_open", new Dictionary<string, object?>
+        {
+            ["module"] = module,
+            ["context"] = new { authority = "fixture" }
+        }, cancellationToken: cancellationToken);
+
+        await Assert.That(opened.IsError == true).IsFalse();
+        JsonElement launch = opened.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo(module);
+        await Assert.That(launch.GetProperty("selectionSource").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(launch.GetProperty("workspaces")[0].GetProperty("id").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
     }
 
     [Test]

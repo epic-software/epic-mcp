@@ -23,12 +23,13 @@ public sealed class FindingCommentToolTests
         using var caller = new CancellationTokenSource();
         var probe = new Probe();
         var authorization = new Authorization();
-        var command = new PostFindingComment(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Exact **text**\r\n\r\nEvidence.", new("src/file.cs", 3, 5, "head"));
+        var command = new PostFindingComment(new Guid("10000000-0000-0000-0000-000000000010"), "finding", "revision", new Guid("10000000-0000-0000-0000-000000000043"), "Exact **text**\r\n\r\nEvidence.", new("src/file.cs", 3, 5, "head"));
 
         // Act
         CallToolResult result = await InvokeAsync(command, probe, authorization, caller.Token);
 
         // Assert
+        await WebPayload.MatchAsync("reviews_finding_comment_post", "posted", result, caller.Token);
         await Assert.That(probe.Command).IsEqualTo(command);
         await Assert.That(probe.Token).IsEqualTo(caller.Token);
         await Assert.That(authorization.Actions).IsEquivalentTo(new[] { "workspace.write", "reviews.publish" }, CollectionOrdering.Matching);
@@ -126,8 +127,10 @@ public sealed class FindingCommentToolTests
         {
             Command = command;
             Token = cancellationToken;
+            CommentReferenceDto comment = new(new(new("github", "https://github.com/acme", "42"), "number:17"),
+                CommentKind.File, "comment-42", null);
             return Task.FromResult(new FindingCommentReceipt(command.OperationKey, command.FindingId, command.RevisionId, command.Body,
-                command.Placement, FindingCommentStatus.Posted, null, null, DateTimeOffset.UnixEpoch));
+                command.Placement, FindingCommentStatus.Posted, comment, null, DateTimeOffset.UnixEpoch));
         }
         public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FindingDetail?> FindFindingAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();

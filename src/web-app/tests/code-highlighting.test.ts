@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { highlightCode } from "../src/lib/code-highlighting.ts"
+import { highlightCode } from "@epic/web-ui/code-highlighting"
 
 test("code highlighting preserves source lines and spans multiline tokens", () => {
   const lines = ["/* first", "second */", "", 'var value = "<tag>";']

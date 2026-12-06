@@ -31,6 +31,8 @@ function Assert-Failure([string]$Expected, [scriptblock]$Action) {
   if (-not $caught) { throw "Expected failure: $Expected" }
 }
 try {
+  & node --test (Join-Path $PSScriptRoot 'epic-mcp-verification.test.mjs')
+  if ($LASTEXITCODE) { throw 'Epic MCP verifier tests failed.' }
   Push-Location ([IO.Path]::GetTempPath())
   try {
     & $entry help

@@ -1,0 +1,14 @@
+{
+  "enabledModules": [
+    "index",
+    "designer"
+  ],
+  "module": "index",
+  "workspaceContext": null,
+  "workspaces": null,
+  "reviewsAvailable": false,
+  "workspaceId": null,
+  "selectionSource": null,
+  "canLinkWorkspaces": false,
+  "catalogError": null
+}

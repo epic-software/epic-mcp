@@ -3,8 +3,8 @@ import { test } from "node:test"
 import {
   findingIssueBody, findingIssueBodyError, findingIssueTitle, findingIssueTitleError,
   issueBodyLimit, issueTitleLimit,
-} from "../src/lib/finding-issue.ts"
-import type { ConcernContentRevisionViewModel } from "../src/viewmodels/findings.ts"
+} from "../src/features/reviews/finding-issue.ts"
+import type { ConcernContentRevisionViewModel } from "../src/features/reviews/findings.ts"
 
 const content: ConcernContentRevisionViewModel = {
   id: "revision", repositoryId: "repository", title: "Order handler dereferences null", shortDescription: "The handler reads the order before the null check.",

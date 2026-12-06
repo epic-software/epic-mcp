@@ -1,4 +1,4 @@
-import type { FlagDecisionReceipt, FlagSummary } from "../../../src/lib/review-contracts"
+import type { FlagDecisionReceipt, FlagSummary } from "../../../src/features/reviews/review-contracts"
 import { localFlagSource } from "../flag-detail-fixtures"
 
 // The review records the Reviews and Flag detail fixtures share.

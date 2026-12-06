@@ -1,0 +1,111 @@
+{
+  "scenario": {
+    "workspaceId": "10000000-0000-0000-0000-000000000010",
+    "domainId": "DOM-10000000-0000-0000-0000-000000000033",
+    "id": "accept",
+    "title": "Accept",
+    "narrative": {
+      "businessPurpose": "Accept orders",
+      "startingFacts": {
+        "preconditions": [],
+        "assumptions": []
+      },
+      "interaction": {
+        "participant": "Sales",
+        "trigger": "Order arrives",
+        "informationUsed": [],
+        "actions": []
+      },
+      "successfulOutcome": [],
+      "alternativeOutcomes": [],
+      "openQuestions": [],
+      "sourceSections": "Order dossier",
+      "placement": {
+        "section": "Intake",
+        "group": null,
+        "sectionOrder": 0,
+        "position": 0,
+        "isGroupOverview": false
+      },
+      "processDiagram": null
+    },
+    "processFlowId": "10000000-0000-0000-0000-000000000031",
+    "version": 0
+  },
+  "flows": [
+    {
+      "id": "10000000-0000-0000-0000-000000000031",
+      "name": "Accept",
+      "parentFlowId": null,
+      "position": null,
+      "structureVersion": 1
+    }
+  ],
+  "steps": [
+    {
+      "id": "10000000-0000-0000-0000-000000000032",
+      "processFlowId": "10000000-0000-0000-0000-000000000031",
+      "label": "Quote",
+      "description": "Confirm quote",
+      "position": 0,
+      "retiredAtUtc": null,
+      "descriptionVersion": "2d7bad40d1e02cf4577a9b541581e66b434cc0805a8e15b9e6529b51b33087df"
+    }
+  ],
+  "requirements": [
+    {
+      "stepId": "10000000-0000-0000-0000-000000000032",
+      "requirement": {
+        "id": "REQ-01",
+        "description": "Preserve quoted price.",
+        "descriptionVersion": "1ff61da67267612343bfa011f10fa5947369e6b1163b72c0e28221fef022eb5c"
+      },
+      "unlinkedAtUtc": null,
+      "latestUpdates": [
+        {
+          "id": "10000000-0000-0000-0000-000000000038",
+          "stepId": "10000000-0000-0000-0000-000000000032",
+          "requirementId": "REQ-01",
+          "source": {
+            "id": "10000000-0000-0000-0000-000000000037",
+            "workspaceId": "10000000-0000-0000-0000-000000000010",
+            "providerConnectionId": "10000000-0000-0000-0000-000000000036",
+            "provider": "github",
+            "providerOrganization": "https://github.com/energy",
+            "nativeRepositoryId": "42",
+            "repositoryLocator": "energy/pricing",
+            "repositoryName": "pricing"
+          },
+          "baseline": {
+            "refName": "refs/heads/main",
+            "scannedHeadCommit": "2222222222222222222222222222222222222222",
+            "scannedAtUtc": "2026-01-01T00:00:00+00:00"
+          },
+          "assessment": "Implemented",
+          "summary": "Stores the quote.",
+          "gaps": null,
+          "recordedAtUtc": "2026-01-01T00:00:00+00:00",
+          "recordedBy": "Fixture assessor",
+          "sequence": 1,
+          "earlierRequirementWording": false,
+          "earlierStepWording": false
+        }
+      ]
+    }
+  ],
+  "evidenceUnavailable": false,
+  "requirementWorkItems": {
+    "REQ-01": [
+      {
+        "referenceId": "10000000-0000-0000-0000-000000000039",
+        "item": {
+          "externalId": "43",
+          "displayKey": "43",
+          "title": "Original board title",
+          "url": "https://dev.azure.com/Sales/_workitems/edit/43",
+          "organization": "approved"
+        }
+      }
+    ]
+  }
+}

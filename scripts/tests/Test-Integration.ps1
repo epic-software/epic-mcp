@@ -15,6 +15,7 @@ foreach ($directory in $packageRoot, $logRoot, $resultRoot, (Join-Path $runRoot 
   [void][IO.Directory]::CreateDirectory($directory)
 }
 $previousPackages = $env:EPIC_TEST_PACKAGE_ROOT
+$previousCaptureDir = $env:EPIC_WEB_PAYLOAD_CAPTURE_DIR
 $preparation = [Diagnostics.Stopwatch]::StartNew()
 $execution = [Diagnostics.Stopwatch]::new()
 $phase = 'preparation'
@@ -54,8 +55,21 @@ try {
   Write-Host ('Integration preparation completed in {0:N2}s.' -f $preparation.Elapsed.TotalSeconds)
   $phase = 'execution'
   $execution.Start()
+  $env:EPIC_WEB_PAYLOAD_CAPTURE_DIR = Join-Path $logRoot 'wire-captures'
+  [void][IO.Directory]::CreateDirectory($env:EPIC_WEB_PAYLOAD_CAPTURE_DIR)
   Invoke-Logged 'execution' 'dotnet' @('test', '--project', $project, '-c', $Configuration, '--no-build',
     '--report-trx', '--results-directory', $resultRoot, '--results-directory-layout', 'per-module')
+  Invoke-Logged 'wire-contract-captures' 'dotnet' @('test', '--project', 'tests/Epic.ContractTests/Epic.ContractTests.csproj',
+    '-c', $Configuration)
+  Invoke-Logged 'wire-unit-captures' 'dotnet' @('test', '--project', 'tests/Epic.UnitTests/Epic.UnitTests.csproj',
+    '-c', $Configuration)
+  $fixtureRoot = Join-Path $repository 'tests/Payloads'
+  $fixtures = @(Get-ChildItem -LiteralPath $fixtureRoot -Recurse -Filter '*.json' -File | ForEach-Object {
+    [IO.Path]::GetRelativePath($fixtureRoot, $_.FullName).Replace('\', '/')
+  })
+  $captures = @(Get-ChildItem -LiteralPath $env:EPIC_WEB_PAYLOAD_CAPTURE_DIR -Filter '*.log' -File | Get-Content | Sort-Object -Unique)
+  $missing = @($fixtures | Where-Object { $_ -cnotin $captures })
+  if ($missing.Count) { throw ('Wire fixtures without a capture from the Process, Contract, and Unit suites: ' + ($missing -join ', ')) }
   $status = 'passed'
 }
 catch {
@@ -77,5 +91,6 @@ finally {
   Write-Host ('Integration {0}. Preparation {1:N2}s; execution {2:N2}s. Evidence: {3}' -f $status,
     $preparation.Elapsed.TotalSeconds, $execution.Elapsed.TotalSeconds, $runRoot)
   $env:EPIC_TEST_PACKAGE_ROOT = $previousPackages
+  $env:EPIC_WEB_PAYLOAD_CAPTURE_DIR = $previousCaptureDir
   Pop-Location
 }

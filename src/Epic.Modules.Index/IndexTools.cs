@@ -20,21 +20,12 @@ namespace Epic.Modules.Index;
 internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers, ICapabilityAuthorization authorization)
 {
     /// <summary>
-    /// Opens the Index app without fetching document content for the agent.
+    /// Directs existing callers to the Epic app entry point.
     /// </summary>
-    /// <remarks>
-    /// A client that did not advertise MCP Apps receives <c>opened: false</c> and a text result that
-    /// says where the app is available, so the agent never reports a view nobody can see.
-    /// </remarks>
-    /// <param name="requestContext">Supplies the capabilities the calling client sent at initialize.</param>
-    /// <returns>Whether the app was handed to a client that can display it.</returns>
     [McpServerTool(Name = "index_open", ReadOnly = true, Destructive = false, Title = "Open Epic Index")]
-    [Description("Legacy launcher for Epic Index. Use epic_open with module=index to open Index in Epic. Use the data tools directly for reads, uploads, index creation and dossier changes.")]
-    public CallToolResult Open(RequestContext<CallToolRequestParams> requestContext) =>
-        McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
-            ? Run(IndexActions.Read, () => new { opened = true })
-            : Run(IndexActions.Read, () => new { opened = false },
-                McpAppDisplay.Unavailable("Epic Index app", "./epic.ps1 index") + " The Index data tools still work in this client.");
+    [Description("Use epic_open with module=index to open the Index view in Epic.")]
+    public CallToolResult Open() =>
+        Run(IndexActions.Read, () => new { opened = false }, "Use epic_open with module=index to open Epic Index.");
 
     /// <summary>
     /// Names the catalog operation used when the Index route opens.

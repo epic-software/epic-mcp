@@ -3,6 +3,8 @@
   <Import Project="../TestProject.props" />
   <ItemGroup>
     <PackageReference Include="TUnit.Mocks" />
+    <Compile Include="../Fixtures/WebPayload.cs" Link="Fixtures/WebPayload.cs" />
+    <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />

@@ -134,31 +134,13 @@ jobs:
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
         working-directory: .
         run: |
-          node --test scripts/release/conventional-bump.test.mjs
+          node --test scripts/release/conventional-bump.test.mjs scripts/tests/epic-mcp-verification.test.mjs
           bash scripts/release/test-release-policy.sh
       - name: Install frontend workspaces
         # No locked package needs an install script here. Chromium is installed by the explicit steps below.
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Lint web source with Biome
-        if: runner.os == 'Linux'
-        working-directory: .
-        run: npm run lint:web:biome -- --reporter=github
-      - name: Check discarded web Promises
-        if: runner.os == 'Linux'
-        working-directory: .
-        run: npm run lint:web:promises -- --format=github
-      - name: Verify cross-package Promise diagnostics
-        if: runner.os == 'Linux'
-        working-directory: .
-        run: npm run test:web:lint
-      - name: Verify frontend workspace link recovery
-        run: node --test scripts/tests/web-workspace-links.test.mjs
-      - name: Test web apps
-        run: npm test --workspaces --if-present
-      - name: Typecheck web apps
-        run: npm run typecheck --workspaces --if-present
-      - name: Build web apps
-        run: npm run build --workspaces --if-present
+      - name: Check web applications
+        run: npm run check:web
       - name: Retry Ubuntu package downloads
         if: runner.os == 'Linux'
         run: |
@@ -190,7 +172,7 @@ jobs:
             node --input-type=module -e $probe
           }
       - name: Test browser workflows
-        run: npm run test:browser --workspace workspace-shell
+        run: npm run test:browser --workspace epic-app
       - name: Retain failed browser traces
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

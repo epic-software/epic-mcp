@@ -31,7 +31,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
     /// <param name="organizationId">The organization whose registered workspaces are requested.</param>
     /// <param name="cancellationToken">Cancels enumeration of the registrations.</param>
     /// <returns>Workspaces ordered by name and identity, with repositories ordered by their normalized checkout name.</returns>
-    public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default) => unitOfWork.Read(
+    public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default) => unitOfWork.ReadWithStorageOutcome(
         db => new WorkspaceStore(db).ListRegistered(organizationId, _permitted, cancellationToken),
         cancellationToken);
 

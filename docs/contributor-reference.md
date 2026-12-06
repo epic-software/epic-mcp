@@ -4,7 +4,7 @@
 
 - Follow [Microsoft's C# conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions), with repository `.editorconfig` settings as the local policy. Apply formatting to changed files so unrelated code stays reviewable.
 - Production assemblies may grant friend access only to repository test projects under `tests/` that declare `<IsTestProject>true</IsTestProject>`. Use documented public contracts for collaboration between production assemblies. Test public behavior through owned ports, registered composition, controlled transports and SQL contracts. Keep implementation helpers and storage rows private. [The compiled assembly check](../tests/Epic.Architecture.Tests/LayeringTests.cs) enforces this for every production project.
-- Build the Workspace and Index Mermaid resources from Mermaid’s core modules and the locked DOMPurify dependency. The build checks the sanitizer version in each resulting single-file renderer before embedding it.
+- Build the shared Epic Mermaid resource from Mermaid’s core modules and the locked DOMPurify dependency. The build checks the sanitizer version in the resulting single-file renderer before embedding it.
 - Keep dependency direction and test requirements aligned with [module dependency checks](../tests/Epic.Architecture.Tests/LayeringTests.cs). Use behavioral tests for workflows and dependency checks for architecture.
 - New fields follow [Microsoft's naming conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/identifier-names): `_camelCase` for private instance fields and `s_camelCase` for static fields. Keep the existing behavior-oriented test method names.
 - The process project is outside the default solution. Run its formatting and restore checks explicitly as documented in the [test execution contract](../tests/README.md).
@@ -13,10 +13,10 @@
 
 ## Web lint
 
-- Run `npm ci --include=dev` at the repository root to install the locked frontend workspaces and lint tools. The launcher and MSBuild include development dependencies even when npm is configured for production, because the local tooling builds both apps. They share a restore lock because `npm ci` replaces the dependency tree, and reuse it only when the required tools and assets are present. npm links the Epic UI packages to checkout source so edits reach their consumers. Before reusing a stamped install after a branch switch, restore verifies package resolution from both apps and reinstalls when a stale local copy shadows a link.
-- Run `npm run lint:web` to check Workspace, Index and shared UI. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through installed Epic UI packages and Mermaid calls from shared UI source. The compiler still checks both app builds.
+- Run `npm ci --include=dev` at the repository root to install the locked frontend workspaces and lint tools. The launcher and MSBuild include development dependencies even when npm is configured for production, because the local tooling builds the unified Epic app. They share a restore lock because `npm ci` replaces the dependency tree, and reuse it only when the required tools and assets are present. npm links the Epic UI packages to checkout source so edits reach their consumers. Before reusing a stamped install after a branch switch, restore verifies package resolution from the app and shared UI and reinstalls when a stale local copy shadows a link.
+- Run `npm run check:web` for the same frontend checks as CI. Knip checks unused code and dependencies. Biome checks misplaced Promises and React hook dependencies and warns about unsafe types. Oxlint uses the TypeScript projects for discarded Promises, including calls through installed Epic UI packages and Mermaid calls from shared UI source. The compiler checks both the Epic app and shared UI.
 - The Node test runner owns the Promise returned by `node:test` registration. Other Promise calls in test files still go through the rule.
-- The Ubuntu Node job blocks on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
+- Both Node jobs block on lint errors before running app tests. Lint is read-only. The formatter and import organizer are disabled.
 
 ## .NET acceptance verification
 
@@ -27,6 +27,8 @@
 - Compatible MCP and HTTP workflows share one host. Use a separate process for scenarios that depend on startup settings, restart, shutdown or competing writers. [Suite conventions](../tests/README.md)
 
 ## Compatibility notes
+
+- The `epic_open` result carries host capabilities at the top level and returns the selected workspace as `workspaceId` with `selectionSource`. The catalog can report a distinct `catalogError` when storage is unavailable.
 
 - Azure DevOps reporting contracts live in [`Epic.Workspace.Contracts.WorkItems`](../src/Epic.Workspace.Contracts/WorkItems), not the former `Epic.Reviews.Contracts.WorkItems` namespace.
 - Flag decision calls must supply the `expectedRevisionId` of the loaded evidence. Reload if it changes. Reconcile uncertain decisions and provider writes before trying again; Epic does not automatically repost an uncertain PR comment.

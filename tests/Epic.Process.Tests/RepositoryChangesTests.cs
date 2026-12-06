@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Process.Tests;
@@ -22,7 +23,9 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         var checkout = Directory.CreateDirectory(Path.Combine(root, "checkout")).FullName;
         var otherCheckout = Directory.CreateDirectory(Path.Combine(root, "other-checkout")).FullName;
         await Git(otherCheckout, "init", "--template=", "-b", "other");
-        await Git(checkout, "init", "--template=", "-b", "main");
+        await Git(checkout, "init", "--template=", "--object-format=sha1", "-b", "main");
+        Directory.CreateDirectory(Path.Combine(checkout, ".git", "info"));
+        await Write(checkout, ".git/info/attributes", "* -text\r\n");
         await Write(checkout, ".gitignore", "ignored.txt\r\n");
         await Write(checkout, "both.txt", "base line\r\n");
         await Write(checkout, "before.txt", "contents survive the rename\r\n");
@@ -61,12 +64,38 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
             ["workspaceId"] = draft,
             ["repositoryId"] = repositories["Other repository"]
         })).EnumerateArray()).IsEmpty();
-        JsonElement unborn = await List("workingTree");
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        Dictionary<string, object?> scope = new() { ["workspaceId"] = draft, ["repositoryId"] = repositoryId };
+        JsonElement unborn = await WebPayload.CaptureAsync(Sut.Client, "repository_changes_list", "unborn",
+            new(scope) { ["comparison"] = "workingTree" }, token);
+        await WebPayload.CaptureAsync(Sut.Client, "repository_commits_list", "unborn", scope, token);
+        await WebPayload.CaptureAsync(Sut.Client, "repository_changes_patch", "staged",
+            new(scope) { ["comparison"] = "workingTree", ["layer"] = "staged", ["path"] = "both.txt", ["headCommit"] = null, ["baseCommit"] = null }, token);
+        Dictionary<string, string> paths = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [root] = "fixture",
+            [Path.GetDirectoryName(root)!] = "fixture-parent",
+            [checkout] = "fixture/checkout",
+            [otherCheckout] = "fixture/other-checkout",
+        };
+        await WebPayload.CaptureAsync(Sut.Client, "workspace_browse_folders", "seeded",
+            new() { ["path"] = root }, token, value => WebPayload.Normalize(value, paths));
         await Assert.That(unborn.GetProperty("headCommit").GetString()).IsNull();
         await Assert.That((await Patch(unborn, "staged", "both.txt")).GetProperty("text").GetString()).Contains("+base line");
 
         await Git(checkout, "commit", "-m", "Base");
         var baseSha = await Git(checkout, "rev-parse", "HEAD");
+        JsonElement commitPage = await WebPayload.CaptureAsync(Sut.Client, "repository_commits_list", "populated", scope, token,
+            value => WebPayload.Normalize(value, new Dictionary<string, string>
+            {
+                [baseSha] = "1111111111111111111111111111111111111111",
+                [value[0].GetProperty("shortSha").GetString()!] = "1111111",
+                // Git writes the commit time with the runner's time zone offset.
+                [value[0].GetProperty("committedAt").GetString()!] = "2026-01-01T00:00:00+00:00"
+            }));
+        string shortSha = commitPage[0].GetProperty("shortSha").GetString()!;
+        await Assert.That(shortSha.Length).IsGreaterThan(0);
+        await Assert.That(baseSha.StartsWith(shortSha, StringComparison.Ordinal)).IsTrue();
         await Assert.That((await ReadList("previousCommit")).IsError).IsTrue();
         await Assert.That((await List("againstCommit", baseSha)).GetProperty("files").EnumerateArray()).IsEmpty();
         await Git(checkout, "branch", "feature");

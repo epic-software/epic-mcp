@@ -5,13 +5,11 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "jsx": "react-jsx",
+    "types": ["vite/client"],
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "allowImportingTsExtensions": true,
-    "paths": {
-      "mermaid": ["../web-app/node_modules/mermaid"]
-    }
+    "allowImportingTsExtensions": true
   },
-  "include": ["*.ts", "components"]
+  "include": ["*.ts", "components", "tools", "router", "chrome", "contracts"]
 }

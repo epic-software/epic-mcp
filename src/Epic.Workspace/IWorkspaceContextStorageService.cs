@@ -1,3 +1,4 @@
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 
 namespace Epic.Workspace;
@@ -14,6 +15,7 @@ public interface IWorkspaceContextStorageService
     /// <param name="references">The current thread and project references.</param>
     /// <param name="cancellationToken">Cancels before and after storage reads.</param>
     /// <returns>Only matching bindings in the requested organization.</returns>
+    /// <exception cref="WorkspaceStorageException">The context binding store cannot be read.</exception>
     WorkspaceContextBinding[] Read(Guid organizationId, WorkspaceContextReference[] references, CancellationToken cancellationToken);
 
     /// <summary>

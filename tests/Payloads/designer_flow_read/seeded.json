@@ -1,0 +1,21 @@
+{
+  "flow": {
+    "id": "10000000-0000-0000-0000-000000000031",
+    "name": "Accept",
+    "parentFlowId": null,
+    "position": null,
+    "structureVersion": 1
+  },
+  "steps": [
+    {
+      "id": "10000000-0000-0000-0000-000000000032",
+      "processFlowId": "10000000-0000-0000-0000-000000000031",
+      "label": "Quote",
+      "description": "Confirm quote",
+      "position": 0,
+      "retiredAtUtc": null,
+      "descriptionVersion": "2d7bad40d1e02cf4577a9b541581e66b434cc0805a8e15b9e6529b51b33087df"
+    }
+  ],
+  "directChildPositions": []
+}

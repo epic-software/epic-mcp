@@ -1,6 +1,8 @@
 import { useState } from "react"
-import { IndexApp } from "@epic/index-ui/index-app.tsx"
-import { createIndexGateway, type IndexGateway } from "@epic/index-ui/gateway.ts"
+import { indexHref } from "../../../src/features/index/routes"
+import { IndexApp } from "../../../src/features/index/index-app.tsx"
+import { createIndexGateway, type IndexGateway } from "../../../src/features/index/gateway.ts"
+import type { IndexLocation } from "../../../src/features/index/index-navigation.ts"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
@@ -65,7 +67,9 @@ function createUploadFixture(options: UploadOptions) {
 
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations }] = useState(() => createUploadFixture(options))
-  return <><IndexApp gateway={uploadGateway} /><button onClick={() =>
+  const [route, setRoute] = useState<IndexLocation>({ view: "home" })
+  return <><IndexApp gateway={uploadGateway} workspaceId={workspace.id} chosen workspaceUnavailable={false}
+    onDraftChange={() => {}} onWorkspaces={() => {}} onCreatedWorkspace={() => {}} route={route} hash={indexHref(route)} onRoute={setRoute} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" /></>
 }
