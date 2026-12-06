@@ -24,10 +24,22 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
     await expect(detail.getByRole("button", { name: "Dismiss", exact: true })).toBeEnabled()
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
-    const surface = await page.locator("#page-content").evaluate(node => ({
-      fits: node.scrollWidth <= node.clientWidth,
-    }))
+    const surface = await page.locator("#page-content").evaluate(node => {
+      const canvas = (element: Element | null) => {
+        for (; element; element = element.parentElement) {
+          const color = getComputedStyle(element).backgroundColor
+          if (color !== "rgba(0, 0, 0, 0)") return color
+        }
+      }
+      return {
+        page: canvas(node.querySelector("[data-epic-page-content]")),
+        breadcrumb: canvas(node.querySelector("nav[aria-label=breadcrumb]")),
+        fits: node.scrollWidth <= node.clientWidth,
+      }
+    })
     expect(surface.fits).toBe(true)
+    expect(surface.page).toBe(theme === "dark" ? "rgb(10, 10, 11)" : "rgb(248, 250, 252)")
+    expect(surface.breadcrumb).toBe(theme === "dark" ? "rgb(10, 10, 11)" : "rgb(248, 250, 252)")
     await page.reload()
     await expect(detail.getByRole("heading", { level: 1 })).toBeVisible()
     await page.getByRole("button", { name: "Next flag", exact: true }).click()
