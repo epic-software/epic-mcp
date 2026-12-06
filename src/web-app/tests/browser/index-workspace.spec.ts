@@ -127,7 +127,7 @@ test("Back to an index of the previous workspace keeps the selected workspace an
   await expect(app.getByRole("button", { name: "Create dossier" })).toHaveCount(0)
 })
 
-test("Epic home during a dossier draft waits for Save and then shows the saved dossier", async ({ page }) => {
+test("Back during a dossier draft waits for Save and then shows the saved dossier, and Epic home asks first", async ({ page }) => {
   const host = await interceptDossierWrites(page)
   await page.goto("/epic-app.html?guide&dossier&initial=research")
   const app = page.frameLocator("iframe[title=Epic]")
@@ -137,6 +137,10 @@ test("Epic home during a dossier draft waits for Save and then shows the saved d
   await app.getByRole("button", { name: "Create dossier" }).click()
   await app.getByLabel("Dossier title").fill("Saved after home")
   await app.getByRole("link", { name: "Epic home", exact: true }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  expect(await hash()).toBe("#/index/GUIDE")
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
   await expect.poll(hash).toBe("#/index")
   await expect(app.getByLabel("Dossier title")).toHaveValue("Saved after home")
 
