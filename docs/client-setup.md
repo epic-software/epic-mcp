@@ -130,4 +130,4 @@ For a standalone source publish without a named launcher, point it at the publis
 ./epic.ps1 workspace -Build '/absolute/path/to/publish' -Database '/absolute/path/to/epic.db'
 ```
 
-Open the printed loopback URL. Treat its session key as private. `EPIC_BROWSER_PORT` sets the host page port; the app uses a separate local origin. `EPIC_WORKSPACE_CONTEXT` can supply `authority`, `threadId`, and `projectId`. If set in the launching environment, provider credentials and scopes are passed to Epic; see [provider access](provider-access.md).
+Open the printed loopback URL. Treat its session key as private. For Workspace and Designer, `EPIC_WORKSPACE_UI` can point to a readable absolute HTML path. Reload the browser after rebuilding that file. `EPIC_BROWSER_PORT` sets the host page port; the app uses a separate local origin. `EPIC_WORKSPACE_CONTEXT` can supply `authority`, `threadId`, and `projectId`. If set in the launching environment, provider credentials and scopes are passed to Epic; see [provider access](provider-access.md).
