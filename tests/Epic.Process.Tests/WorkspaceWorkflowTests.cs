@@ -13,10 +13,10 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     private McpClient Sut => host.Server.Client;
 
     [Test]
-    [Arguments("index", "linkedWorkspaceId")]
-    [Arguments("designer", "linkedWorkspaceId")]
+    [Arguments("index")]
+    [Arguments("designer")]
     [EpicRequirement("designer-linked-workspace")]
-    public async Task OpenEpic_UsesTheWorkspaceLinkedToTheThread(string module, string workspaceProperty, CancellationToken cancellationToken)
+    public async Task OpenEpic_UsesTheWorkspaceLinkedToTheThread(string module, CancellationToken cancellationToken)
     {
         // Arrange
         var context = new { authority = "workflow-tests", threadId = Guid.NewGuid().ToString(), projectId = Guid.NewGuid().ToString() };
@@ -29,7 +29,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         CallToolResult opened = await Sut.CallToolAsync("epic_open", args, cancellationToken: cancellationToken);
 
         // Assert
-        await Assert.That(opened.StructuredContent!.Value.GetProperty(workspaceProperty).GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+        await Assert.That(opened.StructuredContent!.Value.GetProperty("linkedWorkspaceId").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
     }
 
     [Test, Property("Requirement", "workspace-context-links")]
