@@ -326,6 +326,9 @@ if (params.has("app")) {
         document.documentElement.dataset.heldWorkspaceLink = "true"
         await heldLink
       }
+      if (params.has("unavailableWorkspaceBinding")) {
+        return { isError: true, content: [{ type: "text", text: "The existing workspace binding is not available to this Epic host." }] }
+      }
       if (params.has("confirmLaunchLink")) return { content: [], structuredContent: {
         workspaceId: null, source: null, context: workspaceContext, requiresConfirmation: true, requestedWorkspaceId: args?.workspaceId,
       } }

@@ -77,7 +77,7 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     dispatch({ type: "committed", workspace, source })
   }
 
-  async function run(intent: SwitchIntent, discardDrafts = false, confirmed = false) {
+  async function run(intent: SwitchIntent, { discardDrafts = false, confirmed = false, automatic = false } = {}) {
     if (pending.current) return
     const { context } = current.current
     if (intent.kind === "open-locally") {
@@ -106,6 +106,11 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
       if (intent.kind === "open") commit(intent.workspace, receipt.source, discardDrafts)
       else idle("Project default updated.")
     } catch (failure) {
+      // The launch already opened a workspace, so an automatic link refusal needs no user action.
+      if (automatic) {
+        idle()
+        return
+      }
       const message = errorMessage(failure, "Could not link the workspace.")
       dispatch({ type: "transition", transition: confirmed && intent.kind !== "use-default"
         ? { phase: "confirming", intent, discardDrafts, message } : { phase: "failed", message } })
@@ -149,13 +154,15 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     linkLaunchSelection: (workspace: WorkspaceIdentity) => {
       const { state, context } = current.current
       if (!context || pending.current || held.current || state.source || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return false
-      void run({ kind: "open", workspace, scope: context.threadId ? "thread" : "project" })
+      void run({ kind: "open", workspace, scope: context.threadId ? "thread" : "project" }, { automatic: true })
       return true
     },
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),
     restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),
-    discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent, true) },
-    confirm: () => { if (state.transition.phase === "confirming") void run(state.transition.intent, state.transition.discardDrafts, true) },
+    discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent, { discardDrafts: true }) },
+    confirm: () => {
+      if (state.transition.phase === "confirming") void run(state.transition.intent, { discardDrafts: state.transition.discardDrafts, confirmed: true })
+    },
     openWithoutLinking: (workspace?: WorkspaceIdentity) => { void begin({ kind: "open-locally", workspace }) },
     openConfirmedWithoutLinking: () => {
       if (!pending.current && state.transition.phase === "confirming" && state.transition.intent.kind === "open")

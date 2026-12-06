@@ -212,6 +212,25 @@ for (const source of ["none", "project"] as const) {
   })
 }
 
+test("a refused launch link stays quiet and a user-requested link reports the refusal", {
+  tag: "@requirement:epic-shell-browser-workspace-link-errors",
+}, async ({ page }) => {
+  await page.goto("/epic-app.html?view=workspace&unlinkedLaunch=none&projectContext&holdWorkspaceLink&unavailableWorkspaceBinding")
+  const app = page.frameLocator("iframe")
+  const workspace = app.getByRole("combobox", { name: "Switch workspace" })
+  const setDefault = app.getByRole("button", { name: "Set project default" })
+  await expect(page.locator("html")).toHaveAttribute("data-held-workspace-link", "true")
+  await expect(setDefault).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("release-workspace-link")))
+  await expect(setDefault).toBeEnabled()
+  await expect(workspace).toHaveText("Research")
+  await expect(app.getByRole("alert")).toHaveCount(0)
+
+  await setDefault.click()
+  await expect(app.getByRole("alert")).toContainText("The existing workspace binding is not available to this Epic host.")
+  await expect(workspace).toHaveText("Research")
+})
+
 test("the Workspace header home link opens the configured home route", async ({ page }) => {
   await page.goto(reviewsRoute)
   const app = page.frameLocator('iframe[title="Epic"]')

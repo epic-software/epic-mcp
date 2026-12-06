@@ -14,5 +14,5 @@ const launch = { name: "epic_open", arguments: { module: view, ...context } }
 
 await startMcpApp({ publishedHost: process.argv[2], title: view === "workspace" ? "Epic" : designer ? "Epic Designer" : "Epic Index", modules,
   launcher: launch,
-  resourceUris: ["epic://workspace/mermaid.js", "epic://index/mermaid.js"], uiPath: process.env.EPIC_WORKSPACE_UI,
+  resourceUris: ["epic://workspace/mermaid.js"], uiPath: process.env.EPIC_WORKSPACE_UI,
   Client, StdioClientTransport, rolldown, bridgeEntry: import.meta.resolve("@modelcontextprotocol/ext-apps/app-bridge") })
