@@ -15,7 +15,7 @@ export const callers: Record<string, Registry> = {
   "features/workspace/settings-tools.ts": settingsParsers,
   "features/reviews/review-tools.ts": reviewParsers,
   "shell/workspace-links.ts": workspaceLinkParsers,
-  "shell/epic-shell.tsx": launchParsers,
+  "shell/workspace-launch.ts": launchParsers,
 }
 // The host shows the app these results, and the app reads each one as a launch (shell/connect.tsx).
 const hostResults: Registry = { epic_open: readEpicLaunch, create_workspace: readEpicLaunch }

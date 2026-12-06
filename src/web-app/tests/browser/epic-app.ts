@@ -334,8 +334,8 @@ if (params.has("app")) {
         if (args.scope !== "thread") throw new Error("Unexpected workspace link scope.")
         workspaceLinks.push(args)
         document.body.dataset.workspaceLinks = JSON.stringify(workspaceLinks)
-      } else if (workspaceSetup && workspaces.length === 1) {
-        // With one registered workspace, setup links only the workspace it saves.
+      } else if (workspaceSetup && workspaces.length === 1 && !params.has("oneWorkspaceSetup")) {
+        // With one registered workspace, this preset accepts only the new registration.
         throw new Error("Unexpected workspace link destination.")
       }
       if ((savedSetupLink || workspaceRoute) && params.has("linkFailure")) {
@@ -380,6 +380,9 @@ if (params.has("app")) {
         }
         return { content: [], structuredContent: detail }
       }
+    },
+    reviews_finding_comment_post: () => {
+      if (params.has("lostComment")) throw new Error("The comment reply was lost.")
     },
     reviews_finding_issue_target: (args) => {
       if (params.has("findingDraft") && args?.findingId === findingId) {
@@ -652,7 +655,7 @@ if (params.has("app")) {
     index_dossier_read: () => {
       if (standalone) return { content: [], structuredContent: {
         dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
-          title: "Main page", markdown: params.has("readerTopLink") ? "Published paragraph.\n\n".repeat(80) + "[Back to top](#)" : "Text",
+          title: "Main page", markdown: params.has("readerTopLink") ? "Published paragraph.\n\n".repeat(80) + "[Back to top](#ToP)" : "Text",
           statements: [] }, subpages: [], sources: [],
       } }
     },
@@ -681,6 +684,11 @@ if (params.has("app")) {
     index_dossier_list: () => {
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     },
+    workspace_browse_folders: args => {
+      if (!params.has("folderPicker")) return
+      if (args?.path === "/projects/private") return { isError: true, content: [{ type: "text", text: "Cannot read this folder." }] }
+      return { content: [], structuredContent: { path: "/projects", parent: "/", folders: [{ name: "private", path: "/projects/private" }] } }
+    },
     workspace_open: (args) => {
       if (params.has("staleWorkspaceLaunch")) {
         const picked = workspaces.find(workspace => workspace.id === args?.workspaceId)
@@ -701,7 +709,16 @@ if (params.has("app")) {
           selectionSource: picked ? "explicit" : null } }
       }
       if ((args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
-        return { content: [], structuredContent: params.has("workspaceDetails") ? openZulu : workspaceEntry }
+        const requested = typeof args?.workspaceId === "string" ? args.workspaceId : undefined
+        const linked = params.get("linked") === "zulu" ? zulu.id : params.get("linked") === "research" ? alpha.id : undefined
+        const picked = workspaces.find(workspace => workspace.id === (requested ?? linked))
+          ?? (workspaces.length === 1 && !requested && !linked ? workspaces[0] : undefined)
+        if (requested) document.body.dataset.workspaceOpened = requested
+        if (params.has("implicitWorkspace") || params.has("workspaceDetails")) {
+          return { content: [], structuredContent: { ...openZulu, workspace: picked, context: args?.context,
+            selectionSource: requested ? "explicit" : linked ? "thread" : null } }
+        }
+        return { content: [], structuredContent: workspaceEntry }
       }
     },
     designer_scenario_work_item_list: workItemTool,
@@ -743,7 +760,7 @@ if (params.has("app")) {
     if (!views.length) launch = noViewLaunch
     else if (params.has("deniedWorkspace")) launch = { ...refusedLaunch, ...base, workspaceError: "Workspace access is not authorized.", workspaceId: workspaceId ?? null }
     else if (params.has("staleWorkspaceLaunch")) launch = { ...recoveredLaunch, ...base, workspaceError: "The workspace is not registered in this installation.",
-      workspaceContext: workspaceContext ?? null, workspaceId: workspaceId ?? null, workspaces: workspacesForLaunch, catalogError: null }
+      workspaceContext: workspaceContext ?? null, workspaceId: workspaceId ?? null, selectionSource: workspaceId ? "explicit" : null, workspaces: workspacesForLaunch, catalogError: null }
     else if (workspaceEntryOverride) {
       const { reviewsAvailable: _reviews, canLinkWorkspaces: _link, ...entry } = workspaceEntryOverride
       launch = { ...workspaceLaunch, ...base, workspaceEntry: entry }

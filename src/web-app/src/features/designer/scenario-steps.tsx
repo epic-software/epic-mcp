@@ -9,11 +9,12 @@ import { callDesigner, useDesignerData } from "./designer-gateway"
 import type { FlowResult, ProcessStep as Step } from "./designer-payloads"
 import type { ScenarioScope } from "./scenario-model"
 
-export function ScenarioSteps({ app, scope, flowId }: {
-  app: App; scope: ScenarioScope; flowId: string
+export function ScenarioSteps({ app, scope, flowId, onEditing }: {
+  app: App; scope: ScenarioScope; flowId: string; onEditing: (editing: boolean) => void
 }) {
-  const [result, setResult] = useDesignerData(app, "designer_flow_read", { ...scope, flowId })
   const [editing, setEditing] = useState(false)
+  const [result, setResult] = useDesignerData(app, "designer_flow_read", { ...scope, flowId }, { retainOnUnavailable: editing })
+  function edit(open: boolean) { setEditing(open); onEditing(open) }
   const flow = result?.data
   const steps = flow?.steps.filter(step => !step.retiredAtUtc).sort((a, b) => a.position - b.position) ?? []
 
@@ -32,13 +33,13 @@ export function ScenarioSteps({ app, scope, flowId }: {
   return <section className="space-y-4" aria-labelledby="process-steps">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 id="process-steps" className="text-lg font-semibold">Process steps</h3>
-      {flow && <Button type="button" size="sm" variant="outline" onClick={() => setEditing(true)}>
+      {flow && <Button type="button" size="sm" variant="outline" onClick={() => edit(true)}>
         {steps.length ? <Pencil aria-hidden /> : <Plus aria-hidden />}{steps.length ? "Edit steps" : "Add steps"}
       </Button>}
     </div>
     {stepList}
     {editing && flow && <StepEditor app={app} scope={scope} flow={flow.flow} initial={steps} childPositions={flow.directChildPositions}
-      onClose={() => setEditing(false)} onSaved={data => { setResult({ data }); setEditing(false) }} />}
+      onClose={() => edit(false)} onSaved={data => { setResult({ data }); edit(false) }} />}
   </section>
 }
 

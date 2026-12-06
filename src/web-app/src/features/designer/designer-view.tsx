@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Page } from "@epic/web-ui/chrome/page"
-import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
+import { DraftGuard, usePageHome } from "@epic/web-ui/chrome/leave-guard"
 import type { EpicBridge as App, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href, navigate, navigateHash } from "@epic/web-ui/router"
 import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
@@ -19,7 +19,6 @@ import { designerContext, designerScenario } from "./routes"
 type DesignerViewProps = {
   app: App
   workspace: WorkspaceIdentity
-  visible: boolean
   contextId?: string
   scenarioId?: string
 }
@@ -35,7 +34,7 @@ export function DesignerView(props: DesignerViewProps) {
   </DesignerRefreshContext.Provider>
 }
 
-function DesignerWorkspace({ app, workspace, visible, contextId, scenarioId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
+function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
   const [editingContextId, setEditingContextId] = useState<string>()
   const [result, , refreshError] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace.id }, { retainOnUnavailable: true })
@@ -45,6 +44,7 @@ function DesignerWorkspace({ app, workspace, visible, contextId, scenarioId, onR
   if (editingContextId && !editing) setEditingContextId(undefined)
   const { value: shown } = useDeferredPage(JSON.stringify([routedId, scenarioId]), { contextId: routedId, scenarioId }, { hold: editing })
   const active = contexts.find(context => context.id === (editing ? shown.contextId : routedId))
+  usePageHome(editing ? () => setEditingContextId(undefined) : undefined)
   const layout: DesignerControls = {
     sidebarControl: { expanded: sidebarExpanded, onToggle: () => setSidebarExpanded(expanded => !expanded) },
     actions: <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh Designer" title="Refresh Designer" onClick={onRefresh}>
@@ -62,9 +62,9 @@ function DesignerWorkspace({ app, workspace, visible, contextId, scenarioId, onR
     </Select>
   </aside>
 
-  if (active) return <DesignerContext key={active.id} app={app} context={active} scenarioId={editing ? shown.scenarioId : scenarioId}
+  if (active) return <><DraftGuard label="Designer" dirty={editing} /><DesignerContext key={active.id} app={app} context={active} scenarioId={editing ? shown.scenarioId : scenarioId}
     scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={refreshError}
-    onEditing={open => setEditingContextId(open ? active.id : undefined)} visible={visible} />
+    onEditing={open => setEditingContextId(open ? active.id : undefined)} /></>
 
   const error = result?.error
   return <Page {...layout} title="Designer" sidebar={selector()}>
@@ -82,7 +82,7 @@ function DesignerWorkspace({ app, workspace, visible, contextId, scenarioId, onR
   </Page>
 }
 
-function DesignerContext({ app, context, scope, selector, layout, refreshError, scenarioId, onEditing, visible }: {
+function DesignerContext({ app, context, scope, selector, layout, refreshError, scenarioId, onEditing }: {
   app: App
   context: ContextDefinition
   scope: ScenarioScope
@@ -91,7 +91,6 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   scenarioId?: string
   refreshError?: string
   onEditing: (editing: boolean) => void
-  visible: boolean
 }) {
   const [result, setResult] = useDesignerData(app, "designer_scenario_list", scope)
   const scenarios = result?.data?.scenarios ?? []
@@ -100,9 +99,9 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   // A save can navigate only while this Designer view is visible.
   const visibleNow = useRef(false)
   useEffect(() => {
-    visibleNow.current = visible
+    visibleNow.current = true
     return () => { visibleNow.current = false }
-  }, [visible])
+  }, [])
   const [orderStatus, setOrderStatus] = useState<{ kind: "saving" | "saved" } | { kind: "error"; message: string }>()
   const orderInFlight = useRef(false)
   const sections = scenarioSections(scenarios)
@@ -182,7 +181,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
     <div inert={editing}>
       {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
       {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} onSaved={updateScenario}
-        onEdit={() => edit({ id: scenario.id, scenario })} />
+        onEdit={() => edit({ id: scenario.id, scenario })} onStepEditing={onEditing} />
         : <section className="p-5 sm:p-6">
             <h1 className="text-2xl font-semibold tracking-tight">{context.name}</h1>
             {result?.error ? <p role="alert" className="mt-3 text-sm text-destructive">{result.error}</p>
@@ -191,7 +190,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
               : <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm text-muted-foreground">{context.purpose}</p>}
           </section>}
     </div>
-    <DraftGuard label="Designer" dirty={editing} />
+
     {editor && <ScenarioEditor key={`editor-${editor.id}`} app={app} scope={scope} draft={editor} onClose={() => edit(undefined)} onSaved={saved} />}
   </Page>
 }

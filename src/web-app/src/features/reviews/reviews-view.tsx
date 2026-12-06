@@ -1,10 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { navigateHash } from "@epic/web-ui/router"
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { Page } from "@epic/web-ui/chrome/page"
 import type { AppBreadcrumb } from "@epic/web-ui/components/app-breadcrumbs"
 import type { PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 
-import type { CommentAttempt } from "./finding-quickview-comment"
+import { resolveCommentAttempt, type CommentAttempt } from "./comment-attempt"
 import { createReviewTools } from "./review-tools"
 import { RepositoryReviews } from "./repository-reviews.tsx"
 import { PullRequestDetailPage } from "./pull-request-detail.tsx"
@@ -66,7 +67,12 @@ export function WorkspaceReviewScope({ context, hash, location, children }: { co
 
 export function ReviewProvider({ children, ...scope }: ReviewScopeProps & { children: ReactNode }) {
   const state = useReviewState(scope)
-  return <ReviewScope.Provider value={{ ...scope, state }}>{children}</ReviewScope.Provider>
+  const commentUnconfirmed = [...state.commentState[0].values()].some(attempt =>
+    resolveCommentAttempt(attempt, state.review.model.commentPublications).unconfirmed !== null)
+  return <ReviewScope.Provider value={{ ...scope, state }}>
+    <DraftGuard boundary="workspace" label="Reviews comment" dirty={commentUnconfirmed} />
+    {children}
+  </ReviewScope.Provider>
 }
 
 export function ReviewsView() {

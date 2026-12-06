@@ -7,7 +7,7 @@ import { ChangedFileIcon } from "./changed-file-icon"
 import { Tree, TreeItem, TreeItemLabel } from "../../components/reui/tree"
 import { Badge } from "@epic/web-ui/components/badge"
 import { changedFileId, changedFileTree, type ChangedFileNode } from "./changed-file-tree"
-import type { ChangedFile } from "../../lib/workspace-gateway"
+import type { ChangedFile } from "./workspace-contracts"
 
 const statusLabels: Record<string, string> = {
   A: "Added", D: "Deleted", M: "Modified", R: "Renamed", C: "Copied",

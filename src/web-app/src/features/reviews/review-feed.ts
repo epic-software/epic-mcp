@@ -81,6 +81,7 @@ export function createReviewFeed(gateway: ReviewGateway) {
     return promise
   }
   return {
+    resume: () => queries.start(true),
     start: () => { pending.clear(); comments.clear(); issues.clear(); return queries.start() },
     dispose: queries.dispose,
     refresh: () => queries.refresh("user"),

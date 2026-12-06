@@ -28,6 +28,24 @@ public sealed class WorkspaceStorageContractTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    [Test]
+    public async Task ContextRead_WhenBindingsAreUnreadable_ReportsADefiniteStorageFailure()
+    {
+        string path = await PrepareAsync(_directory);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            await db.Database.ExecuteSqlRawAsync("ALTER TABLE WorkspaceContextBindings RENAME TO UnavailableBindings");
+        }
+        await using ServiceProvider provider = Sut;
+        IWorkspaceContextStorageService storage = provider.GetRequiredService<IWorkspaceContextStorageService>();
+
+        WorkspaceContextReference[] references = [new("test-host", "thread", "thread-17")];
+        Func<WorkspaceContextBinding[]> read = () => storage.Read(WorkspaceCatalogScope.OrganizationId, references, CancellationToken.None);
+
+        WorkspaceStorageException error = (await Assert.That(read).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+    }
+
     /// <summary>
     /// Other modules compare these identities as text, so the stored form must not follow the provider default.
     /// </summary>

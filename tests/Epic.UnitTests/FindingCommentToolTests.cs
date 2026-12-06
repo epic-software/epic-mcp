@@ -2,7 +2,6 @@ using Epic.Mcp;
 using Epic.Modules.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
-using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;

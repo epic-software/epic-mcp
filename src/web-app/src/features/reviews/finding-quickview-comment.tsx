@@ -13,6 +13,7 @@ import { Label } from "@epic/web-ui/components/label"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { useExternalLink } from "@epic/web-ui/components/use-external-link"
 import { excerptLineLabel, findingCommentBody, findingCommentPlacement, findingSourceUrl, type CommentIncludes } from "./finding-comment"
+import { resolveCommentAttempt, type CommentAttempt } from "./comment-attempt"
 import type { FindingCommentReceipt, PostFindingComment } from "./review-contracts"
 import { ReviewWriteRejected } from "./review-gateway"
 import { primaryCodeExcerpt } from "./finding-navigation"
@@ -22,15 +23,6 @@ type CommentWrite = (command: PostFindingComment) => Promise<FindingCommentRecei
 type CommentRead = (signal?: AbortSignal) => Promise<FindingCommentReceipt[] | undefined>
 const defaultIncludes: CommentIncludes = { reproduction: false, code: true, documentation: false }
 
-type CommentDraft = { text: string; lines: string; include: CommentIncludes }
-export type CommentAttempt = {
-  command: PostFindingComment
-  draft: CommentDraft
-  receipt?: FindingCommentReceipt
-  error?: string
-  canResend?: boolean
-  resendRefused?: boolean
-}
 type CommentAttemptProps = { attempt?: CommentAttempt; setAttempt: Dispatch<SetStateAction<CommentAttempt | undefined>> }
 type CommentRequest = { operationKey: string; kind: "post" | "check"; controller: AbortController }
 
@@ -81,9 +73,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const pendingRef = useRef<CommentRequest | undefined>(undefined)
   const [checkingHistory, checkHistory] = useTransition()
   const [historyReadFailed, setHistoryReadFailed] = useState(false)
-  const recorded = row.commentPublications?.find(comment => comment.operationKey === attempt?.command.operationKey)
-  const settlement = recorded?.status === "Posted" || recorded?.status === "Rejected" ? recorded : undefined
-  const attemptReceipt = settlement ?? attempt?.receipt ?? recorded
+  const { settlement, receipt: attemptReceipt, unconfirmed: localUncertain } = resolveCommentAttempt(attempt, row.commentPublications)
   const excerpt = primaryCodeExcerpt(content)
   const currentRemark = content.id === row.content.id ? row.remark : null
   const defaultLines = excerpt ? currentRemark?.lineLabel || excerptLineLabel(excerpt) : ""
@@ -94,11 +84,9 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const [lines, setLines] = useState(savedDraft ? retiredRevision ? "" : savedDraft.lines : defaultLines)
   const [commentText, setCommentText] = useState(savedDraft?.text ?? defaultText)
   const [include, setInclude] = useState<CommentIncludes>(savedDraft?.include ?? defaultIncludes)
-  const includesChanged = (Object.keys(defaultIncludes) as (keyof CommentIncludes)[]).some(key => include[key] !== defaultIncludes[key])
   const sourceUrl = findingSourceUrl(row.owner, excerpt)
   const { placement, error: lineError } = findingCommentPlacement(excerpt, lines)
   const body = findingCommentBody(content, commentText, include)
-  const localUncertain = attempt && !attemptReceipt ? attempt.command : null
   const retainedUncertain = row.commentPublications?.find(comment => comment.revisionId === content.id
     && comment.status === "Uncertain" && comment.operationKey !== attempt?.command.operationKey)
   const canResend = Boolean(localUncertain && attempt?.canResend)
@@ -122,7 +110,9 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const canPost = hasPullRequest && !request && !posted && !backendUncertain
     && (Boolean(localUncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
 
-  const dirty = Boolean(request || localUncertain) || (!posted && (commentText !== defaultText || lines !== defaultLines || includesChanged))
+  const dirty = !posted && (commentText !== (savedDraft?.text ?? defaultText)
+    || lines !== (savedDraft ? retiredRevision ? "" : savedDraft.lines : defaultLines)
+    || (Object.keys(defaultIncludes) as (keyof CommentIncludes)[]).some(key => include[key] !== (savedDraft?.include ?? defaultIncludes)[key]))
   useLayoutEffect(() => { onDirtyChange?.(dirty); return () => onDirtyChange?.(false) }, [dirty, onDirtyChange])
 
   useLayoutEffect(() => {
@@ -275,8 +265,6 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
       </div>
     </div>
     {lineError && <p id={`${linesId}-error`} role="alert" className="text-xs text-destructive">{lineError}</p>}
-    {/* A backend receipt returns with the Finding after a switch, so only a local attempt or changed text needs the guard. */}
-
     {recoveredPost && !posted && <p role="status" className="text-xs text-muted-foreground">
       The previous comment was posted to the PR.
     </p>}

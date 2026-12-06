@@ -1,6 +1,6 @@
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { DraftGuard, usePageHome } from "@epic/web-ui/chrome/leave-guard"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react"
+import { DraftMarker, useDraft, useDraftSignal, usePageHome } from "@epic/web-ui/chrome/leave-guard"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
@@ -12,7 +12,7 @@ import { Label } from "@epic/web-ui/components/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Textarea } from "@epic/web-ui/components/textarea"
 
-import { indexDestination, indexKey, indexLocation, indexRoute, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type IndexRoute, type KnowledgeIndex } from "./index-navigation"
+import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
 
 import { type IndexGateway } from "./gateway"
 import { indexHref } from "./routes"
@@ -47,26 +47,26 @@ function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; d
   </article>
 }
 
-export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace }: {
+export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace }: {
   gateway: IndexGateway
-  workspaceScope?: { id: string }
-  chosen?: boolean
-  workspaceUnavailable?: boolean
-  route: IndexRoute
+  workspaceId: string | undefined
+  chosen: boolean
+  workspaceUnavailable: boolean
+  route: IndexLocation
   hash: string
-  onRoute: (route: IndexRoute) => void
-  onDraftChange?: (hasDraft: boolean) => void
-  onWorkspaces?: (workspaces: IndexCatalog["workspaces"]) => void
-  onCreatedWorkspace?: (workspaceId: string) => void
+  onRoute: (route: IndexLocation) => void
+  onDraftChange: (hasDraft: boolean) => void
+  onWorkspaces: (workspaces: IndexCatalog["workspaces"]) => void
+  onCreatedWorkspace: (workspaceId: string) => void
 }) {
   const { call: callIndex } = gateway
-  const [{ catalog, loadError }, setCatalogState] = useState<{ catalog?: IndexCatalog; loadError?: string }>({})
-  const setCatalog = useCallback((catalog: IndexCatalog) => setCatalogState({ catalog }), [])
-
+  const catalogRead = useToolRead(["index_catalog"], signal => callIndex("catalog", {}, signal), { keepLastOn: () => true })
+  const { data: catalog, error: catalogError, update: updateRead, refresh: refreshRead } = catalogRead
+  const loadError = catalogError?.message
+  useEffect(() => { if (catalog) onWorkspaces(catalog.workspaces) }, [catalog, onWorkspaces])
   function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
-    setCatalogState(current => current.catalog ? { ...current, catalog: update(current.catalog) } : current)
+    updateRead(current => current ? update(current) : undefined)
   }
-  const scopeId = workspaceScope?.id
   // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
   const shownKey = JSON.stringify([scopeId, hash])
   const [reopened, setReopened] = useState(0)
@@ -84,22 +84,15 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
     })
   }
 
-  const hasDraft = editingDossier || Boolean(action) || dossierUploads.size > 0 || uploadRetries.size > 0
-  useLayoutEffect(() => { onDraftChange?.(hasDraft) }, [hasDraft, onDraftChange])
-  // "Discard drafts" on a workspace switch removes IndexApp from the document, which ends its dossier batches.
-  // A module switch only hides it, and its batches keep uploading.
-  const anchor = useRef<HTMLElement | null>(null)
-  const keepAnchor = useCallback((node: HTMLElement | null) => { if (node) anchor.current = node }, [])
-  const keepUploading = useCallback(() => anchor.current?.isConnected !== false, [])
-  const { value: location, visit } = useDeferredPage(shownKey, indexLocation(route, scopeId), {
+  const hasRetainedDraft = editingDossier || dossierUploads.size > 0 || uploadRetries.size > 0
+  const hasDraft = hasRetainedDraft || Boolean(action)
+  const setDraftActive = useDraft("Index", hasDraft)
+  const uploadSignal = useDraftSignal()
+  useLayoutEffect(() => { onDraftChange(hasDraft) }, [hasDraft, onDraftChange])
+  const { value: shown, visit } = useDeferredPage(shownKey, { location: route, workspaceId: scopeId }, {
     hold: editingDossier || Boolean(action), preserve: editingDossier,
   })
-  const [createdOwner, setCreatedOwner] = useState<string>()
-  useEffect(() => {
-    if (!createdOwner) return
-    setCreatedOwner(undefined)
-    onCreatedWorkspace?.(createdOwner)
-  }, [createdOwner, onCreatedWorkspace])
+  const { location, workspaceId: shownWorkspaceId } = shown
   const [workspaceId, setWorkspaceId] = useState("")
   const [uploadFolder, setUploadFolder] = useState("")
   const [droppedFile, setDroppedFile] = useState<File>()
@@ -110,30 +103,14 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
   const summarizedUploads = useRef(new Set<string>())
   const [unreadUpload, setUnreadUpload] = useState<{ index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }>()
 
-  // A slow read may finish after another view has loaded a newer catalog.
-  const catalogRead = useRef(0)
-  const readCatalog = useCallback(async (signal?: AbortSignal) => {
-    const request = ++catalogRead.current
-    const isCurrent = () => !signal?.aborted && request === catalogRead.current
-    try {
-      const result = await callIndex("catalog", {}, signal)
-      if (!isCurrent()) return
-      setCatalog(result)
-      onWorkspaces?.(result.workspaces)
-      return result
-    } catch (error) {
-      if (isCurrent()) throw error
-    }
-  }, [callIndex, setCatalog, onWorkspaces])
-
-  const catalogResult = useToolRead(["index_catalog"], readCatalog)
-  useEffect(() => {
-    if (catalogResult.error) setCatalogState(current => ({ ...current, loadError: catalogResult.error?.message }))
-  }, [catalogResult.error])
-
+  async function readCatalog() {
+    const snapshot = await refreshRead()
+    if (snapshot?.error) throw snapshot.error
+    return snapshot?.data
+  }
 
   const { indexes, dossierIndexes, index, missing, workspace, folders, documents, activeDocument, trail } = useMemo(
-    () => indexView(catalog, location), [catalog, location],
+    () => indexView(catalog, location, shownWorkspaceId), [catalog, location, shownWorkspaceId],
   )
   const uploadRetry = index && uploadRetries.get(indexKey(index))
 
@@ -201,11 +178,10 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
   function navigate(next: IndexLocation) {
     setEditingDossier(false)
     setUploadNotice("")
-    const nextRoute = indexRoute(next, scopeId)
-    if (!nextRoute) return
-    const moved = indexHref(nextRoute) !== hash
+    if (next.view !== "home" && next.workspaceId !== scopeId) return
+    const moved = indexHref(next) !== hash
     // The same hash brings no route change, so reopen the view here.
-    if (moved) onRoute(nextRoute)
+    if (moved) onRoute(next)
     else setReopened(current => current + 1)
   }
 
@@ -224,8 +200,9 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
         })
         updateCatalog(current => ({ ...current, indexes: [...current.indexes, saved] }))
-        if (saved.workspaceId !== scopeId) setCreatedOwner(saved.workspaceId)
-        else navigate({ view: "workspace", workspaceId: saved.workspaceId })
+        setDraftActive(hasRetainedDraft)
+        onCreatedWorkspace(saved.workspaceId)
+        if (saved.workspaceId === scopeId) navigate({ view: "home" })
       } else if (index && action === "folder") {
         const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
@@ -252,7 +229,7 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
         if (attempt.status === "failed") throw attempt.error
         const { result, request } = attempt
         setAction(undefined)
-        navigate({ view: "sources", key, documentId: result.receipt.documentId })
+        navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: result.receipt.documentId })
         setUploadNotice("Markdown uploaded.")
         const pending = { index, result, suggestTitle: !request.title }
         setUnreadUpload(pending)
@@ -288,7 +265,7 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
               <Button type="button" variant={index && indexKey(item) === indexKey(index) ? "secondary" : "ghost"}
                 className="w-full justify-start gap-2 px-2" title={item.title}
                 aria-current={index && indexKey(item) === indexKey(index) ? "page" : undefined} disabled={toolbarBusy}
-                onClick={() => navigate({ view: "index", key: indexKey(item) })}>
+                onClick={() => navigate(indexDestination("index", item))}>
                 <BookOpen className="text-muted-foreground" aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-start">{item.title}</span>
               </Button>
@@ -299,15 +276,14 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
     </aside>
 
   return <>
-    <DraftGuard label="Index" dirty={hasDraft} />
-    <span hidden ref={keepAnchor} />
+    <DraftMarker label="Index" dirty={hasDraft} />
     {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit + reopened}
       sidebar={indexRail} workspace={workspace}
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
-      uploads={dossierUploads} onUploadChange={changeDossierUpload} keepUploading={keepUploading}
-      onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
+      uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={uploadSignal}
+      onIndex={(item) => navigate(indexDestination("index", item))}
       refreshCatalog={async () => { await readCatalog() }}
-      onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
+      onSources={(item) => navigate(indexDestination("upload", item))} />
     : <IndexLayout sidebar={indexRail}
       crumbs={index ? trail.map(({ title, destination }) => ({
         title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
@@ -324,8 +300,8 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
           <ListChecks aria-hidden /><span className="sr-only sm:not-sr-only">{summarizing ? "Summarizing…" : "Summarize"}</span>
         </Button>}
       </>}>
-      {loadError ? <div className="p-5"><Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert></div>
-        : !catalog ? <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
+      {loadError && !uploadNotice && <div className="p-5"><Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert></div>}
+      {!catalog ? !loadError && <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
         : index ? <>
           <div className="grid lg:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
             <nav aria-label="Source folders and documents" className="min-w-0 space-y-1 border-b bg-muted/20 p-3 lg:border-e lg:border-b-0">
@@ -342,7 +318,7 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
                     <Button key={item.id} variant={item.id === activeDocument?.id ? "secondary" : "ghost"} size="sm"
                       className="w-full justify-start px-2" title={item.originalFileName}
                       aria-current={item.id === activeDocument?.id ? "true" : undefined}
-                      disabled={toolbarBusy} onClick={() => navigate({ view: "sources", key: indexKey(index), documentId: item.id })}>
+                      disabled={toolbarBusy} onClick={() => navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: item.id })}>
                       <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
                     </Button>)}
                   {!documents.some((item) => item.folderId === folder.id) &&
@@ -430,4 +406,3 @@ export function IndexApp({ gateway, workspaceScope, chosen = true, workspaceUnav
     </Dialog>
   </>
 }
-

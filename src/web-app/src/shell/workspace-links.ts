@@ -1,6 +1,6 @@
 import type { WorkspaceContext } from "@epic/web-ui/contracts"
 import type { ToolBridge } from "@epic/web-ui/tools"
-import { workspaceContextSelection } from "../lib/workspace-payloads.ts"
+import { workspaceContextSelection } from "./workspace-context-payload.ts"
 import { workspaceToolClient } from "../lib/workspace-tool-client.ts"
 
 /** The parser of each workspace link tool the shell calls. Every call below takes it from here. */

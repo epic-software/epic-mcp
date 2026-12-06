@@ -8,6 +8,7 @@
   "workspaceError": "Provide a stable thread or project identifier.",
   "workspaceContext": null,
   "workspaceId": null,
+  "selectionSource": null,
   "workspaces": [
     {
       "id": "10000000-0000-0000-0000-000000000010",

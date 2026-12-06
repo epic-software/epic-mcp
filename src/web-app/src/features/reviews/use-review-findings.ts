@@ -9,7 +9,7 @@ export function useReviewFindings(gateway: ReviewGateway, enabled: boolean, reco
   const state = useSyncExternalStore(feed.subscribe, feed.getSnapshot)
 
   useEffect(() => {
-    if (enabled) void feed.start()
+    if (enabled) void feed.resume()
     return feed.dispose
   }, [enabled, feed])
 

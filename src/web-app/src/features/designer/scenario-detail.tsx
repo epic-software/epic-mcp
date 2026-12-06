@@ -20,12 +20,13 @@ function FactList({ title, values }: { title: string; values: string[] }) {
   </section>
 }
 
-export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
+export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEditing }: {
   app: App
   scope: ScenarioScope
   scenario: Scenario
   onSaved: (scenario: Scenario) => void
   onEdit: () => void
+  onStepEditing: (editing: boolean) => void
 }) {
   const { narrative } = scenario
   const [flowError, setFlowError] = useState("")
@@ -82,7 +83,7 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit }: {
           </TabsContent>
           <TabsContent value="steps">
             {scenario.processFlowId
-              ? <ScenarioSteps key={scenario.processFlowId} app={app} scope={scope} flowId={scenario.processFlowId} />
+              ? <ScenarioSteps key={scenario.processFlowId} app={app} scope={scope} flowId={scenario.processFlowId} onEditing={onStepEditing} />
               : <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-semibold">Process steps</h3>

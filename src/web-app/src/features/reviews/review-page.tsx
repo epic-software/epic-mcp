@@ -1,13 +1,13 @@
 import { navigateHash } from "@epic/web-ui/router"
 import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "./review-contracts"
-import { useContext, useState, type Dispatch, type SetStateAction } from "react"
+import { useContext, type Dispatch, type SetStateAction } from "react"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { FlagDetailPage } from "./flag-detail-page"
 import { FindingDetailPage } from "./finding-detail-page"
 import type { FindingIssueActions } from "./finding-issue-dialog"
-import type { CommentAttempt } from "./finding-quickview-comment"
+import type { CommentAttempt } from "./comment-attempt"
 import { FindingsPage } from "./findings-page"
 import { Button } from "@epic/web-ui/components/button"
 import type { ReviewLocation } from "./routes"
@@ -77,8 +77,8 @@ export interface ReviewListView {
 type CommentState = [Map<string, CommentAttempt>, Dispatch<SetStateAction<Map<string, CommentAttempt>>>]
 
 export function ReviewPage({ route, collection, feed, listView, finding, flag, openLink, commentState }: {
-  commentState?: CommentState
-  route: Extract<ReviewLocation, { page: "review" }> | undefined
+  commentState: CommentState
+  route: Extract<ReviewLocation, { page: "review" }>
   collection: ReviewCollection
   feed: ReviewPageFeed
   listView: ReviewListView
@@ -86,10 +86,9 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
   flag: ReviewRowViewModel | null
   openLink: (url: string) => Promise<void>
 }) {
-  const localComments = useState(() => new Map<string, CommentAttempt>())
   const { model, detailStatus, overviewLoading, loadError, refreshFailedAfterDecision } = feed
   const detailRow = finding ? reviewRows(model, model.archivedFindingIds.includes(finding.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === finding.finding.id) : undefined
-  const record = route?.record
+  const record = route.record
   return (
     <>
       {(record?.kind === "Flag" || loadError || refreshFailedAfterDecision) && <div className="space-y-2 px-6 pt-4">
@@ -98,10 +97,10 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
           : "Could not load the review list."}</p>}
         <Button variant="outline" disabled={overviewLoading} onClick={() => void feed.refresh()}>Refresh reviews</Button>
       </div>}
-      <div hidden={!route || Boolean(record)} className="min-w-0">
+      <div hidden={Boolean(record)} className="min-w-0">
         <FindingsPage
           model={model}
-          commentState={commentState ?? localComments} guardComments={!record}
+          commentState={commentState} guardComments={!record}
           collection={collection}
           {...listView}
           onReadDetail={feed.readDetail}

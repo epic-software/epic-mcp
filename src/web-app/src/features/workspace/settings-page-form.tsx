@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@epic/web-ui/component
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
 import { editableSettingsValues, settingsValidationError } from "./settings-values"
-import type { SettingsPageDefinition, SettingsValues, WorkspaceSettingsGateway } from "../../lib/workspace-gateway"
+import type { SettingsPageDefinition, SettingsValues, WorkspaceSettingsGateway } from "./workspace-contracts"
 
 type Gateway = Pick<WorkspaceSettingsGateway, "getSettingsPage" | "saveSettingsPage">
 

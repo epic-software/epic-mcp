@@ -28,7 +28,7 @@ export function createToolRead<T>() {
       return () => { listeners.delete(listener) }
     },
     cancel,
-    async load(read: Read<T>, options?: ReadOptions) {
+    async load(read: Read<T>, options?: ReadOptions): Promise<Snapshot<T> | undefined> {
       cancel()
       const current = new AbortController()
       controller = current
@@ -36,7 +36,8 @@ export function createToolRead<T>() {
       publish({ status: "loading", data: previous })
       try {
         const data = await read(current.signal)
-        if (!current.signal.aborted) publish({ status: "ready", data })
+        if (current.signal.aborted) return
+        publish({ status: "ready", data })
       } catch (failure) {
         if (current.signal.aborted) return
         if (failure instanceof Error && failure.name === "AbortError") {
@@ -47,6 +48,7 @@ export function createToolRead<T>() {
           : new ToolError("transport", "", errorMessage(failure, "Epic could not load data."), { cause: failure })
         publish({ status: "failed", error, data: options?.keepLastOn?.(error) ? previous : undefined })
       }
+      return snapshot
     },
     update(next: T | ((current?: T) => T | undefined)) {
       const data = typeof next === "function" ? (next as (current?: T) => T | undefined)(snapshot.data) : next
@@ -70,5 +72,6 @@ export function useToolRead<T>(key: readonly unknown[] | null, read: Read<T>, op
     return store.cancel
   }, [scope, store, revision])
 
-  return { ...snapshot, update: store.update, reload: () => { if (scope !== null) void store.load(read, options) } }
+  const refresh = () => scope === null ? Promise.resolve(undefined) : store.load(read, options)
+  return { ...snapshot, update: store.update, refresh, reload: () => { void refresh() } }
 }

@@ -2,7 +2,7 @@ import { useState } from "react"
 import { indexHref } from "../../../src/features/index/routes"
 import { IndexApp } from "../../../src/features/index/index-app.tsx"
 import { createIndexGateway, type IndexGateway } from "../../../src/features/index/gateway.ts"
-import type { IndexRoute } from "../../../src/features/index/index-navigation.ts"
+import type { IndexLocation } from "../../../src/features/index/index-navigation.ts"
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
@@ -21,7 +21,6 @@ const otherFolder = { id: "foreign", workspaceId: workspace.id, indexKey: otherI
 const uploaded = { id: "abcdefgh", folderId: primaryFolder.id, originalFileName: "Evidence.md", title: "Current title", description: "Edited summary" }
 const foreign = { ...uploaded, folderId: otherFolder.id, title: "Foreign title", originalFileName: "Foreign.md" }
 const uploadCatalog = { ...catalog, indexes: [index, otherIndex], folders: [primaryFolder, otherFolder], documents: [uploaded, foreign] }
-const scope = { id: workspace.id }
 
 // Counts what the Index app sends, so a test can tell a replayed upload from a new one.
 function createUploadFixture(options: UploadOptions) {
@@ -68,8 +67,9 @@ function createUploadFixture(options: UploadOptions) {
 
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations }] = useState(() => createUploadFixture(options))
-  const [route, setRoute] = useState<IndexRoute>({})
-  return <><IndexApp gateway={uploadGateway} workspaceScope={scope} route={route} hash={indexHref(route)} onRoute={setRoute} /><button type="button" onClick={() =>
+  const [route, setRoute] = useState<IndexLocation>({ view: "home" })
+  return <><IndexApp gateway={uploadGateway} workspaceId={workspace.id} chosen workspaceUnavailable={false}
+    onDraftChange={() => {}} onWorkspaces={() => {}} onCreatedWorkspace={() => {}} route={route} hash={indexHref(route)} onRoute={setRoute} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" /></>
 }

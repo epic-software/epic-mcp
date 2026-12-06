@@ -13,7 +13,7 @@ type Transition =
   | { phase: "idle"; message?: string }
   | { phase: "guarding"; intent: SwitchIntent; labels: readonly string[] }
   | { phase: "linking"; intent: RemoteIntent }
-  | { phase: "confirming"; intent: LinkIntent; message?: string }
+  | { phase: "confirming"; intent: LinkIntent; discardDrafts: boolean; message?: string }
   | { phase: "failed"; message: string }
 
 export interface SelectionState {
@@ -53,11 +53,10 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
   workspaces?: readonly WorkspaceIdentity[]
   gateway: Linking
   guards: () => readonly string[]
-  onCommit: (changed: boolean, workspace?: WorkspaceIdentity) => void
+  onCommit: (changed: boolean, workspace: WorkspaceIdentity | undefined, discardDrafts: boolean) => void
 }) {
   const [state, dispatch] = useReducer(selectionReducer, initial)
   const [holds, setHolds] = useState(0)
-  const launchAttempts = useRef(new Set<string>())
   const pending = useRef(false)
   const held = useRef(0)
   const mounted = useRef(false)
@@ -72,21 +71,21 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
   const adoptEntry = useCallback((workspace: WorkspaceIdentity, source?: Source) => {
     dispatch({ type: "opened-entry", workspace, source })
   }, [])
-  function commit(workspace: WorkspaceIdentity | undefined, source: Source) {
+  function commit(workspace: WorkspaceIdentity | undefined, source: Source, discardDrafts: boolean) {
     if (!mounted.current) return
-    current.current.onCommit(current.current.state.workspace?.id !== workspace?.id, workspace)
+    current.current.onCommit(current.current.state.workspace?.id !== workspace?.id, workspace, discardDrafts)
     dispatch({ type: "committed", workspace, source })
   }
 
-  async function run(intent: SwitchIntent, confirmed = false) {
+  async function run(intent: SwitchIntent, discardDrafts = false, confirmed = false) {
     if (pending.current) return
     const { context } = current.current
     if (intent.kind === "open-locally") {
-      commit(intent.workspace, "explicit")
+      commit(intent.workspace, "explicit", discardDrafts)
       return
     }
     if (!context) {
-      if (intent.kind === "open") commit(intent.workspace, "explicit")
+      if (intent.kind === "open") commit(intent.workspace, "explicit", discardDrafts)
       return
     }
     pending.current = true
@@ -94,22 +93,22 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     try {
       if (intent.kind === "use-default") {
         const receipt = await gateway.unlinkWorkspaceContext(context, intent.scope)
-        commit(current.current.workspaces?.find(workspace => workspace.id === receipt.workspaceId), receipt.source)
+        commit(current.current.workspaces?.find(workspace => workspace.id === receipt.workspaceId), receipt.source, discardDrafts)
         return
       }
       const receipt = await gateway.linkWorkspaceContext(intent.workspace.id, context, intent.scope, undefined, confirmed)
       if (receipt.requiresConfirmation && !confirmed) {
-        dispatch({ type: "transition", transition: { phase: "confirming", intent } })
+        dispatch({ type: "transition", transition: { phase: "confirming", intent, discardDrafts } })
         return
       }
       if (receipt.requiresConfirmation || (intent.kind === "open" && receipt.workspaceId !== intent.workspace.id))
         throw new Error("Epic confirmed a different workspace. The current workspace is still open.")
-      if (intent.kind === "open") commit(intent.workspace, receipt.source)
+      if (intent.kind === "open") commit(intent.workspace, receipt.source, discardDrafts)
       else idle("Project default updated.")
     } catch (failure) {
       const message = errorMessage(failure, "Could not link the workspace.")
       dispatch({ type: "transition", transition: confirmed && intent.kind !== "use-default"
-        ? { phase: "confirming", intent, message } : { phase: "failed", message } })
+        ? { phase: "confirming", intent, discardDrafts, message } : { phase: "failed", message } })
     } finally { pending.current = false }
   }
 
@@ -149,20 +148,18 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     /** Links the context to the workspace a launch selected without a link. Nothing changes on screen, so no draft is at stake. */
     linkLaunchSelection: (workspace: WorkspaceIdentity) => {
       const { state, context } = current.current
-      if (!context || held.current || state.source || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return
-      const key = JSON.stringify([workspace.id, context.authority, context.projectId, context.threadId])
-      if (launchAttempts.current.has(key)) return
-      launchAttempts.current.add(key)
+      if (!context || pending.current || held.current || state.source || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return false
       void run({ kind: "open", workspace, scope: context.threadId ? "thread" : "project" })
+      return true
     },
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),
     restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),
-    discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent) },
-    confirm: () => { if (state.transition.phase === "confirming") void run(state.transition.intent, true) },
+    discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent, true) },
+    confirm: () => { if (state.transition.phase === "confirming") void run(state.transition.intent, state.transition.discardDrafts, true) },
     openWithoutLinking: (workspace?: WorkspaceIdentity) => { void begin({ kind: "open-locally", workspace }) },
     openConfirmedWithoutLinking: () => {
       if (!pending.current && state.transition.phase === "confirming" && state.transition.intent.kind === "open")
-        commit(state.transition.intent.workspace, "explicit")
+        commit(state.transition.intent.workspace, "explicit", state.transition.discardDrafts)
     },
   }
 }

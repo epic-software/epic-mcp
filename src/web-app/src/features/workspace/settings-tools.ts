@@ -1,6 +1,6 @@
 import type { ToolBridge } from "@epic/web-ui/tools"
-import type { WorkspaceSettingsGateway } from "../../lib/workspace-gateway.ts"
-import { settingsPages, settingsValues } from "../../lib/workspace-payloads.ts"
+import type { WorkspaceSettingsGateway } from "./workspace-contracts.ts"
+import { settingsPages, settingsValues } from "./workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
 
 /** The parser of each settings tool the app calls. Every call below takes it from here. */

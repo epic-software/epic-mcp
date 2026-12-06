@@ -1,23 +1,12 @@
 import { dictionary, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
-import type { WorkspaceContext, WorkspaceContextSelection } from "@epic/web-ui/contracts"
+import type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
 import type {
   ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit,
   RepositoryComparison, RepositoryFolderListing, RepositoryPatch, SettingsFieldDefinition,
-  SettingsPageDefinition, SettingsValues, WorkspaceIdentity, WorkspaceRepositoryIdentity,
-} from "./workspace-gateway.ts"
+  SettingsPageDefinition, SettingsValues
+} from "./workspace-contracts.ts"
 
 // Parsers for the Workspace, repository and settings tool results.
-
-const context = shape<WorkspaceContext>({
-  authority: text, threadId: optional(nullable(text)), projectId: optional(nullable(text)),
-})
-export const workspaceContextSelection = shape<WorkspaceContextSelection>({
-  workspaceId: nullable(text),
-  source: nullable(oneOf("thread", "project")),
-  context: nullable(context),
-  requiresConfirmation: optional(flag),
-  requestedWorkspaceId: optional(nullable(text)),
-})
 
 export const repositoryFolderListing = shape<RepositoryFolderListing>({
   path: text,

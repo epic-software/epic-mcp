@@ -106,7 +106,7 @@
     },
     "designer-browser-module-navigation": {
       "suite": "browser",
-      "description": "Designer uses Epic's shared view selector, workspace selector and page chrome. Its selector lists the active workspace's context definitions and selects the sole definition automatically. When no workspace is available, Designer reports that state, withholds workspace-dependent controls and offers a permission-checked refresh to discover newly registered workspaces. A read-only host permits local workspace selection without writing a link. When no context is available, Designer identifies the context creation tool and the refresh action. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
+      "description": "Designer uses Epic's shared view selector, workspace selector and page chrome. Its selector lists the active workspace's context definitions and selects the sole definition automatically. When no workspace is available, Designer reports that state, withholds workspace-dependent controls and offers a permission-checked refresh to discover newly registered workspaces. Choosing a discovered workspace loads its repositories when opening Workspace. A read-only host permits local workspace selection without writing a link. When no context is available, Designer identifies the context creation tool and the refresh action. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
     },
     "designer-browser-refresh-layout": {
       "suite": "browser",
@@ -146,7 +146,7 @@
     },
     "designer-browser-draft-retention": {
       "suite": "browser",
-      "description": "Switching modules retains a scenario editor and its values. Temporary host and response failures retain the last context data, while an authorization rejection clears it. The page header, sidebar and underlying detail are inert while editing. Designer home shows refresh failures beside retained context choices. Back keeps the editor on screen, and a save returns to the saved scenario if Designer is visible. A late save in a hidden or replaced workspace does not navigate."
+      "description": "Switching modules retains a scenario editor and its values. Temporary host and response failures retain the last context data, while an authorization rejection clears it. The page header, sidebar and underlying detail are inert while editing. Designer home shows refresh failures beside retained context choices. Back keeps the editor on screen, and a save returns to the saved scenario if Designer is visible. A late save in a hidden or replaced workspace does not navigate. Browser Back and Forward retain the open process step editor and its text. A workspace change from another view still asks before discarding those edits."
     }
   }
 }

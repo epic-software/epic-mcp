@@ -2,6 +2,7 @@ import { resolveReviewLocation } from "../review-route-fixture"
 import { useMemo, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import type { CommentAttempt } from "../../src/features/reviews/comment-attempt"
 import { ReviewPage } from "../../src/features/reviews/review-page"
 import { useReviewFindings } from "../../src/features/reviews/use-review-findings"
 import { emptyReviewFilters, flagDetail } from "../../src/features/reviews/finding-navigation"
@@ -92,7 +93,8 @@ function FlagRefresh() {
     command => setDecisions(current => [...current, command])), [])
   const hash = useSyncExternalStore(subscribeToRoute, () => window.location.hash)
   const location = resolveReviewLocation(hash || "#/workspace/review/flags")
-  const route = location?.page === "review" ? location : undefined
+  const commentState = useState(() => new Map<string, CommentAttempt>())
+  const route = location?.page === "review" ? location : { page: "review", collection: "flags", record: null } as const
   const feed = useReviewFindings(fixture.gateway, true, route?.record)
   const flag = route?.record ? flagDetail(feed.model, route.record.id) : null
   return <>
@@ -103,7 +105,7 @@ function FlagRefresh() {
     <button type="button" onClick={fixture.omit}>Move Flag to a later page</button>
     <button type="button" onClick={fixture.deliver}>Deliver evidence</button>
     <button type="button" onClick={fixture.fail}>Fail evidence</button>
-    <ReviewPage route={route} collection="flags" feed={feed}
+    <ReviewPage route={route} commentState={commentState} collection="flags" feed={feed}
       listView={{ filters, setFilters, grouping, setGrouping }} flag={flag} openLink={async () => {}} />
     <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>
     <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>

@@ -1,7 +1,10 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { ConnectedIndex } from "./connected-index"
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
+import { createIndexGateway } from "./gateway"
+import { IndexDiagramRenderer, IndexLinkOpener } from "./index-markdown"
+import { IndexApp } from "./index-app"
 import { indexHome, indexHref, indexPages } from "./routes"
-import type { IndexRoute } from "./index-navigation"
+import type { IndexLocation } from "./index-navigation"
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href, navigateHash } from "@epic/web-ui/router"
 import { RegisterViewPicker } from "../../lib/view-picker"
@@ -26,7 +29,7 @@ function IndexWorkspaceScope({ context, children }: { context: PageContext; chil
   const { active, workspace: shared, workspaces: sharedCatalog, selectWorkspace, leavePage } = context
   const requested = override ?? shared?.id ?? context.requestedWorkspaceId
   const candidate = requested ? catalog.find(item => item.id === requested)
-    : sharedCatalog === undefined || catalog.length === 1 ? catalog[0] : undefined
+    : !context.hasLaunchCatalog ? catalog[0] : undefined
   // Catalog discovery can adopt a shared workspace while Index is hidden with an upload to recover.
   if (!hasDraft && lastWorkspace !== candidate?.id) setLastWorkspace(candidate?.id)
   const held = hasDraft && lastWorkspace ? catalog.find(item => item.id === lastWorkspace) : undefined
@@ -61,19 +64,29 @@ function IndexWorkspaceScope({ context, children }: { context: PageContext; chil
   const chosen = (requested !== undefined && requested === workspace?.id) || catalog.length === 1
   return <IndexWorkspace.Provider value={{ workspace, chosen,
     unavailable: context.workspaceUnavailable || (requested !== undefined && !workspace),
-    setCatalog, setHasDraft, openCreatedOwner: openLocally }}>{children}</IndexWorkspace.Provider>
+    setCatalog, setHasDraft, openCreatedOwner: id => {
+      if (id === workspace?.id) { if (id !== shared?.id) setOverride(id) }
+      else openLocally(id)
+    } }}>{children}</IndexWorkspace.Provider>
 }
 
-function IndexPage({ context, route, hash }: { context: PageContext; route: IndexRoute; hash: string }) {
+function IndexPage({ context, route, hash }: { context: PageContext; route: IndexLocation; hash: string }) {
   const scope = useContext(IndexWorkspace)
+  const app = context.services.bridge
+  const gateway = useMemo(() => createIndexGateway(app), [app])
+  const renderDiagram = useMemo(() => createMermaidRenderer(app), [app])
   if (!scope) throw new Error("Index requires a workspace scope.")
-  return <ConnectedIndex app={context.services.bridge} workspaceId={scope.workspace?.id}
-    chosen={scope.chosen} unavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}
-    onCreatedWorkspace={scope.openCreatedOwner} route={route} hash={hash}
-    onRoute={route => navigateHash(indexHref(route))} />
+  return <IndexDiagramRenderer.Provider value={renderDiagram}>
+    <IndexLinkOpener.Provider value={gateway.openExternalLink}>
+      <IndexApp gateway={gateway} workspaceId={scope.workspace?.id} chosen={scope.chosen}
+        workspaceUnavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}
+        onCreatedWorkspace={scope.openCreatedOwner} route={route} hash={hash}
+        onRoute={location => navigateHash(indexHref(location))} />
+    </IndexLinkOpener.Provider>
+  </IndexDiagramRenderer.Provider>
 }
 
-const render = (route: IndexRoute, context: PageContext, hash: string) => <IndexPage context={context} route={route} hash={hash} />
+const render = (route: IndexLocation, context: PageContext, hash: string) => <IndexPage context={context} route={route} hash={hash} />
 export const indexFeature: EpicFeature = {
   view: "index", title: "Index", home, Scope: IndexWorkspaceScope,
   pages: indexPages(render),

@@ -154,10 +154,10 @@ export function createReviewQueries(gateway: ReviewReader, state: ReviewStateSto
       return "failed"
     }
   }
-  async function start() {
+  async function start(retain = false) {
     dispose()
     session = new AbortController()
-    state.reset()
+    if (!retain) state.reset()
     const overview = refresh("startup").finally(() => {
       if (startupOverview === overview) startupOverview = undefined
     })

@@ -94,6 +94,17 @@ function assertShellReads<T>(raw: Record<string, unknown>, parsed: T | undefined
   }
 }
 
+function assertStandaloneWorkspaceLaunch(raw: Record<string, unknown>, name: string) {
+  const launch = readEpicLaunch(raw)
+  assert.ok(launch, name)
+  assert.equal(launch.reviewsAvailable, raw.reviewsAvailable, name)
+  assert.equal(launch.canLinkWorkspaces, raw.canLinkWorkspaces, name)
+  assertShellReads(raw, readWorkspaceEntry(raw), entryReaders, name)
+  for (const flag of ["reviewsAvailable", "canLinkWorkspaces"]) {
+    assert.equal(readEpicLaunch({ ...raw, [flag]: undefined }), undefined, name + ": missing " + flag)
+  }
+}
+
 test("launch fixtures keep every value the shell reads", async t => {
   const checks: Record<string, (raw: Record<string, unknown>, name: string) => void> = {
     epic_open: (raw, name) => {
@@ -101,8 +112,8 @@ test("launch fixtures keep every value the shell reads", async t => {
       assert.equal(typeof raw.canLinkWorkspaces, "boolean", name)
       assertShellReads(raw, readEpicLaunch(raw), launchReaders, name)
     },
-    workspace_open: (raw, name) => assertShellReads(raw, readWorkspaceEntry(raw), entryReaders, name),
-    create_workspace: (raw, name) => assertShellReads(raw, readWorkspaceEntry(raw), entryReaders, name),
+    workspace_open: assertStandaloneWorkspaceLaunch,
+    create_workspace: assertStandaloneWorkspaceLaunch,
   }
   for (const [tool, check] of Object.entries(checks)) {
     const directory = new URL(`${tool}/`, payloadRoot)
@@ -113,7 +124,7 @@ test("launch fixtures keep every value the shell reads", async t => {
   }
 })
 
-test("launch parsing keeps view identifiers for the feature registry to resolve", () => {
+test("launch parsing rejects unsupported view identifiers", () => {
   const entry = readEpicLaunch({ module: "reports", enabledModules: ["workspace", "reports"], reviewsAvailable: false, canLinkWorkspaces: false })
-  assert.equal(entry?.module, "reports")
+  assert.equal(entry, undefined)
 })

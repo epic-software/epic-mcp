@@ -48,6 +48,7 @@ export interface PageContext {
   workspacePending: boolean
   workspaceError?: string
   catalogError?: string
+  hasLaunchCatalog: boolean
   requestedWorkspaceId?: string
   retryWorkspace?: () => void
   workspaceUnavailable: boolean
@@ -84,11 +85,18 @@ export interface EpicFeature {
   title?: string
   home?: string
   requires?: FeatureRequirement
+  usesWorkspaceEntry?: boolean
+  showsNavigation?: (context: PageContext) => boolean
   /** Provides state to every page of the feature's view, so it survives navigation between those pages. */
   Scope?: ComponentType<{ context: PageContext; hash: string; location: unknown; children: ReactNode }>
   pages: readonly EpicPage[]
 }
 
+export function page<P extends Route>(route: P, options: Omit<EpicPage, "resolve">,
+  render: (params: RouteParams<P>, context: PageContext, hash: string) => ReactNode): EpicPage
+export function page<P extends Route, Location>(route: P, options: Omit<EpicPage, "resolve">,
+  render: (params: Location, context: PageContext, hash: string) => ReactNode,
+  location: (params: RouteParams<P>) => Location): EpicPage
 export function page<P extends Route, Location = RouteParams<P>>(route: P, options: Omit<EpicPage, "resolve">,
   render: (params: Location, context: PageContext, hash: string) => ReactNode,
   location?: (params: RouteParams<P>) => Location): EpicPage {

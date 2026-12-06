@@ -24,7 +24,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, keepUploading, onIndex, onSources, refreshCatalog, onEditingChange, onOpenChange }: {
+export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshCatalog, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
@@ -33,7 +33,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   gateway: IndexGateway
   uploads: ReadonlyMap<string, DossierUploadDraft>
   onUploadChange: (key: string, draft: DossierUploadDraft | undefined) => void
-  keepUploading: () => boolean
+  uploadSignal?: AbortSignal
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshCatalog: () => Promise<void>
@@ -41,7 +41,6 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   onEditingChange?: (editing: boolean) => void
 }) {
   const { call } = gateway
-  const [groups, setGroups] = useState<IndexDossiers[]>()
   const [opened, setOpened] = useState<{ index: KnowledgeIndex; view: DossierRead }>()
   const [draft, setDraft] = useState<{ index: KnowledgeIndex; value: DossierDraft; focusPageId?: string }>()
   const [query, setQuery] = useState("")
@@ -53,7 +52,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
 
-  const { data: loadedGroups, reload } = useToolRead(["index_dossier_list", indexes.map(indexKey)],
+  const { data: groups, status, reload, update: updateGroups } = useToolRead(["index_dossier_list", indexes.map(indexKey)],
     signal => Promise.all(indexes.map(async (index): Promise<IndexDossiers> => {
       const { workspaceId, shortKey } = index
       try {
@@ -63,7 +62,6 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
         return { index, error: message(failure) }
       }
     })))
-  useEffect(() => { if (loadedGroups) setGroups(loadedGroups) }, [loadedGroups])
 
   async function open(index: KnowledgeIndex, entry: DossierEntry) {
     setError("")
@@ -124,7 +122,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   }
 
   function rememberEntry(index: KnowledgeIndex, saved: DossierEntry) {
-    setGroups((current) => current?.map((group) => indexKey(group.index) === indexKey(index) && "dossiers" in group
+    updateGroups((current) => current?.map((group) => indexKey(group.index) === indexKey(index) && "dossiers" in group
       ? { index, dossiers: [...group.dossiers.filter((entry) => entry.id !== saved.id), saved]
         .sort((left, right) => left.title.localeCompare(right.title)) }
       : group))
@@ -160,7 +158,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
     const uploadKey = indexKey(index) + "/" + view.dossier.id
     return <DossierReader key={uploadKey} view={view} indexTitle={index.title} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
-      upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)} keepUploading={keepUploading}
+      upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)} uploadSignal={uploadSignal}
       onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}
       onUploaded={() => refreshDossier(index, view.dossier.id)} />
@@ -204,10 +202,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
             </div>
             {"error" in group ? <div className="space-y-3 border-b px-5 py-4">
               <Alert variant="destructive" role="alert"><AlertDescription>{group.error}</AlertDescription></Alert>
-              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => {
-                setGroups(undefined)
-                reload()
-              }}>Try again</Button>
+              <Button type="button" variant="outline" size="sm" disabled={busy || status === "loading"} onClick={reload}>Try again</Button>
             </div> : visible.length ? <ul>{visible.map((entry) => <li key={entry.id} className="border-b">
               <Button type="button" variant="ghost" disabled={busy} onClick={() => void open(index, entry)}
                 className="h-auto w-full justify-start gap-3 rounded-none px-5 py-3.5 text-start whitespace-normal">

@@ -16,6 +16,21 @@ async function recordToolCalls(page: Page) {
     .filter(call => call === tool).length, name)
 }
 
+async function answerTools(page: Page, replies: Record<string, unknown>) {
+  await page.addInitScript(config => {
+    if (window !== window.top) return
+    window.addEventListener("message", event => {
+      const request = event.data as { jsonrpc?: string; id?: number; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } }
+      const name = request.params?.name
+      if (request.jsonrpc !== "2.0" || request.method !== "tools/call" || !name || !Object.hasOwn(config, name)) return
+      event.stopImmediatePropagation()
+      if (typeof request.params?.arguments?.workspaceId === "string")
+        document.body.dataset.scopedWorkspaceRead = request.params.arguments.workspaceId
+      ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, result: { content: [], structuredContent: config[name] } }, { targetOrigin: location.origin })
+    }, true)
+  }, replies)
+}
+
 type HostLog = { saves: { workspaceId: string; shortKey: string; title: string }[]; uploads: { fileName: string; workspaceId: string }[] }
 
 // Answers dossier saves on the test host and holds the upload of Held.md until release(). The host has no dossier save.
@@ -213,6 +228,27 @@ test("an index-only host without a workspace catalog lets Index choose among the
   await expect(app.getByRole("button", { name: "Operations index", exact: true })).toBeVisible()
 })
 
+for (const owner of ["Research", "Operations"] as const) {
+  test("Index keeps " + owner + " as the owner after a successful creation", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+    await page.goto("/epic-app.html?view=index&guide&noCatalog")
+    const app = page.frameLocator("iframe")
+    const create = app.getByRole("button", { name: "Create index", exact: true })
+    await create.click()
+    const dialog = app.getByRole("dialog", { name: "Create index" })
+    const workspace = dialog.getByRole("combobox", { name: "Workspace" })
+    await workspace.click()
+    await app.getByRole("option", { name: new RegExp("^" + owner) }).click()
+    await dialog.getByLabel("Short key").fill("created")
+    await dialog.getByLabel("Title").fill("Created index")
+    await dialog.getByRole("button", { name: "Create index" }).click()
+    await expect(app.getByRole("button", { name: "Created index", exact: true })).toBeVisible()
+    await expect(app.getByRole("dialog", { name: "Discard drafts?" })).toHaveCount(0)
+    await create.click()
+    await expect(workspace).toContainText(owner)
+    await expect(workspace).toBeDisabled()
+  })
+}
+
 test("a failed default Workspace launch still lets the caller open Index", async ({ page }) => {
   const calls = await recordToolCalls(page)
   await page.goto("/epic-app.html?view=workspace&views=workspace,index&noCatalog&deniedWorkspace")
@@ -330,4 +366,58 @@ test("returning from Index browsing to a project default guards the draft withou
   await expect(app.getByText("Project default", { exact: true })).toBeVisible()
   await expect(app.getByLabel("Dossier title")).toHaveCount(0)
   expect(await calls("workspace_context_link")).toBe(0)
+})
+
+
+test("an active dossier batch completes while Index is hidden", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+  const host = await interceptDossierWrites(page)
+  await page.goto("/epic-app.html?view=index&views=index,workspace&guide&dossier&initial=research&workspaceDetails")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await dropFiles(page, ["Held.md", "Last.md"])
+  const sent = async () => (await host.log()).uploads.map(upload => upload.fileName)
+  await expect.poll(sent).toEqual(["Held.md"])
+  const modules = app.getByRole("combobox", { name: "Epic module" })
+  await modules.selectOption("workspace")
+  await expect(app.getByRole("heading", { name: "Changes", exact: true })).toBeVisible()
+  await host.release()
+  await expect.poll(sent).toEqual(["Held.md", "Last.md"])
+  await expect(modules).toHaveValue("workspace")
+  await modules.selectOption("index")
+  await expect(app.getByRole("list", { name: "Files to upload" })).toHaveCount(0)
+})
+
+
+test("when a chat unlinks without a project default, Index prompts for an owner", async ({ page }) => {
+  await answerTools(page, { workspace_context_unlink: {
+    workspaceId: null, source: null, context: { authority: "test", threadId: "thread-1", projectId: "project-1" },
+  } })
+  await page.goto("/epic-app.html?view=index&views=workspace,index&twoWorkspaces&linked=zulu&projectContext")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Use project default", exact: true }).click()
+  await expect(app.getByText("Select a workspace.", { exact: true })).toBeVisible()
+  await app.getByRole("button", { name: "Create index", exact: true }).click()
+  const owner = app.getByRole("dialog", { name: "Create index" }).getByRole("combobox", { name: "Workspace" })
+  await expect(owner).toHaveText("Choose a workspace")
+  await expect(owner).toBeEnabled()
+})
+
+test("Designer discovery hydrates the selected workspace's repositories", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
+  const discovered = { id: "discovered", code: "NEW", name: "Discovered workspace" }
+  const workspace = { ...discovered, repositories: [{ id: "discovered-repo", name: "Discovered checkout" }] }
+  await answerTools(page, {
+    designer_workspace_list: { workspaces: [discovered, { id: "other", code: "OTHER", name: "Other workspace" }] },
+    workspace_open: { mode: "workspace", firstWorkspace: false, draftId: null,
+      workspace, workspaces: [workspace], selectionSource: "explicit", reviewsAvailable: false, canLinkWorkspaces: true },
+  })
+  await page.goto("/epic-app.html?view=workspace&views=workspace,designer&workspaceEmpty")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const modules = app.getByRole("combobox", { name: "Epic module" })
+  await modules.selectOption("designer")
+  await app.getByRole("button", { name: "Refresh workspaces" }).click()
+  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  await app.getByRole("option", { name: "Discovered workspace" }).click()
+  await modules.selectOption("workspace")
+  await expect(page.locator("body")).toHaveAttribute("data-scoped-workspace-read", discovered.id)
+  await expect(app.getByRole("combobox", { name: "Repository", exact: true })).toHaveText("Discovered checkout")
 })

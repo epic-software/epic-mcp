@@ -9,15 +9,11 @@ export type IndexCatalog = {
   documents: IndexDocument[]
 }
 
+/** Index detail hashes keep their owner so an old link cannot open a different index. */
 export type IndexLocation =
   | { view: "home" }
-  | { view: "workspace"; workspaceId: string }
-  | { view: "unavailable"; workspaceId: string }
-  | { view: "index"; key: string }
-  | { view: "sources"; key: string; documentId?: string }
-
-/** Index detail hashes keep their owner so an old link cannot open a different index. */
-export type IndexRoute = { workspaceId?: string; shortKey?: string; sources?: boolean; documentId?: string }
+  | { view: "index"; workspaceId: string; shortKey: string }
+  | { view: "sources"; workspaceId: string; shortKey: string; documentId?: string }
 
 export type IndexDestination = "workspace" | "index" | "upload"
 type IndexCrumb = { title: string; destination?: IndexDestination }
@@ -26,43 +22,17 @@ export function indexKey(index: Pick<KnowledgeIndex, "workspaceId" | "shortKey">
   return index.workspaceId + "/" + index.shortKey
 }
 
-function parseIndexKey(key: string) {
-  const separator = key.indexOf("/")
-  return { workspaceId: key.slice(0, separator), shortKey: key.slice(separator + 1) }
-}
-
-export function indexLocation(route: IndexRoute, workspaceId: string | undefined): IndexLocation {
-  if (!workspaceId) return { view: "home" }
-  if (!route.shortKey) return { view: "workspace", workspaceId }
-  if (route.workspaceId !== workspaceId) return { view: "unavailable", workspaceId }
-  const key = indexKey({ workspaceId, shortKey: route.shortKey })
-  if (!route.sources) return { view: "index", key }
-  return route.documentId ? { view: "sources", key, documentId: route.documentId } : { view: "sources", key }
-}
-
-/** The route of a location, or undefined for an index that the scoped workspace does not own. */
-export function indexRoute(location: IndexLocation, workspaceId: string | undefined): IndexRoute | undefined {
-  if (location.view === "home" || location.view === "workspace") return {}
-  if (location.view === "unavailable") return undefined
-  const { workspaceId: owner, shortKey } = parseIndexKey(location.key)
-  if (owner !== workspaceId || !shortKey) return undefined
-  if (location.view === "index") return { workspaceId: owner, shortKey }
-  return { workspaceId: owner, shortKey, sources: true, ...(location.documentId && { documentId: location.documentId }) }
-}
-
 export function indexDocuments(catalog: IndexCatalog, index: KnowledgeIndex) {
   const folders = catalog.folders.filter((item) => item.workspaceId === index.workspaceId && item.indexKey === index.shortKey)
   const folderIds = new Set(folders.map((folder) => folder.id))
   return { folders, documents: catalog.documents.filter((item) => folderIds.has(item.folderId)) }
 }
 
-export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation) {
-  const index = location.view === "sources" || location.view === "index"
-    ? catalog?.indexes.find((item) => indexKey(item) === location.key) : undefined
-  const workspaceId = location.view === "home" ? undefined
-    : location.view === "workspace" || location.view === "unavailable" ? location.workspaceId : parseIndexKey(location.key).workspaceId
+export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation, workspaceId?: string) {
+  const ownsLocation = location.view !== "home" && location.workspaceId === workspaceId
+  const index = ownsLocation ? catalog?.indexes.find(item => item.workspaceId === workspaceId && item.shortKey === location.shortKey) : undefined
   const workspace = workspaceId ? catalog?.workspaces.find(item => item.id === workspaceId) : undefined
-  const missing = catalog !== undefined && (location.view === "unavailable" || ((location.view === "index" || location.view === "sources") && !index))
+  const missing = catalog !== undefined && workspaceId !== undefined && location.view !== "home" && !index
   const indexes = catalog?.indexes.filter((item) => item.workspaceId === workspace?.id) ?? []
   const dossierIndexes = missing ? [] : location.view === "index" && index ? [index] : indexes
   const { folders, documents } = catalog && index ? indexDocuments(catalog, index) : { folders: [], documents: [] }
@@ -79,7 +49,7 @@ export function indexView(catalog: IndexCatalog | undefined, location: IndexLoca
 }
 
 export function indexDestination(destination: IndexDestination, index: KnowledgeIndex): IndexLocation {
-  if (destination === "workspace") return { view: "workspace", workspaceId: index.workspaceId }
-  if (destination === "index") return { view: "index", key: indexKey(index) }
-  return { view: "sources", key: indexKey(index) }
+  if (destination === "workspace") return { view: "home" }
+  const { workspaceId, shortKey } = index
+  return { view: destination === "index" ? "index" : "sources", workspaceId, shortKey }
 }
