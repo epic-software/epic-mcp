@@ -7,7 +7,7 @@ export function DraftGuard({ label, dirty }: { label: string; dirty: boolean }) 
   return dirty ? <span hidden data-epic-draft={label} /> : null
 }
 
-export function activeDrafts() {
-  return [...new Set(Array.from(document.querySelectorAll<HTMLElement>("[data-epic-draft]"),
+export function activeDrafts(root: ParentNode = document) {
+  return [...new Set(Array.from(root.querySelectorAll<HTMLElement>("[data-epic-draft]"),
     element => element.dataset.epicDraft ?? "").filter(Boolean))]
 }

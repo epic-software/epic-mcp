@@ -1,6 +1,6 @@
 import { Activity, useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import type { EpicBridge, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
-import type { ViewId } from "@epic/web-ui/router"
+import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { createToolClient } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
@@ -67,6 +67,8 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     },
   })
   const { transition } = selection
+  const [leaving, setLeaving] = useState<{ view: ViewId; href: string; labels: readonly string[] }>()
+  const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const workspace = workspaces?.find(item => item.id === selection.workspace?.id) ?? selection.workspace
   const available = workspace && !workspaces?.some(item => item.id === workspace.id) ? [...(workspaces ?? []), workspace] : workspaces
   const workspaceError = launch.workspaceError ?? workspaceRead.error?.message
@@ -112,12 +114,31 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     {transition.phase === "failed" && <p role="alert" className="text-xs text-destructive">{transition.message}</p>}
     {displayControl}
   </>
-  const navigation = routes.active.features.flatMap(feature => feature.requires === "reviews" && !launch.reviewsAvailable ? []
+  // Workspace setup has no pages to visit yet, and leaving it would drop the setup draft.
+  const setup = routes.active.id === "workspace" && workspaceEntry?.mode === "setup"
+  const navigation = setup ? [] : routes.active.features.flatMap(feature => feature.requires === "reviews" && !launch.reviewsAvailable ? []
     : feature.pages.flatMap(({ nav }) => nav ? [{ ...nav, active: routes.pageHash === nav.href || routes.pageHash.startsWith(nav.href + "/") }] : []))
+  const leavePage = (href: string) => {
+    const view = routes.active.id
+    if (href === routes.pageHash) return
+    // Other views stay mounted, so only drafts on the active view are at stake.
+    const root = routeView(href) === view ? document.querySelector(`[data-epic-module="${CSS.escape(view)}"]`) : null
+    const labels = root ? activeDrafts(root) : []
+    if (labels.length) setLeaving({ view, href, labels })
+    else navigateHash(href)
+  }
+  const draftGuard = transition.phase === "guarding"
+    ? { labels: transition.labels, action: "Switching workspaces", keep: selection.cancel, discard: selection.discard }
+    : leaving && { labels: leaving.labels, action: "Leaving this page", keep: () => setLeaving(undefined), discard: () => {
+      setLeaving(undefined)
+      // A remount discards drafts that would outlive the navigation, so the choice holds in every view.
+      setDiscarded(current => ({ ...current, [leaving.view]: (current[leaving.view] ?? 0) + 1 }))
+      navigateHash(leaving.href)
+    } }
   const workspaceNavigation = available?.length ? { current: workspace, workspaces: [...available], disabled: blocked, onSelect: pickWorkspace } : undefined
   return <WorkspaceNavigation.Provider value={workspaceNavigation}>
     <EpicChrome home={routes.active.home} navigation={navigation} controls={control}
-      workspace={workspaceNavigation}>
+      workspace={workspaceNavigation} onNavigate={leavePage}>
       {views.map(view => {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
@@ -127,7 +148,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         return <Activity key={view.id} mode={active ? "visible" : "hidden"}>
           <DraftInteractionLocked.Provider value={switching}>
             <div className="flex min-w-0 flex-1 flex-col" inert={switching} data-epic-module={view.id} data-workspace-id={workspace?.id}>
-              <ModuleErrorBoundary key={workspace?.id} name={view.title}>
+              <ModuleErrorBoundary key={`${workspace?.id}/${discarded[view.id] ?? 0}`} name={view.title}>
                 {Scope ? <Scope context={viewContext} hash={hash}>{page}</Scope> : page}
               </ModuleErrorBoundary>
             </div>
@@ -135,15 +156,15 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         </Activity>
       })}
     </EpicChrome>
-    <Dialog open={transition.phase === "guarding"} onOpenChange={open => { if (!open) selection.cancel() }}>
+    <Dialog open={draftGuard !== undefined} onOpenChange={open => { if (!open) draftGuard?.keep() }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Discard drafts?</DialogTitle>
-          <DialogDescription>Switching workspaces discards the open draft in {transition.phase === "guarding" && transition.labels.join(", ")}.</DialogDescription>
+          <DialogDescription>{draftGuard?.action} discards the open draft in {draftGuard?.labels.join(", ")}.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={selection.cancel}>Keep drafts</Button>
-          <Button variant="destructive" onClick={selection.discard}>Discard drafts</Button>
+          <Button variant="outline" onClick={draftGuard?.keep}>Keep drafts</Button>
+          <Button variant="destructive" onClick={draftGuard?.discard}>Discard drafts</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
