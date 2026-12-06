@@ -25,7 +25,7 @@ export function indexKey(index: Pick<KnowledgeIndex, "workspaceId" | "shortKey">
   return index.workspaceId + "/" + index.shortKey
 }
 
-export function parseIndexKey(key: string) {
+function parseIndexKey(key: string) {
   const separator = key.indexOf("/")
   return { workspaceId: key.slice(0, separator), shortKey: key.slice(separator + 1) }
 }

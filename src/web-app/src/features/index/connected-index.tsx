@@ -6,9 +6,10 @@ import { IndexDiagramRenderer, IndexLinkOpener } from "./index-markdown"
 import { IndexApp } from "./index-app"
 import type { IndexRoute } from "./index-navigation"
 
-export function ConnectedIndex({ app, workspaceId, route, onRoute }: {
+export function ConnectedIndex({ app, workspaceId, ownWorkspaceChoice, route, onRoute }: {
   app: EpicBridge
   workspaceId?: string
+  ownWorkspaceChoice: boolean
   route: IndexRoute
   onRoute: (route: IndexRoute) => void
 }) {
@@ -17,7 +18,7 @@ export function ConnectedIndex({ app, workspaceId, route, onRoute }: {
   const renderDiagram = useMemo(() => createMermaidRenderer(app), [app])
   return <IndexDiagramRenderer.Provider value={renderDiagram}>
     <IndexLinkOpener.Provider value={gateway.openExternalLink}>
-      <IndexApp gateway={gateway} workspaceScope={workspaceScope} route={route} onRoute={onRoute} />
+      <IndexApp gateway={gateway} workspaceScope={workspaceScope} ownWorkspaceChoice={ownWorkspaceChoice} route={route} onRoute={onRoute} />
     </IndexLinkOpener.Provider>
   </IndexDiagramRenderer.Provider>
 }

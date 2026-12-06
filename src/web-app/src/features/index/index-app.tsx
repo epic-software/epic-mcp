@@ -49,9 +49,11 @@ function routeKey(workspaceId: string | undefined, { shortKey, sources, document
   return JSON.stringify([workspaceId ?? null, shortKey ?? null, Boolean(sources), documentId ?? null])
 }
 
-export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
+export function IndexApp({ gateway, workspaceScope, ownWorkspaceChoice = false, route, onRoute }: {
   gateway: IndexGateway
   workspaceScope?: { id: string }
+  /** Without a shell workspace catalog Index chooses among the workspaces index_catalog lists. */
+  ownWorkspaceChoice?: boolean
   route: IndexRoute
   onRoute: (route: IndexRoute) => void
 }) {
@@ -62,12 +64,20 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
     setCatalogState(current => current.catalog ? { ...current, catalog: update(current.catalog) } : current)
   }
-  // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
-  const shownKey = routeKey(workspaceScope?.id, route)
-  const [{ location, visit, key, held }, setShown] = useState(() => ({
-    location: indexLocation(route, workspaceScope?.id), visit: 0, key: shownKey, held: false,
-  }))
+  // The owner chosen for a new index, and the workspace Index shows when it makes its own choice. A choice that
+  // opens another route applies with that route, so the old route never shows under the new workspace.
   const [ownerId, setOwnerId] = useState(workspaceScope?.id)
+  const [pendingOwner, setPendingOwner] = useState<{ workspaceId: string; from: string }>()
+  if (pendingOwner && pendingOwner.from !== routeKey(undefined, route)) {
+    setOwnerId(pendingOwner.workspaceId)
+    setPendingOwner(undefined)
+  }
+  const scopeId = workspaceScope?.id ?? (ownWorkspaceChoice ? ownerId ?? catalog?.workspaces[0]?.id : undefined)
+  // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
+  const shownKey = routeKey(scopeId, route)
+  const [{ location, visit, key, held }, setShown] = useState(() => ({
+    location: indexLocation(route, scopeId), visit: 0, key: shownKey, held: false,
+  }))
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
   const [dossierUploads, setDossierUploads] = useState<ReadonlyMap<string, DossierUploadDraft>>(() => new Map())
@@ -91,7 +101,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   // A route change waits for an open dossier edit or Index dialog. After an edit the dossier panel stays
   // mounted, so a saved dossier stays open at the new location instead of its list replacing it.
   if (key !== shownKey && !editingDossier && !action) {
-    setShown({ location: indexLocation(route, workspaceScope?.id), visit: held ? visit : visit + 1, key: shownKey, held: false })
+    setShown({ location: indexLocation(route, scopeId), visit: held ? visit : visit + 1, key: shownKey, held: false })
   } else if (key !== shownKey && editingDossier && !held) {
     setShown({ location, visit, key, held: true })
   } else if (key === shownKey && held) {
@@ -128,8 +138,9 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   }, [catalogResult.error])
 
 
-  const scopedCatalog = useMemo(() => !workspaceScope && catalog ? { ...catalog, workspaces: [] } : catalog,
-    [catalog, workspaceScope])
+  // With a shell catalog but no selection, the shell's picker chooses the workspace and Index lists none.
+  const scopedCatalog = useMemo(() => !workspaceScope && !ownWorkspaceChoice && catalog ? { ...catalog, workspaces: [] } : catalog,
+    [catalog, ownWorkspaceChoice, workspaceScope])
   const { indexes, dossierIndexes, index, missing, workspace, folders, documents, activeDocument, trail } = useMemo(
     () => indexView(scopedCatalog, location), [scopedCatalog, location],
   )
@@ -199,12 +210,16 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   function navigate(next: IndexLocation, chosenOwnerId?: string) {
     setEditingDossier(false)
     setUploadNotice("")
-    if (chosenOwnerId) setOwnerId(chosenOwnerId)
-    const nextRoute = indexRoute(next, workspaceScope?.id)
+    const nextRoute = indexRoute(next, ownWorkspaceChoice ? chosenOwnerId ?? scopeId : scopeId)
     if (!nextRoute) return
+    const moved = routeKey(undefined, nextRoute) !== routeKey(undefined, route)
+    if (chosenOwnerId && chosenOwnerId !== ownerId) {
+      if (moved) setPendingOwner({ workspaceId: chosenOwnerId, from: routeKey(undefined, route) })
+      else setOwnerId(chosenOwnerId)
+    }
     // The same hash brings no route change, so reopen the view here.
-    if (routeKey(workspaceScope?.id, nextRoute) === shownKey) setShown(current => ({ ...current, visit: current.visit + 1 }))
-    else onRoute(nextRoute)
+    if (moved) onRoute(nextRoute)
+    else setShown(current => ({ ...current, visit: current.visit + 1 }))
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
@@ -269,6 +284,11 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
 
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
       <div className="space-y-4 p-3">
+        {ownWorkspaceChoice && catalog && catalog.workspaces.length > 1 && <Select value={workspace?.id ?? ""} disabled={toolbarBusy}
+          onValueChange={(id) => navigate({ view: "workspace", workspaceId: id }, id)}>
+          <SelectTrigger aria-label="Switch workspace" className="w-full"><SelectValue placeholder="Select workspace" /></SelectTrigger>
+          <SelectContent>{catalog.workspaces.map((item) => <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>)}</SelectContent>
+        </Select>}
         <Button type="button" className="w-full justify-start" disabled={toolbarBusy || !catalog?.workspaces.length}
           onClick={() => openAction("index")}><Plus aria-hidden /> Create index</Button>
         <nav aria-label="Indexes" className="space-y-2">

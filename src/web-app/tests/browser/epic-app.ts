@@ -662,9 +662,10 @@ if (params.has("app")) {
     await bridge.sendToolInput({ arguments: {} })
     await bridge.sendToolResult({ content: [], structuredContent: {
       enabledModules: views, module: views.length ? launchView : null,
-      workspaces: params.has("empty") ? [] : workspaces, workspaceContext, workspaceId, linkedWorkspaceId,
+      workspaces: params.has("noCatalog") ? null : params.has("empty") ? [] : workspaces, workspaceContext, workspaceId, linkedWorkspaceId,
       workspaceEntry: workspaceEntryOverride,
-      workspaceError: params.has("staleWorkspaceLaunch") ? "The workspace is not registered in this installation." : undefined,
+      workspaceError: params.has("deniedWorkspace") ? "Workspace access is not authorized."
+        : params.has("staleWorkspaceLaunch") ? "The workspace is not registered in this installation." : undefined,
     } })
   }
   const target = frame.contentWindow!
