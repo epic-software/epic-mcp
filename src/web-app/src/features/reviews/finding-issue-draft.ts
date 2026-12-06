@@ -31,8 +31,8 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   let generation = 0
   let historyRead: AbortController | undefined
   const listeners = new Set<() => void>()
-  let state: State = { phase: "closed", target: null, repositoryUrl: null, title: findingIssueTitle(source.content),
-    body: findingIssueBody(source.content), confirmed: false, message: "", issue: null }
+  const suggested = { title: findingIssueTitle(source.content), body: findingIssueBody(source.content) }
+  let state: State = { phase: "closed", target: null, repositoryUrl: null, ...suggested, confirmed: false, message: "", issue: null }
   function set(next: Partial<State>) {
     state = { ...state, ...next }
     for (const listener of listeners) listener()
@@ -179,12 +179,15 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null, start, check, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
+    /** Whether the title, body or audience confirmation differ from the suggestion. */
+    edited: () => state.title !== suggested.title || state.body !== suggested.body || state.confirmed,
     cancelHistoryRead,
     close() {
       if (state.phase === "sending") return
       generation++
       cancelHistoryRead()
-      set({ phase: "closed" })
+      // The next form asks for the audience again, so only the title and body outlive a closed dialog.
+      set({ phase: "closed", confirmed: false })
     },
   }
 }

@@ -271,8 +271,9 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
       </div>
     </div>
     {lineError && <p id={`${linesId}-error`} role="alert" className="text-xs text-destructive">{lineError}</p>}
+    {/* A backend receipt returns with the Finding after a switch, so only a local attempt or changed text needs the guard. */}
     <DraftGuard label="Reviews comment"
-      dirty={editing || Boolean(locked || (!posted && (commentText !== defaultText || lines !== defaultLines || includesChanged)))} />
+      dirty={editing || Boolean(request || localUncertain) || (!posted && (commentText !== defaultText || lines !== defaultLines || includesChanged))} />
     {recoveredPost && !posted && <p role="status" className="text-xs text-muted-foreground">
       The previous comment was posted to the PR.
     </p>}

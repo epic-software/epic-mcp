@@ -533,6 +533,18 @@ for (const provider of ["ado", "github"]) test(provider + " backend publication 
   expect(JSON.parse(await page.getByLabel("Comment requests").innerText())).toHaveLength(1)
 })
 
+test("a backend uncertain receipt for the suggested comment leaves no draft to guard", async ({ page }) => {
+  await page.goto("/finding-quickview.html?uncertain")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  await page.getByRole("button", { name: "Post to PR", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Posting unconfirmed", exact: true })).toBeDisabled()
+  await expect(page.locator("[data-epic-draft]")).toHaveCount(0)
+  await page.getByRole("button", { name: "Close quickview", exact: true }).click()
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Posting unconfirmed", exact: true })).toBeDisabled()
+  await expect(page.locator("[data-epic-draft]")).toHaveCount(0)
+})
+
 test("blocked PR verification retains a copyable destination for an uncertain publication", async ({ page }) => {
   await page.goto("/finding-quickview.html?uncertain&blockedLink")
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
