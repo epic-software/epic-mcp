@@ -79,9 +79,16 @@ public sealed class WirePayloadTests
 
         var draft = new
         {
-            dossierId, revisionId, expectedRevisionId = (Guid?)null, title = "Contract dossier", description = "",
-            executiveSummary = "One source", mainPage = new { id = pageId, title = "Overview", markdown = "Sample text" },
-            sourceIds = new[] { documentId }, subpages = Array.Empty<object>(), statements = Array.Empty<object>()
+            dossierId,
+            revisionId,
+            expectedRevisionId = (Guid?)null,
+            title = "Contract dossier",
+            description = "",
+            executiveSummary = "One source",
+            mainPage = new { id = pageId, title = "Overview", markdown = "Sample text" },
+            sourceIds = new[] { documentId },
+            subpages = Array.Empty<object>(),
+            statements = Array.Empty<object>()
         };
         var dossier = new Dictionary<string, object?>(scope) { ["dossierId"] = dossierId };
         var revision = new Dictionary<string, object?>(dossier) { ["revisionId"] = revisionId };
@@ -134,7 +141,8 @@ public sealed class WirePayloadTests
         await Capture("settings_page_get", "seeded", new() { ["pageId"] = "workspace.context" });
         await Capture("settings_page_save", "seeded", new()
         {
-            ["pageId"] = "workspace.context", ["values"] = new { askBeforeLinking = true }
+            ["pageId"] = "workspace.context",
+            ["values"] = new { askBeforeLinking = true }
         });
         Dictionary<string, object?> link = new() { ["context"] = context, ["workspaceId"] = workspaceId, ["scope"] = "thread" };
         await Capture("workspace_context_link", "confirmation", link);

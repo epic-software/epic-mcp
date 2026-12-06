@@ -142,7 +142,10 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         string revisionId = flagDetail.GetProperty("revision").GetProperty("id").GetString()!;
         JsonElement decision = await WebPayload.CaptureAsync(Sut, "workspace_flag_decide", "accepted", new()
         {
-            ["workspaceId"] = CatalogSeed.Workspace, ["flagId"] = flag, ["expectedRevisionId"] = revisionId, ["verdict"] = "Accepted"
+            ["workspaceId"] = CatalogSeed.Workspace,
+            ["flagId"] = flag,
+            ["expectedRevisionId"] = revisionId,
+            ["verdict"] = "Accepted"
         }, cancellationToken, value =>
         {
             generated.Add(value.GetProperty("findingId").GetString()!, "finding-acceptance");
@@ -150,7 +153,8 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         });
         await WebPayload.CaptureAsync(Sut, "reviews_finding_detail", "accepted", new()
         {
-            ["workspaceId"] = CatalogSeed.Workspace, ["findingId"] = decision.GetProperty("findingId").GetString()
+            ["workspaceId"] = CatalogSeed.Workspace,
+            ["findingId"] = decision.GetProperty("findingId").GetString()
         }, cancellationToken, value =>
         {
             generated.Add(value.GetProperty("summary").GetProperty("displayId").GetString()!, "FND-0001");

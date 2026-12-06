@@ -1,8 +1,8 @@
-using Epic.Modules.Designer;
-using Epic.Designer.Contracts;
-using Epic.Designer;
-using Epic.Infra.Git;
 using System.Text.Json;
+using Epic.Designer;
+using Epic.Designer.Contracts;
+using Epic.Infra.Git;
+using Epic.Modules.Designer;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -46,7 +46,8 @@ public sealed class WirePayloadTests
         Guid flow = new("10000000-0000-0000-0000-000000000031");
         Guid step = new("10000000-0000-0000-0000-000000000032");
         ScenarioNarrative narrative = new ScenarioNarrative("Accept orders", new([], []), new("Sales", "Order arrives", [], []),
-            [], [], [], "Order dossier") with { Placement = new("Intake", null, 0, 0) };
+            [], [], [], "Order dossier") with
+        { Placement = new("Intake", null, 0, 0) };
         Dictionary<string, string> generated = new();
         Task<JsonElement> Capture(string tool, Dictionary<string, object?> arguments) =>
             WebPayload.CaptureAsync(host.Client, tool, "seeded", arguments, cancellationToken,
