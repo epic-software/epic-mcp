@@ -1,20 +1,14 @@
 import { createContext, useContext, useEffect, useRef } from "react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
-import { createMermaidRenderer, parseMermaidSvg, sizeMermaidSvg } from "@epic/web-ui/diagram-renderer"
+import { parseMermaidSvg, sizeMermaidSvg, type createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
 import type { Theme } from "@epic/web-ui/theme"
-import type { ResourceReader } from "@epic/web-ui/diagram-renderer"
 import { cleanMarkdown } from "./markdown-upload"
 
-const diagramRendererUri = "epic://workspace/mermaid.js"
-type RenderDiagram = ReturnType<typeof createIndexDiagramRenderer>
+type RenderDiagram = ReturnType<typeof createMermaidRenderer>
 
 export const IndexDiagramRenderer = createContext<RenderDiagram | undefined>(undefined)
 export const IndexLinkOpener = createContext<((url: string) => Promise<void>) | undefined>(undefined)
-
-export function createIndexDiagramRenderer(app: ResourceReader) {
-  return createMermaidRenderer(app, diagramRendererUri)
-}
 
 async function showDiagram(code: HTMLElement, render: RenderDiagram, theme: Theme, signal: AbortSignal) {
   const source = code.parentElement

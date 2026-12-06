@@ -27,9 +27,8 @@ function diagramAppearance(theme: Theme): DiagramAppearance {
 
 const ScenarioDiagramRenderer = createContext<ReturnType<typeof createMermaidRenderer> | undefined>(undefined)
 
-// A renderer loads its own copy of Mermaid. Sharing one keeps a scenario or tab change from loading it again.
 export function ScenarioDiagramProvider({ app, children }: { app: ResourceReader; children: ReactNode }) {
-  const render = useMemo(() => createMermaidRenderer(app, "epic://workspace/mermaid.js", diagramAppearance), [app])
+  const render = useMemo(() => createMermaidRenderer(app, diagramAppearance), [app])
   return <ScenarioDiagramRenderer.Provider value={render}>{children}</ScenarioDiagramRenderer.Provider>
 }
 
