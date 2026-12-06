@@ -63,6 +63,16 @@ async function interceptDossierWrites(page: Page) {
   }
 }
 
+async function dropFiles(page: Page, names: string[]) {
+  const zone = page.frameLocator("iframe[title=Epic]").getByRole("button", { name: /Drop Markdown files here or click to browse/ })
+  const files = await zone.evaluateHandle((element, fileNames) => {
+    const transfer = new (element.ownerDocument.defaultView as Window & typeof globalThis).DataTransfer()
+    for (const name of fileNames) transfer.items.add(new File(["# " + name], name))
+    return transfer
+  }, names)
+  await zone.dispatchEvent("drop", { dataTransfer: files })
+}
+
 function appHash(page: Page) {
   return () => page.frameLocator("iframe[title=Epic]").locator("body").evaluate(body => body.ownerDocument.location.hash)
 }
@@ -137,4 +147,26 @@ test("Epic home during a dossier draft waits for Save and then shows the saved d
   await expect(app.getByRole("button", { name: "Edit dossier" })).toBeVisible()
   await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toHaveCount(0)
   expect(await hash()).toBe("#/index")
+})
+
+test("Discard drafts on a workspace switch stops a dossier batch before its next file", async ({ page }) => {
+  const host = await interceptDossierWrites(page)
+  await page.goto("/epic-app.html?guide&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await dropFiles(page, ["First.md", "Held.md", "Last.md"])
+  const sent = async () => (await host.log()).uploads.map(upload => upload.fileName)
+  await expect.poll(sent).toEqual(["First.md", "Held.md"])
+
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await picker.click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Index")
+  await guard.getByRole("button", { name: "Discard drafts" }).click()
+  await expect(picker).toHaveText("Operations")
+  await host.release()
+  // A further file would follow the released reply within milliseconds.
+  await page.waitForTimeout(500)
+  expect(await sent()).toEqual(["First.md", "Held.md"])
 })

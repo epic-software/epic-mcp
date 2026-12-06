@@ -24,7 +24,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, onIndex, onSources, refreshCatalog, onEditingChange }: {
+export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, keepUploading, onIndex, onSources, refreshCatalog, onEditingChange }: {
   sidebar: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
@@ -33,6 +33,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   gateway: IndexGateway
   uploads: ReadonlyMap<string, DossierUploadDraft>
   onUploadChange: (key: string, draft: DossierUploadDraft | undefined) => void
+  keepUploading: () => boolean
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshCatalog: () => Promise<void>
@@ -156,7 +157,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
     const uploadKey = indexKey(index) + "/" + view.dossier.id
     return <DossierReader key={uploadKey} view={view} indexTitle={index.title} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
-      upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)}
+      upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)} keepUploading={keepUploading}
       onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}
       onUploaded={() => refreshDossier(index, view.dossier.id)} />

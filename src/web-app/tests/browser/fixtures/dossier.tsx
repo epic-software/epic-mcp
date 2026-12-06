@@ -46,7 +46,7 @@ export function Dossier() {
   const [{ gateway, saves }] = useState(createDossierFixture)
   return <><DossierPanel sidebar={null} workspace={workspace}
     activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
-    uploads={new Map()} onUploadChange={() => {}}
+    uploads={new Map()} onUploadChange={() => {}} keepUploading={() => true}
     onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
     <button type="button" onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
@@ -85,7 +85,7 @@ export function DossierBatch({ rejectRetry = false }: { rejectRetry?: boolean })
   } as unknown as IndexGateway
   return <><DossierUpload scope={{ workspaceId: workspace.id, shortKey: index.shortKey, dossierId: initialDraft.dossierId }}
     folders={[]} gateway={gateway} needsSummary={false} disabled={false}
-    pending={draft} onPendingChange={setDraft} onUploaded={async () => {}} />
+    pending={draft} onPendingChange={setDraft} onUploaded={async () => {}} keepUploading={() => true} />
     <output aria-label="Saved files">{JSON.stringify(saved)}</output>
     <output aria-label="Upload requests">{JSON.stringify(attempts)}</output></>
 }

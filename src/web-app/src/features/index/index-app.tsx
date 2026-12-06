@@ -83,6 +83,11 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   }
 
   const hasDraft = editingDossier || Boolean(action) || dossierUploads.size > 0 || uploadRetries.size > 0
+  // "Discard drafts" on a workspace switch removes IndexApp from the document, which ends its dossier batches.
+  // A module switch only hides it, and its batches keep uploading.
+  const anchor = useRef<HTMLElement | null>(null)
+  const keepAnchor = useCallback((node: HTMLElement | null) => { if (node) anchor.current = node }, [])
+  const keepUploading = useCallback(() => anchor.current?.isConnected !== false, [])
   // A route change waits for an open dossier edit or Index dialog. After an edit the dossier panel stays
   // mounted, so a saved dossier stays open at the new location instead of its list replacing it.
   if (key !== shownKey && !editingDossier && !action) {
@@ -290,10 +295,11 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
 
   return <>
     <DraftGuard label="Index" dirty={hasDraft} />
+    <span hidden ref={keepAnchor} />
     {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit}
       sidebar={indexRail} workspace={workspace}
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
-      uploads={dossierUploads} onUploadChange={changeDossierUpload}
+      uploads={dossierUploads} onUploadChange={changeDossierUpload} keepUploading={keepUploading}
       onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
       refreshCatalog={async () => { await readCatalog() }}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />

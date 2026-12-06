@@ -33,7 +33,7 @@ function queue(files: File[]) {
   return files.map((file): QueuedFile => ({ file, revision: crypto.randomUUID() }))
 }
 
-export function DossierUpload({ scope, folders, gateway, needsSummary, disabled, pending, onPendingChange, onUploaded }: {
+export function DossierUpload({ scope, folders, gateway, needsSummary, disabled, pending, onPendingChange, onUploaded, keepUploading }: {
   scope: DossierScope
   folders: IndexFolder[]
   gateway: IndexGateway
@@ -42,6 +42,8 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
   pending?: DossierUploadDraft
   onPendingChange: (draft: DossierUploadDraft | undefined) => void
   onUploaded: () => Promise<void>
+  /** False once the Index drafts that hold this batch are discarded. */
+  keepUploading: () => boolean
 }) {
   const [browseOpen, setBrowseOpen] = useState(false)
   const [status, setStatus] = useState("")
@@ -56,9 +58,15 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
 
     inFlight.current = true
     let progress: DossierUploadDraft = { ...batch, started: true, uploading: true, failure: undefined }
+    let discarded = false
     onPendingChange(progress)
     try {
       for (const [position, item] of batch.remaining.entries()) {
+        // A file already sent cannot be recalled, but discarded drafts send no further files.
+        if (!keepUploading()) {
+          discarded = true
+          break
+        }
         setStatus("Uploading " + item.file.name + "…")
         const remaining = batch.remaining.slice(position + 1)
         const attempt = await attemptUpload(item.request, async () => {
@@ -78,7 +86,7 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
       }
     } finally {
       try {
-        await onUploaded()
+        if (!discarded) await onUploaded()
       } finally {
         inFlight.current = false
         if (!progress.remaining.length) {
