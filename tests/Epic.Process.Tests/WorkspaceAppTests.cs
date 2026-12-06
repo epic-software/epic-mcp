@@ -45,7 +45,7 @@ public sealed class WorkspaceAppTests
     {
         // Arrange
         await using ServerProcess server = await ServerProcess.StartAsync("workspace,index", Sut,
-            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "index.read" }, capabilities: s_apps);
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "index.read" }, capabilities: s_apps, seedCatalog: true);
 
         // Act
         CallToolResult opened = await server.Client.CallToolAsync("epic_open", cancellationToken: cancellationToken);
@@ -56,8 +56,28 @@ public sealed class WorkspaceAppTests
         JsonElement entry = opened.StructuredContent!.Value;
         await Assert.That(entry.GetProperty("workspaceError").GetString()).IsEqualTo("Workspace access is not authorized.");
         await Assert.That(entry.TryGetProperty("workspaceEntry", out _)).IsFalse();
+        await Assert.That(entry.TryGetProperty("workspaces", out _)).IsFalse();
         await Assert.That(index.IsError).IsNotEqualTo(true);
         await Assert.That(workspace.IsError).IsTrue();
+    }
+
+    [Test]
+    public async Task OpenEpic_AuthorityOnlyContextOnDefaultView_ReturnsAuthorizedCatalog(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,designer", Sut,
+            capabilities: s_apps, seedCatalog: true);
+        Dictionary<string, object?> arguments = new() { ["context"] = new { authority = "fixture" } };
+
+        // Act
+        CallToolResult opened = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(opened.IsError == true).IsFalse();
+        JsonElement launch = opened.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo("workspace");
+        await Assert.That(launch.GetProperty("workspaceError").GetString()).IsEqualTo("Provide a stable thread or project identifier.");
+        await Assert.That(launch.GetProperty("workspaces")[0].GetProperty("id").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
     }
 
     [Test]

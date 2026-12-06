@@ -63,9 +63,13 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
                 return workspace;
             }
 
-            // Permission and operation refusals must not include a catalog.
+            // The other views still open. As in every launch, the catalog comes only with workspace.read: a failed read
+            // carries it, so Index and Designer keep their workspaces, and a refused read carries none.
             string message = ((TextContentBlock)workspace.Content[0]).Text;
-            return new RefusedLaunch(enabled, message, workspaceId).Result(message);
+            return authorization.Allows(WorkspaceActions.Read)
+                ? new RecoveredLaunch(enabled, message, null, workspaceId, CatalogSummaries(registration.Catalog(cancellationToken)),
+                    ReviewsAvailable).Result(message)
+                : new RefusedLaunch(enabled, message, workspaceId).Result(message);
         }
 
         if (selected is null)
@@ -180,12 +184,12 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         WorkspaceLaunchIdentity[]? Workspaces, bool ReviewsAvailable, Guid? WorkspaceId, Guid? LinkedWorkspaceId, string? SelectionSource)
         : EpicLaunch(EnabledModules, Module);
 
-    // Workspace could not open its selection; the other views open with the access-filtered catalog.
+    // Workspace could not open its selection or failed to read; the other views open with the access-filtered catalog.
     private sealed record RecoveredLaunch(string[] EnabledModules, string WorkspaceError, WorkspaceContextInput? WorkspaceContext,
         Guid? WorkspaceId, WorkspaceLaunchIdentity[] Workspaces, bool ReviewsAvailable)
         : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
 
-    // Workspace was refused; the other views open without a catalog.
+    // Workspace read is refused; the other views open without a catalog.
     private sealed record RefusedLaunch(string[] EnabledModules, string WorkspaceError, Guid? WorkspaceId)
         : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
 

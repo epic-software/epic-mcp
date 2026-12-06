@@ -5,5 +5,14 @@
   ],
   "module": "workspace",
   "workspaceError": "Provide a stable thread or project identifier.",
-  "workspaceId": null
+  "workspaceContext": null,
+  "workspaceId": null,
+  "workspaces": [
+    {
+      "id": "10000000-0000-0000-0000-000000000010",
+      "code": "fixture-workspace",
+      "name": "Fixture workspace"
+    }
+  ],
+  "reviewsAvailable": false
 }
