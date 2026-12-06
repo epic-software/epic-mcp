@@ -50,8 +50,8 @@ public sealed class WirePayloadTests
             [], [], [], "Order dossier") with
         { Placement = new("Intake", null, 0, 0) };
         Dictionary<string, string> generated = new();
-        Task<JsonElement> Capture(string tool, Dictionary<string, object?> arguments) =>
-            WebPayload.CaptureAsync(host.Client, tool, "seeded", arguments, cancellationToken,
+        Task<JsonElement> Capture(string tool, Dictionary<string, object?> arguments, string scenario = "seeded") =>
+            WebPayload.CaptureAsync(host.Client, tool, scenario, arguments, cancellationToken,
                 value => WebPayload.Normalize(value, generated));
 
         CallToolResult saved = await host.Client.CallToolAsync("designer_domain_save", new Dictionary<string, object?>
@@ -100,6 +100,15 @@ public sealed class WirePayloadTests
         {
             ["request"] = new LinkStepRequirement(workspace, step, "REQ-01", "Preserve quoted price.")
         })).StructuredContent!.Value.GetProperty("requirement");
+        CallToolResult requirementItem = await Call("designer_requirement_work_item_link", new()
+        {
+            ["workspaceId"] = workspace,
+            ["requirementId"] = "REQ-01",
+            ["providerConnectionId"] = boardId,
+            ["locator"] = "43"
+        });
+        generated.Add(requirementItem.StructuredContent!.Value.GetProperty("referenceId").GetGuid().ToString("D"),
+            "10000000-0000-0000-0000-000000000039");
         CallToolResult gitHub = await Call("designer_provider_register",
             new() { ["request"] = new RegisterDesignerProvider(workspace, "github", new("https://github.com")) });
         Guid providerId = gitHub.StructuredContent!.Value.GetProperty("id").GetGuid();
@@ -120,6 +129,7 @@ public sealed class WirePayloadTests
                 ImplementationAssessment.Implemented, "Stores the quote.", null, [new("src/Pricing.cs", 1, 2, "Writes the quote.")])
         });
         await Capture("designer_implementation_update_read", new() { ["workspaceId"] = workspace, ["updateId"] = updateId });
+        await Capture("designer_scenario_trace", scenario, "populated");
 
         async Task<CallToolResult> Call(string tool, Dictionary<string, object?> arguments)
         {

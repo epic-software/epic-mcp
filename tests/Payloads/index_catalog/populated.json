@@ -1,0 +1,35 @@
+{
+  "workspaces": [
+    {
+      "id": "10000000-0000-0000-0000-000000000010",
+      "code": "fixture-workspace",
+      "name": "Fixture workspace"
+    }
+  ],
+  "indexes": [
+    {
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "shortKey": "wire",
+      "title": "Wire contracts",
+      "description": "Frontend examples"
+    }
+  ],
+  "folders": [
+    {
+      "id": "10000000-0000-0000-0000-000000000026",
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "indexKey": "wire",
+      "name": "Sources"
+    }
+  ],
+  "documents": [
+    {
+      "id": "doc-0001",
+      "folderId": "10000000-0000-0000-0000-000000000026",
+      "title": "Evidence",
+      "description": "",
+      "size": 10,
+      "originalFileName": "evidence.md"
+    }
+  ]
+}

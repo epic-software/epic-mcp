@@ -1,19 +1,19 @@
-import { useCallback, useReducer, useRef } from "react"
+import { useCallback, useLayoutEffect, useReducer, useRef } from "react"
 import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { errorMessage } from "@epic/web-ui/tools"
 
 type Source = WorkspaceContextSelection["source"] | "explicit"
 type Scope = "thread" | "project"
-export type SwitchIntent =
-  | { kind: "open"; workspace: WorkspaceIdentity; scope: Scope }
+type LinkIntent = { kind: "open"; workspace: WorkspaceIdentity; scope: Scope }
   | { kind: "set-default"; workspace: WorkspaceIdentity; scope: "project" }
-  | { kind: "use-default"; scope: "thread" }
+type RemoteIntent = LinkIntent | { kind: "use-default"; scope: "thread" }
+type SwitchIntent = RemoteIntent | { kind: "open-locally"; workspace?: WorkspaceIdentity }
 
 type Transition =
   | { phase: "idle"; message?: string }
   | { phase: "guarding"; intent: SwitchIntent; labels: readonly string[] }
-  | { phase: "linking"; intent: SwitchIntent }
-  | { phase: "confirming"; intent: Exclude<SwitchIntent, { kind: "use-default" }>; message?: string }
+  | { phase: "linking"; intent: RemoteIntent }
+  | { phase: "confirming"; intent: LinkIntent; message?: string }
   | { phase: "failed"; message: string }
 
 export interface SelectionState {
@@ -53,14 +53,26 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
 }) {
   const [state, dispatch] = useReducer(selectionReducer, initial)
   const pending = useRef(false)
+  const mounted = useRef(false)
+  useLayoutEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+  const current = useRef({ onCommit, workspaces })
+  useLayoutEffect(() => { current.current = { onCommit, workspaces } }, [onCommit, workspaces])
   const idle = useCallback((message?: string) => dispatch({ type: "transition", transition: { phase: "idle", message } }), [])
   function commit(workspace: WorkspaceIdentity | undefined, source: Source) {
-    onCommit(state.workspace?.id !== workspace?.id)
+    if (!mounted.current) return
+    current.current.onCommit(state.workspace?.id !== workspace?.id)
     dispatch({ type: "committed", workspace, source })
   }
 
   async function run(intent: SwitchIntent, confirmed = false) {
     if (pending.current) return
+    if (intent.kind === "open-locally") {
+      commit(intent.workspace, "explicit")
+      return
+    }
     if (!context) {
       if (intent.kind === "open") commit(intent.workspace, "explicit")
       return
@@ -70,7 +82,7 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     try {
       if (intent.kind === "use-default") {
         const receipt = await gateway.unlinkWorkspaceContext(context, intent.scope)
-        commit(workspaces?.find(workspace => workspace.id === receipt.workspaceId), receipt.source)
+        commit(current.current.workspaces?.find(workspace => workspace.id === receipt.workspaceId), receipt.source)
         return
       }
       const receipt = await gateway.linkWorkspaceContext(intent.workspace.id, context, intent.scope, undefined, confirmed)
@@ -90,8 +102,10 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
   }
 
   async function begin(intent: SwitchIntent, savedSetup = false) {
-    if (state.transition.phase !== "idle" && state.transition.phase !== "failed") return
-    const changesWorkspace = intent.kind === "use-default" || (intent.kind === "open" && intent.workspace.id !== state.workspace?.id)
+    if (pending.current || (state.transition.phase !== "idle" && state.transition.phase !== "failed")) return
+    const changesWorkspace = intent.kind === "use-default"
+      || (intent.kind === "open" && intent.workspace.id !== state.workspace?.id)
+      || (intent.kind === "open-locally" && (!state.opened || intent.workspace?.id !== state.workspace?.id))
     const labels = changesWorkspace ? guards().filter(label => !savedSetup || label !== "Workspace setup") : []
     if (labels.length) dispatch({ type: "transition", transition: { phase: "guarding", intent, labels } })
     else await run(intent)
@@ -106,6 +120,10 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),
     discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent) },
     confirm: () => { if (state.transition.phase === "confirming") void run(state.transition.intent, true) },
-    openWithoutLinking: (workspace?: WorkspaceIdentity) => { if (!pending.current) commit(workspace, "explicit") },
+    openWithoutLinking: (workspace?: WorkspaceIdentity) => { void begin({ kind: "open-locally", workspace }) },
+    openConfirmedWithoutLinking: () => {
+      if (!pending.current && state.transition.phase === "confirming" && state.transition.intent.kind === "open")
+        commit(state.transition.intent.workspace, "explicit")
+    },
   }
 }

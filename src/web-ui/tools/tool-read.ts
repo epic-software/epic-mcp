@@ -48,9 +48,11 @@ export function createToolRead<T>() {
         publish({ status: "failed", error, data: options?.keepLastOn?.(error) ? previous : undefined })
       }
     },
-    update(next: T | ((current?: T) => T)) {
+    update(next: T | ((current?: T) => T | undefined)) {
+      const data = typeof next === "function" ? (next as (current?: T) => T | undefined)(snapshot.data) : next
+      if (data === undefined) return
       cancel()
-      publish({ status: "ready", data: typeof next === "function" ? (next as (current?: T) => T)(snapshot.data) : next })
+      publish({ status: "ready", data })
     },
   }
 }

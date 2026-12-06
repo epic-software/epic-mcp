@@ -83,6 +83,15 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
 
         await Git(checkout, "commit", "-m", "Base");
         var baseSha = await Git(checkout, "rev-parse", "HEAD");
+        JsonElement commitPage = await WebPayload.CaptureAsync(Sut.Client, "repository_commits_list", "populated", scope, token,
+            value => WebPayload.Normalize(value, new Dictionary<string, string>
+            {
+                [baseSha] = "1111111111111111111111111111111111111111",
+                [value[0].GetProperty("shortSha").GetString()!] = "1111111"
+            }));
+        string shortSha = commitPage[0].GetProperty("shortSha").GetString()!;
+        await Assert.That(shortSha.Length).IsGreaterThan(0);
+        await Assert.That(baseSha.StartsWith(shortSha, StringComparison.Ordinal)).IsTrue();
         await Assert.That((await ReadList("previousCommit")).IsError).IsTrue();
         await Assert.That((await List("againstCommit", baseSha)).GetProperty("files").EnumerateArray()).IsEmpty();
         await Git(checkout, "branch", "feature");

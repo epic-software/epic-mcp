@@ -102,7 +102,7 @@ function Comparison({ gateway, repositoryId, comparison, commit, filter, onFilte
     signal => gateway.listRepositoryChanges(repositoryId, "workingTree", signal))
   useEffect(() => {
     const failed = Boolean(fallback.error || (error && comparison === "workingTree"))
-    onHeadChange(changes?.headCommit ?? fallback.data?.headCommit, failed)
+    onHeadChange((changes ?? fallback.data)?.headCommit, failed)
   }, [changes, comparison, error, fallback.data, fallback.error, onHeadChange])
 
   if (error) return <p role="alert" className="rounded-lg border bg-card p-4 text-sm">{error.message}</p>

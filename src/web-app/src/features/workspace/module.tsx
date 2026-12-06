@@ -2,6 +2,7 @@ import { useMemo, useState } from "react"
 import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href } from "@epic/web-ui/router"
 import { Page } from "@epic/web-ui/chrome/page"
+import { Button } from "@epic/web-ui/components/button"
 import { createWorkspaceTools } from "./workspace-tools"
 import { createSettingsTools } from "./settings-tools"
 import { ChangesPage } from "./changes-page"
@@ -20,7 +21,10 @@ function WorkspacePage({ context, showSettings }: { context: PageContext; showSe
   if (showSettings) return <Page title="Settings"><SettingsPage gateway={settings} /></Page>
   if (workspaceEntry?.mode === "setup") return <WorkspaceSetup key={workspaceEntry.draftId} entry={workspaceEntry}
     gateway={gateway} onOpenWorkspace={context.selectWorkspace} onOpenWithoutLinking={context.openWithoutLinking} />
-  if (workspaceError) return <Page title="Workspace"><p className="p-6" role="alert">{workspaceError}</p></Page>
+  if (workspaceError) return <Page title="Workspace"><div className="space-y-3 p-6">
+    <p role="alert">{workspaceError}</p>
+    {context.retryWorkspace && <Button variant="outline" onClick={context.retryWorkspace}>Try again</Button>}
+  </div></Page>
   if (workspacePending) return <Page title="Workspace"><p className="p-6" role="status">Opening Epic workspace...</p></Page>
   if (!workspace) return <Page title="Changes"><p className="p-6" role="status">{workspaces?.length
     ? "Select a workspace to see repository changes." : "No workspace is available to this Epic host."}</p></Page>

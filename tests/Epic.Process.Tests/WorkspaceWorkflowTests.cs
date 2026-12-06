@@ -94,6 +94,9 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     public async Task RegisterFlag_KeepsTheEvidenceInItsWorkspace(CancellationToken cancellationToken)
     {
         // Arrange
+        // Keep the populated feed independent of other cases that use the shared Application host.
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,reviews,workspace-catalog", seedCatalog: true);
+        McpClient client = server.Client;
         const string flag = "workflow-retry";
         var request = new
         {
@@ -112,9 +115,9 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
                 reproductionReport = new { plan = "Retry with a payload.", executionRuns = new[] { new { outcome = "Reproduced", output = "Input was empty." } } }
             }
         };
-        CallToolResult draft = await Sut.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
+        CallToolResult draft = await client.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
         Guid other = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
-        await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
+        await client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
             ["draftId"] = other,
             ["name"] = "Unrelated workspace",
@@ -122,10 +125,10 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         }, cancellationToken: cancellationToken);
 
         // Act
-        CallToolResult saved = await Sut.CallToolAsync("flags_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
-        CallToolResult detail = await Sut.CallToolAsync("reviews_flag_detail",
+        CallToolResult saved = await client.CallToolAsync("flags_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
+        CallToolResult detail = await client.CallToolAsync("reviews_flag_detail",
             new Dictionary<string, object?> { ["workspaceId"] = CatalogSeed.Workspace, ["flagId"] = flag }, cancellationToken: cancellationToken);
-        CallToolResult unrelated = await Sut.CallToolAsync("workspace_findings_list",
+        CallToolResult unrelated = await client.CallToolAsync("workspace_findings_list",
             new Dictionary<string, object?> { ["workspaceId"] = other }, cancellationToken: cancellationToken);
 
         // Assert
@@ -140,7 +143,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         await Assert.That(evidence.GetProperty("reproduction").GetProperty("runs")[0].GetProperty("output").GetString()).IsEqualTo("Input was empty.");
         await Assert.That(unrelated.StructuredContent!.Value.GetProperty("flags").GetProperty("items").EnumerateArray()).IsEmpty();
         string revisionId = flagDetail.GetProperty("revision").GetProperty("id").GetString()!;
-        JsonElement decision = await WebPayload.CaptureAsync(Sut, "workspace_flag_decide", "accepted", new()
+        JsonElement decision = await WebPayload.CaptureAsync(client, "workspace_flag_decide", "accepted", new()
         {
             ["workspaceId"] = CatalogSeed.Workspace,
             ["flagId"] = flag,
@@ -154,7 +157,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
             return JsonSerializer.SerializeToElement(receipt);
         });
         await Assert.That(decision.GetProperty("decidedBy").GetString()).IsEqualTo(Environment.UserName);
-        await WebPayload.CaptureAsync(Sut, "reviews_finding_detail", "accepted", new()
+        await WebPayload.CaptureAsync(client, "reviews_finding_detail", "accepted", new()
         {
             ["workspaceId"] = CatalogSeed.Workspace,
             ["findingId"] = decision.GetProperty("findingId").GetString()
@@ -163,5 +166,16 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
             generated.Add(value.GetProperty("summary").GetProperty("displayId").GetString()!, "FND-0001");
             return WebPayload.Normalize(value, generated);
         });
+        JsonElement feed = await WebPayload.CaptureAsync(client, "workspace_findings_list", "populated", new()
+        {
+            ["workspaceId"] = CatalogSeed.Workspace
+        }, cancellationToken, value =>
+        {
+            JsonObject snapshot = JsonNode.Parse(WebPayload.Normalize(value, generated).GetRawText())!.AsObject();
+            snapshot["flags"]!["items"]![0]!["decision"]!["decidedBy"] = "Fixture reviewer";
+            return JsonSerializer.SerializeToElement(snapshot);
+        });
+        await Assert.That(feed.GetProperty("flags").GetProperty("items")[0].GetProperty("decision").GetProperty("decidedBy").GetString())
+            .IsEqualTo(Environment.UserName);
     }
 }

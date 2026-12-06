@@ -111,10 +111,17 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
 
+    // Activation checks the selected build's advertised topology. Release smoke checks the current built assets.
+    const indexOpen = byName.get("index_open")
+    const indexApp = !verifyPackagedAssets && indexEnabled ? indexOpen?._meta?.ui?.resourceUri : undefined
     if (indexEnabled) {
-      const indexOpen = byName.get("index_open")
-      assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
-      assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
+      if (indexApp) {
+        assert.equal(indexApp, "ui://epic/index/app.html", "The standalone Index app must own its resource.")
+        if (!epicOpen) assert(isThreadEntrypoint(indexOpen), "Index must expose its thread entrypoint.")
+      } else {
+        assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
+        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
+      }
       for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
         assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
@@ -127,9 +134,11 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
     }
 
     const listed = await request("resources/list")
-    assert.deepEqual(listed.resources.filter(item => item.uri.startsWith("ui://")).map(item => item.uri), [workspace])
-    assert.deepEqual(listed.resources.filter(item => item.uri.endsWith("/mermaid.js")).map(item => item.uri), ["epic://workspace/mermaid.js"])
-    for (const uri of [workspace]) {
+    const appResources = indexApp ? [workspace, indexApp] : [workspace]
+    const diagramResources = indexApp ? ["epic://workspace/mermaid.js", "epic://index/mermaid.js"] : ["epic://workspace/mermaid.js"]
+    assert.deepEqual(listed.resources.filter(item => item.uri.startsWith("ui://")).map(item => item.uri).sort(), [...appResources].sort())
+    assert.deepEqual(listed.resources.filter(item => item.uri.endsWith("/mermaid.js")).map(item => item.uri).sort(), [...diagramResources].sort())
+    for (const uri of appResources) {
       const { contents } = await request("resources/read", { uri })
       const appHtml = contents.find(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app")?.text
       assert(appHtml, "Missing app HTML for " + uri)
@@ -142,11 +151,10 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (verifyPackagedAssets) {
-      for (const module of ["workspace"]) {
-        const uri = "epic://" + module + "/mermaid.js"
+      for (const uri of diagramResources) {
         const { contents } = await request("resources/read", { uri })
         assert(contents.some(content => content.uri === uri && content.mimeType === "text/javascript" && content.text),
-          "Missing Mermaid renderer for " + module)
+          "Missing Mermaid renderer for " + uri)
       }
     }
     for (const module of expectedViews) {
@@ -182,7 +190,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (indexEnabled) {
-      assert.equal((await call("index_open"))?.opened, false)
+      assert.equal((await call("index_open"))?.opened, Boolean(indexApp))
       assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
     }
     if (reviewsEnabled) {

@@ -61,6 +61,45 @@ public sealed class WorkspaceAppTests
     }
 
     [Test]
+    public async Task OpenEpic_StaleExplicitWorkspaceOnDefaultView_ReturnsAuthorizedCatalog(CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", Sut,
+            capabilities: s_apps, seedCatalog: true);
+        Dictionary<string, object?> arguments = new() { ["workspaceId"] = Guid.NewGuid() };
+
+        CallToolResult opened = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        await Assert.That(opened.IsError == true).IsFalse();
+        JsonElement launch = opened.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo("workspace");
+        await Assert.That(launch.GetProperty("workspaceError").GetString()).Contains("not registered");
+        await Assert.That(launch.GetProperty("workspaces")[0].GetProperty("id").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+        await Assert.That(launch.GetProperty("reviewsAvailable").GetBoolean()).IsTrue();
+
+        arguments.Add("module", "workspace");
+        CallToolResult explicitOpen = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        await Assert.That(explicitOpen.IsError).IsTrue();
+    }
+
+    [Test]
+    [Arguments("index")]
+    [Arguments("designer")]
+    public async Task OpenEpic_AuthorityWithoutStableIdentities_LaunchesUnlinked(string module, CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("index,designer", Sut, capabilities: s_apps, seedCatalog: true);
+        CallToolResult opened = await server.Client.CallToolAsync("epic_open", new Dictionary<string, object?>
+        {
+            ["module"] = module,
+            ["context"] = new { authority = "fixture" }
+        }, cancellationToken: cancellationToken);
+
+        await Assert.That(opened.IsError == true).IsFalse();
+        JsonElement launch = opened.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo(module);
+        await Assert.That(launch.GetProperty("linkedWorkspaceId").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(launch.GetProperty("workspaces")[0].GetProperty("id").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+    }
+
+    [Test]
     public async Task PublishedModule_AdvertisesViewAndReturnsTextToClientsWithoutApps()
     {
         // Arrange

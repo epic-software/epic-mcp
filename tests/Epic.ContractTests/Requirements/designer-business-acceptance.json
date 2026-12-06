@@ -126,7 +126,7 @@
     },
     "designer-browser-scenario-order": {
       "suite": "browser",
-      "description": "Authors can drag the scenario row or focus it and press Alt with an up or down arrow to change its position. Clicking a row opens its scenario. Top-level scenarios can move above or below a group in their section. Grouped scenarios can move among their siblings. The new order survives reload, and failed saves report the problem and reload the current order."
+      "description": "Authors can drag the scenario row or focus it and press Alt with an up or down arrow to change its position. Clicking a row opens its scenario. Top-level scenarios can move above or below a group in their section. Grouped scenarios can move among their siblings. The new order survives reload, and failed saves report the problem and reload the current order. A reorder reply preserves a scenario edit saved in another section while it was pending."
     },
     "designer-browser-process-views": {
       "suite": "browser",
@@ -146,7 +146,7 @@
     },
     "designer-browser-draft-retention": {
       "suite": "browser",
-      "description": "Switching views retains open Designer, Workspace setup and Index dossier drafts. A workspace switch with an open Designer, Workspace setup, Index dossier, Reviews comment or Reviews issue draft offers to keep or discard it. Keeping a draft retains the current workspace and the entered values. An accepted workspace switch is reflected in every view."
+      "description": "Switching views retains open Designer, Workspace setup and Index dossier drafts. A workspace switch with an open Designer, Workspace setup, Index dossier, Reviews comment or Reviews issue draft offers to keep or discard it. Keeping a draft retains the current workspace and the entered values. A pending workspace link pauses editing and preserves the view chosen during the wait. The Designer context picker waits until the scenario editor closes. An accepted workspace switch is reflected in every view."
     }
   }
 }

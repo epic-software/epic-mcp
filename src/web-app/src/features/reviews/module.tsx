@@ -1,9 +1,11 @@
-import { page, type EpicFeature, type PageContext } from "@epic/web-ui/contracts"
+import { page, type EpicFeature } from "@epic/web-ui/contracts"
 import { ReviewsView } from "./reviews-view"
+
+export { WorkspaceReviewScope } from "./reviews-view"
 import { archiveRoute, findingRoute, flagRoute, flagsRoute, pullRequestRoute, repositoriesRoute, reviewRoute, repositoriesHref, reviewHref } from "./routes"
 import { collectionHref, parseReviewRoute } from "./finding-navigation"
 
-const render = (_: object, context: PageContext, hash: string) => <ReviewsView context={context} hash={hash} />
+const render = () => <ReviewsView />
 const workspaceDestination = (hash: string) => collectionHref(parseReviewRoute(hash)?.collection ?? "findings")
 
 export const reviewsFeature: EpicFeature = {

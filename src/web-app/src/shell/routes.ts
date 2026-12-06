@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react"
-import type { EpicFeature, EpicPage } from "@epic/web-ui/contracts"
+import { useEffect, useState, type ComponentType, type ReactNode } from "react"
+import type { EpicFeature, EpicPage, PageContext } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, useHash, type ViewId } from "@epic/web-ui/router"
 
-export type EpicView = { id: ViewId; title: string; home: string; features: readonly EpicFeature[] }
+export type EpicView = {
+  id: ViewId; title: string; home: string; features: readonly EpicFeature[]
+  Scope?: ComponentType<{ context: PageContext; hash: string; children: ReactNode }>
+}
 type Resolution = { page: EpicPage; render: NonNullable<ReturnType<EpicPage["resolve"]>>; enabled: boolean }
 
 export function resolvePage(view: EpicView, hash: string, reviewsAvailable: boolean): Resolution | undefined {

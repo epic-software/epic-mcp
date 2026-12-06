@@ -21,9 +21,11 @@ export function useDesignerData<K extends DesignerTool>(app: ToolBridge, name: K
     keepLastOn: error => retainOnUnavailable && (error.kind !== "rejected" || error.code === "MOD101"),
   })
   const updateResult = useCallback((value: SetStateAction<Load<DesignerResults[K]> | undefined>) => {
-    const next = typeof value === "function" ? value(read.data === undefined ? undefined : { data: read.data }) : value
-    if (next?.data !== undefined) read.update(next.data)
-  }, [read.data, read.update])
+    read.update(current => {
+      const next = typeof value === "function" ? value(current === undefined ? undefined : { data: current }) : value
+      return next?.data ?? current
+    })
+  }, [read.update])
   const result: Load<DesignerResults[K]> | undefined = read.data !== undefined
     ? { data: read.data } : read.error ? { error: read.error.message } : undefined
   return [result, updateResult, read.data !== undefined ? read.error?.message : undefined] as const

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { navigateHash } from "@epic/web-ui/router"
 import { Page } from "@epic/web-ui/chrome/page"
 import type { AppBreadcrumb } from "@epic/web-ui/components/app-breadcrumbs"
@@ -16,22 +16,44 @@ import { repositoriesHref, reviewHref } from "./routes"
 import type { WorkspaceReviewGateway } from "../../lib/workspace-gateway"
 import type { ReviewGrouping } from "./findings"
 
-export function ReviewsView({ context, hash }: { context: PageContext; hash: string }) {
-  const { services, workspace, reviewsAvailable } = context
-  const gateway = useMemo(() => createReviewTools(services.bridge, workspace?.id, reviewsAvailable), [services.bridge, workspace?.id, reviewsAvailable])
-  return <ReviewSurface hash={hash} gateway={gateway} workspace={workspace} reviewsAvailable={reviewsAvailable} setWorkspaceDestination={context.setWorkspaceDestination} />
-}
-
-export function ReviewSurface({ hash, gateway, workspace, reviewsAvailable, setWorkspaceDestination }: {
+type ReviewScopeProps = {
   hash: string; gateway: WorkspaceReviewGateway; workspace?: WorkspaceIdentity; reviewsAvailable: boolean
   setWorkspaceDestination?: PageContext["setWorkspaceDestination"]
-}) {
-  const isReviewPage = hash === reviewHref || hash.startsWith(reviewHref + "/")
+}
+
+function useReviewState({ hash, gateway, workspace, reviewsAvailable }: ReviewScopeProps) {
   const reviewRoute = parseReviewRoute(hash)
-  const review = useReviewFindings(gateway, isReviewPage && reviewsAvailable && Boolean(workspace), reviewRoute?.record)
+  const review = useReviewFindings(gateway, Boolean(reviewRoute && reviewsAvailable && workspace), reviewRoute?.record)
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
   const [reviewGrouping, setReviewGrouping] = useState<ReviewGrouping>("severity")
+  return { review, reviewRoute, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping }
+}
 
+const ReviewScope = createContext<(ReviewScopeProps & { state: ReturnType<typeof useReviewState> }) | null>(null)
+
+export function WorkspaceReviewScope({ context, hash, children }: { context: PageContext; hash: string; children: ReactNode }) {
+  const { services, workspace, reviewsAvailable, setWorkspaceDestination } = context
+  const gateway = useMemo(() => createReviewTools(services.bridge, workspace?.id, reviewsAvailable), [services.bridge, workspace?.id, reviewsAvailable])
+  const scope = { hash, gateway, workspace, reviewsAvailable, setWorkspaceDestination }
+  const state = useReviewState(scope)
+  return <ReviewScope.Provider value={{ ...scope, state }}>{children}</ReviewScope.Provider>
+}
+
+export function ReviewsView() {
+  const scope = useContext(ReviewScope)
+  if (!scope) throw new Error("Reviews requires a Workspace scope.")
+  return <ReviewContent {...scope} />
+}
+
+export function ReviewSurface(scope: ReviewScopeProps) {
+  const state = useReviewState(scope)
+  return <ReviewContent {...scope} state={state} />
+}
+
+function ReviewContent({ hash, gateway, reviewsAvailable, setWorkspaceDestination, state }: ReviewScopeProps & {
+  state: ReturnType<typeof useReviewState>
+}) {
+  const { review, reviewRoute, reviewFilters, setReviewFilters, reviewGrouping, setReviewGrouping } = state
   const record = reviewRoute?.record
   const findingId = record?.kind === "Finding" ? record.id : null
   const detail = findingId ? findingDetail(review.model, findingId) : null

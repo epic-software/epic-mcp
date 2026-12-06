@@ -19,9 +19,10 @@ if (params.has("app")) {
   const staleReadonly = params.has("readOnly")
   const standalone = params.has("dossier")
   const guideCatalog = params.has("guide")
-  const uploadFixture = params.has("holdUploadRefresh") || params.has("omitUploadedDocument")
+  const uncertainUpload = params.has("uncertainUpload")
+  const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument")
   const alpha = { id: uploadFixture ? "10000000-0000-0000-0000-000000000052" : "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
-  const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: [] }
+  const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: params.has("unbornRepository") ? [{ id: "local-repo", name: "Local" }] : [] }
   const workspaceRoute = params.has("reviews")
   const workspaceSetup = params.has("setup")
   const setupWorkspaceId = "10000000-0000-0000-0000-000000000051"
@@ -238,7 +239,31 @@ if (params.has("app")) {
       }
     }
   }
+  const release = (event: string) => new Promise<void>(resolve => window.addEventListener(event, () => resolve(), { once: true }))
+  const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
+  const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
+  const heldReorder = params.has("holdScenarioOrder") ? release("release-scenario-order") : undefined
+  const decision = params.has("holdFlagDecision") ? release("release-flag-decision") : undefined
+  const flag = decision !== undefined ? { ...archivedFlag, status: "Raised", decision: null } : archivedFlag
+  let failWorkspaceRead = params.has("failWorkspaceRead")
+  let activityReads = 0
+
   const bridge = fakeHost({ tools: {
+    settings_pages_list: () => ({ content: [], structuredContent: { pages: [{ id: "workspace.context", title: "Workspace context",
+      fields: [{ id: "askBeforeLinking", label: "Ask before linking", editor: "toggle", readOnly: false }] }] } }),
+    settings_page_get: () => ({ content: [], structuredContent: { askBeforeLinking: false } }),
+    settings_page_save: async (args) => {
+      if (heldSettings !== undefined) {
+        document.documentElement.dataset.heldSettingsSave = "true"
+        await heldSettings
+      }
+      return { content: [], structuredContent: args?.values as Record<string, unknown> }
+    },
+    repository_changes_list: () => {
+      if (params.has("unbornRepository")) return { content: [], structuredContent: {
+        branch: "main", headCommit: null, baseRef: null, baseCommit: null, files: [], comparison: "workingTree", commit: null,
+      } }
+    },
     workspace_launch: (args) => {
       if (workspaceSetup) {
         if (!args || args.draftId !== setupWorkspaceId || args.name !== "Saved workspace" || !Array.isArray(args.repositories))
@@ -248,7 +273,11 @@ if (params.has("app")) {
         return { content: [], structuredContent: { ...alpha, id: setupWorkspaceId, name: "Saved workspace" } }
       }
     },
-    workspace_context_link: (args) => {
+    workspace_context_link: async (args) => {
+      if (heldLink !== undefined) {
+        document.documentElement.dataset.heldWorkspaceLink = "true"
+        await heldLink
+      }
       if (args?.workspaceId === setupWorkspaceId || workspaceRoute) {
         if (args?.workspaceId === setupWorkspaceId) {
           if (!args || args.workspaceId !== setupWorkspaceId || args.scope !== "thread")
@@ -281,7 +310,7 @@ if (params.has("app")) {
     workspace_findings_list: (args) => {
       if (workspaceRoute) return { content: [], structuredContent: {
         findings: { items: showFinding ? [scopedFinding(args?.workspaceId).summary] : [], nextCursor: null }, flags: {
-          items: params.has("archiveFlag") && args?.workspaceId === zulu.id ? [archivedFlag] : [], nextCursor: null,
+          items: (params.has("archiveFlag") || decision !== undefined) && args?.workspaceId === zulu.id ? [flag] : [], nextCursor: null,
         },
       } }
     },
@@ -303,10 +332,17 @@ if (params.has("app")) {
           webUrl: "https://github.com/owner/repository", visibility: "Private", acceptsIssues: true } }
       }
     },
+    workspace_flag_decide: async () => {
+      if (decision !== undefined) {
+        document.documentElement.dataset.heldFlagDecision = "true"
+        await decision
+        throw new Error("The decision reply was lost.")
+      }
+    },
     reviews_flag_detail: () => {
       if (workspaceRoute) return { content: [], structuredContent: {
-        summary: archivedFlag, revision: { ...archivedRevision,
-          evidence: { reporter: null, codeExcerpts: null, chainOfEvents: null, reproduction: null, citations: null },
+        summary: flag, revision: { ...archivedRevision,
+          evidence: { reporter: null, claimAssessment: null, codeExcerpts: null, chainOfEvents: null, reproduction: null, citations: null },
           presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null },
         },
       } }
@@ -333,7 +369,7 @@ if (params.has("app")) {
         return { content: [], structuredContent: { scenarios: designScenarios && args?.domainId === "pricing" ? scenarios : [] } }
       }
     },
-    designer_scenario_reorder: (args) => {
+    designer_scenario_reorder: async (args) => {
       if (reorderView) {
         if (rejectReorder) {
           rejectReorder = false
@@ -356,6 +392,10 @@ if (params.has("app")) {
         })
         for (const scenario of ordered) scenarios[scenarios.findIndex(current => current.id === scenario.id)] = scenario
         sessionStorage.setItem(catalogKey, JSON.stringify(scenarios))
+        if (heldReorder !== undefined) {
+          document.documentElement.dataset.heldScenarioOrder = "true"
+          await heldReorder
+        }
         return { content: [], structuredContent: { scenarios: ordered } }
       }
     },
@@ -483,7 +523,8 @@ if (params.has("app")) {
           return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
         }
         const domains = !designer || params.has("noDesignerContexts") ? []
-          : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." }]
+          : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." },
+              ...(params.has("anotherContext") ? [{ id: "metering", name: "Metering", purpose: "Model metering." }] : [])]
           : [
               { id: "metering", name: "Metering", purpose: "Model metering." },
               { id: "settlement", name: "Settlement", purpose: "Model settlement." },
@@ -504,9 +545,11 @@ if (params.has("app")) {
         if (!args || Object.keys(args).length !== Object.keys(expected).length
           || Object.entries(expected).some(([key, value]) => args[key] !== value))
           throw new Error("Unexpected Index upload request.")
-        if (uploadedSource) throw new Error("Index readback must reuse the confirmed receipt.")
+        const replay = uploadedSource
+        if (replay && !uncertainUpload) throw new Error("Index readback must reuse the confirmed receipt.")
         uploadedSource = true
-        return { content: [], structuredContent: { created: true, receipt: {
+        if (uncertainUpload && !replay) throw new Error("The upload reply was lost.")
+        return { content: [], structuredContent: { created: !replay, receipt: {
           uploadId: "6b4cadcc-21e0-894f-b92e-86861b279725", destination: { workspaceId: "10000000-0000-0000-0000-000000000052", shortKey: "guide" },
           folderId: "10000000-0000-0000-0000-000000000053", documentId: "7k3m9q2d", originalFileName: "Evidence.md", size: 17,
         } } }
@@ -540,7 +583,15 @@ if (params.has("app")) {
           title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
       } }
     },
-    index_dossier_activity: () => {
+    index_dossier_activity: (args) => {
+      if (params.has("pagedActivity")) {
+        document.documentElement.dataset.activityReads = String(++activityReads)
+        const older = args?.beforeSequence === 2
+        return { content: [], structuredContent: {
+          revisions: [{ revisionId: older ? "older" : "newer", sequence: older ? 1 : 2, createdAtUtc: null, changes: [] }],
+          nextBeforeSequence: older ? null : 2,
+        } }
+      }
       if (standalone) return { content: [], structuredContent: {
         revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
         nextBeforeSequence: null,
@@ -550,8 +601,12 @@ if (params.has("app")) {
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     },
     workspace_open: (args) => {
-      if (params.has("workspaceDenied")) {
+      if (params.has("staleWorkspaceLaunch")) {
         return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
+      }
+      if (failWorkspaceRead) {
+        failWorkspaceRead = false
+        return { isError: true, content: [{ type: "text", text: "Workspace temporarily unavailable." }] }
       }
       if ((args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
         return { content: [], structuredContent: params.has("workspaceDetails") ? openZulu : workspaceEntry }
@@ -575,7 +630,7 @@ if (params.has("app")) {
   bridge.oninitialized = async () => {
     const initial = params.get("unlinked") !== null ? null : params.get("initial")
     const workspaceId = initial === "zulu" ? zulu.id : initial === "research" ? alpha.id
-      : params.has("missingDesignerWorkspace") || initial === "missing" ? "missing-workspace" : undefined
+      : params.has("missingDesignerWorkspace") || params.has("staleWorkspaceLaunch") || initial === "missing" ? "missing-workspace" : undefined
     const linkedWorkspaceId = params.get("linked") === "zulu" && !workspaceId ? zulu.id : undefined
     const workspaceEntryOverride = params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
       : workspaceSetup ? { ...workspaceEntry, context: workspaceContext }
@@ -586,7 +641,7 @@ if (params.has("app")) {
       enabledModules: views, module: views.length ? launchView : null,
       workspaces: params.has("empty") ? [] : workspaces, workspaceContext, workspaceId, linkedWorkspaceId,
       workspaceEntry: workspaceEntryOverride,
-      workspaceError: params.has("workspaceDenied") ? "Workspace capability denied." : undefined,
+      workspaceError: params.has("staleWorkspaceLaunch") ? "The workspace is not registered in this installation." : undefined,
     } })
   }
   const target = frame.contentWindow!

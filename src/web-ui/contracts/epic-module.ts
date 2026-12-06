@@ -46,6 +46,7 @@ export interface PageContext {
   workspaces?: readonly WorkspaceIdentity[]
   workspacePending: boolean
   workspaceError?: string
+  retryWorkspace?: () => void
   workspaceUnavailable: boolean
   reviewsAvailable: boolean
   services: { bridge: EpicBridge }

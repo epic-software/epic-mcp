@@ -1,10 +1,10 @@
-import { Activity, useCallback, useMemo, useRef, type ReactNode } from "react"
-import type { EpicBridge, PageContext, WorkspaceEntry } from "@epic/web-ui/contracts"
+import { Activity, useCallback, useMemo, useRef, useState, type ReactNode } from "react"
+import type { EpicBridge, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { ViewId } from "@epic/web-ui/router"
 import { createToolClient } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
-import { activeDrafts } from "@epic/web-ui/chrome/leave-guard"
+import { activeDrafts, DraftInteractionLocked } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
@@ -42,7 +42,9 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     return entry
   }, { signal }))
   const entry = launch.workspaceEntry ?? workspaceRead.data
-  const workspaces = entry?.workspaces ?? launch.workspaces
+  const catalog = entry?.workspaces ?? launch.workspaces
+  const [registered, setRegistered] = useState<WorkspaceIdentity[]>([])
+  const workspaces = registered.length ? [...(catalog ?? []), ...registered.filter(item => !catalog?.some(workspace => workspace.id === item.id))] : catalog
   const workspaceDestinations = useRef(new Map<string, string>())
   const setWorkspaceDestination = useCallback((hash: string, destination: string) => {
     workspaceDestinations.current.set(hash, destination)
@@ -72,14 +74,20 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     ? { ...entry, mode: "workspace", workspace, workspaces: [...(available ?? [])] } : entry
   const viewContext: PageContext = {
     workspace, workspaceEntry, workspaces: available, workspaceError,
+    retryWorkspace: needsWorkspaceEntry ? workspaceRead.reload : undefined,
     workspacePending: routes.active.id === "workspace" && !entry && !workspaceError,
     workspaceUnavailable: launch.workspaceId !== undefined && !workspace,
     reviewsAvailable: launch.reviewsAvailable,
     services: { bridge },
     setWorkspaceDestination,
-    selectWorkspace: selection.openSavedWorkspace, openWithoutLinking: selection.openWithoutLinking,
+    selectWorkspace: workspace => {
+      setRegistered(current => current.some(item => item.id === workspace.id) ? current : [...current, workspace])
+      return selection.openSavedWorkspace(workspace)
+    },
+    openWithoutLinking: selection.openWithoutLinking,
   }
   const linking = transition.phase === "linking"
+  const switching = linking && transition.intent.kind !== "set-default"
   const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding"
   const pickWorkspace = (id: string) => {
     const next = available?.find(item => item.id === id)
@@ -114,12 +122,16 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
         if (hash === undefined) return null
+        const { Scope } = view
+        const page = <RenderView view={view} hash={hash} context={viewContext} />
         return <Activity key={view.id} mode={active ? "visible" : "hidden"}>
-          <div className="flex min-w-0 flex-1 flex-col" data-epic-module={view.id} data-workspace-id={workspace?.id}>
-            <ModuleErrorBoundary key={workspace?.id} name={view.title}>
-              <RenderView view={view} hash={hash} context={viewContext} />
-            </ModuleErrorBoundary>
-          </div>
+          <DraftInteractionLocked.Provider value={switching}>
+            <div className="flex min-w-0 flex-1 flex-col" inert={switching} data-epic-module={view.id} data-workspace-id={workspace?.id}>
+              <ModuleErrorBoundary key={workspace?.id} name={view.title}>
+                {Scope ? <Scope context={viewContext} hash={hash}>{page}</Scope> : page}
+              </ModuleErrorBoundary>
+            </div>
+          </DraftInteractionLocked.Provider>
         </Activity>
       })}
     </EpicChrome>
@@ -147,7 +159,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         <DialogFooter className="flex-wrap">
           <Button variant="ghost" onClick={selection.cancel}>Cancel</Button>
           {transition.intent.kind === "open" && <Button variant="outline"
-            onClick={() => selection.openWithoutLinking(transition.intent.workspace)}>Open without linking</Button>}
+            onClick={selection.openConfirmedWithoutLinking}>Open without linking</Button>}
           <Button onClick={selection.confirm}>Link workspace</Button>
         </DialogFooter></>}
       </DialogContent>

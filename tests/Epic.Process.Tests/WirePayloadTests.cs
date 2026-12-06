@@ -22,12 +22,15 @@ public sealed class WirePayloadTests
         await WebPayload.MatchAsync("epic_open", scenario, opened, cancellationToken);
 
         CallToolResult catalog = await host.Client.CallToolAsync("index_catalog", cancellationToken: cancellationToken);
-        await WebPayload.MatchAsync("index_catalog", "seeded", catalog, cancellationToken);
         if (!readable)
         {
+            await Assert.That(catalog.IsError == true).IsFalse();
+            await Assert.That(catalog.StructuredContent!.Value.GetProperty("workspaces")[0].GetProperty("id").GetGuid())
+                .IsEqualTo(CatalogSeed.Workspace);
             return;
         }
 
+        await WebPayload.MatchAsync("index_catalog", "seeded", catalog, cancellationToken);
         CallToolResult workspace = await host.Client.CallToolAsync("workspace_open", cancellationToken: cancellationToken);
         await WebPayload.MatchAsync("workspace_open", "seeded", workspace, cancellationToken);
     }
@@ -44,8 +47,8 @@ public sealed class WirePayloadTests
         Guid pageId = new("10000000-0000-0000-0000-000000000024");
         Guid uploadRevisionId = new("10000000-0000-0000-0000-000000000025");
 
-        Task<JsonElement> Capture(string tool, Dictionary<string, object?> arguments) =>
-            WebPayload.CaptureAsync(host.Client, tool, "seeded", arguments, cancellationToken,
+        Task<JsonElement> Capture(string tool, Dictionary<string, object?> arguments, string scenario = "seeded") =>
+            WebPayload.CaptureAsync(host.Client, tool, scenario, arguments, cancellationToken,
                 value => WebPayload.Normalize(value, generated));
 
         Task<JsonElement> CaptureGenerated(string tool, Dictionary<string, object?> arguments,
@@ -72,6 +75,7 @@ public sealed class WirePayloadTests
         string documentId = uploaded.GetProperty("receipt").GetProperty("documentId").GetString()!;
         Dictionary<string, object?> document = new(scope) { ["documentId"] = documentId };
         await Capture("index_document_read", document);
+        await Capture("index_catalog", new(), "populated");
         JsonElement summaryRequest = await CaptureGenerated("index_document_summary_request",
             new(document) { ["suggestTitle"] = false },
             value => value.GetProperty("requestId").GetGuid().ToString("D"), "10000000-0000-0000-0000-000000000027");

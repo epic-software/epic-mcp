@@ -86,7 +86,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
     })
   }
 
-  const hasDraft = editingDossier || Boolean(action) || dossierUploads.size > 0
+  const hasDraft = editingDossier || Boolean(action) || dossierUploads.size > 0 || uploadRetries.size > 0
   if ((scope !== workspaceScope || hashKey !== routeKey) && !editingDossier && !action) {
     setNavigation({ location: scopeLocation, visit: visit + 1, scope: workspaceScope, ownerId: workspaceScope?.id, hashKey: routeKey })
   }
@@ -133,7 +133,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
     setActionError("")
     setDroppedFile(file)
     // A workspace displayed for browsing is not a choice of owner.
-    const defaultOwner = ownerId ?? (catalog?.workspaces.length === 1 ? catalog.workspaces[0]?.id : undefined)
+    const defaultOwner = workspaceScope?.id ?? ownerId ?? (catalog?.workspaces.length === 1 ? catalog.workspaces[0]?.id : undefined)
     setWorkspaceId(catalog?.workspaces.find(item => item.id === defaultOwner)?.id ?? "")
     setUploadFolder((next === "upload" ? uploadRetry?.folderId : undefined) ?? activeDocument?.folderId ?? folders[0]?.id ?? "")
     setAction(next)
@@ -202,7 +202,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (busy || !action || (action === "index" && !workspaceId)) return
+    if (busy || !action || (action === "index" && (!workspaceId || (workspaceScope && workspaceId !== workspaceScope.id)))) return
     const fields = new FormData(event.currentTarget)
     const field = (name: string) => String(fields.get(name) ?? "").trim()
     setBusy(true)
@@ -373,7 +373,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
           {action === "index" && <>
             <div className="space-y-2">
               <Label htmlFor="workspace-select">Workspace</Label>
-              <Select value={workspaceId} onValueChange={setWorkspaceId} disabled={busy}>
+              <Select value={workspaceId} onValueChange={setWorkspaceId} disabled={busy || Boolean(workspaceScope)}>
                 <SelectTrigger id="workspace-select" className="w-full"><SelectValue placeholder="Choose a workspace" /></SelectTrigger>
                 <SelectContent>{catalog?.workspaces.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.code})</SelectItem>)}</SelectContent>
               </Select>

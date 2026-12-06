@@ -43,8 +43,8 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
       <RefreshCw aria-hidden />
     </Button>,
   }
-  const selector = <aside aria-label="Context definitions" className="min-w-0 p-3">
-    <Select value={active?.id ?? ""} onValueChange={contextId => navigate(designerContext, { contextId })} disabled={contexts.length === 0}>
+  const selector = (editing = false) => <aside aria-label="Context definitions" className="min-w-0 p-3">
+    <Select value={active?.id ?? ""} onValueChange={contextId => navigate(designerContext, { contextId })} disabled={editing || contexts.length === 0}>
       <SelectTrigger aria-label="Context definition" className="w-full min-w-0 bg-background">
         <SelectValue placeholder="Select context definition" />
       </SelectTrigger>
@@ -58,7 +58,7 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
     scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={refreshError} />
 
   const error = result?.error
-  return <Page {...layout} title="Designer" sidebar={selector}>
+  return <Page {...layout} title="Designer" sidebar={selector()}>
     <section aria-labelledby="designer-heading" className="p-5 sm:p-6">
       <h1 id="designer-heading" className="text-2xl font-semibold tracking-tight">Designer</h1>
       {error ? <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>
@@ -76,7 +76,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   app: App
   context: ContextDefinition
   scope: ScenarioScope
-  selector: ReactNode
+  selector: (editing?: boolean) => ReactNode
   layout: DesignerControls
   scenarioId?: string
   refreshError?: string
@@ -141,7 +141,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
     setEditor(undefined)
   }
 
-  return <Page {...layout} title={scenario?.title ?? context.name} sidebar={<>{selector}
+  return <Page {...layout} title={scenario?.title ?? context.name} sidebar={<>{selector(Boolean(editor))}
       {result?.data && <ScenarioNavigation sections={sections} selected={scenario?.id}
         onSelect={selectScenario} onCreate={create} onOrder={(section, ordered) => void reorder(section, ordered)}
         editing={Boolean(editor)} savingOrder={orderStatus?.kind === "saving"} savedOrder={orderStatus?.kind === "saved"}

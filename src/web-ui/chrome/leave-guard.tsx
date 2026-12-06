@@ -1,3 +1,7 @@
+import { createContext } from "react"
+
+export const DraftInteractionLocked = createContext(false)
+
 export function DraftGuard({ label, dirty }: { label: string; dirty: boolean }) {
   // Activity keeps hidden view DOM mounted. A draft removed from a page leaves no guard behind.
   return dirty ? <span hidden data-epic-draft={label} /> : null

@@ -38,10 +38,14 @@ export function DossierActivity({ scope, gateway }: { scope: DossierScope; gatew
   )
   const loading = status === "idle" || status === "loading"
   useEffect(() => {
-    if (!data) return
-    setPage(current => request.beforeSequence === null || !current
-      ? data : { ...data, revisions: [...current.revisions, ...data.revisions] })
-  }, [data, request.beforeSequence])
+    if (status !== "ready" || !data) return
+    setPage(current => {
+      if (request.beforeSequence === null || !current) return data
+      const revisions = new Map(current.revisions.map(revision => [revision.revisionId, revision]))
+      for (const revision of data.revisions) revisions.set(revision.revisionId, revision)
+      return { ...data, revisions: [...revisions.values()] }
+    })
+  }, [data, request.beforeSequence, status])
 
   function load(beforeSequence: number | null) {
     if (beforeSequence === request.beforeSequence) reload()
