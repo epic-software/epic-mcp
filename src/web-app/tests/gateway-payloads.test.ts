@@ -151,6 +151,7 @@ const mismatches: [operation: string, path: string, value: unknown, message: Reg
   ["reviews_finding_detail", "currentRevision.evidence", undefined, /reviews_finding_detail: currentRevision\.evidence must be an object, received nothing/],
   ["reviews_finding_detail", "currentRevision.evidence.codeExcerpts.0.highlightedRanges", null, /codeExcerpts\[0\]\.highlightedRanges must be a list/],
   ["reviews_finding_detail", "currentRevision.evidence.reproduction.runs.0.outcome", "Passed", /reproduction\.runs\[0\]\.outcome must be one of Reproduced/],
+  ["reviews_finding_detail", "summary.id", "other", /reviews_finding_detail: summary\.id must match the requested Finding/],
   ["reviews_flag_detail", "summary.decision.verdict", "Raised", /reviews_flag_detail: summary\.decision\.verdict must be one of Accepted, Dismissed/],
   ["reviews_flag_detail", "revision.presentation", undefined, /revision\.presentation must be an object, received nothing/],
   ["reviews_finding_comment_post", "placement.startLine", "3", /reviews_finding_comment_post: placement\.startLine must be a number/],

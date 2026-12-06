@@ -1,4 +1,5 @@
 import type { ViewId } from "@epic/web-ui/router"
+import { PayloadMismatch } from "@epic/web-ui/payload"
 import { toolResultMessage, type ToolResult } from "@epic/web-ui/tools"
 import type { WorkspaceContext, WorkspaceIdentity, WorkspaceEntry } from "@epic/web-ui/contracts"
 
@@ -56,6 +57,18 @@ export function readWorkspaceEntry(value: unknown): WorkspaceEntry | undefined {
   }
   if (data?.mode === "workspace") return { ...entry, mode: "workspace" }
 }
+
+function workspaceEntry(value: unknown): WorkspaceEntry {
+  const entry = readWorkspaceEntry(value)
+  if (!entry) throw new PayloadMismatch("expected a Workspace entry")
+  return entry
+}
+
+/**
+ * The parser of the launch tool the shell calls when a launch carries no Workspace entry. The host shows the app
+ * the results of epic_open and create_workspace, which the app reads with readEpicLaunch.
+ */
+export const launchParsers = { workspace_open: workspaceEntry }
 
 function isViewId(value: unknown): value is ViewId {
   return typeof value === "string" && /^[a-z][a-z0-9-]*$/.test(value)

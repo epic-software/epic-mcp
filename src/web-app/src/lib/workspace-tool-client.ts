@@ -1,14 +1,22 @@
 import { createToolClient, type ToolBridge } from "@epic/web-ui/tools"
 import type { Parser } from "@epic/web-ui/payload"
 
-export function workspaceToolClient(bridge: ToolBridge, workspaceId?: string) {
+// Calls the tools of one registry, which holds the parser of each tool. A tool outside the registry does not compile,
+// and a call cannot pass another parser, so the wire test checks the parsers the app uses by reading the registry.
+export function workspaceToolClient<P extends Record<string, Parser<unknown>>>(bridge: ToolBridge, parsers: P, workspaceId?: string) {
   const client = createToolClient(bridge)
-  function call<T>(tool: string, args: Record<string, unknown>, parse: Parser<T>, signal?: AbortSignal) {
-    return client.call(tool, args, parse, { signal })
+  // A check compares the parsed result with the request. Its failure reads as an invalid response, like a parser's.
+  function call<K extends keyof P & string>(tool: K, args: Record<string, unknown>, signal?: AbortSignal, check?: (result: ReturnType<P[K]>) => void) {
+    const parse = parsers[tool] as Parser<ReturnType<P[K]>>
+    return client.call(tool, args, check ? (value, path) => {
+      const result = parse(value, path)
+      check(result)
+      return result
+    } : parse, { signal })
   }
-  function scoped<T>(tool: string, args: Record<string, unknown>, parse: Parser<T>, signal?: AbortSignal) {
+  function scoped<K extends keyof P & string>(tool: K, args: Record<string, unknown>, signal?: AbortSignal, check?: (result: ReturnType<P[K]>) => void) {
     if (!workspaceId) return Promise.reject(new Error("Select a workspace first."))
-    return call(tool, { ...args, workspaceId }, parse, signal)
+    return call(tool, { ...args, workspaceId }, signal, check)
   }
   return { call, scoped }
 }

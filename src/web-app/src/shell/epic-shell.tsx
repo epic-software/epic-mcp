@@ -1,7 +1,6 @@
 import { Activity, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { EpicBridge, FeatureRequirement, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
-import { createToolClient } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { activeDrafts, DraftInteractionLocked } from "@epic/web-ui/chrome/leave-guard"
@@ -10,10 +9,10 @@ import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
-import { PayloadMismatch } from "@epic/web-ui/payload"
 
+import { workspaceToolClient } from "../lib/workspace-tool-client"
 import { createWorkspaceLinkTools } from "./workspace-links"
-import { readWorkspaceEntry, type EpicLaunch } from "./launch"
+import { launchParsers, type EpicLaunch } from "./launch"
 import { enabledViews } from "./registry"
 import { resolvePage, useEpicRoutes, type EpicView, type ViewFeature } from "./routes"
 import { initialWorkspace, useWorkspaceSelection } from "./workspace-selection"
@@ -37,7 +36,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     shownPage.current = { view: routes.active.id, hash: routes.pageHash }
     if (shown.view === routes.active.id && shown.hash !== routes.pageHash) window.scrollTo({ top: 0, left: 0 })
   }, [routes.active.id, routes.pageHash])
-  const client = useMemo(() => createToolClient(bridge), [bridge])
+  const launchTools = useMemo(() => workspaceToolClient(bridge, launchParsers), [bridge])
   const gateway = useMemo(() => createWorkspaceLinkTools(bridge), [bridge])
   const context = launch.workspaceEntry?.context ?? launch.workspaceContext
   // A launch error describes the launch selection only. Once the user opens another workspace, the entry is read
@@ -46,13 +45,9 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const launchError = recoveredWorkspaceId === undefined ? launch.workspaceError : undefined
   const needsWorkspaceEntry = !launch.workspaceEntry && !launchError
     && (routes.active.id === "workspace" || routes.routes.workspace !== undefined)
-  const workspaceRead = useToolRead(needsWorkspaceEntry ? ["workspace_open", context, recoveredWorkspaceId] : null, signal => client.call("workspace_open", {
+  const workspaceRead = useToolRead(needsWorkspaceEntry ? ["workspace_open", context, recoveredWorkspaceId] : null, signal => launchTools.call("workspace_open", {
     ...(context && { context }), ...(recoveredWorkspaceId && { workspaceId: recoveredWorkspaceId }),
-  }, value => {
-    const entry = readWorkspaceEntry(value)
-    if (!entry) throw new PayloadMismatch("expected a Workspace entry")
-    return entry
-  }, { signal }))
+  }, signal))
   const entry = launch.workspaceEntry ?? workspaceRead.data
   const catalog = entry?.workspaces ?? launch.workspaces
   const [registered, setRegistered] = useState<WorkspaceIdentity[]>([])

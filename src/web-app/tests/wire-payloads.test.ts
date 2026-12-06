@@ -3,67 +3,59 @@ import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
 import { designerParsers } from "../src/features/designer/designer-payloads.ts"
 import { indexParsers } from "../src/features/index/index-payloads.ts"
-import { readEpicLaunch, readWorkspaceEntry, type EpicLaunch } from "../src/shell/launch.ts"
+import { reviewParsers } from "../src/features/reviews/review-tools.ts"
+import { settingsParsers } from "../src/features/workspace/settings-tools.ts"
+import { workspaceParsers } from "../src/features/workspace/workspace-tools.ts"
+import { launchParsers, readEpicLaunch, readWorkspaceEntry, type EpicLaunch } from "../src/shell/launch.ts"
+import { workspaceLinkParsers } from "../src/shell/workspace-links.ts"
 import type { WorkspaceEntry } from "@epic/web-ui/contracts"
 
-import * as workspace from "../src/lib/workspace-payloads.ts"
-import * as review from "../src/features/reviews/review-payloads.ts"
-import * as pullRequest from "../src/features/reviews/pull-request-payloads.ts"
+type Registry = Record<string, (value: unknown, path: string) => unknown>
 
 const payloadRoot = new URL("../../../tests/Payloads/", import.meta.url)
-const parsers: Record<string, (value: unknown, path: string) => unknown> = {
-  ...designerParsers,
-  epic_open: readEpicLaunch,
-  workspace_open: readWorkspaceEntry,
-  create_workspace: readWorkspaceEntry,
-  workspace_context_link: workspace.workspaceContextSelection,
-  workspace_context_unlink: workspace.workspaceContextSelection,
-  workspace_context_resolve: workspace.workspaceContextSelection,
-  workspace_browse_folders: workspace.repositoryFolderListing,
-  workspace_launch: workspace.workspaceIdentity,
-  repository_changes_list: workspace.repositoryChangeList,
-  repository_commits_list: workspace.repositoryCommits,
-  repository_changes_patch: workspace.repositoryPatch,
-  settings_pages_list: workspace.settingsPages,
-  settings_page_get: workspace.settingsValues,
-  settings_page_save: workspace.settingsValues,
-  workspace_flag_decide: review.flagDecisionReceipt,
-  reviews_finding_comment_post: review.findingCommentReceipt,
-  reviews_finding_issue_target: review.findingIssueTarget,
-  reviews_finding_issue_open: review.findingIssueReceipt,
-  workspace_findings_list: review.reviewSnapshot,
-  reviews_finding_detail: review.findingDetail,
-  reviews_flag_detail: review.flagDetail,
-  reviews_catalog: pullRequest.reviewCatalog,
-  reviews_list: pullRequest.reviewMembership,
-  reviews_pull_request_review: pullRequest.pullRequestSummary,
-  reviews_pull_request_detail: pullRequest.pullRequestDetail,
-}
 
 function source(path: string) {
   return readFileSync(new URL("../src/" + path, import.meta.url), "utf8")
 }
 
+// Index calls a tool per operation, and its gateway names the tool of each operation.
 const indexTools = [...source("features/index/gateway.ts").matchAll(/^  (\w+): "(index_\w+)",$/gm)]
+const indexToolParsers: Registry = {}
 for (const [, operation, name] of indexTools) {
   assert.ok(Object.hasOwn(indexParsers, operation), operation)
-  parsers[name] = indexParsers[operation as keyof typeof indexParsers]
+  indexToolParsers[name] = indexParsers[operation as keyof typeof indexParsers]
 }
+
+// Each module that calls tools, with the registry its calls take their parsers from. The tool clients bind every
+// call to that registry, so a call cannot pass another parser and a tool the registry leaves out does not compile.
+const callers: Record<string, Registry> = {
+  "features/designer/designer-gateway.ts": designerParsers,
+  "features/index/gateway.ts": indexToolParsers,
+  "features/workspace/workspace-tools.ts": workspaceParsers,
+  "features/workspace/settings-tools.ts": settingsParsers,
+  "features/reviews/review-tools.ts": reviewParsers,
+  "shell/workspace-links.ts": workspaceLinkParsers,
+  "shell/epic-shell.tsx": launchParsers,
+}
+// The host shows the app these results, and the app reads each one as a launch (shell/connect.tsx).
+const hostResults: Registry = { epic_open: readEpicLaunch, create_workspace: readEpicLaunch }
+const registries = [...Object.values(callers), hostResults]
+const parsers: Registry = Object.assign({}, ...registries)
 
 test("every frontend tool has a wire parser fixture", () => {
   assert.equal(indexTools.length, Object.keys(indexParsers).length)
-  const gateways = [
-    "features/workspace/workspace-tools.ts",
-    "features/workspace/settings-tools.ts",
-    "features/reviews/review-tools.ts",
-    "shell/workspace-links.ts",
-  ]
-  const calledTools = gateways.flatMap(path =>
-    [...source(path).matchAll(/\b(?:call|scoped)\("([a-z0-9_]+)"/g)].map(([, tool]) => tool))
-  const launchTools = ["epic_open", "workspace_open", "create_workspace"]
-  const expected = new Set([...calledTools, ...launchTools, ...Object.keys(designerParsers), ...indexTools.map(([, , name]) => name)])
-  assert.deepEqual(Object.keys(parsers).sort(), [...expected].sort())
-  assert.deepEqual(readdirSync(payloadRoot).sort(), [...expected].sort())
+  const tools = registries.flatMap(registry => Object.keys(registry))
+  assert.deepEqual(tools.filter((tool, index) => tools.indexOf(tool) !== index), [], "a tool is in two registries")
+  assert.deepEqual(readdirSync(payloadRoot).sort(), tools.sort())
+})
+
+// A tool client anywhere else could call a tool, or parse its result, outside every registry above.
+test("the app calls tools only from the modules with a parser registry", () => {
+  const clients = readdirSync(new URL("../src/", import.meta.url), { recursive: true, encoding: "utf8" })
+    .map(path => path.replaceAll("\\", "/"))
+    .filter(path => /\.[cm]?tsx?$/.test(path) && path !== "lib/workspace-tool-client.ts")
+    .filter(path => /\b(?:createToolClient|workspaceToolClient|callServerTool)\b/.test(source(path)))
+  assert.deepEqual(clients.sort(), Object.keys(callers).sort())
 })
 
 test("C# wire fixtures parse with the same frontend functions used by the app", async t => {
