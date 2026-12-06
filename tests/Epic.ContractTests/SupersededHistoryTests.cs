@@ -152,13 +152,15 @@ public sealed class SupersededHistoryTests
             CREATE UNIQUE INDEX LegacyCheckoutNames ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey);
             """, cancellationToken);
 
+        IQueryable<string> checkoutNameQuery = db.Database.SqlQuery<string>(
+            $"SELECT CheckoutName AS Value FROM WorkspaceRepositories WHERE RepositoryId = {CatalogSeed.Repository}");
+        string originalCheckoutName = await checkoutNameQuery.SingleAsync(cancellationToken);
+
         await Sut(path, cancellationToken);
 
         await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken))
             .IsEquivalentTo(db.Database.GetMigrations(), CollectionOrdering.Matching);
-        string name = await db.Database.SqlQuery<string>(
-            $"SELECT CheckoutName AS Value FROM WorkspaceRepositories WHERE RepositoryId = {CatalogSeed.Repository}").SingleAsync(cancellationToken);
-        await Assert.That(name).IsEqualTo($"Fixture {CatalogSeed.Repository:D}");
+        await Assert.That(await checkoutNameQuery.SingleAsync(cancellationToken)).IsEqualTo(originalCheckoutName);
         string key = await db.Database.SqlQueryRaw<string>("""
             SELECT name AS Value FROM pragma_index_list('WorkspaceRepositories') WHERE name = 'LegacyCheckoutNames' AND "unique" = 1
             """).SingleAsync(cancellationToken);
