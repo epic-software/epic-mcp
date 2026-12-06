@@ -1,4 +1,4 @@
-import { Activity, useCallback, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { EpicBridge, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { createToolClient } from "@epic/web-ui/tools"
@@ -30,6 +30,13 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   launch: EpicLaunch; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; displayControl?: ReactNode
 }) {
   const routes = useEpicRoutes(initialView, views, launch.reviewsAvailable)
+  // A new page in the same view starts at the top. A module switch leaves the scroll position alone.
+  const shownPage = useRef({ view: routes.active.id, hash: routes.pageHash })
+  useLayoutEffect(() => {
+    const shown = shownPage.current
+    shownPage.current = { view: routes.active.id, hash: routes.pageHash }
+    if (shown.view === routes.active.id && shown.hash !== routes.pageHash) window.scrollTo({ top: 0, left: 0 })
+  }, [routes.active.id, routes.pageHash])
   const client = useMemo(() => createToolClient(bridge), [bridge])
   const gateway = useMemo(() => createWorkspaceLinkTools(bridge), [bridge])
   const context = launch.workspaceEntry?.context ?? launch.workspaceContext

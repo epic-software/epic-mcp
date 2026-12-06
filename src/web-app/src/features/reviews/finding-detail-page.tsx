@@ -77,7 +77,7 @@ function RecordField({
 function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
   const { finding, content, remark } = detail
   return (
-    <aside aria-label="Finding record" className="min-w-0 md:sticky md:top-[calc(var(--app-header-height)+5rem)]">
+    <aside aria-label="Finding record" className="min-w-0 md:sticky md:top-[calc(var(--page-header-height)+1rem)]">
       <Card className="min-w-0 gap-5 p-5 shadow-none">
         <h2 className="flex items-center gap-2 text-xs font-semibold">
           <ScrollText aria-hidden="true" className="size-4 text-muted-foreground" />

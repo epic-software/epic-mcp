@@ -16,8 +16,9 @@ export function Page({ title, crumbs = [{ title }], sidebar, sidebarControl, act
   const SidebarIcon = visible ? PanelLeftClose : PanelLeftOpen
   const label = visible ? "Collapse sidebar" : "Expand sidebar"
   useEffect(() => { document.title = title + " | Epic" }, [title])
-  return <section aria-label={title} className="flex min-w-0 flex-1 flex-col">
-    <header className="flex min-h-12 flex-wrap items-center gap-3 border-b bg-background px-4 py-2 sm:px-6">
+  // The header stays in view with the page's actions, such as record navigation. Sticky content below offsets by --page-header-height.
+  return <section aria-label={title} className="flex min-w-0 flex-1 flex-col [--page-header-height:3rem]">
+    <header className="sticky top-0 z-20 flex min-h-(--page-header-height) flex-wrap items-center gap-3 border-b bg-background px-4 py-2 sm:px-6">
       {sidebar && sidebarControl && <Button type="button" variant="ghost" size="icon-sm"
         aria-label={label} aria-controls={sidebarId} aria-expanded={visible} onClick={sidebarControl.onToggle}>
         <SidebarIcon aria-hidden />

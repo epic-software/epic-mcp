@@ -1579,6 +1579,29 @@ test("Reviews keeps a pending Flag decision and the search through Changes", asy
   await page.evaluate(() => window.dispatchEvent(new Event("release-flag-decision")))
 })
 
+test("a Finding opened from a scrolled list starts at the top and keeps its record navigation in view", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await page.goto(`/epic-app.html?view=workspace&reviews&twoWorkspaces&findingDraft&page=${encodeURIComponent("#/workspace/review")}`)
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("link", { name: "Details FND-1" })).toBeVisible()
+  const frame = page.frames().find(item => item !== page.mainFrame())
+  if (!frame) throw new Error("The Epic frame is missing.")
+  // The fixture has one Finding; a tall block after the app stands in for a long list.
+  await frame.evaluate(() => {
+    const spacer = document.createElement("div")
+    spacer.style.height = "4000px"
+    document.body.append(spacer)
+    window.scrollTo(0, 1500)
+  })
+  await frame.evaluate(() => document.querySelector<HTMLAnchorElement>('a[aria-label="Details FND-1"]')?.click())
+  await expect(app.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
+  await expect.poll(() => frame.evaluate(() => window.scrollY)).toBe(0)
+  await frame.evaluate(() => window.scrollTo(0, 200))
+  const navigation = app.getByRole("navigation", { name: "Finding navigation" })
+  expect(await navigation.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0)
+  await expect(app.getByRole("complementary", { name: "Finding record" })).toHaveCSS("top", "64px")
+})
+
 test("a paused uncertain Index upload stays recoverable when keeping drafts", async ({ page }) => {
   const { app, dialog } = await arrangeIndexUpload(page, "uncertainUpload")
   await dialog.getByRole("button", { name: "Upload Markdown" }).click()
