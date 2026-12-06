@@ -231,6 +231,7 @@ if (params.has("app")) {
   window.addEventListener("register-first-workspace", () => { externalRegistration = true })
   let designerRejected = false
   window.addEventListener("reject-designer-read", () => { designerRejected = true })
+  window.addEventListener("restore-designer-read", () => { designerRejected = false })
   const workItemTool: Tool = async (args, name) => {
     if (workItemView && name.startsWith("designer_scenario_work_item_")) {
       if (args?.workspaceId !== zulu.id || args.domainId !== "pricing" || args.scenarioId !== "External order") {
@@ -270,8 +271,22 @@ if (params.has("app")) {
   const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
   const heldLaunch = params.has("holdWorkspaceLaunch") ? release("release-workspace-launch") : undefined
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
+  // allSettings: Settings has two pages. The values of the second page, as Epic saved them.
+  const adoSettings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/example", azureDevOpsCommentWritingStyle: "", azureDevOpsPatConfigured: true }
+  // A page reads twice when it mounts or shows again in the development build, and only the second read counts.
+  // So these switches hold for every read until the case ends them, not for one read.
+  // After hold-settings-read every read of settings values waits for release-settings-read. After fail-settings-read every read fails.
+  let heldSettingsRead: Promise<void> | undefined
+  window.addEventListener("hold-settings-read", () => { heldSettingsRead = release("release-settings-read") })
+  let failSettingsRead = false
+  window.addEventListener("fail-settings-read", () => { failSettingsRead = true })
+  // After fail-flow-read every read of process steps fails, until restore-flow-read.
+  let failFlowRead = false
+  window.addEventListener("fail-flow-read", () => { failFlowRead = true })
+  window.addEventListener("restore-flow-read", () => { failFlowRead = false })
   const heldReorder = params.has("holdScenarioOrder") ? release("release-scenario-order") : undefined
   const heldScenarioSave = params.has("holdScenarioSave") ? release("release-scenario-save") : undefined
+  const heldFlowSave = params.has("holdFlowSave") ? release("release-flow-save") : undefined
   const decision = params.has("holdFlagDecision") ? release("release-flag-decision") : undefined
   const flag = decision !== undefined ? { ...archivedFlag, status: "Raised", decision: null } : archivedFlag
   let failWorkspaceRead = params.has("failWorkspaceRead")
@@ -293,15 +308,30 @@ if (params.has("app")) {
 
   const bridge = fakeHost({ tools: {
     settings_pages_list: () => ({ content: [], structuredContent: {
-      pages: settingsPages.pages.filter(page => page.id === "workspace.context"),
+      pages: settingsPages.pages.filter(page => params.has("allSettings") || page.id === "workspace.context"),
     } }),
-    settings_page_get: () => ({ content: [], structuredContent: settingsValues }),
+    settings_page_get: async (args) => {
+      if (failSettingsRead) {
+        document.documentElement.dataset.failedSettingsReads = String(Number(document.documentElement.dataset.failedSettingsReads ?? 0) + 1)
+        return { isError: true, content: [{ type: "text", text: "The settings could not be read." }] }
+      }
+      if (heldSettingsRead !== undefined) {
+        document.documentElement.dataset.heldSettingsRead = "true"
+        await heldSettingsRead
+        document.documentElement.dataset.heldSettingsRead = "false"
+      }
+      return { content: [], structuredContent: args?.pageId === "connector.ado" ? adoSettings : settingsValues }
+    },
     settings_page_save: async (args) => {
       if (heldSettings !== undefined) {
         document.documentElement.dataset.heldSettingsSave = "true"
         await heldSettings
       }
-      return { content: [], structuredContent: args?.values as Record<string, unknown> }
+      const values = args?.values as Record<string, unknown>
+      // Epic returns what it saved: the organization URL without a trailing slash, with the values the page cannot edit.
+      if (args?.pageId === "connector.ado") return { content: [], structuredContent: { ...adoSettings, ...values,
+        azureDevOpsOrganizationUrl: String(values.azureDevOpsOrganizationUrl ?? "").replace(/\/+$/, "") } }
+      return { content: [], structuredContent: values }
     },
     repository_changes_list: () => {
       if (params.has("unbornRepository") || discoveredSetup) return { content: [], structuredContent: unbornChanges }
@@ -492,6 +522,7 @@ if (params.has("app")) {
     },
     designer_flow_read: (args) => {
       if (designScenarios && typeof args?.flowId === "string") {
+        if (failFlowRead) return { isError: true, content: [{ type: "text", text: "The process steps could not be read." }] }
         return { content: [], structuredContent: flows.get(args.flowId)! }
       }
     },
@@ -550,13 +581,16 @@ if (params.has("app")) {
         }] : [])] } }
       }
     },
-    designer_flow_save: (args) => {
+    designer_flow_save: async (args) => {
       if (designScenarios) {
         const request = args?.request as { id: string; expectedVersion: number; steps: Omit<TestStep, "retiredAtUtc">[] }
         const result = flows.get(request.id)!
         if (request.expectedVersion !== result.flow.structureVersion) throw new Error("Incorrect flow version.")
         const positions = [...result.directChildPositions, ...request.steps.map(step => step.position)]
         if (new Set(positions).size !== positions.length) throw new Error("Steps and child flows share one position order.")
+        document.documentElement.dataset.flowSaves = String(Number(document.documentElement.dataset.flowSaves ?? 0) + 1)
+        // A held save answers later with what it saved: a read in between still returns the steps from before.
+        if (heldFlowSave !== undefined) await heldFlowSave
         result.steps = request.steps.map(step => ({ ...step, retiredAtUtc: null }))
         result.flow.structureVersion++
         return { content: [], structuredContent: result }

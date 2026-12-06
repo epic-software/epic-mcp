@@ -5,6 +5,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabListClass } from "@epic/web-ui/components/tabs"
 import { callDesigner } from "./designer-gateway"
 import { ScenarioSteps } from "./scenario-steps"
+import { useOpenStepDraft } from "./step-draft"
 import { ScenarioDiagram } from "./scenario-diagram"
 import { ScenarioRequirements } from "./scenario-requirements"
 import { ScenarioWorkItems, useScenarioWorkItems } from "./scenario-work-items"
@@ -32,6 +33,8 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEd
   const [flowError, setFlowError] = useState("")
   const [creating, setCreating] = useState(false)
   const [openedWorkItems, setOpenedWorkItems] = useState(false)
+  // A page that comes back with an open step editor opens the tabs that show it. Behind closed tabs the draft would stay out of sight.
+  const stepsOpen = useOpenStepDraft(scope, scenario.processFlowId ?? undefined)
   const workItems = useScenarioWorkItems(app, scope, scenario.id, openedWorkItems)
 
   async function createFlow() {
@@ -59,7 +62,7 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEd
       <p className="col-span-2 max-w-3xl text-sm leading-6 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{narrative.businessPurpose}</p>
     </header>
 
-    <Tabs defaultValue="overview" onValueChange={tab => { if (tab === "work-items") setOpenedWorkItems(true) }}>
+    <Tabs defaultValue={stepsOpen ? "process" : "overview"} onValueChange={tab => { if (tab === "work-items") setOpenedWorkItems(true) }}>
       <TabsList aria-label="Scenario views" className={reviewTabListClass}>
         <TabsTrigger value="overview" className={reviewTabClass}>Overview</TabsTrigger>
         <TabsTrigger value="process" className={reviewTabClass}>Process</TabsTrigger>
@@ -71,7 +74,7 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEd
       </TabsContent>
       <TabsContent value="process" className="space-y-4">
         <h2 className="text-lg font-semibold">Process details &amp; visualization</h2>
-        <Tabs defaultValue="visualization">
+        <Tabs defaultValue={stepsOpen ? "steps" : "visualization"}>
           <TabsList aria-label="Process views">
             <TabsTrigger value="visualization">Visualization</TabsTrigger>
             <TabsTrigger value="steps">Steps</TabsTrigger>

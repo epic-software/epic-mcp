@@ -5,6 +5,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Page } from "@epic/web-ui/chrome/page"
 import { DraftGuard, usePageHome } from "@epic/web-ui/chrome/leave-guard"
 import type { EpicBridge as App, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { Scope } from "@epic/web-ui/scope"
 import { href, navigate, navigateHash } from "@epic/web-ui/router"
 import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
 import type { ContextDefinition } from "./designer-payloads"
@@ -13,12 +14,15 @@ import { ScenarioEditor } from "./scenario-editor"
 import { ScenarioDetail } from "./scenario-detail"
 import { ScenarioDiagramProvider } from "./scenario-diagram"
 import { scenarioSections, type Scenario, type ScenarioPlacement, type ScenarioScope, type ScenarioSection } from "./scenario-model"
+import { DesignerScope } from "./step-draft"
 import { useDeferredPage } from "../../lib/deferred-page"
 import { designerContext, designerScenario } from "./routes"
 
 type DesignerViewProps = {
   app: App
   workspace: WorkspaceIdentity
+  /** The scope of this workspace. The drafts that outlive a Designer page are held there. */
+  workspaceScope: Scope
   contextId?: string
   scenarioId?: string
 }
@@ -27,11 +31,11 @@ type ScenarioDraft = { id: string; scenario?: Scenario; placement?: ScenarioPlac
 
 export function DesignerView(props: DesignerViewProps) {
   const [refresh, setRefresh] = useState(0)
-  return <DesignerRefreshContext.Provider value={refresh}>
+  return <DesignerScope.Provider value={props.workspaceScope}><DesignerRefreshContext.Provider value={refresh}>
     <ScenarioDiagramProvider app={props.app}>
       <DesignerWorkspace {...props} onRefresh={() => setRefresh(revision => revision + 1)} />
     </ScenarioDiagramProvider>
-  </DesignerRefreshContext.Provider>
+  </DesignerRefreshContext.Provider></DesignerScope.Provider>
 }
 
 function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
