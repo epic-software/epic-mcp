@@ -117,7 +117,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
 
   const scopedCatalog = useMemo(() => !workspaceScope && catalog ? { ...catalog, workspaces: [] } : catalog,
     [catalog, workspaceScope])
-  const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(
+  const { indexes, dossierIndexes, index, missing, workspace, folders, documents, activeDocument, trail } = useMemo(
     () => indexView(scopedCatalog, location), [scopedCatalog, location],
   )
   const uploadRetry = index && uploadRetries.get(indexKey(index))
@@ -282,7 +282,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
 
   return <>
     <DraftGuard label="Index" dirty={hasDraft} />
-    {catalog && workspace && location.view !== "sources" ? <DossierPanel key={visit}
+    {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit}
       sidebar={indexRail} workspace={workspace}
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
       uploads={dossierUploads} onUploadChange={changeDossierUpload}
@@ -292,7 +292,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
     : <IndexLayout sidebar={indexRail}
       crumbs={index ? trail.map(({ title, destination }) => ({
         title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
-      })) : [{ title: "Epic Indexes" }]}
+      })) : [{ title: missing ? "Index not found" : "Epic Indexes" }]}
       actions={index && <>
         <Button variant="outline" size="sm" disabled={toolbarBusy} onClick={() => openAction("folder")}>
           <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
@@ -347,7 +347,10 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
                 </section>}
             </div>
           </div>
-        </> : <div className="p-5">
+        </> : missing ? <div className="p-5">
+          <h1 className="text-lg font-semibold">Index not found</h1>
+          <p className="mt-1 text-sm text-muted-foreground">This workspace has no index with this key. Choose one of its indexes.</p>
+        </div> : <div className="p-5">
           <h1 className="text-lg font-semibold">Workspaces</h1>
           <p className="mt-1 text-sm text-muted-foreground">{catalog.workspaces.length ? "Select a workspace." : "Register an Epic workspace before creating an index."}</p>
         </div>}

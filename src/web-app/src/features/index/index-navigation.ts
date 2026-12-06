@@ -57,11 +57,13 @@ export function indexView(catalog: IndexCatalog | undefined, location: IndexLoca
   const index = location.view === "sources" || location.view === "index"
     ? catalog?.indexes.find((item) => indexKey(item) === location.key) : undefined
   const workspaceId = location.view === "home" ? location.preferredWorkspaceId
-    : location.view === "workspace" ? location.workspaceId : index?.workspaceId
+    : location.view === "workspace" ? location.workspaceId : parseIndexKey(location.key).workspaceId
   const requestedWorkspace = workspaceId ? catalog?.workspaces.find((item) => item.id === workspaceId) : undefined
-  const workspace = requestedWorkspace ?? (location.view === "home" || !workspaceId ? catalog?.workspaces[0] : undefined)
+  // Only the dashboard falls back to another workspace. A routed key keeps the workspace it belongs to.
+  const workspace = requestedWorkspace ?? (location.view === "home" ? catalog?.workspaces[0] : undefined)
+  const missing = catalog !== undefined && (location.view === "index" || location.view === "sources") && !index
   const indexes = catalog?.indexes.filter((item) => item.workspaceId === workspace?.id) ?? []
-  const dossierIndexes = location.view === "index" && index ? [index] : indexes
+  const dossierIndexes = missing ? [] : location.view === "index" && index ? [index] : indexes
   const { folders, documents } = catalog && index ? indexDocuments(catalog, index) : { folders: [], documents: [] }
   const activeDocument = location.view === "sources" ? documents.find((item) => item.id === location.documentId) : undefined
 
@@ -72,7 +74,7 @@ export function indexView(catalog: IndexCatalog | undefined, location: IndexLoca
     if (activeDocument) trail.push({ title: activeDocument.title })
   }
 
-  return { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail }
+  return { indexes, dossierIndexes, index, missing, workspace, folders, documents, activeDocument, trail }
 }
 
 export function indexDestination(destination: IndexDestination, index: KnowledgeIndex): IndexLocation {

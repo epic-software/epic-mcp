@@ -108,3 +108,17 @@ test("Index locations of the scoped workspace round-trip through the Index route
   assert.equal(matchIndexRoute("#/index/research/extra"), undefined)
   assert.equal(matchIndexRoute("#/designer/research"), undefined)
 })
+
+test("a routed key the selected workspace does not own keeps that workspace and opens no index", () => {
+  for (const view of ["index", "sources"] as const) {
+    const unknown = indexView(catalog, { view, key: indexKey({ workspaceId: "other", shortKey: operations.shortKey }) })
+    assert.equal(unknown.workspace?.id, "other", view)
+    assert.equal(unknown.index, undefined)
+    assert.equal(unknown.missing, true)
+    assert.deepEqual(unknown.indexes, [otherResearch])
+    assert.deepEqual(unknown.dossierIndexes, [])
+    assert.deepEqual(unknown.trail, [])
+  }
+  assert.equal(indexView(catalog, indexDestination("index", otherResearch)).missing, false)
+  assert.equal(indexView(undefined, { view: "index", key: indexKey(otherResearch) }).missing, false)
+})
