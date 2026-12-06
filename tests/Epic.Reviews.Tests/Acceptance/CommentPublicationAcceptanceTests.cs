@@ -65,6 +65,39 @@ public sealed class CommentPublicationAcceptanceTests
     }
 
     /// <summary>
+    /// Retains a provider receipt when Azure DevOps acknowledges the same pull request with a canonical locator.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-COMMENTS")]
+    public async Task PostAsync_CanonicalProviderLocator_RetainsAcknowledgedReceipt()
+    {
+        var retained = new PullRequestLocatorDto(
+            new("ado", "https://example.visualstudio.com", "{ABCDE123-1234-1234-1234-123456789ABC}"), "number:42");
+        var canonical = new PullRequestLocatorDto(
+            new("ado", "https://dev.azure.com/example", "abcde123-1234-1234-1234-123456789abc"), "number:42");
+        var acknowledgement = new CommentReferenceDto(canonical, CommentKind.General, "7", "10");
+        _probe.Provider = "ado";
+        _probe.Acknowledgement = acknowledgement;
+        _probe.ReceiptMatches = (origin, expected, actual) =>
+            origin == "origin:ado" && expected == retained && actual == canonical;
+        await using ReviewsScenario scenario = await Sut;
+        string id = await RegisterAsync(scenario, "ado", repository: new(
+            retained.Repository.Provider, retained.Repository.Organization, retained.Repository.NativeRepositoryId));
+        var command = new PostFindingComment(ReviewsScenario.Workspace, id, "comment-revision",
+            new Guid("10000000-0000-0000-0000-000000000022"), "Exact comment");
+
+        FindingCommentReceipt posted = await PostAsync(scenario, command);
+
+        await Assert.That(posted.Status).IsEqualTo(FindingCommentStatus.Posted);
+        await Assert.That(posted.Comment).IsEqualTo(acknowledgement);
+        (string Origin, PullRequestLocatorDto Identity, string Body, CommentAnchorDto? Placement) sent =
+            await Assert.That(_probe.Posts).HasSingleItem();
+        await Assert.That(sent).IsEqualTo(("origin:ado", retained, "Exact comment", (CommentAnchorDto?)null));
+        Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
+        await Assert.That(detail.Comments.Single()).IsEqualTo(posted);
+    }
+
+    /// <summary>
     /// A changed payload cannot reuse a publication identity or obtain another provider write.
     /// </summary>
     [Test]
@@ -388,9 +421,10 @@ public sealed class CommentPublicationAcceptanceTests
         services.AddSingleton<IGitOriginQueryService>(probe);
     }, assignments: assignments);
 
-    private static async Task<string> RegisterAsync(ReviewsScenario scenario, string provider, bool withPull = true)
+    private static async Task<string> RegisterAsync(ReviewsScenario scenario, string provider, bool withPull = true,
+        PullRequestRepositoryPayload? repository = null)
     {
-        PullRequestPayload? pull = withPull ? new(new(provider, "organization", "repository"), 42, null, null,
+        PullRequestPayload? pull = withPull ? new(repository ?? new(provider, "organization", "repository"), 42, null, null,
             "topic", "main", "Change", "active", false, "Author", null, null, null, scenario.Clock.Now) : null;
         var request = new RegisterFindingRequest("comment-finding", "Concern", "Consequence", "owner", "REPO", "comment-revision", 1,
             "High", "", ReviewsScenario.Repository, new(CodeExcerpts: [new(new("REPO", "head", "src/file.cs", "2-5"),
@@ -405,14 +439,34 @@ public sealed class CommentPublicationAcceptanceTests
         internal Exception? Failure { get; set; }
         internal string Provider { get; set; } = "github";
         internal Action? AfterDispatch { get; set; }
+
+        /// <summary>
+        /// Supplies a provider receipt with a locator independent of the posted request.
+        /// </summary>
+        internal CommentReferenceDto? Acknowledgement { get; set; }
+
+        /// <summary>
+        /// Defines which issued and acknowledged locators the provider recognizes as equivalent.
+        /// </summary>
+        internal Func<string, PullRequestLocatorDto, PullRequestLocatorDto, bool>? ReceiptMatches { get; set; }
+
+        /// <summary>
+        /// Applies the configured provider comparison to the exact origin and locator pair.
+        /// </summary>
+        public bool MatchesReceipt(string origin, PullRequestLocatorDto expected, PullRequestLocatorDto actual) =>
+            ReceiptMatches?.Invoke(origin, expected, actual) ?? expected == actual;
+
         public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) =>
             Task.FromResult("origin:" + Provider);
+        /// <summary>
+        /// Records the dispatched request and returns the configured provider response.
+        /// </summary>
         public Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content, CommentAnchorDto? anchor, CancellationToken cancellationToken)
         {
             Posts.Add((origin, identity, content, anchor));
             AfterDispatch?.Invoke();
             return Failure is { } failure ? Task.FromException<CommentReferenceDto>(failure)
-                : Task.FromResult(new CommentReferenceDto(identity, anchor is null ? CommentKind.General : CommentKind.File, "comment-7", "thread-10"));
+                : Task.FromResult(Acknowledgement ?? new CommentReferenceDto(identity, anchor is null ? CommentKind.General : CommentKind.File, "comment-7", "thread-10"));
         }
         public Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken) => throw new NotSupportedException();
