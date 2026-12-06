@@ -20,7 +20,7 @@ function ScenarioBranch({ title, containsCurrent, section, children, drop, overv
     <SidebarMenuItem>
       <div className={`${dropMarker} flex min-w-0 items-center`} {...drop}>
         {overview ? <>
-          <SidebarMenuSubButton asChild isActive={overview.active} className={`${menuRow} min-w-0 flex-1 wrap-anywhere font-semibold`}>
+          <SidebarMenuSubButton isActive={overview.active} className={`${menuRow} min-w-0 flex-1 wrap-anywhere font-semibold`}>
             <button type="button" aria-current={overview.active ? "page" : undefined} onClick={overview.open}>{title}</button>
           </SidebarMenuSubButton>
           {Children.count(children) > 0 && <CollapsibleTrigger asChild>
@@ -30,7 +30,7 @@ function ScenarioBranch({ title, containsCurrent, section, children, drop, overv
             </button>
           </CollapsibleTrigger>}
         </> : <CollapsibleTrigger asChild>
-          <SidebarMenuSubButton asChild className={`${menuRow} gap-1.5 font-semibold ${section ? "bg-sidebar-foreground/5" : ""}`}>
+          <SidebarMenuSubButton className={`${menuRow} gap-1.5 font-semibold ${section ? "bg-sidebar-foreground/5" : ""}`}>
             <button type="button" className="group/branch data-current:data-[state=closed]:bg-sidebar-accent"
               data-current={containsCurrent || undefined}>
               <ChevronRight className="text-muted-foreground motion-safe:transition-transform group-data-[state=open]/branch:rotate-90" aria-hidden />
@@ -137,7 +137,7 @@ export function ScenarioNavigation({ sections, selected, onSelect, onCreate, onO
 
     return <SidebarMenuSubItem key={`scenario-${scenario.id}`} data-scenario={scenario.id}>
       <div className={dropMarker} {...drag.target(section, scenario.id, group, `scenario-${scenario.id}`)}>
-        <SidebarMenuSubButton asChild isActive={current}
+        <SidebarMenuSubButton isActive={current}
           className={`${menuRow} wrap-anywhere data-[active=true]:font-semibold data-[dragging=true]:opacity-50 ${canReorder ? "cursor-grab active:cursor-grabbing select-none" : ""}`}>
           <button type="button" aria-current={current ? "page" : undefined}
             aria-describedby={canReorder ? instructions : undefined}
@@ -177,7 +177,7 @@ export function ScenarioNavigation({ sections, selected, onSelect, onCreate, onO
             </ScenarioBranch>
           })}
           <SidebarMenuSubItem>
-            <SidebarMenuSubButton asChild className={`${menuRow} text-muted-foreground`}>
+            <SidebarMenuSubButton className={`${menuRow} text-muted-foreground`}>
               <button type="button" aria-label={section.title ? `New process in ${section.title}` : "New process"}
                 disabled={savingOrder} onClick={() => onCreate(section)}>
                 <Plus aria-hidden /> New process
