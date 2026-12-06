@@ -14,8 +14,4 @@
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
     }
-
-    .workspace-empty-epicness-glow {
-        animation: none !important;
-    }
 }
