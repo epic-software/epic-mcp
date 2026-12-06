@@ -19,6 +19,7 @@ const otherFolder = { id: "foreign", workspaceId: workspace.id, indexKey: otherI
 const uploaded = { id: "abcdefgh", folderId: primaryFolder.id, originalFileName: "Evidence.md", title: "Current title", description: "Edited summary" }
 const foreign = { ...uploaded, folderId: otherFolder.id, title: "Foreign title", originalFileName: "Foreign.md" }
 const uploadCatalog = { ...catalog, indexes: [index, otherIndex], folders: [primaryFolder, otherFolder], documents: [uploaded, foreign] }
+const scope = { id: workspace.id }
 
 // Counts what the Index app sends, so a test can tell a replayed upload from a new one.
 function createUploadFixture(options: UploadOptions) {
@@ -65,7 +66,7 @@ function createUploadFixture(options: UploadOptions) {
 
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations }] = useState(() => createUploadFixture(options))
-  return <><IndexApp gateway={uploadGateway} /><button type="button" onClick={() =>
+  return <><IndexApp gateway={uploadGateway} workspaceScope={scope} route={{}} onRoute={() => {}} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" /></>
 }

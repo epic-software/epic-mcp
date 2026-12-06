@@ -9,7 +9,7 @@ import { saveDossier } from "./dossier-save"
 import { DossierEditor } from "./dossier-editor"
 import { DossierReader } from "./dossier-reader"
 import type { DossierUploadDraft } from "./dossier-upload"
-import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
+import { IndexLayout } from "./index-layout"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
 import { indexDocuments, indexKey, type IndexCatalog, type KnowledgeIndex, type Workspace } from "./index-navigation"
@@ -24,17 +24,15 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, onHome, onIndex, onSources, refreshCatalog, onEditingChange }: {
+export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, onIndex, onSources, refreshCatalog, onEditingChange }: {
   sidebar: ReactNode
   workspace: Workspace
-  workspaceNavigation: WorkspaceNavigation
   activeIndex?: KnowledgeIndex
   indexes: KnowledgeIndex[]
   catalog: IndexCatalog
   gateway: IndexGateway
   uploads: ReadonlyMap<string, DossierUploadDraft>
   onUploadChange: (key: string, draft: DossierUploadDraft | undefined) => void
-  onHome: () => void
   onIndex: (index: KnowledgeIndex) => void
   onSources: (index: KnowledgeIndex) => void
   refreshCatalog: () => Promise<void>
@@ -47,7 +45,6 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  const workspaceCrumb = { ...workspaceNavigation, disabled: busy || workspaceNavigation.disabled }
 
   const editing = Boolean(draft)
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
@@ -144,7 +141,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     if (refreshed.status === "rejected") setError(message(refreshed.reason))
   }
 
-  if (draft) return <IndexLayout workspaceNavigation={{ ...workspaceCrumb, disabled: true }}
+  if (draft) return <IndexLayout
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl px-5 py-6">
@@ -157,11 +154,10 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
     const { index, view } = opened
     const { folders, documents } = indexDocuments(catalog, index)
     const uploadKey = indexKey(index) + "/" + view.dossier.id
-    return <DossierReader key={uploadKey} view={view} indexTitle={index.title}
-      workspaceNavigation={workspaceCrumb} scope={scope(index, view.dossier.id)}
+    return <DossierReader key={uploadKey} view={view} indexTitle={index.title} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
       upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)}
-      onHome={onHome} onBack={() => onIndex(index)}
+      onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}
       onUploaded={() => refreshDossier(index, view.dossier.id)} />
   }
@@ -172,7 +168,7 @@ export function DossierPanel({ sidebar, workspace, workspaceNavigation, activeIn
   const term = query.trim().toLowerCase()
   const count = groups?.reduce((total, group) => total + ("dossiers" in group ? group.dossiers.length : 0), 0)
 
-  return <IndexLayout sidebar={sidebar} onHome={onHome} workspaceNavigation={workspaceCrumb}
+  return <IndexLayout sidebar={sidebar}
     crumbs={[{ title: activeIndex?.title ?? "Dashboard" }]}>
     <section aria-label={workspace.name + " dossiers"}>
       {failure && <div className="px-5 pt-4">{failure}</div>}

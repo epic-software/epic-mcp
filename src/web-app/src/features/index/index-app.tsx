@@ -15,7 +15,7 @@ import { Textarea } from "@epic/web-ui/components/textarea"
 import { indexDestination, indexKey, indexView, type IndexCatalog, type IndexDocument, type IndexLocation, type KnowledgeIndex } from "./index-navigation"
 
 import { type IndexGateway } from "./gateway"
-import { IndexLayout, type WorkspaceNavigation } from "./index-layout"
+import { IndexLayout } from "./index-layout"
 import { UploadedMarkdown } from "./index-markdown"
 import { cleanMarkdown, documentTitle, MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
 import { attemptUpload, createUploadRequest, type UploadRequest, type UploadResult } from "./upload-attempt"
@@ -50,8 +50,8 @@ export type IndexAppRoute = { shortKey?: string; sources?: boolean; documentId?:
 export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   gateway: IndexGateway
   workspaceScope?: { id: string }
-  route?: IndexAppRoute
-  onRoute?: (location: IndexLocation) => void
+  route: IndexAppRoute
+  onRoute: (location: IndexLocation) => void
 }) {
   const { call: callIndex } = gateway
   const [{ catalog, loadError }, setCatalogState] = useState<{ catalog?: IndexCatalog; loadError?: string }>({})
@@ -61,7 +61,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
     setCatalogState(current => current.catalog ? { ...current, catalog: update(current.catalog) } : current)
   }
   const scopeLocation: IndexLocation = workspaceScope
-    ? route?.shortKey ? route.sources
+    ? route.shortKey ? route.sources
       ? { view: "sources", key: workspaceScope.id + "/" + route.shortKey, documentId: route.documentId }
       : { view: "index", key: workspaceScope.id + "/" + route.shortKey }
       : { view: "workspace", workspaceId: workspaceScope.id }
@@ -121,8 +121,8 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   }, [catalogResult.error])
 
 
-  const scopedCatalog = useMemo(() => onRoute && !workspaceScope && catalog ? { ...catalog, workspaces: [] } : catalog,
-    [catalog, onRoute, workspaceScope])
+  const scopedCatalog = useMemo(() => !workspaceScope && catalog ? { ...catalog, workspaces: [] } : catalog,
+    [catalog, workspaceScope])
   const { indexes, dossierIndexes, index, workspace, folders, documents, activeDocument, trail } = useMemo(
     () => indexView(scopedCatalog, location), [scopedCatalog, location],
   )
@@ -195,7 +195,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
     setNavigation((current) => ({
       ...current, location: next, visit: current.visit + 1, ownerId: chosenOwnerId ?? current.ownerId,
     }))
-    onRoute?.(next)
+    onRoute(next)
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
@@ -256,10 +256,6 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
   }
 
   const actionTitle = action === "index" ? "Create index" : action === "folder" ? "Create folder" : "Upload Markdown"
-  const workspaceNavigation: WorkspaceNavigation | undefined = catalog && workspace ? {
-    current: workspace, workspaces: catalog.workspaces, disabled: toolbarBusy,
-    onSelect: (workspaceId) => navigate({ view: "workspace", workspaceId }, workspaceId),
-  } : undefined
   const openDashboard = () => navigate({ view: "home", preferredWorkspaceId: ownerId })
 
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
@@ -290,14 +286,14 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
 
   return <>
     <DraftGuard label="Index" dirty={hasDraft} />
-    {catalog && workspace && workspaceNavigation && location.view !== "sources" ? <DossierPanel key={visit}
-      sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
+    {catalog && workspace && location.view !== "sources" ? <DossierPanel key={visit}
+      sidebar={indexRail} workspace={workspace}
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}
       uploads={dossierUploads} onUploadChange={changeDossierUpload}
-      onHome={openDashboard} onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
+      onIndex={(item) => navigate({ view: "index", key: indexKey(item) })}
       refreshCatalog={async () => { await readCatalog() }}
       onSources={(item) => navigate({ view: "sources", key: indexKey(item) })} />
-    : <IndexLayout sidebar={indexRail} onHome={openDashboard} workspaceNavigation={workspaceNavigation}
+    : <IndexLayout sidebar={indexRail}
       crumbs={index ? trail.map(({ title, destination }) => ({
         title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
       })) : [{ title: "Epic Indexes" }]}

@@ -1,9 +1,8 @@
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { useContext, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { FileText, Pencil } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
-import { ThemeSwitch } from "@epic/web-ui/components/theme-switch"
 
 import { DossierActivity } from "./dossier-activity"
 import { dossierPagesByParent, type DossierLink, type DossierPage, type DossierRead, type DossierScope, type DossierSource } from "./dossier-model"
@@ -11,16 +10,15 @@ import { DossierNavigation, type DossierSection } from "./dossier-navigation"
 import { DossierUpload, type DossierUploadDraft } from "./dossier-upload"
 import type { IndexGateway } from "./gateway"
 import type { IndexDocument, IndexFolder } from "./index-navigation"
-import { IndexEmbedded, IndexLayout, type WorkspaceNavigation } from "./index-layout"
+import { IndexLayout } from "./index-layout"
 import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
 
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
 
-export function DossierReader({ view, indexTitle, workspaceNavigation, scope, folders, documents, gateway, busy, error, upload, onUploadChange, onHome, onBack, onEdit, onNewPage, onUploaded }: {
+export function DossierReader({ view, indexTitle, scope, folders, documents, gateway, busy, error, upload, onUploadChange, onBack, onEdit, onNewPage, onUploaded }: {
   view: DossierRead
   indexTitle: string
-  workspaceNavigation: WorkspaceNavigation
   scope: DossierScope
   folders: IndexFolder[]
   documents: IndexDocument[]
@@ -29,13 +27,11 @@ export function DossierReader({ view, indexTitle, workspaceNavigation, scope, fo
   error: string
   upload?: DossierUploadDraft
   onUploadChange: (draft: DossierUploadDraft | undefined) => void
-  onHome: () => void
   onBack: () => void
   onEdit: () => void
   onNewPage: (parent: string | null) => void
   onUploaded: () => Promise<void>
 }) {
-  const embedded = useContext(IndexEmbedded)
   const [target, setTarget] = useState<Target>()
   const pageGroups = useMemo(() => dossierPagesByParent(view.subpages), [view.subpages])
   const navigationBusy = busy || Boolean(upload?.uploading)
@@ -62,15 +58,11 @@ export function DossierReader({ view, indexTitle, workspaceNavigation, scope, fo
     needsSummary={!view.executiveSummary.trim()} disabled={busy} pending={upload}
     onPendingChange={onUploadChange} onUploaded={onUploaded} />
 
-  return <IndexLayout sidebar={sidebar} onHome={navigationBusy ? undefined : onHome}
-    workspaceNavigation={{ ...workspaceNavigation, disabled: navigationBusy || workspaceNavigation.disabled }}
+  return <IndexLayout sidebar={sidebar}
     crumbs={[{ title: indexTitle, onSelect: onBack, disabled: navigationBusy }, { title: view.dossier.title }]}
-    actions={<>
-      <Button type="button" variant="outline" size="sm" disabled={navigationBusy} onClick={onEdit}>
-        <Pencil aria-hidden /><span className="sr-only sm:not-sr-only">Edit dossier</span>
-      </Button>
-      {!embedded && <ThemeSwitch />}
-    </>}>
+    actions={<Button type="button" variant="outline" size="sm" disabled={navigationBusy} onClick={onEdit}>
+      <Pencil aria-hidden /><span className="sr-only sm:not-sr-only">Edit dossier</span>
+    </Button>}>
     <div className="@container mx-auto w-full max-w-6xl space-y-6 px-5 py-6 sm:px-6">
       <h1 className="sr-only">{view.dossier.title}</h1>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}

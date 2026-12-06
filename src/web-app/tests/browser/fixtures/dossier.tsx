@@ -7,7 +7,6 @@ import type { IndexGateway } from "../../../src/features/index/gateway.ts"
 import { ToolError } from "@epic/web-ui/tools"
 import { catalog, index, indexes, workspace } from "./index-data"
 
-const navigation = { current: workspace, workspaces: [workspace], onSelect() {} }
 const emptyDraft = newDossier()
 export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", executiveSummary: "Summary",
   mainPage: { ...emptyDraft.mainPage, title: "Overview", markdown: "Body" } }
@@ -45,10 +44,10 @@ function createDossierFixture() {
 
 export function Dossier() {
   const [{ gateway, saves }] = useState(createDossierFixture)
-  return <><DossierPanel sidebar={null} workspace={workspace} workspaceNavigation={navigation}
+  return <><DossierPanel sidebar={null} workspace={workspace}
     activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
-    onHome={() => {}} onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
+    onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
     <button type="button" onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
 }
