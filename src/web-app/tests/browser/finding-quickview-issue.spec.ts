@@ -51,7 +51,7 @@ test("a lost publish response checks the retained attempt without a second write
   expect(JSON.parse(await page.getByLabel("Issue requests").innerText())).toHaveLength(1)
 })
 
-const findingInHost = "/epic-app.html?view=workspace&reviews&twoWorkspaces&findingDraft&page=" + encodeURIComponent("#/workspace/review/findings/scoped-finding")
+const findingInHost = `/epic-app.html?view=workspace&reviews&twoWorkspaces&findingDraft&page=${encodeURIComponent("#/workspace/review/findings/scoped-finding")}`
 
 test("an edited issue kept behind a closed dialog asks before a workspace switch", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
   await page.goto(findingInHost)

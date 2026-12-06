@@ -1,4 +1,4 @@
-import type { RepositoryReviewCatalog } from "../../lib/workspace-gateway.ts"
+import type { RepositoryReviewCatalog } from "./review-contracts.ts"
 
 export type RepositoryReviewFilter = "all" | "pull-requests"
 

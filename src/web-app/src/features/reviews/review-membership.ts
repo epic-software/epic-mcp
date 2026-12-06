@@ -1,4 +1,4 @@
-import type { PullRequestIdentity, RepositoryReviewCatalog } from "../../lib/workspace-gateway.ts"
+import type { PullRequestIdentity, RepositoryReviewCatalog } from "./review-contracts.ts"
 import { pullRequestKey } from "./pull-request-detail.ts"
 
 export interface PullRequestReviewReference { repositoryId: string; identity: PullRequestIdentity }

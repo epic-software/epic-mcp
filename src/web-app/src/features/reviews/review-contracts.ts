@@ -159,3 +159,55 @@ export interface FindingIssueTarget {
   visibility: RepositoryVisibility
   acceptsIssues: boolean
 }
+
+// Pull request reviews
+export interface PullRequestIdentity {
+  repository: { provider: string; organization: string; nativeRepositoryId: string }
+  reference: string
+}
+
+export interface RepositoryReviewCatalog {
+  reviewError?: string
+  workspaceName: string
+  repositoryName: string
+  shortName: string | null
+  checkoutPath: string | null
+  repositoryId: string
+  loadError: string | null
+  pullRequests: {
+    identity: PullRequestIdentity
+    number: number | null
+    externalReference: string | null
+    title: string | null
+    createdBy: string | null
+    description: string | null
+    status: string | null
+    isDraft: boolean | null
+    webUrl: string | null
+    observedAtUtc: string
+    isLocal: boolean
+  }[]
+}
+
+export interface RepositoryPullRequestDetail {
+  repositoryId: string
+  repositoryName: string
+  details: PullRequestReviewDetails
+}
+
+export interface PullRequestReviewDetails {
+  summary: RepositoryReviewCatalog["pullRequests"][number]
+  createdBy: string
+  sourceBranch: string
+  targetBranch: string
+  description: string | null
+  mergeStatus: string
+  requiredApprovals: number | null
+  activeThreads: number
+  resolvedThreads: number
+  commentCount: number
+  commits: { id: string; author: string; comment: string }[]
+  changes: { path: string; changeType: string; addedLines: number | null; modifiedLines: number | null; removedLines: number | null; webUrl?: string | null; originalPath?: string | null }[]
+  reviewers: { displayName: string; isRequired: boolean | null; vote: number }[]
+  policies: { name: string; status: string; isBlocking: boolean; note?: string | null }[]
+}

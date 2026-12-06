@@ -2,7 +2,7 @@ import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { useRef, useState } from "react"
 import { ReviewSurface } from "../../../src/features/reviews/reviews-view"
 import { useHash } from "@epic/web-ui/router"
-import type { WorkspaceGateway } from "../../../src/lib/workspace-gateway"
+import type { WorkspaceReviewGateway } from "../../../src/features/reviews/review-gateway"
 import type { FlagSummary, FlagVerdict } from "../../../src/features/reviews/review-contracts"
 import { hostedFlagSource } from "../flag-detail-fixtures"
 import { workspace } from "./index-data"
@@ -54,15 +54,9 @@ export function FlagDetails({ options }: { options: FlagDetailOptions }) {
     decision: { ...receipt, flagId: olderFlag.id, verdict: "Dismissed", findingId: null },
   } : olderFlag
   const [requests, setRequests] = useState<typeof commands.current>([])
-  const [gateway] = useState<WorkspaceGateway>(() => {
+  const [gateway] = useState<WorkspaceReviewGateway>(() => {
     const unused = async () => { throw new Error("Unexpected workspace operation") }
     return {
-      listSettingsPages: unused,
-      getSettingsPage: unused,
-      saveSettingsPage: unused,
-      listRepositoryChanges: unused,
-      listRepositoryCommits: unused,
-      readRepositoryPatch: unused,
       readReviewCatalog: unused,
       readPullRequestDetail: unused,
       reviewPullRequest: unused,

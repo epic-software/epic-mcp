@@ -13,9 +13,9 @@ import { ReviewDetailNavigation, ReviewPage } from "./review-page"
 import { useReviewFindings } from "./use-review-findings"
 import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, listedRecordIds, parseReviewRoute, reviewRepositoryName, reviewRows } from "./finding-navigation"
 import { repositoriesHref, reviewHref } from "./routes"
-import type { PullRequestIdentity, WorkspaceReviewGateway } from "../../lib/workspace-gateway"
+import type { WorkspaceReviewGateway } from "./review-gateway"
 import type { ReviewCollection, ReviewGrouping } from "./findings"
-import type { ReviewRecord } from "./review-contracts"
+import type { PullRequestIdentity, ReviewRecord } from "./review-contracts"
 
 /** The Reviews page a route names, with its typed parameters. */
 export type ReviewLocation =

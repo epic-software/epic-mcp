@@ -1,14 +1,8 @@
 import type { ToolBridge } from "@epic/web-ui/tools"
 import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
-import type { WorkspaceChangesGateway } from "../../lib/workspace-gateway.ts"
+import type { RepositoryFolderListing, WorkspaceChangesGateway } from "../../lib/workspace-gateway.ts"
 import { repositoryChangeList, repositoryCommits, repositoryFolderListing, repositoryPatch, workspaceIdentity } from "../../lib/workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
-
-export interface RepositoryFolderListing {
-  path: string
-  parent: string | null
-  folders: { name: string; path: string }[]
-}
 
 export interface WorkspaceRepositoryDraft {
   path: string

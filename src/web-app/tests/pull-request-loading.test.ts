@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { loadPullRequestDetail } from "../src/features/reviews/pull-request-loading.ts"
-import type { WorkspaceGateway } from "../src/lib/workspace-gateway.ts"
+import type { WorkspaceReviewGateway } from "../src/features/reviews/review-gateway.ts"
 import { pullRequestDetailFixture } from "./pull-request-detail-fixture.ts"
 
 function fixture() {
@@ -32,7 +32,7 @@ test("external review retrieval waits for retention and reads the returned provi
       calls.push("detail")
       return detail
     },
-  } satisfies Pick<WorkspaceGateway, "reviewPullRequest" | "readPullRequestDetail">
+  } satisfies Pick<WorkspaceReviewGateway, "reviewPullRequest" | "readPullRequestDetail">
   const pending = loadPullRequestDetail(gateway, detail.repositoryId, requested, true, signal)
   assert.deepEqual(calls, ["retain"])
   finishRetention(detail.details.summary)
@@ -51,7 +51,7 @@ test("local review and direct detail browsing do not retain a pull request", asy
       assert.equal(cancellation, signal)
       return detail
     },
-  } satisfies Pick<WorkspaceGateway, "reviewPullRequest" | "readPullRequestDetail">
+  } satisfies Pick<WorkspaceReviewGateway, "reviewPullRequest" | "readPullRequestDetail">
   assert.equal(await loadPullRequestDetail(gateway, detail.repositoryId, detail.details.summary.identity, false, signal), detail)
 })
 

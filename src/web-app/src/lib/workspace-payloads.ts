@@ -1,9 +1,8 @@
 import { dictionary, flag, list, nullable, number, oneOf, optional, shape, text, type Parser } from "@epic/web-ui/payload"
-import type { RepositoryFolderListing } from "../features/workspace/workspace-tools.ts"
 import type { WorkspaceContext, WorkspaceContextSelection } from "@epic/web-ui/contracts"
 import type {
   ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit,
-  RepositoryComparison, RepositoryPatch, SettingsFieldDefinition,
+  RepositoryComparison, RepositoryFolderListing, RepositoryPatch, SettingsFieldDefinition,
   SettingsPageDefinition, SettingsValues, WorkspaceIdentity, WorkspaceRepositoryIdentity,
 } from "./workspace-gateway.ts"
 

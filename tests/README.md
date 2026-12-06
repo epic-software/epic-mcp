@@ -134,7 +134,7 @@
 
 | Contract | Verification |
 | --- | --- |
-| Feature ownership and routes | `boundaries.test.ts` checks registry entries, import direction, scoped CSS and bridge ownership. `routes.test.ts` checks encoding and rejects malformed paths. |
+| Feature ownership and routes | `boundaries.test.ts` checks registry entries and bridge ownership. A feature imports only its own folder, only the shell composes features, and shared code such as `lib` imports neither a feature nor the shell, including side-effect and dynamic imports. Every selector of feature CSS carries the feature prefix. `routes.test.ts` checks encoding and rejects malformed paths. |
 | Workspace selection and drafts | `workspace-selection.test.ts` checks launch selection and transitions. `epic-app.spec.ts` covers cross-view switches, link confirmation and keep-or-discard decisions for setup, Designer, Index and Reviews drafts. Epic home and page links ask the same question for a draft on the active view, and setup shows no page links. It also covers canceled Settings saves, Index ownership and upload retry recovery across a canceled switch. `index-workspace.spec.ts` covers Index without a workspace catalog, Back to another workspace's index, a discarded dossier batch and one dossier list read per navigation. |
 | Read and write consistency | `tool-read.test.ts` checks stale responses and recovery. The gateway and browser suites cover transport failures, rejected writes and saved upload readback. |
 | Published app | `IndexModuleTests` checks that the Workspace host embeds the app and renderer. `Test-EpicMcp.mjs` checks published resources and Index launch. |

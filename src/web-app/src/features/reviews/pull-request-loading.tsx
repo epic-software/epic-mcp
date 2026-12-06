@@ -5,7 +5,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@epic/web-ui/components/card"
 import { Skeleton } from "@epic/web-ui/components/skeleton"
 import { Spinner } from "@epic/web-ui/components/spinner"
-import type { PullRequestIdentity } from "../../lib/workspace-gateway"
+import type { PullRequestIdentity } from "./review-contracts"
 
 export function PullRequestLoading({ identity, repositoryName, title }: {
   identity: PullRequestIdentity

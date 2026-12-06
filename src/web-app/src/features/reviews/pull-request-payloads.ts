@@ -1,6 +1,6 @@
 import { flag, list, nullable, number, optional, shape, text, type Parser } from "@epic/web-ui/payload"
 import type { PullRequestReviewReference } from "./review-membership.ts"
-import type { PullRequestIdentity, PullRequestReviewDetails, RepositoryPullRequestDetail, RepositoryReviewCatalog } from "../../lib/workspace-gateway.ts"
+import type { PullRequestIdentity, PullRequestReviewDetails, RepositoryPullRequestDetail, RepositoryReviewCatalog } from "./review-contracts.ts"
 
 type PullRequestSummary = RepositoryReviewCatalog["pullRequests"][number]
 const pullRequestIdentity = shape<PullRequestIdentity>({

@@ -1,6 +1,6 @@
 import { href, match } from "@epic/web-ui/router"
 import { pullRequestRoute } from "./routes.ts"
-import type { PullRequestIdentity, PullRequestReviewDetails } from "../../lib/workspace-gateway.ts"
+import type { PullRequestIdentity, PullRequestReviewDetails } from "./review-contracts.ts"
 
 export function parsePullRequestRoute(hash: string): { repositoryId: string; identity: PullRequestIdentity } | null {
   const params = match(pullRequestRoute, hash)

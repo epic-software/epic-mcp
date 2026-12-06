@@ -1,9 +1,8 @@
 import { errorMessage, openExternalLink, ToolError, type LinkBridge, type ToolBridge } from "@epic/web-ui/tools"
 import { PayloadMismatch } from "@epic/web-ui/payload"
-import type { WorkspaceReviewGateway } from "../../lib/workspace-gateway.ts"
 import { pullRequestDetail, pullRequestSummary, reviewCatalog, reviewMembership } from "./pull-request-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
-import { ReviewDecisionRejected, ReviewWriteRejected } from "./review-gateway.ts"
+import { ReviewDecisionRejected, ReviewWriteRejected, type WorkspaceReviewGateway } from "./review-gateway.ts"
 import { mergeReviewMembership } from "./review-membership.ts"
 import { findingCommentReceipt, findingDetail, findingIssueReceipt, findingIssueTarget, flagDecisionReceipt, flagDetail, reviewSnapshot } from "./review-payloads.ts"
 

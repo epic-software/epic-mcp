@@ -1,4 +1,4 @@
-import type { PullRequestReviewDetails } from "../src/lib/workspace-gateway.ts"
+import type { PullRequestReviewDetails } from "../src/features/reviews/review-contracts.ts"
 
 export function pullRequestDetailFixture(): PullRequestReviewDetails {
   return {

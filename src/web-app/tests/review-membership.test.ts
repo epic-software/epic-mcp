@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { mergeReviewMembership } from "../src/features/reviews/review-membership.ts"
-import type { RepositoryReviewCatalog } from "../src/lib/workspace-gateway.ts"
+import type { RepositoryReviewCatalog } from "../src/features/reviews/review-contracts.ts"
 
 test("review membership requires the checkout and every part of the provider identity", () => {
   const identity = { repository: { provider: "ado", organization: "team", nativeRepositoryId: "repo" }, reference: "number:42" }
