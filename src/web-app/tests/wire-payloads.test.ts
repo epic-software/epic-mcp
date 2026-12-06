@@ -3,7 +3,8 @@ import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
 import { designerParsers } from "../src/features/designer/designer-payloads.ts"
 import { indexParsers } from "../src/features/index/index-payloads.ts"
-import { readEpicLaunch, readWorkspaceEntry } from "../src/shell/launch.ts"
+import { readEpicLaunch, readWorkspaceEntry, type EpicLaunch } from "../src/shell/launch.ts"
+import type { WorkspaceEntry } from "@epic/web-ui/contracts"
 
 import * as workspace from "../src/lib/workspace-payloads.ts"
 import * as review from "../src/features/reviews/review-payloads.ts"
@@ -77,10 +78,73 @@ test("C# wire fixtures parse with the same frontend functions used by the app", 
       })
     }
   }
-  const denied = new URL("epic_open/workspace-refused.json", payloadRoot)
-  const workspace = readEpicLaunch(JSON.parse(readFileSync(denied, "utf8")))
-  assert.equal(workspace?.module, "index")
-  assert.equal(workspace?.workspaces, undefined)
+})
+
+type Readers<T> = Record<string, (value: T) => unknown>
+
+// How the shell reads each member of a launch result. A host member without a reader fails, and so does a reader
+// that loses the host's value, so a renamed or retyped launch field cannot pass as an empty selection.
+const entryReaders: Readers<WorkspaceEntry> = {
+  mode: entry => entry.mode,
+  firstWorkspace: entry => entry.mode === "setup" ? entry.firstWorkspace : false,
+  draftId: entry => entry.mode === "setup" ? entry.draftId : null,
+  workspace: entry => entry.workspace,
+  workspaces: entry => entry.workspaces,
+  reviewsAvailable: entry => entry.reviewsAvailable,
+  context: entry => entry.context,
+  selectionSource: entry => entry.selectionSource,
+}
+const launchReaders: Readers<EpicLaunch> = {
+  enabledModules: launch => launch.enabledModules,
+  module: launch => launch.module,
+  workspaceEntry: launch => launch.workspaceEntry,
+  workspaceError: launch => launch.workspaceError,
+  workspaceContext: launch => launch.workspaceContext,
+  workspaceId: launch => launch.workspaceId,
+  linkedWorkspaceId: launch => launch.linkedWorkspaceId,
+  selectionSource: launch => launch.linkedSource,
+  workspaces: launch => launch.workspaces,
+  reviewsAvailable: launch => launch.reviewsAvailable,
+}
+
+// A workspace as the shell keeps it: identity and repositories, which launch identities leave out.
+function workspaceIdentity(value: unknown) {
+  const { id, code, name, repositories } = value as Record<string, unknown>
+  return { id, code, name, repositories: repositories ?? [] }
+}
+
+function wireValue(key: string, value: unknown): unknown {
+  if (key === "workspace") return value === null ? null : workspaceIdentity(value)
+  if (key === "workspaces") return Array.isArray(value) ? value.map(workspaceIdentity) : null
+  return value
+}
+
+function assertShellReads<T>(raw: Record<string, unknown>, parsed: T | undefined, readers: Readers<T>, name: string) {
+  assert.ok(parsed, name)
+  for (const [key, value] of Object.entries(raw)) {
+    assert.ok(Object.hasOwn(readers, key), `${name}: the shell reads no ${key}`)
+    const actual: unknown = readers[key](parsed) ?? null
+    if (key === "workspaceEntry" && value !== null) {
+      assertShellReads(value as Record<string, unknown>, actual as WorkspaceEntry, entryReaders, `${name}.workspaceEntry`)
+    } else {
+      assert.deepEqual(actual, wireValue(key, value), `${name}: ${key}`)
+    }
+  }
+}
+
+test("launch fixtures keep every value the shell reads", async t => {
+  const checks: Record<string, (raw: Record<string, unknown>, name: string) => void> = {
+    epic_open: (raw, name) => assertShellReads(raw, readEpicLaunch(raw), launchReaders, name),
+    workspace_open: (raw, name) => assertShellReads(raw, readWorkspaceEntry(raw), entryReaders, name),
+    create_workspace: (raw, name) => assertShellReads(raw, readWorkspaceEntry(raw), entryReaders, name),
+  }
+  for (const [tool, check] of Object.entries(checks)) {
+    const directory = new URL(`${tool}/`, payloadRoot)
+    for (const example of readdirSync(directory).filter(name => name.endsWith(".json"))) {
+      const name = `${tool}/${example}`
+      await t.test(name, () => check(JSON.parse(readFileSync(new URL(example, directory), "utf8")), name))
+    }
+  }
 })
 
 test("launch parsing keeps view identifiers for the feature registry to resolve", () => {
