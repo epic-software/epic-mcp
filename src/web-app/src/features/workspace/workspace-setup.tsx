@@ -1,3 +1,4 @@
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { href, navigate } from "@epic/web-ui/router"
 import { changesRoute } from "./routes"
@@ -98,6 +99,7 @@ export function WorkspaceSetup({ entry, gateway, onOpenWorkspace, onOpenWithoutL
     setRepositories([...repositories, { path, name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? "", shortKey: "" }])
   }
 
+  const hasDraft = !savedWorkspace && Boolean(name.trim() || repositories.length)
   const complete = Boolean(name.trim()) && repositories.every(repository => repository.name.trim() && repository.shortKey.trim())
 
   function updateRepository(path: string, change: Partial<Pick<WorkspaceRepositoryDraft, "name" | "shortKey">>) {
@@ -124,6 +126,7 @@ export function WorkspaceSetup({ entry, gateway, onOpenWorkspace, onOpenWithoutL
 
   return (
     <main className="workspace-setup relative flex min-h-dvh flex-col items-center px-5 pt-[clamp(3.5rem,8vh,6.5rem)] pb-8 text-foreground">
+      <DraftGuard label="Workspace setup" dirty={hasDraft} />
       <header className="w-full text-center">
         <p aria-label="Epic Prompt Builder" className="font-brand leading-none font-normal text-foreground [font-synthesis:none] [text-shadow:0_5px_var(--border)]">
           <span aria-hidden="true" className="block text-6xl sm:text-[5.5rem]">EPIC</span>

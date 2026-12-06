@@ -1,0 +1,28 @@
+{
+  "branch": "main",
+  "headCommit": null,
+  "baseRef": null,
+  "baseCommit": null,
+  "files": [
+    {
+      "layer": "staged",
+      "status": "A",
+      "path": ".gitignore",
+      "oldPath": null
+    },
+    {
+      "layer": "staged",
+      "status": "A",
+      "path": "before.txt",
+      "oldPath": null
+    },
+    {
+      "layer": "staged",
+      "status": "A",
+      "path": "both.txt",
+      "oldPath": null
+    }
+  ],
+  "comparison": "workingTree",
+  "commit": null
+}

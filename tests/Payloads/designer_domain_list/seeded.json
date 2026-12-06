@@ -1,0 +1,15 @@
+{
+  "domains": [
+    {
+      "id": "DOM-10000000-0000-0000-0000-000000000033",
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "name": "Orders",
+      "purpose": "Accept orders",
+      "scope": "",
+      "exclusions": "",
+      "notes": "",
+      "reviewStatus": "Draft",
+      "version": 0
+    }
+  ]
+}

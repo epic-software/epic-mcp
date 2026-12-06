@@ -1,10 +1,9 @@
-import { createContext, useContext, useEffect } from "react"
-import type { ViewId } from "../router/route.ts"
+export function DraftGuard({ label, dirty }: { label: string; dirty: boolean }) {
+  // Activity keeps hidden view DOM mounted. A draft removed from a page leaves no guard behind.
+  return dirty ? <span hidden data-epic-draft={label} /> : null
+}
 
-export const LeaveGuard = createContext<((view: ViewId, label?: string) => void) | null>(null)
-
-export function useLeaveGuard(view: ViewId, active: boolean, label: string) {
-  const setGuard = useContext(LeaveGuard)
-  // Hidden React Activities disconnect effects but retain the draft. The shell clears guards when a switch commits.
-  useEffect(() => { setGuard?.(view, active ? label : undefined) }, [view, active, label, setGuard])
+export function activeDrafts() {
+  return [...new Set(Array.from(document.querySelectorAll<HTMLElement>("[data-epic-draft]"),
+    element => element.dataset.epicDraft ?? "").filter(Boolean))]
 }

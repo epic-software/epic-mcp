@@ -1,5 +1,5 @@
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { useLeaveGuard } from "@epic/web-ui/chrome/leave-guard"
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
 
@@ -86,7 +86,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
     })
   }
 
-  useLeaveGuard("index", editingDossier || Boolean(action) || dossierUploads.size > 0, "Index")
+  const hasDraft = editingDossier || Boolean(action) || dossierUploads.size > 0
   if ((scope !== workspaceScope || hashKey !== routeKey) && !editingDossier && !action) {
     setNavigation({ location: scopeLocation, visit: visit + 1, scope: workspaceScope, ownerId: workspaceScope?.id, hashKey: routeKey })
   }
@@ -289,6 +289,7 @@ export function IndexApp({ gateway, workspaceScope, route, onRoute }: {
     </aside>
 
   return <>
+    <DraftGuard label="Index" dirty={hasDraft} />
     {catalog && workspace && workspaceNavigation && location.view !== "sources" ? <DossierPanel key={visit}
       sidebar={indexRail} workspace={workspace} workspaceNavigation={workspaceNavigation}
       activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier}

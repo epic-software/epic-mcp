@@ -1,0 +1,9 @@
+{
+  "connections": [
+    {
+      "id": "10000000-0000-0000-0000-000000000034",
+      "provider": "AzureDevOps",
+      "serviceUrl": "https://dev.azure.com/approved"
+    }
+  ]
+}

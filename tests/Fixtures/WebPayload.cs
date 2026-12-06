@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Testing;
@@ -14,11 +15,15 @@ internal static class WebPayload
     /// <summary>
     /// Captures a new fixture only when the explicit regeneration switch is set.
     /// </summary>
-    internal static async Task MatchAsync(string tool, string scenario, CallToolResult result, CancellationToken cancellationToken)
+    internal static async Task MatchAsync(string tool, string scenario, CallToolResult result, CancellationToken cancellationToken,
+        Func<JsonElement, JsonElement>? normalize = null)
     {
-        await Assert.That(result.IsError == true).IsFalse().Because(
-            string.Join(Environment.NewLine, result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
-        JsonElement actual = result.StructuredContent ?? throw new InvalidOperationException("Expected a structured payload.");
+        JsonElement value = await ReadAsync(result);
+        await MatchAsync(tool, scenario, normalize?.Invoke(value) ?? value, cancellationToken);
+    }
+
+    private static async Task MatchAsync(string tool, string scenario, JsonElement actual, CancellationToken cancellationToken)
+    {
         string folder = Path.Combine(RepositoryPaths.Root, "tests", "Payloads", tool);
         string file = Path.Combine(folder, scenario + ".json");
         if (Environment.GetEnvironmentVariable("EPIC_REGENERATE_WEB_PAYLOADS") == "1")
@@ -31,5 +36,55 @@ internal static class WebPayload
         string expected = await File.ReadAllTextAsync(file, cancellationToken);
         await Assert.That(JsonNode.DeepEquals(JsonNode.Parse(expected), JsonNode.Parse(actual.GetRawText())))
             .IsTrue().Because($"The {tool}/{scenario} wire payload changed. Expected {expected}; received {actual.GetRawText()}");
+    }
+
+    /// <summary>
+    /// Compares the successful payload after replacing values generated for this fixture run.
+    /// </summary>
+    internal static async Task<JsonElement> CaptureAsync(McpClient client, string tool, string scenario,
+        Dictionary<string, object?> arguments, CancellationToken cancellationToken,
+        Func<JsonElement, JsonElement>? normalize = null)
+    {
+        CallToolResult result = await client.CallToolAsync(tool, arguments, cancellationToken: cancellationToken);
+        JsonElement actual = await ReadAsync(result);
+        await MatchAsync(tool, scenario, normalize?.Invoke(actual) ?? actual, cancellationToken);
+        return actual;
+    }
+
+    /// <summary>
+    /// Replaces known generated values and ISO timestamps so snapshots are portable across runs.
+    /// </summary>
+    internal static JsonElement Normalize(JsonElement payload, IReadOnlyDictionary<string, string> replacements)
+    {
+        JsonNode node = JsonNode.Parse(payload.GetRawText())!;
+        foreach (JsonValue value in DescendantStrings(node))
+        {
+            string original = value.GetValue<string>();
+            if (replacements.TryGetValue(original, out string? replacement))
+            {
+                value.ReplaceWith(JsonValue.Create(replacement));
+            }
+            else if (original.Length >= 20 && original[10] == 'T' && value.TryGetValue(out DateTimeOffset _))
+            {
+                value.ReplaceWith(JsonValue.Create("2026-01-01T00:00:00+00:00"));
+            }
+        }
+
+        return JsonSerializer.SerializeToElement(node);
+    }
+
+    private static IEnumerable<JsonValue> DescendantStrings(JsonNode? node) => node switch
+    {
+        JsonValue value when value.GetValueKind() == JsonValueKind.String => [value],
+        JsonObject obj => obj.SelectMany(pair => DescendantStrings(pair.Value)).ToArray(),
+        JsonArray array => array.SelectMany(DescendantStrings).ToArray(),
+        _ => []
+    };
+
+    private static async Task<JsonElement> ReadAsync(CallToolResult result)
+    {
+        await Assert.That(result.IsError == true).IsFalse().Because(
+            string.Join(Environment.NewLine, result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        return result.StructuredContent ?? throw new InvalidOperationException("Expected a structured payload.");
     }
 }

@@ -1,3 +1,5 @@
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
+import { WorkspaceDialogSelect } from "@epic/web-ui/components/app-breadcrumbs"
 import { useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
 import { useExternalLink } from "@epic/web-ui/components/use-external-link"
@@ -53,13 +55,15 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
     if (state.phase === "draft") title.current?.focus()
     if (state.phase === "opened") result.current?.focus()
   }, [state.phase])
-  return <Dialog open={state.phase !== "closed"} onOpenChange={open => {
+  return <><DraftGuard label="Reviews issue" dirty={form || state.phase === "uncertain"} />
+  <Dialog open={state.phase !== "closed"} onOpenChange={open => {
     if (open) { link.clear(); void draft.start(receipts, historyUnavailable) }
     else draft.close()
   }}>
     <DialogTrigger asChild><Button size="sm">{existing ? "View issue #" + existing.number : historyUnavailable ? "Check issue history" : "Open issue"}</Button></DialogTrigger>
     <DialogContent showCloseButton={false} className="max-h-[90dvh] overflow-y-auto">
       <DialogTitle>GitHub issue</DialogTitle>
+      <WorkspaceDialogSelect />
       <DialogDescription>{state.target ? state.target.repositoryName : "Issue publication for this Finding"}</DialogDescription>
       {state.target && <p>{state.target.visibility} repository. {audience[state.target.visibility]} can read the issue.</p>}
       {state.phase === "loading" && <p role="status">Loading...</p>}
@@ -83,5 +87,5 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
       {link.blockedUrl && <ExternalLinkFallback url={link.blockedUrl} />}
       <DialogClose asChild><Button disabled={sending} variant="outline">Close</Button></DialogClose>
     </DialogContent>
-  </Dialog>
+  </Dialog></>
 }

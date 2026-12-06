@@ -130,9 +130,31 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
 
         // Assert
         await Assert.That(saved.IsError).IsNotEqualTo(true);
+        Dictionary<string, string> generated = new();
+        JsonElement flagDetail = detail.StructuredContent!.Value;
+        generated.Add(flagDetail.GetProperty("revision").GetProperty("id").GetString()!, "flag-revision");
+        generated.Add(flagDetail.GetProperty("summary").GetProperty("displayId").GetString()!, "FLG-0001");
+        await WebPayload.MatchAsync("reviews_flag_detail", "raised", detail, cancellationToken, value => WebPayload.Normalize(value, generated));
         JsonElement evidence = detail.StructuredContent!.Value.GetProperty("revision").GetProperty("evidence");
         await Assert.That(evidence.GetProperty("chainOfEvents")[0].GetProperty("codeExcerptId").GetString()).IsEqualTo("retry");
         await Assert.That(evidence.GetProperty("reproduction").GetProperty("runs")[0].GetProperty("output").GetString()).IsEqualTo("Input was empty.");
         await Assert.That(unrelated.StructuredContent!.Value.GetProperty("flags").GetProperty("items").EnumerateArray()).IsEmpty();
+        string revisionId = flagDetail.GetProperty("revision").GetProperty("id").GetString()!;
+        JsonElement decision = await WebPayload.CaptureAsync(Sut, "workspace_flag_decide", "accepted", new()
+        {
+            ["workspaceId"] = CatalogSeed.Workspace, ["flagId"] = flag, ["expectedRevisionId"] = revisionId, ["verdict"] = "Accepted"
+        }, cancellationToken, value =>
+        {
+            generated.Add(value.GetProperty("findingId").GetString()!, "finding-acceptance");
+            return WebPayload.Normalize(value, generated);
+        });
+        await WebPayload.CaptureAsync(Sut, "reviews_finding_detail", "accepted", new()
+        {
+            ["workspaceId"] = CatalogSeed.Workspace, ["findingId"] = decision.GetProperty("findingId").GetString()
+        }, cancellationToken, value =>
+        {
+            generated.Add(value.GetProperty("summary").GetProperty("displayId").GetString()!, "FND-0001");
+            return WebPayload.Normalize(value, generated);
+        });
     }
 }

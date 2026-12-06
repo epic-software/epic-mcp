@@ -1,0 +1,33 @@
+{
+  "workspaceId": "10000000-0000-0000-0000-000000000010",
+  "domainId": "DOM-10000000-0000-0000-0000-000000000033",
+  "id": "accept",
+  "title": "Accept",
+  "narrative": {
+    "businessPurpose": "Accept orders",
+    "startingFacts": {
+      "preconditions": [],
+      "assumptions": []
+    },
+    "interaction": {
+      "participant": "Sales",
+      "trigger": "Order arrives",
+      "informationUsed": [],
+      "actions": []
+    },
+    "successfulOutcome": [],
+    "alternativeOutcomes": [],
+    "openQuestions": [],
+    "sourceSections": "Order dossier",
+    "placement": {
+      "section": "Intake",
+      "group": null,
+      "sectionOrder": 0,
+      "position": 0,
+      "isGroupOverview": false
+    },
+    "processDiagram": null
+  },
+  "processFlowId": "10000000-0000-0000-0000-000000000031",
+  "version": 0
+}

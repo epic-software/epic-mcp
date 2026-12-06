@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Process.Tests;
@@ -61,7 +62,22 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
             ["workspaceId"] = draft,
             ["repositoryId"] = repositories["Other repository"]
         })).EnumerateArray()).IsEmpty();
-        JsonElement unborn = await List("workingTree");
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        Dictionary<string, object?> scope = new() { ["workspaceId"] = draft, ["repositoryId"] = repositoryId };
+        JsonElement unborn = await WebPayload.CaptureAsync(Sut.Client, "repository_changes_list", "unborn",
+            new(scope) { ["comparison"] = "workingTree" }, token);
+        await WebPayload.CaptureAsync(Sut.Client, "repository_commits_list", "unborn", scope, token);
+        await WebPayload.CaptureAsync(Sut.Client, "repository_changes_patch", "staged",
+            new(scope) { ["comparison"] = "workingTree", ["layer"] = "staged", ["path"] = "both.txt", ["headCommit"] = null, ["baseCommit"] = null }, token);
+        Dictionary<string, string> paths = new(StringComparer.OrdinalIgnoreCase)
+        {
+            [root] = "fixture",
+            [Path.GetDirectoryName(root)!] = "fixture-parent",
+            [checkout] = "fixture/checkout",
+            [otherCheckout] = "fixture/other-checkout",
+        };
+        await WebPayload.CaptureAsync(Sut.Client, "workspace_browse_folders", "seeded",
+            new() { ["path"] = root }, token, value => WebPayload.Normalize(value, paths));
         await Assert.That(unborn.GetProperty("headCommit").GetString()).IsNull();
         await Assert.That((await Patch(unborn, "staged", "both.txt")).GetProperty("text").GetString()).Contains("+base line");
 

@@ -1,3 +1,4 @@
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { useId, useLayoutEffect, useRef, useState, useTransition, type Dispatch, type SetStateAction } from "react"
 import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, ListPlus, Pencil, Send } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
@@ -92,6 +93,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const [lines, setLines] = useState(savedDraft ? retiredRevision ? "" : savedDraft.lines : defaultLines)
   const [commentText, setCommentText] = useState(savedDraft?.text ?? defaultText)
   const [include, setInclude] = useState<CommentIncludes>(savedDraft?.include ?? defaultIncludes)
+  const includesChanged = (Object.keys(defaultIncludes) as (keyof CommentIncludes)[]).some(key => include[key] !== defaultIncludes[key])
   const sourceUrl = findingSourceUrl(row.owner, excerpt)
   const { placement, error: lineError } = findingCommentPlacement(excerpt, lines)
   const body = findingCommentBody(content, commentText, include)
@@ -269,6 +271,8 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
       </div>
     </div>
     {lineError && <p id={`${linesId}-error`} role="alert" className="text-xs text-destructive">{lineError}</p>}
+    <DraftGuard label="Reviews comment"
+      dirty={editing || Boolean(locked || (!posted && (commentText !== defaultText || lines !== defaultLines || includesChanged)))} />
     {recoveredPost && !posted && <p role="status" className="text-xs text-muted-foreground">
       The previous comment was posted to the PR.
     </p>}

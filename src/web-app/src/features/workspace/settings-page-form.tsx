@@ -1,3 +1,4 @@
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { Badge } from "@epic/web-ui/components/badge"
@@ -40,6 +41,7 @@ export function SettingsPageForm({ page, gateway, onSavingChange }: { page: Sett
   }
   if (!original) return initial.error ? <div className="space-y-3"><p role="alert">{initial.error.message}</p><Button variant="outline" onClick={initial.reload}>Try again</Button></div> : <p role="status">Loading settings...</p>
   return <Card><CardHeader><CardTitle>{page.title}</CardTitle></CardHeader><CardContent>
+    <DraftGuard label="Settings" dirty={Boolean(changed)} />
     <form onSubmit={save} className="space-y-6">
       {page.fields.map(field => {
         const id = page.id + "-" + field.id

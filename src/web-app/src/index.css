@@ -6,6 +6,7 @@
 @import "./features/workspace/workspace.css";
 @source "../../web-ui/components";
 @source "../../web-ui/chrome";
+@source "./components";
 @source "./features";
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,0 +1,15 @@
+{
+  "reviews": [
+    {
+      "repositoryId": "10000000-0000-0000-0000-000000000045",
+      "identity": {
+        "repository": {
+          "provider": "test",
+          "organization": "team",
+          "nativeRepositoryId": "native"
+        },
+        "reference": "external:reviews/42"
+      }
+    }
+  ]
+}

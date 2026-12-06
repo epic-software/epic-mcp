@@ -1,3 +1,4 @@
+import { WorkspaceDialogSelect } from "@epic/web-ui/components/app-breadcrumbs"
 import { navigateHash } from "@epic/web-ui/router"
 import { FindingQuickviewComment, type CommentAttempt } from "./finding-quickview-comment"
 import type { FindingCommentReceipt, PostFindingComment } from "./review-contracts"
@@ -652,8 +653,9 @@ export function FindingsPage({
         }}
       >
         <SheetContent showCloseButton={false} className="w-full gap-0 overflow-y-auto sm:w-[min(64rem,calc(100vw-2rem))] sm:max-w-none">
-          <div className="sticky top-0 z-10 flex shrink-0 items-center gap-3 border-b bg-background px-6 py-4">
+          <div className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center gap-3 border-b bg-background px-6 py-4">
             <span className="text-sm text-muted-foreground">Quickview</span>
+            <WorkspaceDialogSelect />
             {selectedRow && <Button asChild variant="outline" size="sm" onClick={() => setQuickview(null)}>
               <a href={findingHref(selectedRow.id)}>Open finding</a>
             </Button>}

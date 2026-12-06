@@ -1,0 +1,14 @@
+{
+  "receipt": {
+    "uploadId": "10000000-0000-0000-0000-000000000021",
+    "destination": {
+      "workspaceId": "10000000-0000-0000-0000-000000000010",
+      "shortKey": "wire"
+    },
+    "documentId": "doc-0001",
+    "folderId": "10000000-0000-0000-0000-000000000026",
+    "originalFileName": "evidence.md",
+    "size": 10
+  },
+  "created": true
+}

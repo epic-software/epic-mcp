@@ -1,0 +1,25 @@
+{
+  "dossier": {
+    "id": "10000000-0000-0000-0000-000000000022",
+    "revisionId": "10000000-0000-0000-0000-000000000023",
+    "title": "Contract dossier",
+    "description": ""
+  },
+  "executiveSummary": "One source",
+  "mainPage": {
+    "id": "10000000-0000-0000-0000-000000000024",
+    "revisionId": "be236247-c850-4339-b2cc-7b8260fa4d22",
+    "title": "Overview",
+    "markdown": "Sample text",
+    "statements": []
+  },
+  "subpages": [],
+  "sources": [
+    {
+      "id": "doc-0001",
+      "originalFileName": "evidence.md",
+      "size": 10,
+      "digest": "11BE4BB661121856C2F79F3EEEEBB433CF66844A65CDCD7CCFB1A0245C46D49F"
+    }
+  ]
+}

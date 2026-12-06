@@ -4,7 +4,8 @@ import type { ViewId } from "@epic/web-ui/router"
 import { createToolClient } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
-import { LeaveGuard } from "@epic/web-ui/chrome/leave-guard"
+import { activeDrafts } from "@epic/web-ui/chrome/leave-guard"
+import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
@@ -46,11 +47,6 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const setWorkspaceDestination = useCallback((hash: string, destination: string) => {
     workspaceDestinations.current.set(hash, destination)
   }, [])
-  const guards = useRef(new Map<ViewId, string>())
-  const setGuard = useCallback((view: ViewId, label?: string) => {
-    if (label) guards.current.set(view, label)
-    else guards.current.delete(view)
-  }, [])
   const selection = useWorkspaceSelection({
     initial: {
       workspace: launch.workspaceEntry?.workspace ?? initialWorkspace(launch.workspaces, launch.workspaceId ?? launch.linkedWorkspaceId),
@@ -60,10 +56,9 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     context: entry?.context ?? context,
     workspaces,
     gateway,
-    guards: () => [...guards.current.values()],
+    guards: activeDrafts,
     onCommit: changed => {
       if (changed) {
-        guards.current.clear()
         routes.changeWorkspace(workspaceDestinations.current)
         workspaceDestinations.current.clear()
       }
@@ -82,7 +77,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     reviewsAvailable: launch.reviewsAvailable,
     services: { bridge },
     setWorkspaceDestination,
-    selectWorkspace: selection.select, openWithoutLinking: selection.openWithoutLinking,
+    selectWorkspace: selection.openSavedWorkspace, openWithoutLinking: selection.openWithoutLinking,
   }
   const linking = transition.phase === "linking"
   const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding"
@@ -111,9 +106,10 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   </>
   const navigation = routes.active.features.flatMap(feature => feature.requires === "reviews" && !launch.reviewsAvailable ? []
     : feature.pages.flatMap(({ nav }) => nav ? [{ ...nav, active: routes.pageHash === nav.href || routes.pageHash.startsWith(nav.href + "/") }] : []))
-  return <LeaveGuard.Provider value={setGuard}>
+  const workspaceNavigation = available?.length ? { current: workspace, workspaces: [...available], disabled: blocked, onSelect: pickWorkspace } : undefined
+  return <WorkspaceNavigation.Provider value={workspaceNavigation}>
     <EpicChrome home={routes.active.home} navigation={navigation} controls={control}
-      workspace={available?.length ? { current: workspace, workspaces: [...available], disabled: blocked, onSelect: pickWorkspace } : undefined}>
+      workspace={workspaceNavigation}>
       {views.map(view => {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
@@ -156,7 +152,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         </DialogFooter></>}
       </DialogContent>
     </Dialog>
-  </LeaveGuard.Provider>
+  </WorkspaceNavigation.Provider>
 }
 
 function RenderView({ view, hash, context }: { view: EpicView; hash: string; context: PageContext }) {

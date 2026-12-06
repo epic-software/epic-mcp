@@ -3,7 +3,7 @@ import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Page } from "@epic/web-ui/chrome/page"
-import { useLeaveGuard } from "@epic/web-ui/chrome/leave-guard"
+import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import type { EpicBridge as App, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { navigate } from "@epic/web-ui/router"
 import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
@@ -88,7 +88,6 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   const orderInFlight = useRef(false)
   const sections = scenarioSections(scenarios)
   const scenario = scenarioId ? scenarios.find(item => item.id === scenarioId) : sections[0]?.scenarios[0]
-  useLeaveGuard("designer", Boolean(editor), "Designer")
 
   function selectScenario(id: string) {
     navigate(designerScenario, { contextId: context.id, scenarioId: id })
@@ -158,6 +157,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
             : scenarioId ? <p role="alert" className="mt-3 text-sm text-destructive">The requested scenario is unavailable.</p>
             : <p className="mt-3 max-w-prose whitespace-pre-wrap text-sm text-muted-foreground">{context.purpose}</p>}
         </section>}
+    <DraftGuard label="Designer" dirty={Boolean(editor)} />
     {editor && <ScenarioEditor key={`editor-${editor.id}`} app={app} scope={scope} draft={editor} onClose={() => setEditor(undefined)} onSaved={saved} />}
   </Page>
 }

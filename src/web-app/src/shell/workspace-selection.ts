@@ -89,10 +89,10 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     } finally { pending.current = false }
   }
 
-  async function begin(intent: SwitchIntent) {
+  async function begin(intent: SwitchIntent, savedSetup = false) {
     if (state.transition.phase !== "idle" && state.transition.phase !== "failed") return
     const changesWorkspace = intent.kind === "use-default" || (intent.kind === "open" && intent.workspace.id !== state.workspace?.id)
-    const labels = changesWorkspace ? guards() : []
+    const labels = changesWorkspace ? guards().filter(label => !savedSetup || label !== "Workspace setup") : []
     if (labels.length) dispatch({ type: "transition", transition: { phase: "guarding", intent, labels } })
     else await run(intent)
   }
@@ -101,6 +101,7 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     ...state,
     cancel: () => { if (!pending.current) idle() },
     select: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: context?.threadId ? "thread" : "project" }),
+    openSavedWorkspace: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: context?.threadId ? "thread" : "project" }, true),
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),
     restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),
     discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent) },

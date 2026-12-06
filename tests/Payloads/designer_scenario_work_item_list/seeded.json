@@ -1,0 +1,14 @@
+{
+  "references": [
+    {
+      "referenceId": "10000000-0000-0000-0000-000000000035",
+      "item": {
+        "externalId": "42",
+        "displayKey": "42",
+        "title": "Original board title",
+        "url": "https://dev.azure.com/Sales/_workitems/edit/42",
+        "organization": "approved"
+      }
+    }
+  ]
+}
