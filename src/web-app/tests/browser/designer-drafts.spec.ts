@@ -87,7 +87,7 @@ test("Designer keeps the page behind an open scenario editor out of reach", { ta
   await expect(app.getByRole("heading", { name: "MEZ", level: 1 })).toBeVisible()
 })
 
-test("Designer keeps an open scenario draft when Epic home or Back leaves its context", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+test("Designer keeps an open scenario draft on Back and when the user keeps it on Epic home",{ tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
   await page.goto(`${designer}&anotherContext&page=${encodeURIComponent("#/designer")}`)
   const app = page.frameLocator("iframe")
   const context = app.getByRole("combobox", { name: "Context definition" })
@@ -107,10 +107,13 @@ test("Designer keeps an open scenario draft when Epic home or Back leaves its co
 
   await title.fill("Kept after Epic home")
   await app.getByRole("link", { name: "Epic home" }).click()
-  await expect.poll(() => appHash(app)).toBe("#/designer")
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await expect(guard).toContainText("Leaving this page discards the open draft in Designer.")
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  expect(await appHash(app)).toBe("#/designer/pricing")
   await expect(title).toHaveValue("Kept after Epic home")
   await expect(context).toHaveText("GES Pricing")
   await draft.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(draft).toHaveCount(0)
-  await expect(context).toHaveText("Select context definition")
+  await expect(context).toHaveText("GES Pricing")
 })
