@@ -133,6 +133,12 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
     hold,
     cancel: () => { if (!pending.current) idle() },
     select: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: current.current.context?.threadId ? "thread" : "project" }),
+    /** Links the context to the workspace a launch selected without a link. Nothing changes on screen, so no draft is at stake. */
+    linkLaunchSelection: (workspace: WorkspaceIdentity) => {
+      const { state, context } = current.current
+      if (!context || held.current || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return
+      void run({ kind: "open", workspace, scope: context.threadId ? "thread" : "project" })
+    },
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),
     restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),
     discard: () => { if (state.transition.phase === "guarding") void run(state.transition.intent) },

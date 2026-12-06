@@ -204,6 +204,7 @@ if (params.has("app")) {
   if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
   const workspaceLaunches: unknown[] = []
   const workspaceLinks: unknown[] = []
+  const contextLinks: unknown[] = []
   const workItemTool: Tool = async (args, name) => {
     if (workItemView && name.startsWith("designer_scenario_work_item_")) {
       if (args?.workspaceId !== zulu.id || args.domainId !== "pricing" || args.scenarioId !== "External order") {
@@ -280,6 +281,8 @@ if (params.has("app")) {
       }
     },
     workspace_context_link: async (args) => {
+      contextLinks.push(args)
+      document.body.dataset.contextLinks = JSON.stringify(contextLinks)
       if (heldLink !== undefined) {
         document.documentElement.dataset.heldWorkspaceLink = "true"
         await heldLink
@@ -646,7 +649,11 @@ if (params.has("app")) {
     const workspaceId = initial === "zulu" ? zulu.id : initial === "research" ? alpha.id
       : params.has("missingDesignerWorkspace") || params.has("staleWorkspaceLaunch") || initial === "missing" ? "missing-workspace" : undefined
     const linkedWorkspaceId = params.get("linked") === "zulu" && !workspaceId ? zulu.id : undefined
+    const unlinkedLaunch = params.get("unlinkedLaunch")
     const workspaceEntryOverride = params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
+      // The server names the only workspace without a link; "project" stands for an inherited project default.
+      : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
+        context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }
       : workspaceSetup ? { ...workspaceEntry, context: workspaceContext,
         // create_workspace with exactly one registered workspace names it in the setup entry.
         ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }

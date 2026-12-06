@@ -1,4 +1,4 @@
-import { Activity, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Activity, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { EpicBridge, PageContext, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { createToolClient } from "@epic/web-ui/tools"
@@ -80,6 +80,10 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     },
   })
   const { transition } = selection
+  // Opening an unlinked chat on the only workspace links it, as before the shell. Explicit and inherited selections stay as they are.
+  const unlinkedWorkspace = entry?.mode === "workspace" && entry.context && !entry.selectionSource ? entry.workspace : undefined
+  const linkLaunchSelection = useEffectEvent(selection.linkLaunchSelection)
+  useEffect(() => { if (unlinkedWorkspace) linkLaunchSelection(unlinkedWorkspace) }, [unlinkedWorkspace])
   const [leaving, setLeaving] = useState<{ view: ViewId; href: string; labels: readonly string[] }>()
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const workspace = workspaces?.find(item => item.id === selection.workspace?.id) ?? selection.workspace

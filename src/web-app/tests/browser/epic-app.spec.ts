@@ -150,6 +150,21 @@ test("the setup footer asks before leaving a draft when one workspace is registe
   await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Research")
 })
 
+for (const source of ["none", "project"] as const) {
+  test(`opening Epic on the only workspace ${source === "none" ? "links an unlinked chat once" : "leaves an inherited project selection unlinked"}`, async ({ page }) => {
+    await page.goto(`/epic-app.html?view=workspace&unlinkedLaunch=${source}`)
+    const app = page.frameLocator("iframe")
+    const links = () => page.locator("body").evaluate(body => JSON.parse(body.dataset.contextLinks ?? "[]") as unknown[])
+    await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Research")
+    if (source === "none") await expect.poll(links).toHaveLength(1)
+    // A later read is answered after any duplicate link request.
+    await app.getByRole("link", { name: "Settings", exact: true }).click()
+    await expect(app.getByRole("checkbox", { name: "Ask before linking" })).toBeVisible()
+    expect(await links()).toEqual(source === "none"
+      ? [{ workspaceId: "workspace-1", context: { authority: "test", threadId: "thread-1" }, scope: "thread" }] : [])
+  })
+}
+
 test("the Workspace header home link opens the configured home route", async ({ page }) => {
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces")
   const app = page.frameLocator('iframe[title="Epic"]')
