@@ -1,6 +1,11 @@
-import { fakeHost, type Tool } from "./fixtures/fake-host"
+import { fakeHost, malformed, parsed, type Tool } from "./fixtures/fake-host"
 import { PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { hostedFlagSource } from "./flag-detail-fixtures"
+import { evidence as emptyEvidence } from "./fixtures/review-data"
+import settingsPages from "../../../../tests/Payloads/settings_pages_list/seeded.json"
+import settingsValues from "../../../../tests/Payloads/settings_page_get/seeded.json"
+import unbornChanges from "../../../../tests/Payloads/repository_changes_list/unborn.json"
+import workItemUnlinked from "../../../../tests/Payloads/designer_scenario_work_item_unlink/seeded.json"
 import type { Scenario, ScenarioNarrative } from "../../src/features/designer/scenario-model"
 import type { FindingDetail } from "../../src/features/reviews/review-contracts"
 import { findingHref } from "../../src/features/reviews/finding-navigation"
@@ -31,6 +36,7 @@ if (params.has("app")) {
   let rejectReorder = params.has("rejectFirstOrder")
   const refreshView = params.has("refresh")
   let rejectCatalogRefresh = false
+  // The scenarios belong to Zulu's "pricing" context, so a case with `scenarios` also selects Zulu (`linked=zulu`).
   const designScenarios = params.has("scenarios")
   const designer = launchView === "designer" && !params.has("empty")
   const scoped = params.has("twoWorkspaces")
@@ -67,9 +73,7 @@ if (params.has("app")) {
         pullRequest: { number: 42, url: "https://github.com/owner/repository/pull/42", branch: "orders" } } : archivedFlag.scope, revision,
       initialRevisionId: revision.id, sourceFlagId: archivedFlag.id, raisedBy: archivedFlag.raisedBy,
       createdAt: archivedFlag.raisedBy.raisedAt, updatedAt: archivedFlag.raisedBy.raisedAt, hasPostedComment: false }
-    const evidence = { ...revision, evidence: { reporter: null, claimAssessment: null, codeExcerpts: null,
-      chainOfEvents: null, reproduction: null, citations: null },
-      presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null } }
+    const evidence = { ...emptyEvidence, ...revision }
     return { summary, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }
   }
   const dossier = { id: "research", revisionId: "dossier-revision", title: "Research brief", description: "" }
@@ -236,7 +240,7 @@ if (params.has("app")) {
         if (index === -1) throw new Error("Unexpected work-item reference to unlink.")
         document.body.dataset.removedWorkItemReference = directWorkItems[index].referenceId
         directWorkItems.splice(index, 1)
-        return { content: [], structuredContent: { removed: true } }
+        return { content: [], structuredContent: workItemUnlinked }
       }
     }
   }
@@ -266,9 +270,10 @@ if (params.has("app")) {
   }
 
   const bridge = fakeHost({ tools: {
-    settings_pages_list: () => ({ content: [], structuredContent: { pages: [{ id: "workspace.context", title: "Workspace context",
-      fields: [{ id: "askBeforeLinking", label: "Ask before linking", editor: "toggle", readOnly: false }] }] } }),
-    settings_page_get: () => ({ content: [], structuredContent: { askBeforeLinking: false } }),
+    settings_pages_list: () => ({ content: [], structuredContent: {
+      pages: settingsPages.pages.filter(page => page.id === "workspace.context"),
+    } }),
+    settings_page_get: () => ({ content: [], structuredContent: settingsValues }),
     settings_page_save: async (args) => {
       if (heldSettings !== undefined) {
         document.documentElement.dataset.heldSettingsSave = "true"
@@ -277,9 +282,7 @@ if (params.has("app")) {
       return { content: [], structuredContent: args?.values as Record<string, unknown> }
     },
     repository_changes_list: () => {
-      if (params.has("unbornRepository")) return { content: [], structuredContent: {
-        branch: "main", headCommit: null, baseRef: null, baseCommit: null, files: [], comparison: "workingTree", commit: null,
-      } }
+      if (params.has("unbornRepository")) return { content: [], structuredContent: unbornChanges }
     },
     workspace_launch: async (args) => {
       if (workspaceSetup) {
@@ -301,26 +304,29 @@ if (params.has("app")) {
         document.documentElement.dataset.heldWorkspaceLink = "true"
         await heldLink
       }
-      if (args?.workspaceId === setupWorkspaceId || workspaceRoute) {
-        if (args?.workspaceId === setupWorkspaceId) {
-          if (!args || args.workspaceId !== setupWorkspaceId || args.scope !== "thread")
-            throw new Error("Unexpected workspace link destination.")
-          workspaceLinks.push(args)
-          document.body.dataset.workspaceLinks = JSON.stringify(workspaceLinks)
-        }
-        if (params.has("linkFailure")) return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
-        if (args?.workspaceId === setupWorkspaceId) {
-          const confirmed = args?.confirmed === true
-          return { content: [], structuredContent: {
-            workspaceId: confirmed ? setupWorkspaceId : null, source: confirmed ? "thread" : null, context: workspaceContext,
-            requiresConfirmation: !confirmed, requestedWorkspaceId: confirmed ? null : setupWorkspaceId,
-          } }
-        }
+      const savedSetupLink = args?.workspaceId === setupWorkspaceId
+      if (savedSetupLink) {
+        if (args.scope !== "thread") throw new Error("Unexpected workspace link scope.")
+        workspaceLinks.push(args)
+        document.body.dataset.workspaceLinks = JSON.stringify(workspaceLinks)
+      } else if (workspaceSetup && workspaces.length === 1) {
+        // With one registered workspace, setup links only the workspace it saves.
+        throw new Error("Unexpected workspace link destination.")
+      }
+      if ((savedSetupLink || workspaceRoute) && params.has("linkFailure")) {
+        return { isError: true, content: [{ type: "text", text: "Workspace link failed." }] }
+      }
+      if (savedSetupLink) {
+        const confirmed = args.confirmed === true
         return { content: [], structuredContent: {
-          workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,
-          source: "thread", context: workspaceContext, requiresConfirmation: args?.confirmed !== true,
+          workspaceId: confirmed ? setupWorkspaceId : null, source: confirmed ? "thread" : null, context: workspaceContext,
+          requiresConfirmation: !confirmed, requestedWorkspaceId: confirmed ? null : setupWorkspaceId,
         } }
       }
+      if (workspaceRoute) return { content: [], structuredContent: {
+        workspaceId: args?.confirmed && !params.has("linkMismatch") ? alpha.id : zulu.id,
+        source: "thread", context: workspaceContext, requiresConfirmation: args?.confirmed !== true,
+      } }
       return { content: [], structuredContent: {
         workspaceId: args?.workspaceId, source: "thread", context: workspaceContext, requiresConfirmation: false,
       } }
@@ -363,12 +369,7 @@ if (params.has("app")) {
       }
     },
     reviews_flag_detail: () => {
-      if (workspaceRoute) return { content: [], structuredContent: {
-        summary: flag, revision: { ...archivedRevision,
-          evidence: { reporter: null, claimAssessment: null, codeExcerpts: null, chainOfEvents: null, reproduction: null, citations: null },
-          presentation: { primaryCodeExcerptId: null, claimRationale: null, likelihood: null },
-        },
-      } }
+      if (workspaceRoute) return { content: [], structuredContent: { summary: flag, revision: { ...emptyEvidence, ...archivedRevision } } }
     },
     reviews_catalog: async () => {
       if (workspaceRoute) return { content: [], structuredContent: { repositories: repositoryRetry ? await retriedRepositories() : [] } }
@@ -387,11 +388,9 @@ if (params.has("app")) {
         },
       } }
     },
-    designer_scenario_list: (args) => {
-      {
-        return { content: [], structuredContent: { scenarios: designScenarios && args?.domainId === "pricing" ? scenarios : [] } }
-      }
-    },
+    designer_scenario_list: (args) => ({ content: [], structuredContent: {
+      scenarios: designScenarios && args?.domainId === "pricing" ? scenarios : [],
+    } }),
     designer_scenario_reorder: async (args) => {
       if (reorderView) {
         if (rejectReorder) {
@@ -523,41 +522,37 @@ if (params.has("app")) {
     },
     index_catalog: async () => {
       if (params.has("invalidIndexCatalog")) {
-        return { content: [], structuredContent: { indexes, folders: [], documents: [] } }
+        return malformed({ content: [], structuredContent: { indexes, folders: [], documents: [] } })
       }
-      {
-        if (uploadedSource && uploadRefresh !== undefined) {
-          document.documentElement.dataset.uploadCatalogPending = "true"
-          await uploadRefresh
-        }
-        if (failIndexCatalog) {
-          return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
-        }
-        if (catalogRelease !== undefined) {
-          document.documentElement.dataset.catalogRequested = "true"
-          await catalogRelease
-        }
-        return { content: [], structuredContent: {
-          workspaces: uploadFixture ? [{ id: alpha.id, name: "Research", code: "RSH" }] : workspaces,
-          indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
-        } }
+      if (uploadedSource && uploadRefresh !== undefined) {
+        document.documentElement.dataset.uploadCatalogPending = "true"
+        await uploadRefresh
       }
+      if (failIndexCatalog) {
+        return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
+      }
+      if (catalogRelease !== undefined) {
+        document.documentElement.dataset.catalogRequested = "true"
+        await catalogRelease
+      }
+      return { content: [], structuredContent: {
+        workspaces: uploadFixture ? [{ id: alpha.id, name: "Research", code: "RSH" }] : workspaces,
+        indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
+      } }
     },
     designer_domain_list: (args) => {
-      {
-        if (rejectCatalogRefresh) {
-          rejectCatalogRefresh = false
-          return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
-        }
-        const domains = !designer || params.has("noDesignerContexts") ? []
-          : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." },
-              ...(params.has("anotherContext") ? [{ id: "metering", name: "Metering", purpose: "Model metering." }] : [])]
-          : [
-              { id: "metering", name: "Metering", purpose: "Model metering." },
-              { id: "settlement", name: "Settlement", purpose: "Model settlement." },
-            ]
-        return { content: [], structuredContent: { domains } }
+      if (rejectCatalogRefresh) {
+        rejectCatalogRefresh = false
+        return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
       }
+      const domains = !designer || params.has("noDesignerContexts") ? []
+        : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." },
+            ...(params.has("anotherContext") ? [{ id: "metering", name: "Metering", purpose: "Model metering." }] : [])]
+        : [
+            { id: "metering", name: "Metering", purpose: "Model metering." },
+            { id: "settlement", name: "Settlement", purpose: "Model settlement." },
+          ]
+      return { content: [], structuredContent: { domains } }
     },
     index_document_read: () => {
       if (uploadFixture) return { content: [], structuredContent: { markdown: "Uploaded evidence" } }
@@ -600,7 +595,7 @@ if (params.has("app")) {
           return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
             structuredContent: { writeOutcome: "NotCommitted" } }
         }
-        if (args?.fileName === "Lost.md" && !firstForFile) return { content: [], structuredContent: { ...dossier, revisionId: null } }
+        if (args?.fileName === "Lost.md" && !firstForFile) return malformed({ content: [], structuredContent: { ...dossier, revisionId: null } })
         return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }
       }
     },
@@ -619,10 +614,13 @@ if (params.has("app")) {
           nextBeforeSequence: older ? null : 2,
         } }
       }
-      if (standalone) return { content: [], structuredContent: {
-        revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
-        nextBeforeSequence: null,
-      } }
+      if (standalone) {
+        const reply = { content: [], structuredContent: {
+          revisions: [{ revisionId: dossier.revisionId, sequence: 1, createdAtUtc: activityTime, changes: [{ kind: "dossierCreated", subject: null }] }],
+          nextBeforeSequence: null,
+        } }
+        return activityTime === "malformed" ? malformed(reply) : reply
+      }
     },
     index_dossier_list: () => {
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
@@ -674,13 +672,13 @@ if (params.has("app")) {
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
       : launchView === "workspace" && workspaceId === zulu.id ? openZulu : undefined
     await bridge.sendToolInput({ arguments: {} })
-    await bridge.sendToolResult({ content: [], structuredContent: {
+    await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: {
       enabledModules: views, module: views.length ? launchView : null,
       workspaces: params.has("noCatalog") ? null : params.has("empty") ? [] : workspaces, workspaceContext, workspaceId, linkedWorkspaceId,
       workspaceEntry: workspaceEntryOverride,
       workspaceError: params.has("deniedWorkspace") ? "Workspace access is not authorized."
         : params.has("staleWorkspaceLaunch") ? "The workspace is not registered in this installation." : undefined,
-    } })
+    } }))
   }
   const target = frame.contentWindow!
   await bridge.connect(new PostMessageTransport(target, target))
