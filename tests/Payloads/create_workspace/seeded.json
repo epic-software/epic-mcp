@@ -29,6 +29,7 @@
     }
   ],
   "reviewsAvailable": true,
+  "canLinkWorkspaces": true,
   "context": null,
   "selectionSource": null
 }

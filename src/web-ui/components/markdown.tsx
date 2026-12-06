@@ -58,6 +58,7 @@ export function Markdown({ markdown, emptyMessage, openLink }: {
     event.preventDefault()
     setBlockedUrl(undefined)
     setLinkError(undefined)
+    if (href === "#") { window.scrollTo({ top: 0 }); return }
     if (!href || href.startsWith("#")) return
     const url = externalHttpUrl(href)
     if (!url) { setLinkError("Only HTTP and HTTPS links can be opened."); return }

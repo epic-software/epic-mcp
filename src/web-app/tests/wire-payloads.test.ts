@@ -83,6 +83,7 @@ const entryReaders: Readers<WorkspaceEntry> = {
   workspace: entry => entry.workspace,
   workspaces: entry => entry.workspaces,
   reviewsAvailable: entry => entry.reviewsAvailable,
+  canLinkWorkspaces: entry => entry.canLinkWorkspaces,
   context: entry => entry.context,
   selectionSource: entry => entry.selectionSource,
 }
@@ -97,6 +98,7 @@ const launchReaders: Readers<EpicLaunch> = {
   selectionSource: launch => launch.linkedSource,
   workspaces: launch => launch.workspaces,
   reviewsAvailable: launch => launch.reviewsAvailable,
+  canLinkWorkspaces: launch => launch.canLinkWorkspaces,
 }
 
 // A workspace as the shell keeps it: identity and repositories, which launch identities leave out.

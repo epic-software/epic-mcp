@@ -122,26 +122,26 @@ test("a pending workspace launch keeps the workspace switcher closed until it op
   await expect(workspaces).toBeEnabled()
 })
 
-test("a workspace launch that finishes after its setup was left opens nothing", async ({ page }) => {
-  await page.goto(`/epic-app.html?view=workspace&setup&twoWorkspaces&holdWorkspaceLaunch&page=${encodeURIComponent("#/workspace/settings")}`)
+test("Workspace setup takes precedence over Settings and keeps a registration completed in another module", async ({ page }) => {
+  await page.goto(`/epic-app.html?view=workspace&views=workspace,index&setup&twoWorkspaces&holdWorkspaceLaunch&page=${encodeURIComponent("#/workspace/settings")}`)
   const app = page.frameLocator("iframe")
-  await app.getByRole("link", { name: "Epic home", exact: true }).click()
+  const modules = app.getByRole("combobox", { name: "Epic module" })
   await app.getByRole("textbox", { name: "Workspace name" }).fill("Saved workspace")
   await app.getByRole("button", { name: "Launch workspace" }).click()
   await expect(page.locator("html")).toHaveAttribute("data-held-workspace-launch", "true")
-  const frame = page.frames().find(item => item !== page.mainFrame())
-  if (!frame) throw new Error("The Epic frame is missing.")
-  await frame.evaluate(() => history.back())
-  await expect(app.getByRole("textbox", { name: "Workspace name" })).toHaveCount(0)
+  await modules.selectOption("index")
   await page.evaluate(() => window.dispatchEvent(new Event("release-workspace-launch")))
   await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", /Saved workspace/)
   const workspaces = app.getByRole("combobox", { name: "Switch workspace" })
   await expect(workspaces).toBeEnabled()
+  await modules.selectOption("workspace")
+  await expect(app.getByRole("status")).toHaveText("Saved workspace is ready.")
   await workspaces.click()
-  await app.getByRole("option", { name: "Alpha", exact: true }).click()
-  await expect(workspaces).toHaveText("Alpha")
-  await expect(app.getByRole("dialog")).toHaveCount(0)
+  await expect(app.getByRole("option", { name: "Saved workspace", exact: true })).toBeVisible()
+  await page.keyboard.press("Escape")
   await expect(page.locator("body")).not.toHaveAttribute("data-workspace-links", /./)
+  await app.getByRole("button", { name: "Open without linking" }).click()
+  await expect(workspaces).toHaveText("Saved workspace")
 })
 
 test("the setup footer asks before leaving a draft when one workspace is registered", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
@@ -420,6 +420,48 @@ test("Designer-only launch without workspaces prompts within the shared layout",
   await expect(app.getByRole("status")).toHaveText("No workspace is available to this Epic host.")
   await expect(app.getByRole("combobox", { name: "Context definition" })).toHaveCount(0)
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event("register-first-workspace")))
+  await app.getByRole("button", { name: "Refresh workspaces" }).click()
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Research")
+  await expect(app.getByRole("combobox", { name: "Context definition" })).toBeVisible()
+})
+
+test("a definitive Designer read rejection clears the editable scope", { tag: "@requirement:designer-browser-refresh-layout" }, async ({ page }) => {
+  await page.goto(designerScenarios())
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("button", { name: "Edit scenario" })).toBeEnabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("reject-designer-read")))
+  await app.getByRole("button", { name: "Refresh Designer" }).click()
+  await expect(app.getByRole("alert")).toHaveText("Designer access is not authorized.")
+  await expect(app.getByRole("button", { name: "Edit scenario" })).toHaveCount(0)
+})
+
+test("a read-only Designer host can switch workspaces without writing a link", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
+  await page.goto(`${designerScenarios()}&readOnly`)
+  const app = page.frameLocator("iframe")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await picker.click()
+  await app.getByRole("option", { name: "Alpha" }).click()
+  await expect(picker).toHaveText("Alpha")
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+})
+
+test("lazy Workspace keeps an explicit Index launch local to the app", async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&views=index,workspace&explicitLazy&initial=research")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-opened", "workspace-1")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Research")
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+})
+
+test("lazy Workspace adopts the first registration made after Index opened", async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&views=index,workspace&empty&externalRegistration")
+  const app = page.frameLocator("iframe")
+  await page.evaluate(() => window.dispatchEvent(new Event("register-first-workspace")))
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Research")
+  await expect(app.getByText("This workspace has no registered repositories.")).toBeVisible()
 })
 
 test("Designer explains how to add the first context", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
@@ -1555,6 +1597,30 @@ test("switching workspace asks before discarding a Reviews issue", { tag: "@requ
   await expect(workspaces).toHaveText("Alpha")
   await expect(title).toHaveCount(0)
 })
+
+for (const control of ["breadcrumb", "next"] as const) {
+  test(`Review ${control} protects an edited issue after its dialog closes`, { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
+    await page.goto(`${reviewsRoute}&findingDraft&twoFindings&page=${encodeURIComponent("#/workspace/review/findings/scoped-finding")}`)
+    const app = page.frameLocator("iframe")
+    await app.getByRole("button", { name: "Open issue", exact: true }).click()
+    const title = app.getByRole("textbox", { name: "Issue title" })
+    await title.fill("Unpublished issue title")
+    await app.getByRole("button", { name: "Close", exact: true }).click()
+    const leave = control === "breadcrumb" ? app.getByRole("link", { name: "Findings", exact: true })
+      : app.getByRole("button", { name: "Next finding" })
+    const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+    await leave.click()
+    await expect(guard).toContainText("Reviews issue")
+    await guard.getByRole("button", { name: "Keep drafts" }).click()
+    await app.getByRole("button", { name: "Open issue", exact: true }).click()
+    await expect(title).toHaveValue("Unpublished issue title")
+    await app.getByRole("button", { name: "Close", exact: true }).click()
+    await leave.click()
+    await guard.getByRole("button", { name: "Discard drafts" }).click()
+    const hash = () => app.locator("body").evaluate(body => body.ownerDocument.location.hash)
+    await expect.poll(hash).toBe(control === "breadcrumb" ? "#/workspace/review" : "#/workspace/review/findings/next-finding")
+  })
+}
 
 test("unknown Epic routes offer home and an unavailable Reviews route offers its enable page", async ({ page }) => {
   const app = page.frameLocator("iframe")

@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { verifyMcp } from "../dev/Test-EpicMcp.mjs"
 
 // Run the same stdio probe for current release packages and a retained Index build.
-function fixture(legacy) {
+function fixture(legacy, layout) {
   const app = "ui://epic/workspace/app.html"
   const index = "ui://epic/index/app.html"
   const views = ["index", "workspace"]
@@ -22,7 +22,9 @@ function fixture(legacy) {
     "tools/list": () => ({ tools }),
     "resources/list": () => ({ resources }),
     "resources/read": ({ uri }) => ({ contents: [{ uri, ...(uri.startsWith("ui://")
-      ? { mimeType: "text/html;profile=mcp-app", text: '<main class="min-h-dvh"></main>' }
+      ? { mimeType: "text/html;profile=mcp-app", text: '<main class="min-h-dvh"></main>' + (layout
+        ? '<style>.min-h-dvh{min-height:100dvh}</style>'
+        : '<script>const text = "<style>.min-h-dvh{min-height:100dvh}</style>"</script>') }
       : { mimeType: "text/javascript", text: "export {}" }) }] }),
     "tools/call": ({ name, arguments: args }) => ({ structuredContent: name === "epic_open"
       ? { enabledModules: views, module: args.module, workspaceEntry: { mode: "workspace" } }
@@ -37,10 +39,10 @@ function fixture(legacy) {
   })
 }
 
-function verify({ legacy, release }) {
+function verify({ legacy, release, layout = true }) {
   return verifyMcp({
     command: process.execPath,
-    args: ["--input-type=module", "-e", `await (${fixture.toString()})(${legacy})`],
+    args: ["--input-type=module", "-e", `await (${fixture.toString()})(${legacy}, ${layout})`],
     env: { MCP_MODULES: "workspace,index" },
     verifyPackagedAssets: release,
   })
@@ -53,4 +55,8 @@ test("development activation accepts a retained build with standalone Index reso
 test("release smoke requires the shared Index app", async () => {
   await verify({ legacy: false, release: true })
   await assert.rejects(verify({ legacy: true, release: true }), /Index opens through the shared Epic app/)
+})
+
+test("release smoke requires a compiled layout rule", async () => {
+  await assert.rejects(verify({ legacy: false, release: true, layout: false }), /Missing Epic shell layout styles/)
 })

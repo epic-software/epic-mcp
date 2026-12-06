@@ -35,6 +35,7 @@
       }
     ],
     "reviewsAvailable": true,
+    "canLinkWorkspaces": true,
     "context": {
       "authority": "wire-tests",
       "threadId": "thread",

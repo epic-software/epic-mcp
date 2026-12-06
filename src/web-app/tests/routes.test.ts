@@ -8,7 +8,7 @@ import { indexDetails, indexHome, indexSource, indexSources } from "../src/featu
 
 test("route declarations round-trip ids and reject malformed paths", () => {
   const values = { id: "a/b #c", repositoryId: "repo/42", provider: "github", organization: "https://github.com/x", nativeRepositoryId: "abc/42", reference: "number:77",
-    contextId: "a/b", scenarioId: "draft 2", shortKey: "guide", documentId: "a/b" }
+    contextId: "a/b", scenarioId: "draft 2", workspaceId: "workspace/a", shortKey: "guide", documentId: "a/b" }
   for (const page of [changesRoute, settingsRoute, archiveRoute, findingRoute, flagRoute, flagsRoute, pullRequestRoute, repositoriesRoute,
     reviewRoute, designerContext, designerHome, designerScenario, indexHome, indexDetails, indexSources, indexSource]) {
     const hash = href(page, values)

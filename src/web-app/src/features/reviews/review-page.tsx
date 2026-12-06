@@ -1,6 +1,7 @@
 import { navigateHash } from "@epic/web-ui/router"
 import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "./review-contracts"
-import type { Dispatch, SetStateAction } from "react"
+import { useContext, type Dispatch, type SetStateAction } from "react"
+import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { FlagDetailPage } from "./flag-detail-page"
@@ -20,6 +21,7 @@ import type {
 } from "./findings"
 
 export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "Flag"; id: string; ids: readonly string[] }) {
+  const navigate = useContext(PageNavigation) ?? navigateHash
   const label = kind.toLowerCase()
   const href = kind === "Flag" ? flagHref : findingHref
   const position = ids.indexOf(id)
@@ -27,7 +29,7 @@ export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "F
   return (
     <nav aria-label={kind + " navigation"} className="flex shrink-0 items-center gap-1.5 sm:gap-2">
       <Button size="icon-sm" variant="outline" aria-label={"Previous " + label} disabled={position <= 0}
-        onClick={() => { navigateHash(href(ids[position - 1])) }}>
+        onClick={() => { navigate(href(ids[position - 1])) }}>
         <ChevronLeft aria-hidden="true" />
       </Button>
       <span className="text-xs tabular-nums whitespace-nowrap text-muted-foreground">
@@ -35,7 +37,7 @@ export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "F
       </span>
       <Button size="icon-sm" variant="outline" aria-label={"Next " + label}
         disabled={position >= ids.length - 1}
-        onClick={() => { navigateHash(href(ids[position + 1])) }}>
+        onClick={() => { navigate(href(ids[position + 1])) }}>
         <ChevronRight aria-hidden="true" />
       </Button>
     </nav>

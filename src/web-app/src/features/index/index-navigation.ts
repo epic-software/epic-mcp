@@ -12,11 +12,12 @@ export type IndexCatalog = {
 export type IndexLocation =
   | { view: "home"; preferredWorkspaceId?: string }
   | { view: "workspace"; workspaceId: string }
+  | { view: "unavailable"; workspaceId: string }
   | { view: "index"; key: string }
   | { view: "sources"; key: string; documentId?: string }
 
-/** The part of an Index location the hash holds: the scoped workspace completes it. */
-export type IndexRoute = { shortKey?: string; sources?: boolean; documentId?: string }
+/** Index detail hashes keep their owner so an old link cannot open a different index. */
+export type IndexRoute = { workspaceId?: string; shortKey?: string; sources?: boolean; documentId?: string }
 
 export type IndexDestination = "workspace" | "index" | "upload"
 type IndexCrumb = { title: string; destination?: IndexDestination }
@@ -33,6 +34,7 @@ function parseIndexKey(key: string) {
 export function indexLocation(route: IndexRoute, workspaceId: string | undefined): IndexLocation {
   if (!workspaceId) return { view: "home" }
   if (!route.shortKey) return { view: "workspace", workspaceId }
+  if (route.workspaceId !== workspaceId) return { view: "unavailable", workspaceId }
   const key = indexKey({ workspaceId, shortKey: route.shortKey })
   if (!route.sources) return { view: "index", key }
   return route.documentId ? { view: "sources", key, documentId: route.documentId } : { view: "sources", key }
@@ -41,10 +43,11 @@ export function indexLocation(route: IndexRoute, workspaceId: string | undefined
 /** The route of a location, or undefined for an index that the scoped workspace does not own. */
 export function indexRoute(location: IndexLocation, workspaceId: string | undefined): IndexRoute | undefined {
   if (location.view === "home" || location.view === "workspace") return {}
+  if (location.view === "unavailable") return undefined
   const { workspaceId: owner, shortKey } = parseIndexKey(location.key)
   if (owner !== workspaceId || !shortKey) return undefined
-  if (location.view === "index") return { shortKey }
-  return location.documentId ? { shortKey, sources: true, documentId: location.documentId } : { shortKey, sources: true }
+  if (location.view === "index") return { workspaceId: owner, shortKey }
+  return { workspaceId: owner, shortKey, sources: true, ...(location.documentId && { documentId: location.documentId }) }
 }
 
 export function indexDocuments(catalog: IndexCatalog, index: KnowledgeIndex) {
@@ -57,11 +60,11 @@ export function indexView(catalog: IndexCatalog | undefined, location: IndexLoca
   const index = location.view === "sources" || location.view === "index"
     ? catalog?.indexes.find((item) => indexKey(item) === location.key) : undefined
   const workspaceId = location.view === "home" ? location.preferredWorkspaceId
-    : location.view === "workspace" ? location.workspaceId : parseIndexKey(location.key).workspaceId
+    : location.view === "workspace" || location.view === "unavailable" ? location.workspaceId : parseIndexKey(location.key).workspaceId
   const requestedWorkspace = workspaceId ? catalog?.workspaces.find((item) => item.id === workspaceId) : undefined
   // Only the dashboard falls back to another workspace. A routed key keeps the workspace it belongs to.
   const workspace = requestedWorkspace ?? (location.view === "home" ? catalog?.workspaces[0] : undefined)
-  const missing = catalog !== undefined && (location.view === "index" || location.view === "sources") && !index
+  const missing = catalog !== undefined && (location.view === "unavailable" || ((location.view === "index" || location.view === "sources") && !index))
   const indexes = catalog?.indexes.filter((item) => item.workspaceId === workspace?.id) ?? []
   const dossierIndexes = missing ? [] : location.view === "index" && index ? [index] : indexes
   const { folders, documents } = catalog && index ? indexDocuments(catalog, index) : { folders: [], documents: [] }

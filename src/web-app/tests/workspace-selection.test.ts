@@ -16,10 +16,11 @@ const confirmationRequired: WorkspaceContextSelection = { ...linked(first.id), r
 const settle = () => new Promise(resolve => setImmediate(resolve))
 
 /** Renders the hook on First for a thread. Each link takes the next reply in order; `drafts` are the labels every guard check returns. */
-async function selection({ replies = [], drafts = [], opened = false }: {
+async function selection({ replies = [], drafts = [], opened = false, source = "thread" }: {
   replies?: (WorkspaceContextSelection | Error)[]
   drafts?: readonly string[]
   opened?: boolean
+  source?: SelectionState["source"]
 } = {}) {
   const links: { workspaceId: string; scope: string; confirmed?: boolean }[] = []
   const commits: { changed: boolean; workspace?: WorkspaceIdentity }[] = []
@@ -39,7 +40,7 @@ async function selection({ replies = [], drafts = [], opened = false }: {
   }
   const onCommit = (changed: boolean, workspace?: WorkspaceIdentity) => { commits.push({ changed, workspace }) }
   const hook = await renderHook(() => useWorkspaceSelection({
-    initial: { workspace: first, source: "thread", opened, transition: { phase: "idle" } },
+    initial: { workspace: first, source, opened, transition: { phase: "idle" } },
     context, workspaces: [first, second], gateway, guards, onCommit,
   }))
   return { hook, links, commits, guardChecks: () => guardChecks }
@@ -184,7 +185,7 @@ test("a link receipt for another workspace or one that still asks for confirmati
 })
 
 test("a pending workspace launch refuses switches and the launch link until it settles", async () => {
-  const { hook, links, commits, guardChecks } = await selection({ replies: [linked(first.id), linked(second.id)] })
+  const { hook, links, commits, guardChecks } = await selection({ source: null, replies: [linked(first.id), linked(second.id)] })
   let finish = () => {}
   let launch = Promise.resolve()
   await act(async () => { launch = hook.current.hold(new Promise<void>(resolve => { finish = resolve })) })

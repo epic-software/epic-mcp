@@ -58,21 +58,21 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
 
     inFlight.current = true
     let progress: DossierUploadDraft = { ...batch, started: true, uploading: true, failure: undefined }
-    let discarded = false
     onPendingChange(progress)
     try {
       for (const [position, item] of batch.remaining.entries()) {
         // A file already sent cannot be recalled, but discarded drafts send no further files.
-        if (!keepUploading()) {
-          discarded = true
-          break
-        }
+        if (!keepUploading()) return
         setStatus("Uploading " + item.file.name + "…")
         const remaining = batch.remaining.slice(position + 1)
         const attempt = await attemptUpload(item.request, async () => {
           const upload = await prepareMarkdownUpload(item.file)
           return { ...scope, ...upload, uploadRevisionId: item.revision, folderId: batch.folderId, executiveSummary: summary }
-        }, request => gateway.call("dossierUpload", request))
+        }, request => {
+          if (!keepUploading()) throw new Error("Upload discarded.")
+          return gateway.call("dossierUpload", request)
+        })
+        if (!keepUploading()) return
         if (attempt.status === "failed") {
           const failed = attempt.request ? { ...item, request: attempt.request } : { file: item.file, revision: item.revision }
           const detail = attempt.error instanceof Error ? attempt.error.message : "Could not upload this file."
@@ -86,14 +86,14 @@ export function DossierUpload({ scope, folders, gateway, needsSummary, disabled,
       }
     } finally {
       try {
-        if (!discarded) await onUploaded()
+        if (keepUploading()) await onUploaded()
       } finally {
         inFlight.current = false
-        if (!progress.remaining.length) {
+        if (keepUploading() && !progress.remaining.length) {
           onPendingChange(undefined)
           setBrowseOpen(false)
           setStatus("Upload complete.")
-        } else {
+        } else if (keepUploading()) {
           onPendingChange({ ...progress, uploading: false })
         }
       }

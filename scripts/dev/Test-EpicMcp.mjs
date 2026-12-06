@@ -143,7 +143,9 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       const appHtml = contents.find(content => content.uri === uri && content.mimeType === "text/html;profile=mcp-app")?.text
       assert(appHtml, "Missing app HTML for " + uri)
       if (verifyPackagedAssets) {
-        assert(appHtml.includes("min-h-dvh"), "Missing Epic shell layout styles for " + uri)
+        const markup = appHtml.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, "")
+        assert(Array.from(markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)).some(([, css]) =>
+          /\.min-h-dvh\s*\{[^}]*\bmin-height\s*:\s*100dvh\b/.test(css)), "Missing Epic shell layout styles for " + uri)
       }
       if (uri === workspace && env.EPIC_WORKSPACE_UI) {
         assert.equal(contents.find(content => content.uri === uri).text,

@@ -1,6 +1,7 @@
 import { createContext, Fragment, useContext } from "react"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "./breadcrumb.tsx"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select.tsx"
+import { PageNavigation } from "../chrome/leave-guard.tsx"
 
 export type AppBreadcrumb = { title: string; href?: string; onSelect?: () => void; disabled?: boolean }
 
@@ -33,6 +34,7 @@ export function AppBreadcrumbs({ workspaceNavigation, crumbs }: {
   workspaceNavigation?: WorkspaceBreadcrumbNavigation
   crumbs: AppBreadcrumb[]
 }) {
+  const navigate = useContext(PageNavigation)
   return <Breadcrumb className="min-w-0 flex-1 overflow-x-auto">
     <BreadcrumbList className="w-max flex-nowrap text-sm font-medium">
       {workspaceNavigation && <BreadcrumbItem>
@@ -44,7 +46,11 @@ export function AppBreadcrumbs({ workspaceNavigation, crumbs }: {
           {onSelect ? <BreadcrumbLink asChild className="cursor-pointer underline-offset-4 hover:underline focus-visible:underline">
             <button type="button" disabled={disabled} onClick={onSelect}>{title}</button>
           </BreadcrumbLink> : index === crumbs.length - 1 ? <BreadcrumbPage>{title}</BreadcrumbPage>
-            : href ? <BreadcrumbLink href={href} className="underline-offset-4 hover:underline focus-visible:underline">{title}</BreadcrumbLink>
+            : href ? <BreadcrumbLink href={href} className="underline-offset-4 hover:underline focus-visible:underline" onClick={event => {
+              if (!navigate || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+              event.preventDefault()
+              navigate(href)
+            }}>{title}</BreadcrumbLink>
               : <span>{title}</span>}
         </BreadcrumbItem>
       </Fragment>)}

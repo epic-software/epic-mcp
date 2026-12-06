@@ -18,7 +18,7 @@ export function useDesignerData<K extends DesignerTool>(app: ToolBridge, name: K
   const refresh = useContext(DesignerRefreshContext)
   const read = useToolRead(enabled ? [name, args] : null, signal => callDesigner(app, name, args, signal), {
     revision: refresh,
-    keepLastOn: error => retainOnUnavailable && (error.kind !== "rejected" || error.code === "MOD101"),
+    keepLastOn: error => retainOnUnavailable && (error.code === "MOD101" || error.kind === "transport"),
   })
   const updateResult = useCallback((value: SetStateAction<Load<DesignerResults[K]> | undefined>) => {
     read.update(current => {

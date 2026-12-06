@@ -33,6 +33,7 @@ export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWork
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   reviewsAvailable: boolean
+  canLinkWorkspaces: boolean
   context?: WorkspaceContext
   selectionSource?: "thread" | "project" | "explicit" | null
 }
@@ -50,6 +51,13 @@ export interface PageContext {
   workspaceUnavailable: boolean
   reviewsAvailable: boolean
   services: { bridge: EpicBridge }
+  addWorkspace: (workspace: WorkspaceIdentity) => void
+  discoverWorkspaces: (workspaces: WorkspaceIdentity[]) => void
+  indexWorkspace?: WorkspaceIdentity
+  indexWorkspaceChosen: boolean
+  indexWorkspaceUnavailable: boolean
+  setIndexWorkspaces: (workspaces: WorkspaceIdentity[]) => void
+  openIndexWorkspace: (workspaceId: string) => void
   setWorkspaceDestination?: (hash: string, destination: string) => void
   selectWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
   /** Keeps the workspace selection until the work settles, for example a launch whose result will be opened. */

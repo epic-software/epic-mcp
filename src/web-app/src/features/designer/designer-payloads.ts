@@ -1,5 +1,6 @@
 import { dictionary, flag, list, nullable, number, oneOf, shape, text, type Parser } from "@epic/web-ui/payload"
 import type { Scenario, ScenarioNarrative, ScenarioPlacement } from "./scenario-model.ts"
+import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
 
 // The Designer tool results the app reads, with one parser per tool. The types mirror the C# records in
 // Epic.Designer.Contracts: a member the server can leave empty is written as null, never left out.
@@ -62,6 +63,7 @@ type ScenarioList = { scenarios: Scenario[] }
 
 /** What each Designer tool the app calls returns. */
 export type DesignerResults = {
+  designer_workspace_list: { workspaces: WorkspaceIdentity[] }
   designer_domain_list: { domains: ContextDefinition[] }
   designer_scenario_list: ScenarioList
   designer_scenario_reorder: ScenarioList
@@ -150,6 +152,7 @@ const implementationDetail = shape<ImplementationDetail>({
 
 /** One parser per Designer tool. A tool without a parser does not compile, and neither does a call to it. */
 export const designerParsers: { [K in keyof DesignerResults]: Parser<DesignerResults[K]> } = {
+  designer_workspace_list: shape({ workspaces: list(shape({ id: text, code: text, name: text })) }),
   designer_domain_list: shape<DesignerResults["designer_domain_list"]>({
     domains: list(shape<ContextDefinition>({ id: text, name: text, purpose: text })),
   }),

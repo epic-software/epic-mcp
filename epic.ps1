@@ -98,7 +98,7 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
       try {
         $env:EPIC_DATABASE = Resolve-Database
         & (Join-Path $repository 'scripts/build/Restore-WebDependencies.ps1')
-        $launch = @("src/web-app/start-workspace.mjs", $hostDll, $Command)
+        $launch = @("src/web-app/start-workspace.mjs", $hostDll, $Command.ToLowerInvariant())
         Invoke-Checked node $launch
       }
       finally { $env:EPIC_DATABASE = $oldDatabase }

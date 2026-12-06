@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -19,7 +20,8 @@ namespace Epic.Modules.Workspace;
 /// </remarks>
 [McpServerToolType]
 internal sealed class WorkspaceTools(WorkspaceRegistration registration,
-    ICapabilityAuthorization authorization, WorkspaceContextLinks links, EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null)
+    ICapabilityAuthorization authorization, WorkspaceContextLinks links, IWorkspaceCatalogQueryService catalog,
+    EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null)
 {
     /// <summary>
     /// Associates tools with the view for the current Workspace contract.
@@ -52,11 +54,18 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
                 && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities);
             CallToolResult workspace = Envelope.Run(authorization, WorkspaceActions.Read, () =>
             {
-                WorkspaceOpening opening = ReadWorkspace(requestContext, context, workspaceId, cancellationToken);
-                return opening.Registered || !canRecover
-                    ? new WorkspaceLaunch(enabled, EntryResult(opening).StructuredContent).Result(opening.Summary)
-                    : new RecoveredLaunch(enabled, NotRegistered, opening.Context, workspaceId,
-                        CatalogSummaries(opening.Entry.Workspaces), ReviewsAvailable).Result(NotRegistered);
+                try
+                {
+                    WorkspaceOpening opening = ReadWorkspace(requestContext, context, workspaceId, cancellationToken);
+                    return opening.Registered || !canRecover
+                        ? new WorkspaceLaunch(enabled, EntryResult(opening).StructuredContent).Result(opening.Summary)
+                        : new RecoveredLaunch(enabled, NotRegistered, opening.Context, workspaceId,
+                            CatalogSummaries(opening.Entry.Workspaces), ReviewsAvailable, CanLinkWorkspaces).Result(NotRegistered);
+                }
+                catch (WorkspaceStorageException error) when (canRecover)
+                {
+                    return ToolResults.Error(error.Message);
+                }
             });
             if (workspace.IsError != true || !canRecover)
             {
@@ -67,8 +76,8 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             // carries it, so Index and Designer keep their workspaces, and a refused read carries none.
             string message = ((TextContentBlock)workspace.Content[0]).Text;
             return authorization.Allows(WorkspaceActions.Read)
-                ? new RecoveredLaunch(enabled, message, null, workspaceId, CatalogSummaries(registration.Catalog(cancellationToken)),
-                    ReviewsAvailable).Result(message)
+                ? new RecoveredLaunch(enabled, message, null, workspaceId, ReadLaunchCatalog(cancellationToken),
+                    ReviewsAvailable, CanLinkWorkspaces).Result(message)
                 : new RefusedLaunch(enabled, message, workspaceId).Result(message);
         }
 
@@ -91,16 +100,24 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
         WorkspaceContextInput? workspaceContext = includeCatalog || enabled.Contains(WorkspaceModule.ModuleId)
             ? WorkspaceRequestContext.Read(requestContext, context)
             : null;
-        WorkspaceContextSelection? selection = includeCatalog && workspaceId is null
-            && workspaceContext is { ThreadId: not null } or { ProjectId: not null }
-                ? links.Resolve(workspaceContext, cancellationToken)
-                : null;
-        WorkspaceLaunchIdentity[]? workspaces = includeCatalog ? CatalogSummaries(registration.Catalog(cancellationToken)) : null;
+        WorkspaceLaunchIdentity[]? workspaces = includeCatalog ? ReadLaunchCatalog(cancellationToken) : null;
+        WorkspaceContextSelection? selection = null;
+        if (workspaces is not null && workspaceId is null && workspaceContext is { ThreadId: not null } or { ProjectId: not null })
+        {
+            try
+            {
+                selection = links.Resolve(workspaceContext, cancellationToken);
+            }
+            catch (WorkspaceStorageException)
+            {
+                // Link storage is optional here. Workspace can resolve the context again when opened.
+            }
+        }
         bool designer = selected == "designer";
         string view = designer ? "Designer" : "Index";
         string launcher = designer ? "./epic.ps1 designer" : "./epic.ps1 index";
         return new ViewLaunch(enabled, selected, workspaceContext, workspaces, ReviewsAvailable, workspaceId,
-            selection?.WorkspaceId, selection?.Source).Result(McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            selection?.WorkspaceId, selection?.Source, CanLinkWorkspaces).Result(McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
             ? $"Epic {view} is open."
             : McpAppDisplay.Unavailable($"Epic {view} app", launcher) + $" The {view} data tools still work in this client.");
     }
@@ -158,6 +175,19 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     private static WorkspaceLaunchIdentity[] CatalogSummaries(RegisteredWorkspace[] catalog) =>
         catalog.Select(workspace => new WorkspaceLaunchIdentity(workspace.Id, workspace.Code, workspace.Name)).ToArray();
 
+    private WorkspaceLaunchIdentity[]? ReadLaunchCatalog(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId, cancellationToken)
+                .Select(workspace => new WorkspaceLaunchIdentity(workspace.Id, workspace.Code, workspace.Name)).ToArray();
+        }
+        catch (WorkspaceStorageException)
+        {
+            return null;
+        }
+    }
+
     private sealed record WorkspaceLaunchIdentity(Guid Id, string Code, string Name);
 
     /// <summary>
@@ -181,12 +211,13 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
 
     // Index or Designer opens with the linked selection and, under workspace.read, the access-filtered catalog.
     private sealed record ViewLaunch(string[] EnabledModules, string Module, WorkspaceContextInput? WorkspaceContext,
-        WorkspaceLaunchIdentity[]? Workspaces, bool ReviewsAvailable, Guid? WorkspaceId, Guid? LinkedWorkspaceId, string? SelectionSource)
+        WorkspaceLaunchIdentity[]? Workspaces, bool ReviewsAvailable, Guid? WorkspaceId, Guid? LinkedWorkspaceId, string? SelectionSource,
+        bool CanLinkWorkspaces)
         : EpicLaunch(EnabledModules, Module);
 
     // Workspace could not open its selection or failed to read; the other views open with the access-filtered catalog.
     private sealed record RecoveredLaunch(string[] EnabledModules, string WorkspaceError, WorkspaceContextInput? WorkspaceContext,
-        Guid? WorkspaceId, WorkspaceLaunchIdentity[] Workspaces, bool ReviewsAvailable)
+        Guid? WorkspaceId, WorkspaceLaunchIdentity[]? Workspaces, bool ReviewsAvailable, bool CanLinkWorkspaces)
         : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
 
     // Workspace read is refused; the other views open without a catalog.
@@ -237,6 +268,8 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     // The host capability registry describes composition without relying on the Reviews service registrations.
     private bool ReviewsAvailable => capabilities?.Exists("reviews.query") == true;
 
+    private bool CanLinkWorkspaces => authorization.Allows(WorkspaceActions.Write);
+
     private CallToolResult EntryResult(WorkspaceEntry entry, string summary, WorkspaceContextInput? context = null, string? selectionSource = null) =>
         ToolResults.Ok(new
         {
@@ -246,6 +279,7 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             entry.Workspace,
             entry.Workspaces,
             ReviewsAvailable,
+            CanLinkWorkspaces,
             Context = context,
             SelectionSource = selectionSource
         }, summary);

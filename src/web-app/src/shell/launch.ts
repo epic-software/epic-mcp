@@ -35,6 +35,7 @@ export interface EpicLaunch {
   linkedSource?: "project" | "thread"
   workspaces?: WorkspaceIdentity[]
   reviewsAvailable: boolean
+  canLinkWorkspaces?: boolean
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -51,7 +52,7 @@ export function readWorkspaceEntry(value: unknown): WorkspaceEntry | undefined {
   const reviewsAvailable = data?.reviewsAvailable === true
   const context = workspaceContext(data?.context)
   const selectionSource: WorkspaceEntry["selectionSource"] = data?.selectionSource === "thread" || data?.selectionSource === "project" || data?.selectionSource === "explicit" ? data.selectionSource : null
-  const entry = { workspace, workspaces, reviewsAvailable, context, selectionSource }
+  const entry = { workspace, workspaces, reviewsAvailable, canLinkWorkspaces: data?.canLinkWorkspaces === true, context, selectionSource }
   if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
     return { ...entry, mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId }
   }
@@ -90,6 +91,7 @@ export function readEpicLaunch(value: unknown): EpicLaunch | undefined {
     enabledModules, module: data.module, workspaceEntry,
     workspaces: workspaceEntry?.workspaces ?? (Array.isArray(data.workspaces) ? data.workspaces.map(workspaceIdentity).filter((item): item is WorkspaceIdentity => Boolean(item)) : undefined),
     reviewsAvailable: workspaceEntry?.reviewsAvailable ?? data.reviewsAvailable === true,
+    canLinkWorkspaces: workspaceEntry?.canLinkWorkspaces ?? data.canLinkWorkspaces === true,
     workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,

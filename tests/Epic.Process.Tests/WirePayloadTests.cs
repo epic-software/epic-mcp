@@ -13,6 +13,13 @@ public sealed class WirePayloadTests
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
     [Test]
+    public async Task EpicOpen_CatalogOnlyHost_PublishesNoView(CancellationToken cancellationToken)
+    {
+        await using ServerProcess host = await ServerProcess.StartAsync("workspace-catalog", capabilities: s_apps);
+        await WebPayload.CaptureAsync(host.Client, "epic_open", "no-view", new(), cancellationToken);
+    }
+
+    [Test]
     [Arguments(true, "workspace-readable")]
     [Arguments(false, "workspace-refused")]
     public async Task EpicOpen_IndexLaunch_ProjectsTheWorkspaceAccessList(bool readable, string scenario, CancellationToken cancellationToken)
@@ -36,6 +43,14 @@ public sealed class WirePayloadTests
         await WebPayload.MatchAsync("index_catalog", "seeded", catalog, cancellationToken);
         CallToolResult workspace = await host.Client.CallToolAsync("workspace_open", cancellationToken: cancellationToken);
         await WebPayload.MatchAsync("workspace_open", "seeded", workspace, cancellationToken);
+    }
+
+    [Test]
+    public async Task Designer_CapturesTheWorkspacePickerCatalog(CancellationToken cancellationToken)
+    {
+        await using ServerProcess host = await ServerProcess.StartAsync("designer", seedCatalog: true,
+            extra: new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.read,designer.read" });
+        await WebPayload.CaptureAsync(host.Client, "designer_workspace_list", "seeded", new(), cancellationToken);
     }
 
     [Test]

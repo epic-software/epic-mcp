@@ -21,6 +21,32 @@ public sealed class WorkspaceAppTests
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
     [Test]
+    [Arguments("index")]
+    [Arguments("designer")]
+    public async Task OpenEpic_OptionalWorkspaceCatalogCanRecover(string module, CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,index,designer", seedCatalog: true, capabilities: s_apps);
+        string database = Path.ChangeExtension(server.ShutdownPath, ".db");
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database }.ToString());
+        await connection.OpenAsync(cancellationToken);
+        await using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "ALTER TABLE Workspaces RENAME TO UnavailableWorkspaces";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+
+        Dictionary<string, object?> arguments = new() { ["module"] = module };
+        CallToolResult unavailable = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        await Assert.That(unavailable.IsError == true).IsFalse();
+        await Assert.That(unavailable.StructuredContent!.Value.GetProperty("module").GetString()).IsEqualTo(module);
+        await Assert.That(unavailable.StructuredContent!.Value.GetProperty("workspaces").ValueKind).IsEqualTo(JsonValueKind.Null);
+
+        command.CommandText = "ALTER TABLE UnavailableWorkspaces RENAME TO Workspaces";
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        CallToolResult recovered = await server.Client.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+        await Assert.That(recovered.StructuredContent!.Value.GetProperty("workspaces")[0].GetProperty("id").GetGuid())
+            .IsEqualTo(CatalogSeed.Workspace);
+    }
+
+    [Test]
     public async Task HttpUi_UsesOnlyTheValidatedListener(CancellationToken cancellationToken)
     {
         // Arrange

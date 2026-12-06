@@ -1,9 +1,9 @@
 import { DraftGuard } from "@epic/web-ui/chrome/leave-guard"
 import { flushSync } from "react-dom"
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { href, navigate } from "@epic/web-ui/router"
+import { href } from "@epic/web-ui/router"
 import { changesRoute } from "./routes"
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRight, ArrowUp, Folder, FolderPlus, X } from "lucide-react"
 
 import { Button } from "@epic/web-ui/components/button"
@@ -77,17 +77,18 @@ function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetup
   )
 }
 
-export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace, onOpenWithoutLinking }: {
+export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace, onWorkspaceRegistered, onOpenWithoutLinking }: {
   entry: Extract<WorkspaceEntry, { mode: "setup" }>
   gateway: WorkspaceSetupGateway
   holdSelection: <T>(work: Promise<T>) => Promise<T>
   onOpenWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
+  onWorkspaceRegistered: (workspace: WorkspaceIdentity) => void
   onOpenWithoutLinking: (workspace?: WorkspaceIdentity) => void
 }) {
-  const mounted = useRef(true)
-  useEffect(() => {
-    mounted.current = true
-    return () => { mounted.current = false }
+  const visible = useRef(false)
+  useLayoutEffect(() => {
+    visible.current = true
+    return () => { visible.current = false }
   }, [])
   const [name, setName] = useState("")
   const [repositories, setRepositories] = useState<WorkspaceRepositoryDraft[]>([])
@@ -122,11 +123,12 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
       const workspace = await holdSelection(gateway.launchWorkspace(entry.draftId, name.trim(), repositories.map(repository => ({
         ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
       }))))
-      // A setup that was left during the launch no longer chooses the workspace.
-      if (!mounted.current) return
       // The saved draft must leave the guard before the switch reads it.
-      flushSync(() => setSavedWorkspace(workspace))
-      await onOpenWorkspace(workspace)
+      flushSync(() => {
+        setSavedWorkspace(workspace)
+        onWorkspaceRegistered(workspace)
+      })
+      if (visible.current) await onOpenWorkspace(workspace)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Epic could not launch the workspace.")
     } finally {
@@ -220,7 +222,6 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
         <a href={href(changesRoute, {})} className="inline-block rounded-sm px-2 py-1 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onClick={event => {
             event.preventDefault()
-            navigate(changesRoute, {})
             if (entry.workspace) void onOpenWorkspace(entry.workspace)
             else onOpenWithoutLinking(undefined)
           }}>

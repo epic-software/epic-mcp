@@ -29,6 +29,7 @@ const update = { id: "update", stepId: "step", requirementId: "ORDER-01",
   recordedBy: "Reviewer", sequence: 1, earlierRequirementWording: false, earlierStepWording: true }
 
 const valid: Record<Tool, unknown> = {
+  designer_workspace_list: { workspaces: [{ id: "workspace", code: "W", name: "Workspace" }] },
   designer_domain_list: { domains: [{ id: "pricing", workspaceId: "workspace", name: "Pricing", purpose: "Model pricing.", scope: "",
     exclusions: "", notes: "", reviewStatus: "Draft", version: 1 }] },
   designer_scenario_list: { scenarios: [scenario] },

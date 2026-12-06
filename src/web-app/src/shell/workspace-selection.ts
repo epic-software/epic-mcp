@@ -26,11 +26,15 @@ export interface SelectionState {
 type SelectionEvent =
   | { type: "transition"; transition: Transition }
   | { type: "committed"; workspace?: WorkspaceIdentity; source: Source }
+  | { type: "opened-entry"; workspace: WorkspaceIdentity; source?: Source }
 
 export function selectionReducer(state: SelectionState, event: SelectionEvent): SelectionState {
-  return event.type === "committed"
-    ? { workspace: event.workspace, source: event.source, opened: true, transition: { phase: "idle" } }
-    : { ...state, transition: event.transition }
+  switch (event.type) {
+    case "committed": return { workspace: event.workspace, source: event.source, opened: true, transition: { phase: "idle" } }
+    case "transition": return { ...state, transition: event.transition }
+    case "opened-entry": return state.opened || state.workspace || state.transition.phase !== "idle" ? state
+      : { ...state, workspace: event.workspace, source: state.source ?? event.source }
+  }
 }
 
 export function initialWorkspace(workspaces: readonly WorkspaceIdentity[] | undefined, requested?: string) {
@@ -64,6 +68,9 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
   const current = useRef({ onCommit, workspaces, context, state })
   useLayoutEffect(() => { current.current = { onCommit, workspaces, context, state } }, [onCommit, workspaces, context, state])
   const idle = useCallback((message?: string) => dispatch({ type: "transition", transition: { phase: "idle", message } }), [])
+  const adoptEntry = useCallback((workspace: WorkspaceIdentity, source?: Source) => {
+    dispatch({ type: "opened-entry", workspace, source })
+  }, [])
   function commit(workspace: WorkspaceIdentity | undefined, source: Source) {
     if (!mounted.current) return
     current.current.onCommit(current.current.state.workspace?.id !== workspace?.id, workspace)
@@ -129,14 +136,19 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
 
   return {
     ...state,
+    adoptEntry,
     holding: holds > 0,
     hold,
     cancel: () => { if (!pending.current) idle() },
-    select: (workspace: WorkspaceIdentity) => begin({ kind: "open", workspace, scope: current.current.context?.threadId ? "thread" : "project" }),
+    select: (workspace: WorkspaceIdentity) => {
+      const { context } = current.current
+      return begin(context ? { kind: "open", workspace, scope: context.threadId ? "thread" : "project" }
+        : { kind: "open-locally", workspace })
+    },
     /** Links the context to the workspace a launch selected without a link. Nothing changes on screen, so no draft is at stake. */
     linkLaunchSelection: (workspace: WorkspaceIdentity) => {
       const { state, context } = current.current
-      if (!context || held.current || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return
+      if (!context || held.current || state.source || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return
       void run({ kind: "open", workspace, scope: context.threadId ? "thread" : "project" })
     },
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),

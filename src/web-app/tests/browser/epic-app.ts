@@ -6,6 +6,7 @@ import settingsPages from "../../../../tests/Payloads/settings_pages_list/seeded
 import settingsValues from "../../../../tests/Payloads/settings_page_get/seeded.json"
 import unbornChanges from "../../../../tests/Payloads/repository_changes_list/unborn.json"
 import workItemUnlinked from "../../../../tests/Payloads/designer_scenario_work_item_unlink/seeded.json"
+import noViewLaunch from "../../../../tests/Payloads/epic_open/no-view.json"
 import type { Scenario, ScenarioNarrative } from "../../src/features/designer/scenario-model"
 import type { FindingDetail } from "../../src/features/reviews/review-contracts"
 import { findingHref } from "../../src/features/reviews/finding-navigation"
@@ -22,6 +23,7 @@ if (params.has("app")) {
   const launchView = params.get("view") ?? "index"
   const views = params.has("emptyViews") ? [] : (params.get("views")?.split(",") ?? [launchView])
   const staleReadonly = params.has("readOnly")
+  const canLinkWorkspaces = !staleReadonly
   const standalone = params.has("dossier")
   const guideCatalog = params.has("guide")
   const uncertainUpload = params.has("uncertainUpload")
@@ -48,11 +50,14 @@ if (params.has("app")) {
     params.has("researchIndex") ? [{ workspaceId: alpha.id, shortKey: "research", title: "Research index", description: "" }]
       : guideCatalog ? [{ workspaceId: alpha.id, shortKey: uploadFixture ? "guide" : "GUIDE", title: "Guide", description: "" }]
       : []
-  const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false }
+  if (params.has("collisionIndex")) indexes.push({ workspaceId: zulu.id, shortKey: "GUIDE", title: "Operations guide", description: "" })
+  const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false, canLinkWorkspaces }
   const workspaceEntry = {
     mode: "setup", firstWorkspace: !scoped, draftId: workspaceSetup ? setupWorkspaceId : "fixture-draft", workspaces: scoped ? workspaces : [], reviewsAvailable: false,
+    canLinkWorkspaces,
   }
-  const workspaceContext = { authority: "test", threadId: "thread-1", ...(params.has("archiveFlag") ? { projectId: "project-1" } : {}) }
+  const workspaceContext = { authority: "test", threadId: "thread-1",
+    ...(params.has("archiveFlag") || params.has("projectContext") ? { projectId: "project-1" } : {}) }
   const archivedRevision = { id: "archive-revision", repositoryKey: "repo", title: "Archived observation",
     description: "A reviewed observation.", severity: "Low", reporter: null }
   const archivedFlag = { id: "archived-flag", displayId: "FLG-0042", revision: archivedRevision,
@@ -61,15 +66,16 @@ if (params.has("app")) {
     decision: { flagId: "archived-flag", verdict: "Dismissed", findingId: null, decidedBy: "Reviewer", decidedAt: "2026-12-04T11:00:00Z" },
   }
   const findingId = "scoped-finding"
+  const secondFindingId = "next-finding"
   const showFinding = params.has("findingScopeRace") || params.has("findingDraft")
   const lateFinding = params.has("findingScopeRace") ? new Promise<void>(resolve => {
     window.addEventListener("release-late-finding", () => resolve(), { once: true })
   }) : undefined
-  function scopedFinding(workspaceId: unknown): FindingDetail {
+  function scopedFinding(workspaceId: unknown, id = findingId): FindingDetail {
     const workspace = workspaces.find(item => item.id === workspaceId)
     if (!workspace) throw new Error("Missing Finding workspace scope.")
     const revision = { ...archivedRevision, id: "evidence-" + workspace.id, title: workspace.name + " evidence", severity: "Low" as const }
-    const summary = { id: findingId, displayId: "FND-1", scope: params.has("findingDraft") ? { ...archivedFlag.scope,
+    const summary = { id, displayId: id === findingId ? "FND-1" : "FND-2", scope: params.has("findingDraft") ? { ...archivedFlag.scope,
         pullRequest: { number: 42, url: "https://github.com/owner/repository/pull/42", branch: "orders" } } : archivedFlag.scope, revision,
       initialRevisionId: revision.id, sourceFlagId: archivedFlag.id, raisedBy: archivedFlag.raisedBy,
       createdAt: archivedFlag.raisedBy.raisedAt, updatedAt: archivedFlag.raisedBy.raisedAt, hasPostedComment: false }
@@ -209,6 +215,10 @@ if (params.has("app")) {
   const workspaceLaunches: unknown[] = []
   const workspaceLinks: unknown[] = []
   const contextLinks: unknown[] = []
+  let externalRegistration = false
+  window.addEventListener("register-first-workspace", () => { externalRegistration = true })
+  let designerRejected = false
+  window.addEventListener("reject-designer-read", () => { designerRejected = true })
   const workItemTool: Tool = async (args, name) => {
     if (workItemView && name.startsWith("designer_scenario_work_item_")) {
       if (args?.workspaceId !== zulu.id || args.domainId !== "pricing" || args.scenarioId !== "External order") {
@@ -338,15 +348,16 @@ if (params.has("app")) {
     },
     workspace_findings_list: (args) => {
       if (workspaceRoute) return { content: [], structuredContent: {
-        findings: { items: showFinding ? [scopedFinding(args?.workspaceId).summary] : [], nextCursor: null }, flags: {
+        findings: { items: showFinding ? [scopedFinding(args?.workspaceId).summary,
+          ...(params.has("twoFindings") ? [scopedFinding(args?.workspaceId, secondFindingId).summary] : [])] : [], nextCursor: null }, flags: {
           items: (params.has("archiveFlag") || decision !== undefined) && args?.workspaceId === zulu.id ? [flag] : [], nextCursor: null,
         },
       } }
     },
     reviews_finding_detail: async (args) => {
       if (workspaceRoute && showFinding) {
-        if (args?.findingId !== findingId) throw new Error("Unexpected Finding ID.")
-        const detail = scopedFinding(args.workspaceId)
+        if (args?.findingId !== findingId && args?.findingId !== secondFindingId) throw new Error("Unexpected Finding ID.")
+        const detail = scopedFinding(args.workspaceId, args.findingId)
         if (args.workspaceId === zulu.id && lateFinding !== undefined) {
           document.documentElement.dataset.pendingFinding = zulu.id
           await lateFinding
@@ -536,16 +547,19 @@ if (params.has("app")) {
         await catalogRelease
       }
       return { content: [], structuredContent: {
-        workspaces: uploadFixture ? [{ id: alpha.id, name: "Research", code: "RSH" }] : workspaces,
+        workspaces,
         indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
       } }
     },
+    designer_workspace_list: () => ({ content: [], structuredContent: { workspaces: externalRegistration ? workspaces.slice(0, 1) : [] } }),
     designer_domain_list: (args) => {
+      if (designerRejected) return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }],
+        structuredContent: { writeOutcome: "Rejected" } }
       if (rejectCatalogRefresh) {
         rejectCatalogRefresh = false
         return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
       }
-      const domains = !designer || params.has("noDesignerContexts") ? []
+      const domains = (!designer && !externalRegistration) || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." },
             ...(params.has("anotherContext") ? [{ id: "metering", name: "Metering", purpose: "Model metering." }] : [])]
         : [
@@ -602,7 +616,8 @@ if (params.has("app")) {
     index_dossier_read: () => {
       if (standalone) return { content: [], structuredContent: {
         dossier, executiveSummary: "Summary", mainPage: { id: "main-page", revisionId: "page-revision",
-          title: "Main page", markdown: "Text", statements: [] }, subpages: [], sources: [],
+          title: "Main page", markdown: params.has("readerTopLink") ? "Published paragraph.\n\n".repeat(80) + "[Back to top](#)" : "Text",
+          statements: [] }, subpages: [], sources: [],
       } }
     },
     index_dossier_activity: (args) => {
@@ -631,11 +646,18 @@ if (params.has("app")) {
         if (!picked) return { isError: true, content: [{ type: "text", text: "Unexpected second attempt to open Workspace." }] }
         document.body.dataset.workspaceOpened = picked.id
         return { content: [], structuredContent: { mode: "workspace", workspace: picked, workspaces, reviewsAvailable: false,
-          context: args?.context, selectionSource: "explicit" } }
+          canLinkWorkspaces, context: args?.context, selectionSource: "explicit" } }
       }
       if (failWorkspaceRead) {
         failWorkspaceRead = false
         return { isError: true, content: [{ type: "text", text: "Workspace temporarily unavailable." }] }
+      }
+      if (params.has("externalRegistration") || params.has("explicitLazy")) {
+        const available = externalRegistration || params.has("explicitLazy") ? workspaces.slice(0, 1) : []
+        const picked = available.find(workspace => workspace.id === args?.workspaceId)
+        if (typeof args?.workspaceId === "string") document.body.dataset.workspaceOpened = args.workspaceId
+        return { content: [], structuredContent: { ...openZulu, workspaces: available, workspace: picked ?? available[0], context: args?.context,
+          selectionSource: picked ? "explicit" : null } }
       }
       if ((args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
         return { content: [], structuredContent: params.has("workspaceDetails") ? openZulu : workspaceEntry }
@@ -667,16 +689,18 @@ if (params.has("app")) {
       : params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
       // The server names the only workspace without a link; "project" stands for an inherited project default.
       : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
-        context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }
+        canLinkWorkspaces, context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }
       : workspaceSetup ? { ...workspaceEntry, context: workspaceContext,
         // create_workspace with exactly one registered workspace names it in the setup entry.
         ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
       : workspaceId === zulu.id ? openZulu : undefined
     await bridge.sendToolInput({ arguments: {} })
-    await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: {
+    await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: !views.length ? noViewLaunch : {
       enabledModules: views, module: views.length ? launchView : null,
-      workspaces: params.has("noCatalog") ? null : params.has("empty") ? [] : workspaces, workspaceContext, workspaceId, linkedWorkspaceId,
+      workspaces: params.has("noCatalog") ? null : params.has("empty") ? []
+        : params.has("foreignIndex") ? workspaces.slice(0, params.has("projectContext") ? 1 : 0) : workspaces,
+      canLinkWorkspaces, workspaceContext, workspaceId, linkedWorkspaceId,
       workspaceEntry: workspaceEntryOverride,
       workspaceError: params.has("deniedWorkspace") ? "Workspace access is not authorized."
         : params.has("staleWorkspaceLaunch") ? "The workspace is not registered in this installation." : undefined,
