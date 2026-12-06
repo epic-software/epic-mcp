@@ -40,6 +40,7 @@ public sealed class WirePayloadTests
             services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
             services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
             services.AddSingleton<IWorkspaceWorkItemProvider>(new DesignerTests.BoardProvider());
+            services.AddSingleton<IAssessmentActor>(new FixtureAssessmentActor());
         });
         await CatalogSeed.EnsureRepositoryAsync(host.DatabasePath, cancellationToken: cancellationToken);
         Guid workspace = CatalogSeed.Workspace;
@@ -127,5 +128,10 @@ public sealed class WirePayloadTests
                 string.Join(Environment.NewLine, result.Content.OfType<TextContentBlock>().Select(block => block.Text)));
             return result;
         }
+    }
+
+    private sealed class FixtureAssessmentActor : IAssessmentActor
+    {
+        public string Name => "Fixture assessor";
     }
 }

@@ -149,8 +149,11 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         }, cancellationToken, value =>
         {
             generated.Add(value.GetProperty("findingId").GetString()!, "finding-acceptance");
-            return WebPayload.Normalize(value, generated);
+            JsonObject receipt = JsonNode.Parse(WebPayload.Normalize(value, generated).GetRawText())!.AsObject();
+            receipt["decidedBy"] = "Fixture reviewer";
+            return JsonSerializer.SerializeToElement(receipt);
         });
+        await Assert.That(decision.GetProperty("decidedBy").GetString()).IsEqualTo(Environment.UserName);
         await WebPayload.CaptureAsync(Sut, "reviews_finding_detail", "accepted", new()
         {
             ["workspaceId"] = CatalogSeed.Workspace,
