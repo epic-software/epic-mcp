@@ -12,6 +12,9 @@ using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Pins upload replay, conflicts and rollback against temporary SQLite, with registered tools for wire checks.
+/// </summary>
 [Property("Requirement", "index-upload-replay")]
 public sealed class IndexUploadTests : IDisposable
 {
@@ -232,6 +235,27 @@ public sealed class IndexUploadTests : IDisposable
         UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode("Other"), null, null), CancellationToken.None).Receipt;
         await Assert.That(retried.DocumentId).IsNotEqualTo(saved.DocumentId);
         await Assert.That(documents.Catalogs.Catalog().Documents.Count).IsEqualTo(2);
+    }
+
+    /// <summary>
+    /// Rejects a filename that shares a persisted Unicode key without adding a document or receipt.
+    /// </summary>
+    [Test]
+    public async Task Upload_EquivalentUnicodeFilename_LeavesOnlyTheFirstDocument()
+    {
+        (string path, Guid workspace, Guid folder, IndexTestApplication app) = await PrepareAsync(_directory);
+        var first = new Guid("10000000-0000-0000-0000-00000000a001");
+        var second = new Guid("10000000-0000-0000-0000-00000000b002");
+        app.Documents.Upload(new(first, new(workspace, "research"), folder, "Sales.md", Encode(Markdown), null, null), CancellationToken.None);
+
+        Func<UploadResult> act = () => app.Documents.Upload(
+            new(second, new(workspace, "research"), folder, "ſales.md", Encode("Other"), null, null), CancellationToken.None);
+
+        await Assert.That(act).ThrowsExactly<UploadConflictException>();
+        IndexDocument document = await Assert.That(app.Catalogs.Catalog().Documents).HasSingleItem();
+        await Assert.That(document.OriginalFileName).IsEqualTo("Sales.md");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(1);
     }
 
     [Test]

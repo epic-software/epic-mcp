@@ -78,15 +78,23 @@ public interface IWorkspaceCheckoutOriginReader
 }
 
 /// <summary>
-/// Commits a provider observation only while the verified checkout path and connection still belong to the workspace.
+/// Captures a checkout before a provider verifies a hosted observation.
 /// </summary>
-public interface IWorkspaceHostedRemoteStore
+public interface IWorkspaceHostedCheckoutReader
 {
     /// <summary>
-    /// Captures the checkout path and retained remote state before contacting the provider.
+    /// Reads the checkout path and retained remote state from the same authorized snapshot.
     /// </summary>
+    /// <returns>The authorized snapshot, or <see langword="null"/> if the checkout is missing, belongs to another workspace or has no usable local path.</returns>
+    /// <exception cref="WorkspaceStorageException">The retained checkout cannot be read.</exception>
     HostedCheckoutSnapshot? ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken);
+}
 
+/// <summary>
+/// Commits a provider observation only while the verified checkout path and connection still belong to the workspace.
+/// </summary>
+public interface IWorkspaceHostedRemoteStore : IWorkspaceHostedCheckoutReader
+{
     /// <summary>
     /// Retains a verified origin or refreshes metadata for the same provider repository.
     /// </summary>

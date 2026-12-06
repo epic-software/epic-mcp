@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using Epic.Mcp;
-using Epic.Reviews.Contracts;
 using Epic.Workspace;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -19,7 +17,7 @@ namespace Epic.Modules.Workspace;
 /// </remarks>
 [McpServerToolType]
 internal sealed class WorkspaceTools(WorkspaceRegistration registration,
-    ICapabilityAuthorization authorization, IServiceProviderIsService services, WorkspaceContextLinks links, EpicAppModules? appModules = null)
+    ICapabilityAuthorization authorization, WorkspaceContextLinks links, EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null)
 {
     /// <summary>
     /// Associates tools with the view for the current Workspace contract.
@@ -173,7 +171,8 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
             ? prompt
             : state + " " + McpAppDisplay.Unavailable("Epic workspace view", "./epic.ps1 workspace");
 
-    private bool ReviewsAvailable => services.IsService(typeof(IReviewQueryService)) && services.IsService(typeof(IFlagDecisionService));
+    // The host capability registry describes composition without relying on the Reviews service registrations.
+    private bool ReviewsAvailable => capabilities?.Exists("reviews.query") == true;
 
     private CallToolResult EntryResult(WorkspaceEntry entry, string summary, WorkspaceContextInput? context = null, string? selectionSource = null) =>
         ToolResults.Ok(new

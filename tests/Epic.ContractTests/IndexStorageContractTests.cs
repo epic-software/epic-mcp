@@ -14,7 +14,7 @@ using ModelContextProtocol.Protocol;
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Pins what the Index adapter stores and how it reports a conflict or a damaged row.
+/// Pins what the Index adapter stores and how it reports a conflict or a damaged row in temporary SQLite databases.
 /// </summary>
 /// <remarks>
 /// The golden texts are the stored form of retained rows. A test that fails on one of them means the
@@ -124,6 +124,20 @@ public sealed class IndexStorageContractTests : IDisposable
 
         // Assert
         await Assert.That(actual).IsEqualTo(folder.Id.ToString("D"));
+    }
+
+    /// <summary>
+    /// Rejects a folder name that shares the existing folder's persisted Unicode key.
+    /// </summary>
+    [Test]
+    public async Task CreateFolder_RejectsTheSameUnicodeNameKeyAsTheAggregate()
+    {
+        (string _, IndexTestStore store) = await PrepareAsync(_directory);
+        store.CreateFolder(s_workspace, Index, "Sales");
+        Func<Folder> act = () => store.CreateFolder(s_workspace, Index, "ſales");
+
+        await Assert.That(act).ThrowsExactly<IndexConflictException>();
+        await Assert.That(store.Catalog().Folders.Select(folder => folder.Name)).IsEquivalentTo(new[] { "Sales" });
     }
 
     [Test]

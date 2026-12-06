@@ -91,7 +91,7 @@ public sealed class KnowledgeIndex
         {
             ArgumentNullException.ThrowIfNull(folder);
             if (index._folders.ContainsKey(folder.Id) ||
-                index._folders.Values.Any(existing => StringComparer.OrdinalIgnoreCase.Equals(existing.Name, folder.Name)))
+                index._folders.Values.Any(existing => IndexNameKey.Write(existing.Name) == IndexNameKey.Write(folder.Name)))
             {
                 throw new ArgumentException("Folder identities and names must be unique.", nameof(folders));
             }
@@ -132,7 +132,7 @@ public sealed class KnowledgeIndex
     public Folder CreateFolder(string name)
     {
         var folder = new Folder(name);
-        if (_folders.Values.Any(existing => StringComparer.OrdinalIgnoreCase.Equals(existing.Name, folder.Name)))
+        if (_folders.Values.Any(existing => IndexNameKey.Write(existing.Name) == IndexNameKey.Write(folder.Name)))
         {
             throw new IndexConflictException("The folder name is already in use in this index.");
         }

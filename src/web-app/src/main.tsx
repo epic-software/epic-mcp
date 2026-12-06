@@ -154,7 +154,7 @@ function ConnectedWorkspace({ app, entry, moduleControl, onOpenWorkspace }: {
     {displayError && <span role="status" className="text-xs">{displayError}</span>}
   </>
   return <ThemeProvider hostTheme={host?.theme}>
-    {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={renderControl()} onOpenWorkspace={openWorkspace} />
+    {entry.mode === "setup" ? <WorkspaceSetup key={entry.draftId} entry={entry} gateway={gateway} displayControl={renderControl()} onOpenWorkspace={openWorkspace} onOpenWithoutLinking={workspace => { commitWorkspace(workspace); setLinkMessage("") }} />
       : !entry.workspace && entry.workspaces.length === 0 ? <div className="space-y-4 p-6">
         {renderControl()}
         <p role="status">No workspace is available to this Epic host.</p>

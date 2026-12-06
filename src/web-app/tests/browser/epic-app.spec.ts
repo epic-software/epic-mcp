@@ -50,6 +50,53 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
   })
 }
 
+const launchWorkspace = { draftId: "10000000-0000-0000-0000-000000000051", name: "Saved workspace", repositories: [] }
+const linkSavedWorkspace = { workspaceId: "10000000-0000-0000-0000-000000000051", context: { authority: "test", threadId: "thread-1" }, scope: "thread" }
+
+async function setupWorkspace(page: Page, linkFailure = false) {
+  await page.goto("/epic-app.html?profile=workspace-setup" + (linkFailure ? "&linkFailure" : ""))
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("textbox", { name: "Workspace name" }).fill("Saved workspace")
+  await app.getByRole("button", { name: "Launch workspace" }).click()
+  return app
+}
+
+test("Workspace setup retries a cancelled link without creating a second workspace", async ({ page }) => {
+  const app = await setupWorkspace(page)
+  const dialog = app.getByRole("dialog")
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(app.getByRole("button", { name: "Open without linking", exact: true })).toBeEnabled()
+
+  await app.getByRole("button", { name: "Retry linking workspace", exact: true }).click()
+  await dialog.getByRole("button", { name: "Link workspace", exact: true }).click()
+
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Saved workspace")
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", JSON.stringify([launchWorkspace]))
+  const links = await page.locator("body").getAttribute("data-workspace-links")
+  expect(JSON.parse(links ?? "null")).toEqual([linkSavedWorkspace, linkSavedWorkspace, { ...linkSavedWorkspace, confirmed: true }])
+})
+
+test("Workspace setup opens the saved workspace after a failed link", async ({ page }) => {
+  const app = await setupWorkspace(page, true)
+  await expect(app.getByText("Workspace link failed.", { exact: true })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Retry linking workspace", exact: true })).toBeEnabled()
+
+  await app.getByRole("button", { name: "Open without linking", exact: true }).click()
+
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Saved workspace")
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", JSON.stringify([launchWorkspace]))
+  const links = await page.locator("body").getAttribute("data-workspace-links")
+  expect(JSON.parse(links ?? "null")).toEqual([linkSavedWorkspace])
+})
+
+test("the Workspace setup footer opens the configured home route", async ({ page }) => {
+  await page.goto("/epic-app.html?profile=workspace-setup")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("link", { name: /proceed to empty epicness/i }).click()
+  await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#changes")
+  await expect(app.getByRole("status")).toHaveText("No workspace is available to this Epic host.")
+})
+
 test("the Workspace header home link opens the configured home route", async ({ page }) => {
   await page.goto("/epic-app.html?profile=workspace-route")
   const app = page.frameLocator('iframe[title="Epic"]')
@@ -1024,6 +1071,44 @@ test("a failed default Workspace launch still lets the caller open Index", async
   await expect(app.getByRole("alert")).toHaveText("Workspace capability denied.")
   await app.getByRole("combobox", { name: "Epic module" }).selectOption("index")
   await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
+})
+
+async function arrangeIndexUpload(page: Page, readback: "holdUploadRefresh" | "omitUploadedDocument") {
+  await page.goto("/epic-app.html?profile=narrow&" + readback)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Sources", exact: true }).click()
+  const upload = app.getByRole("button", { name: "Upload", exact: true })
+  await upload.click()
+  const dialog = app.getByRole("dialog", { name: "Upload Markdown" })
+  await dialog.getByLabel("Markdown file").setInputFiles({ name: "Evidence.md", mimeType: "text/markdown", buffer: Buffer.from("Uploaded evidence") })
+  return { app, dialog, upload }
+}
+
+test("Index finishes the confirmed upload refresh before allowing another upload", async ({ page }) => {
+  const { app, dialog, upload } = await arrangeIndexUpload(page, "holdUploadRefresh")
+
+  await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-upload-catalog-pending", "true")
+  await expect(upload).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("release-upload-catalog")))
+  await expect(app.getByRole("button", { name: "Evidence.md", exact: true })).toBeVisible()
+  await expect(upload).toBeEnabled()
+})
+
+test("Index retries the readback when the catalog omits the confirmed upload", async ({ page }) => {
+  const { app, dialog } = await arrangeIndexUpload(page, "omitUploadedDocument")
+  await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+  const retry = app.getByRole("button", { name: "Refresh uploaded document", exact: true })
+  await expect(app.getByRole("button", { name: "Upload", exact: true })).toBeEnabled()
+  await expect(retry).toBeEnabled()
+  await expect(app.getByRole("button", { name: "Evidence.md", exact: true })).toHaveCount(0)
+  await page.evaluate(() => window.dispatchEvent(new Event("include-uploaded-document")))
+
+  await retry.click()
+
+  await expect(app.getByRole("button", { name: "Evidence.md", exact: true })).toBeVisible()
+  await expect(retry).toHaveCount(0)
 })
 
 test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ page }) => {

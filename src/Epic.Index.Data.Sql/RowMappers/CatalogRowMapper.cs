@@ -1,5 +1,4 @@
 using Epic.Index.Data.Sql.Rows;
-using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
 
 namespace Epic.Index.Data.Sql.RowMappers;
@@ -38,6 +37,6 @@ internal static class CatalogRowMapper
         WorkspaceId = workspace,
         IndexKey = shortKey,
         Name = name,
-        NameKey = StoredNameKey.Write(name)
+        NameKey = IndexNameKey.Write(name)
     };
 }

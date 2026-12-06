@@ -2,6 +2,9 @@ using Epic.Index.Domain;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Pins Knowledge Index admission and aggregate ownership with in-memory domain objects.
+/// </summary>
 [Property("Requirement", "knowledge-index")]
 public sealed class KnowledgeIndexTests
 {
@@ -31,6 +34,37 @@ public sealed class KnowledgeIndexTests
         await Assert.That(() => dossier.Edit("Incomplete", "", " ")).ThrowsExactly<ArgumentException>();
         await Assert.That(() => index.CreateFolder("TESTING REPORTS")).ThrowsExactly<IndexConflictException>();
         await Assert.That(index.Folders).HasSingleItem();
+    }
+
+    /// <summary>
+    /// Rejects folder names that share the same persisted Unicode key.
+    /// </summary>
+    [Test]
+    public async Task CreateFolder_EquivalentUnicodeName_ThrowsConflict()
+    {
+        var index = new KnowledgeIndex(new Guid("10000000-0000-0000-0000-000000000010"), "research", "Research", "");
+        index.CreateFolder("Sales");
+
+        Func<Folder> act = () => index.CreateFolder("ſales");
+
+        await Assert.That(act).ThrowsExactly<IndexConflictException>();
+        await Assert.That(index.Folders.Select(folder => folder.Name)).IsEquivalentTo(new[] { "Sales" });
+    }
+
+    /// <summary>
+    /// Rejects a document in the same folder when its filename shares the persisted Unicode key.
+    /// </summary>
+    [Test]
+    public async Task RegisterDocument_EquivalentUnicodeFilename_ThrowsConflict()
+    {
+        var index = new KnowledgeIndex(new Guid("10000000-0000-0000-0000-000000000010"), "research", "Research", "");
+        Folder folder = index.CreateFolder("Sales");
+        index.RegisterDocument(folder.Id, new DocumentId("7k3m9q2d"), "Sales.md", 8);
+
+        Func<MarkdownDocument> act = () => index.RegisterDocument(folder.Id, new DocumentId("7k3m9q2e"), "ſales.md", 8);
+
+        await Assert.That(act).ThrowsExactly<IndexConflictException>();
+        await Assert.That(folder.Documents.Select(document => document.OriginalFileName)).IsEquivalentTo(new[] { "Sales.md" });
     }
 
     [Test]

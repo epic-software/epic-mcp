@@ -135,6 +135,79 @@ public sealed class SupersededHistoryTests
         await Assert.That(await db.Database.GetAppliedMigrationsAsync()).IsEquivalentTo(s_superseded, CollectionOrdering.Matching);
     }
 
+    /// <summary>
+    /// Adopts an equivalent checkout uniqueness key under a different index name and retains its checkout.
+    /// </summary>
+    [Test]
+    public async Task Prepare_SupersededHistoryWithRenamedUniqueIndex_AdoptsTheBaselineAndKeepsCheckout(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "epic.db");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await MigrateToBaselineAsync(db);
+        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
+        await RecordAsync(db, s_superseded);
+        await db.Database.ExecuteSqlRawAsync("""
+            DROP INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey;
+            CREATE UNIQUE INDEX LegacyCheckoutNames ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey);
+            """, cancellationToken);
+
+        await Sut(path, cancellationToken);
+
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken))
+            .IsEquivalentTo(db.Database.GetMigrations(), CollectionOrdering.Matching);
+        string name = await db.Database.SqlQuery<string>(
+            $"SELECT CheckoutName AS Value FROM WorkspaceRepositories WHERE RepositoryId = {CatalogSeed.Repository}").SingleAsync(cancellationToken);
+        await Assert.That(name).IsEqualTo("Fixture 0001");
+        string key = await db.Database.SqlQueryRaw<string>("""
+            SELECT name AS Value FROM pragma_index_list('WorkspaceRepositories') WHERE name = 'LegacyCheckoutNames' AND "unique" = 1
+            """).SingleAsync(cancellationToken);
+        await Assert.That(key).IsEqualTo("LegacyCheckoutNames");
+    }
+
+    /// <summary>
+    /// Protects the baseline uniqueness guarantees before an old history is replaced.
+    /// </summary>
+    [Test]
+    [Arguments("missing")]
+    [Arguments("not-unique")]
+    [Arguments("reversed-columns")]
+    [Arguments("partial")]
+    [Arguments("expression")]
+    [Arguments("extra-expression")]
+    [Arguments("wrong-collation")]
+    public async Task Prepare_SupersededHistoryWithDamagedCheckoutNameIndex_KeepsTheOriginalHistory(string damage, CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "epic.db");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        await MigrateToBaselineAsync(db);
+        await RecordAsync(db, s_superseded);
+        const string index = "IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey";
+        await db.Database.ExecuteSqlRawAsync("DROP INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey", cancellationToken);
+        string? replacement = damage switch
+        {
+            "missing" => null,
+            "not-unique" => "CREATE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey)",
+            "reversed-columns" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (CheckoutNameKey, WorkspaceId)",
+            "partial" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey) WHERE CheckoutNameKey <> ''",
+            "expression" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, upper(CheckoutNameKey))",
+            "extra-expression" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey, length(CheckoutNameKey))",
+            "wrong-collation" => "CREATE UNIQUE INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey ON WorkspaceRepositories (WorkspaceId, CheckoutNameKey COLLATE NOCASE)",
+            _ => throw new ArgumentOutOfRangeException(nameof(damage))
+        };
+        if (replacement is not null)
+        {
+            await db.Database.ExecuteSqlRawAsync(replacement, cancellationToken);
+        }
+
+        SqliteSchemaException error = (await Assert.That(() => Sut(path, cancellationToken).AsTask())
+            .ThrowsExactly<SqliteSchemaException>())!;
+        await Assert.That(error.Message).Contains(index, StringComparison.Ordinal);
+        await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken))
+            .IsEquivalentTo(s_superseded, CollectionOrdering.Matching);
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
