@@ -662,7 +662,9 @@ if (params.has("app")) {
       : params.has("missingDesignerWorkspace") || params.has("staleWorkspaceLaunch") || initial === "missing" ? "missing-workspace" : undefined
     const linkedWorkspaceId = params.get("linked") === "zulu" && !workspaceId ? zulu.id : undefined
     const unlinkedLaunch = params.get("unlinkedLaunch")
-    const workspaceEntryOverride = params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
+    // Like the host, epic_open describes the Workspace entry only when it opens the Workspace view.
+    const workspaceEntryOverride = launchView !== "workspace" ? undefined
+      : params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
       // The server names the only workspace without a link; "project" stands for an inherited project default.
       : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
         context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }
@@ -670,7 +672,7 @@ if (params.has("app")) {
         // create_workspace with exactly one registered workspace names it in the setup entry.
         ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
-      : launchView === "workspace" && workspaceId === zulu.id ? openZulu : undefined
+      : workspaceId === zulu.id ? openZulu : undefined
     await bridge.sendToolInput({ arguments: {} })
     await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: {
       enabledModules: views, module: views.length ? launchView : null,

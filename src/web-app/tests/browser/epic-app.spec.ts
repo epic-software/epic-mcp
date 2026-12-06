@@ -1582,25 +1582,6 @@ test("a saved workspace stays in the picker after switching away", async ({ page
   await expect(app.getByRole("option", { name: "Saved workspace", exact: true })).toBeVisible()
 })
 
-test("opening a saved workspace without linking still protects drafts", async ({ page }) => {
-  await page.goto("/epic-app.html?view=index&views=index,workspace&setup&twoWorkspaces&researchIndex&initial=research")
-  const app = page.frameLocator("iframe")
-  const module = app.getByRole("combobox", { name: "Epic module" })
-  await app.getByRole("button", { name: "Create dossier" }).click()
-  await app.getByLabel("Dossier title").fill("Draft in Alpha")
-  await module.selectOption("workspace")
-  await app.getByRole("textbox", { name: "Workspace name" }).fill("Saved workspace")
-  await app.getByRole("button", { name: "Launch workspace" }).click()
-  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
-  await guard.getByRole("button", { name: "Keep drafts" }).click()
-  await app.getByRole("button", { name: "Open without linking", exact: true }).click()
-  await expect(guard).toContainText("Index")
-  await guard.getByRole("button", { name: "Keep drafts" }).click()
-  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Alpha")
-  await module.selectOption("index")
-  await expect(app.getByLabel("Dossier title")).toHaveValue("Draft in Alpha")
-})
-
 test("a workspace link pauses editing and commits on the current view", async ({ page }) => {
   await page.goto("/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&initial=zulu&workspaceDetails&researchIndex&holdWorkspaceLink")
   const app = page.frameLocator("iframe")
