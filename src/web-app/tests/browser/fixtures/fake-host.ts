@@ -14,7 +14,7 @@ export type Tool = (args: Call["arguments"], name: string) => Result | undefined
 function required(read: (value: unknown) => unknown, expected: string): Parser<unknown> {
   return value => {
     const result = read(value)
-    if (result === undefined) throw new Error("the result must be " + expected)
+    if (result === undefined) throw new Error(`the result must be ${expected}`)
     return result
   }
 }

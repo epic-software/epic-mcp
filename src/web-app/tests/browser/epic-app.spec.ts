@@ -36,7 +36,7 @@ test("a malformed Index reply becomes an operation error and Workspace stays acc
 
 for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
   test(`Workspace switching preserves the open pull request until commit (${outcome})`, async ({ page }) => {
-    await page.goto(reviewsRoute + (outcome === "failed" ? "&linkFailure" : ""))
+    await page.goto(`${reviewsRoute}${outcome === "failed" ? "&linkFailure" : ""}`)
     const app = page.frameLocator("iframe[title=Epic]")
     const pullRequest = app.getByRole("heading", { name: /Retained pull request/ }).first()
     await expect(pullRequest).toBeVisible()
@@ -187,7 +187,7 @@ test("the Workspace header home link opens the configured home route", async ({ 
 })
 
 test("a held Finding reply cannot replace evidence after switching workspaces", async ({ page }) => {
-  await page.goto(reviewsRoute + "&findingScopeRace")
+  await page.goto(`${reviewsRoute}&findingScopeRace`)
   const app = page.frameLocator('iframe[title="Epic"]')
   const host = page.locator("html")
   await expect(host).toHaveAttribute("data-pending-finding", "workspace-2")
@@ -208,7 +208,7 @@ test("a held Finding reply cannot replace evidence after switching workspaces", 
 })
 
 test("a contradictory link confirmation keeps the current workspace and pull request", async ({ page }) => {
-  await page.goto(reviewsRoute + "&linkMismatch")
+  await page.goto(`${reviewsRoute}&linkMismatch`)
   const app = page.frameLocator("iframe[title=Epic]")
   await expect(app.getByRole("heading", { name: /Retained pull request/ }).first()).toBeVisible()
   await app.getByRole("combobox", { name: "Switch workspace" }).click()
@@ -222,7 +222,7 @@ test("a contradictory link confirmation keeps the current workspace and pull req
 })
 
 test("the link confirmation explains the project default for a chat and for a project", async ({ page }) => {
-  await page.goto(reviewsRoute + "&archiveFlag")
+  await page.goto(`${reviewsRoute}&archiveFlag`)
   const app = page.frameLocator("iframe")
   const workspaces = app.getByRole("combobox", { name: "Switch workspace" })
   await expect(workspaces).toHaveText("Zulu")
@@ -239,7 +239,7 @@ test("the link confirmation explains the project default for a chat and for a pr
 })
 
 test("restoring a project default returns an archived Flag to Archive", async ({ page }) => {
-  await page.goto(reviewsRoute + "&archiveFlag")
+  await page.goto(`${reviewsRoute}&archiveFlag`)
   const app = page.frameLocator("iframe[title=Epic]")
   await expect(app.getByRole("navigation", { name: "breadcrumb" }).getByRole("link", { name: "Archive" })).toBeVisible()
   await expect(app.getByRole("button", { name: /a123456789012345678901234567890123456789/ })).toBeVisible()
@@ -423,14 +423,14 @@ test("Designer-only launch without workspaces prompts within the shared layout",
 })
 
 test("Designer explains how to add the first context", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&noDesignerContexts=1")
+  await page.goto(`${designerScenarios()}&noDesignerContexts=1`)
   const app = page.frameLocator("iframe")
   await expect(app.getByText("designer_domain_save", { exact: true })).toBeVisible()
   await expect(app.getByText("then refresh Designer to create a process.", { exact: false })).toBeVisible()
 })
 
 test("Designer asks for an explicit workspace choice when the requested workspace is unavailable", { tag: "@requirement:designer-browser-module-navigation" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&missingDesignerWorkspace=1")
+  await page.goto(`${designerScenarios()}&missingDesignerWorkspace=1`)
   const app = page.frameLocator("iframe")
   const selector = app.getByRole("combobox", { name: "Switch workspace" })
   const designer = app.locator('[data-epic-module="designer"]')
@@ -449,7 +449,7 @@ test("Designer asks for an explicit workspace choice when the requested workspac
 
 test("Designer refreshes scenario data and toggles the sidebar without losing the current view", { tag: "@requirement:designer-browser-refresh-layout" }, async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 820 })
-  await page.goto(designerScenarios() + "&refresh")
+  await page.goto(`${designerScenarios()}&refresh`)
   const app = page.frameLocator("iframe")
   const navigation = app.getByRole("navigation", { name: "Scenarios" })
   const refresh = app.getByRole("button", { name: "Refresh Designer" })
@@ -574,7 +574,7 @@ test("Designer opens grouped scenarios and saves new processes and steps in the 
 })
 
 test("Designer appends the first direct step after a child flow", { tag: "@requirement:designer-browser-append-after-child" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&childOnly=1")
+  await page.goto(`${designerScenarios()}&childOnly=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Process", exact: true }).click()
@@ -592,7 +592,7 @@ const originalPreconditions = ["Keep the header\r\n\r\nand footer together.", "O
 const originalOutcomes = ["Order verified.\r\nKeep the review record.", "Temporary outcome.", "Receipt sent.\rTrack delivery."]
 
 async function openMultilineScenarioEditor(page: Page) {
-  await page.goto(designerScenarios() + "&multilineNarrative=1")
+  await page.goto(`${designerScenarios()}&multilineNarrative=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("button", { name: "Edit scenario" }).click()
@@ -677,7 +677,7 @@ test("Designer deletes one middle outcome while preserving the ordered neighbors
 })
 
 test("Designer reorders scenarios by dragging in the sidebar and retains the result on reload", { tag: "@requirement:designer-browser-scenario-order" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&reorder&rejectFirstOrder=1")
+  await page.goto(`${designerScenarios()}&reorder&rejectFirstOrder=1`)
   const app = page.frameLocator("iframe")
   const navigation = app.getByRole("navigation", { name: "Scenarios" })
   const signing = navigation.getByRole("list", { name: "Customer decision & signing" })
@@ -813,7 +813,7 @@ test("Designer opens Process on Visualization and shows the External order decis
 
 test("Designer opens direct work items and shows requirement links only where present", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 600 })
-  await page.goto(designerScenarios() + "&workItems")
+  await page.goto(`${designerScenarios()}&workItems`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Work items" }).click()
@@ -860,7 +860,7 @@ test("Designer opens direct work items and shows requirement links only where pr
 })
 
 test("Designer shows links without assessments and offers the URL when the host blocks it", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&workItems&noVisibleAssessments=1&blockWorkItemOpen=1")
+  await page.goto(`${designerScenarios()}&workItems&noVisibleAssessments=1&blockWorkItemOpen=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Requirements" }).click()
@@ -875,7 +875,7 @@ test("Designer shows links without assessments and offers the URL when the host 
 for (const rejected of [false, true]) {
   const outcome = rejected ? "failed" : "successful"
   test("Designer keeps a " + outcome + " work-item write across tab switches", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
-    await page.goto(designerScenarios() + "&workItems&holdWorkItemLink=1" + (rejected ? "&rejectWorkItemLink=1" : ""))
+    await page.goto(`${designerScenarios()}&workItems&holdWorkItemLink=1${rejected ? "&rejectWorkItemLink=1" : ""}`)
     const app = page.frameLocator("iframe")
     await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
     const workItemsTab = app.getByRole("tab", { name: "Work items" })
@@ -904,7 +904,7 @@ for (const rejected of [false, true]) {
 }
 
 test("Designer preserves row order for relinks and reads the service order for new work items", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&workItems&orderedWorkItems=1")
+  await page.goto(`${designerScenarios()}&workItems&orderedWorkItems=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Work items" }).click()
@@ -921,7 +921,7 @@ test("Designer preserves row order for relinks and reads the service order for n
 })
 
 test("Designer identifies the organization when two work items have the same ID and title", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&workItems&multipleWorkItemOrganizations=1")
+  await page.goto(`${designerScenarios()}&workItems&multipleWorkItemOrganizations=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Work items" }).click()
@@ -935,7 +935,7 @@ test("Designer identifies the organization when two work items have the same ID 
 })
 
 test("Designer explains that work-item linking needs an Azure DevOps connection", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&workItems&noWorkItemProviders=1")
+  await page.goto(`${designerScenarios()}&workItems&noWorkItemProviders=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Work items" }).click()
@@ -945,7 +945,7 @@ test("Designer explains that work-item linking needs an Azure DevOps connection"
 })
 
 test("Designer interleaves requirements for nested flows and direct steps", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {
-  await page.goto(designerScenarios() + "&nestedTrace=1")
+  await page.goto(`${designerScenarios()}&nestedTrace=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Requirements" }).click()
@@ -959,7 +959,7 @@ test("Designer highlights a page at a time and copies the full original excerpt"
       writeText: async (text: string) => { document.body.dataset.copiedExcerpt = text },
     } })
   })
-  await page.goto(designerScenarios() + "&largeExcerpt=1")
+  await page.goto(`${designerScenarios()}&largeExcerpt=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
   await app.getByRole("tab", { name: "Requirements" }).click()
@@ -1513,7 +1513,7 @@ test("Designer Epic home asks before discarding an open editor draft", { tag: "@
 })
 
 test("switching workspace asks before discarding a Reviews comment", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
-  await page.goto(reviewsRoute + "&findingDraft")
+  await page.goto(`${reviewsRoute}&findingDraft`)
   const app = page.frameLocator("iframe")
   await app.getByRole("button", { name: "Comment FND-1", exact: true }).click()
   await app.getByRole("button", { name: "Edit comment", exact: true }).click()
@@ -1536,7 +1536,7 @@ test("switching workspace asks before discarding a Reviews comment", { tag: "@re
 })
 
 test("switching workspace asks before discarding a Reviews issue", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
-  await page.goto(reviewsRoute + "&findingDraft&page=" + encodeURIComponent("#/workspace/review/findings/scoped-finding"))
+  await page.goto(`${reviewsRoute}&findingDraft&page=${encodeURIComponent("#/workspace/review/findings/scoped-finding")}`)
   const app = page.frameLocator("iframe")
   await app.getByRole("button", { name: "Open issue", exact: true }).click()
   const title = app.getByRole("textbox", { name: "Issue title" })
@@ -1558,11 +1558,11 @@ test("switching workspace asks before discarding a Reviews issue", { tag: "@requ
 
 test("unknown Epic routes offer home and an unavailable Reviews route offers its enable page", async ({ page }) => {
   const app = page.frameLocator("iframe")
-  await page.goto(reviewsRoute + "&page=" + encodeURIComponent("#/workspace/domain"))
+  await page.goto(`${reviewsRoute}&page=${encodeURIComponent("#/workspace/domain")}`)
   await expect(app.getByRole("link", { name: "Go to Workspace home" })).toHaveAttribute("href", "#/workspace/changes")
   await app.getByRole("link", { name: "Go to Workspace home" }).click()
   await expect(app.getByRole("heading", { name: "Changes" })).toBeVisible()
-  await page.goto(reviewsRoute + "&noReviews&page=" + encodeURIComponent("#/workspace/review/flags"))
+  await page.goto(`${reviewsRoute}&noReviews&page=${encodeURIComponent("#/workspace/review/flags")}`)
   await expect(app.getByText("Enable the Reviews module to open this page.")).toBeVisible()
   await expect(app.getByRole("link", { name: "Review", exact: true })).toHaveCount(0)
 })
@@ -1632,7 +1632,7 @@ test("Settings can be saved again after interrupting a save with a view change",
 })
 
 test("Reviews keeps a pending Flag decision and the search through Changes", async ({ page }) => {
-  await page.goto(reviewsRoute + "&findingDraft&holdFlagDecision")
+  await page.goto(`${reviewsRoute}&findingDraft&holdFlagDecision`)
   const app = page.frameLocator("iframe")
   const review = app.getByRole("link", { name: "Review", exact: true })
   const changes = app.getByRole("link", { name: "Changes", exact: true })
@@ -1722,7 +1722,7 @@ test("an unborn repository breadcrumb reports the empty HEAD", async ({ page }) 
 })
 
 test("Designer protects the open editor from context changes", { tag: "@requirement:designer-browser-draft-retention" }, async ({ page }) => {
-  await page.goto(designerScenarios("designer,index") + "&anotherContext&page=" + encodeURIComponent("#/designer/pricing"))
+  await page.goto(`${designerScenarios("designer,index")}&anotherContext&page=${encodeURIComponent("#/designer/pricing")}`)
   const app = page.frameLocator("iframe")
   const context = app.getByRole("combobox", { name: "Context definition" })
   await expect(context).toBeEnabled()
@@ -1736,7 +1736,7 @@ test("Designer protects the open editor from context changes", { tag: "@requirem
 })
 
 test("Designer merges a late reorder with a saved edit in another section", { tag: "@requirement:designer-browser-scenario-order" }, async ({ page }) => {
-  await page.goto(designerScenarios("designer,index") + "&reorder&holdScenarioOrder")
+  await page.goto(`${designerScenarios("designer,index")}&reorder&holdScenarioOrder`)
   const app = page.frameLocator("iframe")
   const navigation = app.getByRole("navigation", { name: "Scenarios" })
   const signing = navigation.getByRole("list", { name: "Customer decision & signing" })
