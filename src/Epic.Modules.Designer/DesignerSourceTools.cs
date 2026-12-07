@@ -59,14 +59,14 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
             new ProviderList(service.ListProviders(workspaceId, cancellationToken)));
 
     /// <summary>
-    /// Registers a hosted Git provider endpoint for the workspace organization.
+    /// Registers a provider endpoint for the workspace. Other workspaces do not get it.
     /// </summary>
     /// <param name="request">The provider and its base URL.</param>
     /// <param name="cancellationToken">Cancels the save before it commits.</param>
     /// <returns>The provider endpoint, or an error result.</returns>
     [McpServerTool(Name = ProviderRegisterName, Title = "Register a Git provider endpoint", ReadOnly = false, Destructive = false, Idempotent = false,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerProvider))]
-    [Description("Registers a hosted Git provider endpoint (GitHub or Azure DevOps) for the workspace's organization. The provider is not contacted.")]
+    [Description("Registers a hosted Git provider endpoint (GitHub or Azure DevOps) for the selected workspace. The provider is not contacted.")]
     public partial Task<CallToolResult> RegisterProvider(RegisterDesignerProvider request, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
             service.RegisterProvider(request, cancellationToken));

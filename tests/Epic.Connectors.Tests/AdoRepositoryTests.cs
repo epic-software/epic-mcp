@@ -4,6 +4,7 @@ using System.Net;
 using Epic.Connectors.Ado;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
+using Epic.Testing;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
@@ -35,7 +36,7 @@ public sealed class AdoRepositoryTests : IDisposable
         using var cancellation = new CancellationTokenSource();
         var connections = new List<AdoTestConnection>();
         (Uri?, string?) credentials = default;
-        IRepositoryService service = AdoConnector.Create(
+        IRepositoryService service = FixedProviderCredentials.CreateAdo(
             _ => ValueTask.FromResult<Uri?>(s_organization), () => "test-token",
             createConnection: (organization, token) =>
             {
@@ -51,7 +52,7 @@ public sealed class AdoRepositoryTests : IDisposable
         // Assert
         await Assert.That(credentials).IsEqualTo((s_organization, "test-token"));
         await Assert.That(_git.Project).IsEqualTo("Project");
-        await Assert.That(_git.Signal).IsEqualTo(cancellation.Token);
+        await Assert.That(_git.Signal.CanBeCanceled).IsTrue();
         await Assert.That(repositories[0].Id).IsEqualTo(_git.RepositoryId.ToString("D"));
         await Assert.That(repositories[0].DefaultBranch).IsEqualTo("main");
         await Assert.That(repositories[1].DefaultBranch).IsNull();
@@ -65,7 +66,7 @@ public sealed class AdoRepositoryTests : IDisposable
     public async Task Discovery_WithoutAnOrganizationInSettings_AsksForOneBeforeCredentials()
     {
         // Arrange
-        IRepositoryService service = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null),
+        IRepositoryService service = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(null),
             () => throw new InvalidOperationException("Credentials must remain unread.")).Repositories;
 
         // Act
@@ -84,7 +85,7 @@ public sealed class AdoRepositoryTests : IDisposable
     public async Task Discovery_RejectsUntrustedConfigurationBeforeCredentials()
     {
         // Arrange
-        IRepositoryService service = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new("https://untrusted.example")),
+        IRepositoryService service = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(new("https://untrusted.example")),
             () => throw new InvalidOperationException("Credentials must remain unread.")).Repositories;
 
         // Act
@@ -106,7 +107,7 @@ public sealed class AdoRepositoryTests : IDisposable
     public async Task Discovery_WithoutAToken_ShowsTheHostsInstructionAndOpensNoConnection(string? token)
     {
         // Arrange
-        IRepositoryService service = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(s_organization), () => token,
+        IRepositoryService service = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(s_organization), () => token,
             "Set the token on the host.",
             createConnection: (_, _) => throw new InvalidOperationException("No connection may be opened.")).Repositories;
 
@@ -127,7 +128,7 @@ public sealed class AdoRepositoryTests : IDisposable
     public async Task Discovery_PropagatesCancellationBeforeConfigurationAccess()
     {
         // Arrange
-        IRepositoryService service = AdoConnector.Create(
+        IRepositoryService service = FixedProviderCredentials.CreateAdo(
             _ => throw new InvalidOperationException("Configuration must remain unread."), () => null).Repositories;
 
         // Act
@@ -267,7 +268,7 @@ public sealed class AdoRepositoryTests : IDisposable
         await Assert.That(operation.GetTagItem("error.type")).IsEqualTo(typeof(VssUnauthorizedException).FullName);
     }
 
-    private static IRepositoryService CreateService(DiscoveryGit git) => AdoConnector.Create(
+    private static IRepositoryService CreateService(DiscoveryGit git) => FixedProviderCredentials.CreateAdo(
         _ => ValueTask.FromResult<Uri?>(s_organization), () => "test-token",
         createConnection: (_, _) => new AdoTestConnection(git)).Repositories;
 

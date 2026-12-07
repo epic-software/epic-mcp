@@ -2,6 +2,9 @@
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/FixedProviderCredentials.cs" Link="Fixtures/FixedProviderCredentials.cs" />
+    <Compile Include="../Fixtures/ScriptedProviderEndpoints.cs" Link="Fixtures/ScriptedProviderEndpoints.cs" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
     <Compile Include="../Fixtures/WebPayload.cs" Link="Fixtures/WebPayload.cs" />
     <Compile Include="../Fixtures/TestDatabase.cs" Link="Fixtures/TestDatabase.cs" />
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />

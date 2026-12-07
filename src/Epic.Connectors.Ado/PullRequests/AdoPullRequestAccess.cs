@@ -34,16 +34,16 @@ internal sealed class AdoPullRequestAccess
     internal Task<T> ReadRepositoryAsync<T>(
         string operation,
         string origin,
-        Func<GitHttpClient, AdoRepositoryAddress, Task<T>> read,
+        Func<GitHttpClient, AdoRepositoryAddress, CancellationToken, Task<T>> read,
         CancellationToken cancellationToken) =>
         _session.ReadAsync(
             operation,
             token => AdmitRepositoryAsync(origin, token),
             static address => address.Organization,
-            async (connection, address) =>
+            async (connection, address, deadline) =>
             {
-                GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
-                return await read(git, address).ConfigureAwait(false);
+                GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(deadline).ConfigureAwait(false);
+                return await read(git, address, deadline).ConfigureAwait(false);
             },
             cancellationToken);
 
@@ -67,8 +67,8 @@ internal sealed class AdoPullRequestAccess
             operation,
             token => AdmitPullRequestAsync(origin, locator, token),
             static admitted => admitted.Address.Organization,
-            async (connection, admitted) =>
-                await read(await OpenScopeAsync(connection, admitted, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false),
+            async (connection, admitted, deadline) =>
+                await read(await OpenScopeAsync(connection, admitted, deadline).ConfigureAwait(false)).ConfigureAwait(false),
             cancellationToken);
 
     /// <summary>
@@ -77,7 +77,8 @@ internal sealed class AdoPullRequestAccess
     /// </summary>
     /// <remarks>
     /// A failure of the first step leaves no doubt, because nothing was sent yet. From the moment the returned
-    /// write starts, a failure without a usable answer may hide a completed write.
+    /// write starts, a failure without a usable answer may hide a completed write. A caller that cancels after
+    /// that moment gets such a failure and no cancellation, because a sent write is never recalled.
     /// </remarks>
     /// <typeparam name="T">What the write returns.</typeparam>
     /// <param name="operation">The name diagnostics report.</param>
@@ -99,8 +100,8 @@ internal sealed class AdoPullRequestAccess
             operation,
             token => AdmitPullRequestAsync(origin, locator, token),
             static admitted => admitted.Address.Organization,
-            async (connection, admitted) =>
-                await prepare(await OpenScopeAsync(connection, admitted, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false),
+            async (connection, admitted, deadline) =>
+                await prepare(await OpenScopeAsync(connection, admitted, deadline).ConfigureAwait(false)).ConfigureAwait(false),
             cancellationToken);
 
     /// <summary>

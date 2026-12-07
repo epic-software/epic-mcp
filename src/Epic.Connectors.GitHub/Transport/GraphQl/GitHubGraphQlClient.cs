@@ -24,6 +24,11 @@ internal sealed class GitHubGraphQlClient
     }
 
     /// <summary>
+    /// Keeps all GraphQL pages of a service operation on the same budget.
+    /// </summary>
+    internal Task<T> RunAsync<T>(Func<Task<T>> run, CancellationToken cancellationToken) => _connection.RunAsync(run, cancellationToken);
+
+    /// <summary>
     /// Rejects partial results instead of turning a failed field into empty evidence.
     /// </summary>
     internal async Task<T> QueryAsync<T, TVariables>(

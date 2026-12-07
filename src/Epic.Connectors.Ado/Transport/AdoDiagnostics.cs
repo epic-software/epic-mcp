@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using Epic.Diagnostics;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 using Newtonsoft.Json;
 
@@ -42,11 +43,15 @@ internal static class AdoDiagnostics
     /// <param name="kind">The recovery kind of the failure.</param>
     /// <param name="cause">The provider exception, read for structural details.</param>
     /// <param name="status">The status code the provider answered with, when it answered.</param>
+    /// <param name="callerCancelled">
+    /// Whether the caller cancelled. A cancelled operation is a failure only when its write was already sent.
+    /// </param>
     internal static void RecordFailure(
         Activity? activity,
         PullRequestFailureKind kind,
         Exception? cause = null,
-        HttpStatusCode? status = null)
+        HttpStatusCode? status = null,
+        bool callerCancelled = false)
     {
         if (activity is null)
         {
@@ -70,9 +75,23 @@ internal static class AdoDiagnostics
             }
         }
 
+        if (ReadTransportCause(cause, callerCancelled) is { } stopped)
+        {
+            activity.SetTag("epic.failure.cause", stopped.ToString());
+        }
+
         if (status is { } code)
         {
             activity.SetTag(OperationFailure.Status, (int)code);
         }
     }
+
+    // A request without an answer ends an operation in one of three shapes: the failure of the transport, a
+    // transport exception of a substituted client, or a cancellation. The cancellation is the caller's when the
+    // caller gave up after a write was sent, and the end of the operation's time otherwise. An answered request
+    // has no such cause.
+    private static ProviderFailureCause? ReadTransportCause(Exception? cause, bool callerCancelled) =>
+        cause is ProviderUnreachableException or OperationCanceledException or IOException or HttpRequestException { StatusCode: null }
+            ? ProviderUnreachableException.From(cause, requestDispatched: true, callerCancelled).Cause
+            : null;
 }

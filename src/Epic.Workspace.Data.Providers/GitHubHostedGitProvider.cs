@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Epic.Connectors.GitHub;
+using Epic.Connectors.GitHub.Transport;
 using Epic.Workspace.Contracts;
 
 namespace Epic.Workspace.Data.Providers;
@@ -19,7 +20,8 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
             throw WorkspaceProviderException.Invalid("Use owner/repository for GitHub.");
         }
 
-        return ReadRepositoryAsync(connection, Route($"repos/{parsed.Owner}/{parsed.Repository}"), cancellationToken);
+        GitHubRoute route = GitHubRoutes.RepositoryRoot(parsed);
+        return ReadRepositoryAsync(connection, new(new Uri(GitHubRoutes.Absolute(route)), route.Template), cancellationToken);
     }
 
     /// <inheritdoc />
@@ -29,7 +31,7 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     /// <inheritdoc />
     public async Task VerifyReadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, CancellationToken cancellationToken)
     {
-        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(repository.Identity.NativeRepositoryId, "/branches?per_page=1"),
+        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(repository.Identity.NativeRepositoryId, "/branches?per_page=1", "/branches"),
             cancellationToken).ConfigureAwait(false);
         _ = HostedGitJson.Array(result);
     }
@@ -63,7 +65,7 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         CancellationToken cancellationToken)
     {
         string path = string.Join('/', reference["refs/".Length..].Split('/').Select(Uri.EscapeDataString));
-        JsonElement response = await http.JsonAsync(connection, RepositoryRoute(repository.Identity.NativeRepositoryId, $"/git/ref/{path}"),
+        JsonElement response = await http.JsonAsync(connection, RepositoryRoute(repository.Identity.NativeRepositoryId, $"/git/ref/{path}", "/git/ref/{ref}"),
             cancellationToken).ConfigureAwait(false);
         if (HostedGitJson.Text(response, "ref") != reference)
         {
@@ -93,7 +95,7 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
         {
             string listed = tree;
             JsonElement listing = await objects.GetAsync($"tree:{listed}", () =>
-                http.JsonAsync(connection, RepositoryRoute(id, $"/git/trees/{listed}"), cancellationToken)).ConfigureAwait(false);
+                http.JsonAsync(connection, RepositoryRoute(id, $"/git/trees/{listed}", "/git/trees/{sha}"), cancellationToken)).ConfigureAwait(false);
             if (HostedGitJson.Flag(listing, "truncated"))
             {
                 throw WorkspaceProviderException.Unavailable("GitHub returned an incomplete tree for the selected path.");
@@ -112,14 +114,14 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
             tree = HostedGitJson.ObjectId(entry, "sha");
         }
 
-        byte[] content = await http.BlobAsync(connection, RepositoryRoute(id, $"/git/blobs/{tree}"), "application/vnd.github.raw+json",
+        byte[] content = await http.BlobAsync(connection, RepositoryRoute(id, $"/git/blobs/{tree}", "/git/blobs/{sha}"), "application/vnd.github.raw+json",
             sizeLimit, cancellationToken).ConfigureAwait(false);
         string query = $"/commits?sha={commit}&path={Uri.EscapeDataString(path)}&per_page=1";
-        JsonElement history = await http.JsonAsync(connection, RepositoryRoute(id, query), cancellationToken).ConfigureAwait(false);
+        JsonElement history = await http.JsonAsync(connection, RepositoryRoute(id, query, "/commits"), cancellationToken).ConfigureAwait(false);
         return new(content, HostedGitJson.ObjectId(HostedGitJson.First(history), "sha"));
     }
 
-    private async Task<ResolvedHostedRepository> ReadRepositoryAsync(WorkspaceProviderConnection connection, Uri route, CancellationToken cancellationToken)
+    private async Task<ResolvedHostedRepository> ReadRepositoryAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken)
     {
         JsonElement payload = await http.JsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
         string owner = HostedGitJson.Text(HostedGitJson.Member(payload, "owner"), "login");
@@ -136,12 +138,12 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
             new Uri(connection.ServiceUrl, locator + ".git"));
     }
 
-    private static Uri CommitRoute(string id, string commit) => RepositoryRoute(id, $"/git/commits/{commit}");
+    private static HostedProviderRoute CommitRoute(string id, string commit) => RepositoryRoute(id, $"/git/commits/{commit}", "/git/commits/{sha}");
 
-    private static Uri RepositoryRoute(string id, string relative = "") =>
+    private static HostedProviderRoute RepositoryRoute(string id, string relative = "", string template = "") =>
         long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out long numeric) && numeric > 0
-            ? Route($"repositories/{numeric.ToString(CultureInfo.InvariantCulture)}{relative}")
+            ? Route($"repositories/{numeric.ToString(CultureInfo.InvariantCulture)}{relative}", "/repositories/{id}" + template)
             : throw WorkspaceProviderException.Unavailable("The retained GitHub repository identity is invalid.");
 
-    private static Uri Route(string path) => new("https://api.github.com/" + path);
+    private static HostedProviderRoute Route(string path, string template) => new(new Uri("https://api.github.com/" + path), template);
 }

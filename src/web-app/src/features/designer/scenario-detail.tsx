@@ -9,7 +9,7 @@ import { useOpenStepDraft } from "./step-draft"
 import { ScenarioDiagram } from "./scenario-diagram"
 import { ScenarioRequirements } from "./scenario-requirements"
 import { ScenarioWorkItems, useScenarioWorkItems } from "./scenario-work-items"
-import type { Scenario, ScenarioNarrative, ScenarioScope } from "./scenario-model"
+import type { Scenario, ScenarioNarrative, ScenarioScope, WorkItemProviderRead } from "./scenario-model"
 
 function FactList({ title, values }: { title: string; values: string[] }) {
   if (!values.length) return null
@@ -21,10 +21,11 @@ function FactList({ title, values }: { title: string; values: string[] }) {
   </section>
 }
 
-export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEditing }: {
+export function ScenarioDetail({ app, scope, scenario, workItemProviders, onSaved, onEdit, onStepEditing }: {
   app: App
   scope: ScenarioScope
   scenario: Scenario
+  workItemProviders: WorkItemProviderRead
   onSaved: (scenario: Scenario) => void
   onEdit: () => void
   onStepEditing: (editing: boolean) => void
@@ -35,7 +36,10 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEd
   const [openedWorkItems, setOpenedWorkItems] = useState(false)
   // A page that comes back with an open step editor opens the tabs that show it. Behind closed tabs the draft would stay out of sight.
   const stepsOpen = useOpenStepDraft(scope, scenario.processFlowId ?? undefined)
-  const workItems = useScenarioWorkItems(app, scope, scenario.id, openedWorkItems)
+  const [tab, setTab] = useState(stepsOpen ? "process" : "overview")
+  const workItems = useScenarioWorkItems(app, scope, scenario.id, workItemProviders, openedWorkItems)
+  // A refresh can find that the workspace no longer has a provider. The open tab then gives way to the overview.
+  const shownTab = tab === "work-items" && !workItems.available ? "overview" : tab
 
   async function createFlow() {
     if (creating) return
@@ -62,12 +66,12 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEd
       <p className="col-span-2 max-w-3xl text-sm leading-6 wrap-anywhere whitespace-pre-wrap text-muted-foreground">{narrative.businessPurpose}</p>
     </header>
 
-    <Tabs defaultValue={stepsOpen ? "process" : "overview"} onValueChange={tab => { if (tab === "work-items") setOpenedWorkItems(true) }}>
+    <Tabs value={shownTab} onValueChange={next => { setTab(next); if (next === "work-items") setOpenedWorkItems(true) }}>
       <TabsList aria-label="Scenario views" className={reviewTabListClass}>
         <TabsTrigger value="overview" className={reviewTabClass}>Overview</TabsTrigger>
         <TabsTrigger value="process" className={reviewTabClass}>Process</TabsTrigger>
         <TabsTrigger value="requirements" className={reviewTabClass}>Requirements</TabsTrigger>
-        <TabsTrigger value="work-items" className={reviewTabClass}>Work items</TabsTrigger>
+        {workItems.available && <TabsTrigger value="work-items" className={reviewTabClass}>Work items</TabsTrigger>}
       </TabsList>
       <TabsContent value="overview">
         <ScenarioOverview narrative={narrative} />
@@ -102,9 +106,9 @@ export function ScenarioDetail({ app, scope, scenario, onSaved, onEdit, onStepEd
       <TabsContent value="requirements">
         <ScenarioRequirements app={app} scope={scope} scenarioId={scenario.id} />
       </TabsContent>
-      <TabsContent value="work-items">
+      {workItems.available && <TabsContent value="work-items">
         <ScenarioWorkItems app={app} workItems={workItems} />
-      </TabsContent>
+      </TabsContent>}
     </Tabs>
   </article>
 }

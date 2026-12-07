@@ -6,6 +6,7 @@ using Epic.Connectors.Ado.Work;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 
 namespace Epic.Connectors.Ado;
@@ -26,8 +27,6 @@ public sealed class AdoConnector
     /// credential.
     /// </summary>
     public const string ActivitySourceName = AdoDiagnostics.SourceName;
-
-    private const string DefaultMissingTokenMessage = "No Azure DevOps token is configured.";
 
     private AdoConnector(
         IPullRequestQueryService pullRequests,
@@ -66,53 +65,55 @@ public sealed class AdoConnector
     public IWorkItemReportService WorkItems { get; }
 
     /// <summary>
-    /// Builds a connector.
+    /// Composes provider services over the transport and credential policy supplied by Workspace.
     /// </summary>
     /// <param name="readConfiguredOrganization">
     /// Returns the organization from Settings, or <see langword="null"/> when none is chosen. It is called once
-    /// for every operation, after the arguments of that operation were validated.
+    /// for every operation that needs it, after the arguments of that operation were validated.
     /// </param>
-    /// <param name="readToken">
-    /// Returns the access token, or <see langword="null"/> when none is configured. It is called once for every
-    /// operation, and only after the origin, the arguments and the organization of that operation were
-    /// validated.
+    /// <param name="transport">
+    /// Supplies the operation budget, the SDK connections and the raw REST reads. The connector never disposes
+    /// it.
+    /// </param>
+    /// <param name="credentials">
+    /// Supplies the host credential for Azure DevOps. It is asked once for every operation, and only after the
+    /// origin, the arguments and the organization of that operation were validated.
     /// </param>
     /// <param name="missingTokenMessage">
     /// The instruction shown when no token is configured. The host knows where its token comes from; when
-    /// <see langword="null"/>, a neutral sentence is used.
+    /// <see langword="null"/>, the message names the host setting that the credential reports.
     /// </param>
     /// <param name="clock">
     /// The clock for observation times. When <see langword="null"/>, the system clock is used.
     /// </param>
     /// <param name="createConnection">
     /// Opens the SDK connection for an admitted organization and a token. Every operation opens one connection
-    /// and disposes it. When <see langword="null"/>, the connector connects to Azure DevOps Services itself;
-    /// tests pass in-memory SDK clients here.
+    /// and disposes it. When <see langword="null"/>, the operation leases a connection of
+    /// <paramref name="transport"/>; tests pass in-memory SDK clients here.
     /// </param>
     /// <returns>A connector whose services share one session.</returns>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="readConfiguredOrganization"/> or <paramref name="readToken"/> is <see langword="null"/>.
+    /// <paramref name="readConfiguredOrganization"/>, <paramref name="transport"/> or
+    /// <paramref name="credentials"/> is <see langword="null"/>.
     /// </exception>
     /// <exception cref="ArgumentException"><paramref name="missingTokenMessage"/> is empty or white space.</exception>
     public static AdoConnector Create(
         Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization,
-        Func<string?> readToken,
+        AdoTransport transport,
+        IProviderCredentials credentials,
         string? missingTokenMessage = null,
         TimeProvider? clock = null,
         Func<Uri, string, IAdoConnection>? createConnection = null)
     {
         ArgumentNullException.ThrowIfNull(readConfiguredOrganization);
-        ArgumentNullException.ThrowIfNull(readToken);
+        ArgumentNullException.ThrowIfNull(transport);
+        ArgumentNullException.ThrowIfNull(credentials);
         if (missingTokenMessage is not null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(missingTokenMessage);
         }
 
-        Func<AdoOrganizationUrl, string, IAdoConnection> connect = createConnection is null
-            ? static (organization, token) => new AdoConnection(organization, token)
-            : (organization, token) => createConnection(organization.Value, token);
-        var session = new AdoSession(
-            readConfiguredOrganization, readToken, missingTokenMessage ?? DefaultMissingTokenMessage, connect);
+        var session = new AdoSession(readConfiguredOrganization, transport, credentials, missingTokenMessage, createConnection);
         var access = new AdoPullRequestAccess(session);
 
         return new AdoConnector(
