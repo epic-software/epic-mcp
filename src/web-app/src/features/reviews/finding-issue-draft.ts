@@ -46,6 +46,13 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     remember(null)
     set({ phase: "opened", issue: receipt.issue, title: suggested.title, body: suggested.body, confirmed: false, message: "" })
   }
+  function targetRefusal(target: FindingIssueTarget, visibility?: OpenFindingIssue["confirmedVisibility"]) {
+    if (!target.acceptsIssues) return "This repository does not accept issues."
+    return visibility && target.visibility !== visibility ? "Repository visibility changed since this attempt." : null
+  }
+  function retryTargetRefused() {
+    return state.target !== null && targetRefusal(state.target, attempt?.confirmedVisibility) !== null
+  }
   async function loadTarget(message = "") {
     const recovering = state.phase === "uncertain"
     const current = ++generation
@@ -53,9 +60,9 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     try {
       const target = await source.readTarget(source.findingId)
       if (current !== generation) return
-      const refusal = !target.acceptsIssues ? "This repository does not accept issues."
-        : recovering && target.visibility !== attempt?.confirmedVisibility ? "Repository visibility changed since this attempt." : null
-      set({ target: refusal ? null : target, phase: recovering ? "uncertain" : refusal ? "unavailable" : "draft",
+      const refusal = targetRefusal(target, recovering ? attempt?.confirmedVisibility : undefined)
+      // A verified link can appear in the detail while the target still refuses this command.
+      set({ target: recovering || !refusal ? target : null, phase: recovering ? "uncertain" : refusal ? "unavailable" : "draft",
         message: refusal ?? message })
     } catch (error) {
       if (current === generation) set({ phase: recovering ? "uncertain" : "unavailable",
@@ -150,10 +157,10 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     await publish(command)
   }
   async function retry() {
-    if (state.phase === "uncertain" && attempt) await publish(attempt, true)
+    if (state.phase === "uncertain" && attempt && !retryTargetRefused()) await publish(attempt, true)
   }
   async function verifyRetryTarget() {
-    if (state.phase === "uncertain" && attempt && !state.target) await loadTarget()
+    if (state.phase === "uncertain" && attempt && (!state.target || retryTargetRefused())) await loadTarget()
   }
   async function publish(command: OpenFindingIssue, retrying = false) {
     set({ phase: "sending", message: "" })
@@ -185,6 +192,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   }
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null,
+    needsRetryVerification: (linked: boolean) => retryTargetRefused() || (!linked && !state.target),
     hasAttempt: () => attempt !== null || followedOperationKey !== null, start, check, verifyRetryTarget, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
     /** Whether the title, body or audience confirmation differ from the suggestion. */

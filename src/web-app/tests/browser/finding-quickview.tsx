@@ -205,6 +205,7 @@ function Quickview() {
     if (params.has("issueTargetFails")) throw new Error("The GitHub token lacks permission for this operation.")
     if (params.has("issueUnsupported")) throw new Error("Opening issues is not available for the provider of this checkout.")
     const visibility = params.has("issueStale") && issueTargetReads.current > 1 ? "Public" : (params.get("issueVisibility") ?? "Private") as RepositoryVisibility
+    setGithubRepositoryLinked(true)
     return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility, acceptsIssues: !params.has("issueDisabled") }
   }
   async function openIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt> {

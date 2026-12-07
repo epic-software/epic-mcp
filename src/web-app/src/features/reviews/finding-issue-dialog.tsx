@@ -55,7 +55,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   const existing = receipts.find(item => item.status === "Opened")?.issue ?? state.issue
   const pending = draft.hasAttempt() || receipts.some(item => item.status === "Uncertain")
   const canRetry = draft.canRetry()
-  const canVerifyRetry = canRetry && !detail.finding.hasLinkedGitHubRepository && !state.target
+  const canVerifyRetry = canRetry && draft.needsRetryVerification(detail.finding.hasLinkedGitHubRepository === true)
   const triggerLabel = existing ? "View issue #" + existing.number
     : pending ? "Check issue attempt"
     : historyUnavailable ? "Check issue history"
