@@ -26,8 +26,8 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
         using Activity? activity = GitHubDiagnostics.Start(request);
         try
         {
-            ProviderCredential credential = credentials.ForHost("GitHub");
-            if (credential.Provider != "GitHub" || credential.Grant != ProviderGrant.Host || credential.IsInvalid)
+            ProviderCredential credential = credentials.ForHost(GitHubTransport.CredentialProvider);
+            if (!credential.IsAdmittedFor(GitHubTransport.CredentialProvider, ProviderGrant.Host))
             {
                 throw GitHubFailure.UnusableToken();
             }

@@ -25,7 +25,7 @@ internal sealed class AdoCommitReader(AdoTransport transport, AdoOrganizationUrl
         }
 
         return transport.SendReadAsync(organization, new Uri(route), "azure-devops/pull-request/commits",
-            "application/json", credential, operation.Deadline, ReadResponseAsync, cancellationToken);
+            "application/json", credential, ProviderGrant.Host, operation.Deadline, ReadResponseAsync, cancellationToken);
     }
 
     private async Task<AdoPullRequestCommitPage> ReadResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)

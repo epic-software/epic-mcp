@@ -54,6 +54,32 @@ internal sealed record AdoOrganizationUrl
     }
 
     /// <summary>
+    /// Tells whether an API address belongs to this organization, on either of its host forms.
+    /// </summary>
+    /// <remarks>
+    /// The token of an organization is sent to an admitted address only. Both the addresses Epic builds and the
+    /// addresses the SDK takes from the locations that Azure DevOps reports pass through this check.
+    /// </remarks>
+    /// <param name="address">The address of a request. May be <see langword="null"/>.</param>
+    /// <returns>
+    /// <see langword="true"/> for an absolute HTTPS address on the default port, without user information or
+    /// fragment, whose host and first path segment name this organization; otherwise <see langword="false"/>.
+    /// </returns>
+    internal bool Admits(Uri? address)
+    {
+        if (address is null || !address.IsAbsoluteUri || address.Scheme != Uri.UriSchemeHttps || !address.IsDefaultPort
+            || address.UserInfo.Length != 0 || address.Fragment.Length != 0)
+        {
+            return false;
+        }
+
+        string? path = address.Host == CloudHost
+            ? address.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() : null;
+        var endpoint = new Uri(address.GetLeftPart(UriPartial.Authority) + "/" + path);
+        return TryCreate(endpoint, out AdoOrganizationUrl? owner) && owner.Key == Key;
+    }
+
+    /// <summary>
     /// Requires a literal organization name and returns a base URI for hosted API routes.
     /// </summary>
     internal static Uri? NormalizeHostedEndpoint(Uri? address) =>

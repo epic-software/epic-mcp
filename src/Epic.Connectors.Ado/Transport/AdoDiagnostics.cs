@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.Ado.Transport;
@@ -10,8 +11,8 @@ namespace Epic.Connectors.Ado.Transport;
 /// </summary>
 /// <remarks>
 /// A failure leaves the connector without its cause, so that no provider text can reach a log or an error
-/// report. This is where the cause stays visible: the failure kind, the status code and the type of the
-/// exception, never its message.
+/// report. This is where the cause stays visible: the failure kind, the status code, the type of the
+/// exception and what stopped a request that got no answer, never a message.
 /// </remarks>
 internal static class AdoDiagnostics
 {
@@ -39,7 +40,9 @@ internal static class AdoDiagnostics
     /// </summary>
     /// <param name="activity">The activity of the operation, or <see langword="null"/> when nobody listens.</param>
     /// <param name="kind">The recovery kind of the failure.</param>
-    /// <param name="cause">The provider exception, of which only the type is reported.</param>
+    /// <param name="cause">
+    /// The provider exception. Only its type is reported and, for a request that got no answer, what stopped it.
+    /// </param>
     /// <param name="status">The status code the provider answered with, when it answered.</param>
     internal static void RecordFailure(
         Activity? activity,
@@ -60,9 +63,22 @@ internal static class AdoDiagnostics
             activity.SetTag("error.type", cause.GetType().FullName);
         }
 
+        if (ReadTransportCause(cause) is { } stopped)
+        {
+            activity.SetTag("epic.failure.cause", stopped.ToString());
+        }
+
         if (status is { } code)
         {
             activity.SetTag("http.response.status_code", (int)code);
         }
     }
+
+    // A request without an answer ends an operation in one of three shapes: the failure of the transport, a
+    // transport exception of a substituted client, or a cancellation when its time ran out. The cancellation of
+    // a caller never arrives here. An answered request has no such cause.
+    private static ProviderFailureCause? ReadTransportCause(Exception? cause) =>
+        cause is ProviderUnreachableException or OperationCanceledException or IOException or HttpRequestException { StatusCode: null }
+            ? ProviderUnreachableException.From(cause, requestDispatched: true).Cause
+            : null;
 }

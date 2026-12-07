@@ -11,31 +11,60 @@ using Microsoft.VisualStudio.Services.WebApi;
 namespace Epic.Connectors.Ado.Transport;
 
 /// <summary>
-/// Shares one provider pipeline between raw reads and cached SDK connections.
+/// Sends every Azure DevOps request of the host through one provider pipeline: the raw reads and the requests
+/// of the SDK alike.
 /// </summary>
+/// <remarks>
+/// <para>
+/// A request leaves only for an address of the admitted organization and only with a credential that was
+/// issued for Azure DevOps under the grant of the request.
+/// </para>
+/// <para>
+/// An instance is shared by all operations of the host and is safe to use from any thread. The state of one
+/// SDK operation flows with its asynchronous context, so concurrent operations do not see each other's
+/// deadline. Dispose the transport once, after the last operation ended.
+/// </para>
+/// </remarks>
 public sealed class AdoTransport : IDisposable
 {
+    // The SDK buffers an answer before it reads it. List answers are paged, so an answer of this size is no
+    // metadata any more, and reading it would only serve to exhaust the memory of the host.
+    private const long SdkResponseLimit = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// Names Azure DevOps the way a credential names its provider.
+    /// </summary>
+    internal const string CredentialProvider = "AzureDevOps";
+
     private static readonly ActivitySource s_source = new(AdoConnector.ActivitySourceName);
     private static readonly TimeSpan s_operationBudget = TimeSpan.FromSeconds(100);
-    private readonly Dictionary<ConnectionKey, ConnectionEntry> _connections = [];
-    private readonly Lock _gate = new();
+    private readonly AdoConnectionCache _connections;
     private readonly HttpMessageInvoker _pipeline;
     private readonly TimeProvider _clock;
     private readonly AsyncLocal<SdkOperation?> _sdkOperation = new();
-    private bool _disposed;
 
     /// <summary>
     /// Borrows the pipeline owned by Workspace composition.
     /// </summary>
+    /// <param name="pipeline">
+    /// The Azure DevOps provider pipeline. The transport does not dispose it, because the composition that
+    /// created it also releases it.
+    /// </param>
+    /// <param name="clock">Measures operation budgets and interprets the date form of a provider wait.</param>
     public AdoTransport(HttpMessageHandler pipeline, TimeProvider clock)
     {
         _pipeline = new(pipeline, disposeHandler: false);
         _clock = clock;
+        _connections = new(CreateConnection);
     }
 
     /// <summary>
     /// Prevents credential forwarding and renews pooled connections for DNS changes.
     /// </summary>
+    /// <returns>
+    /// A new primary handler that follows no redirect, keeps no cookies and gives up connecting after
+    /// 15 seconds. The caller owns it.
+    /// </returns>
     public static SocketsHttpHandler CreatePrimaryHandler() => new()
     {
         AllowAutoRedirect = false,
@@ -48,18 +77,32 @@ public sealed class AdoTransport : IDisposable
     /// <summary>
     /// Lets Workspace inspect a bounded response under the same deadline as the send.
     /// </summary>
+    /// <typeparam name="TResult">What the reader makes of the response.</typeparam>
+    /// <param name="organization">The organization address of the workspace connection.</param>
+    /// <param name="address">The API address to read. It must belong to <paramref name="organization"/>.</param>
+    /// <param name="routeTemplate">The route without its values, as diagnostics report it.</param>
+    /// <param name="mediaType">The media type to accept.</param>
+    /// <param name="credential">A workspace credential for Azure DevOps: approved, or anonymous.</param>
+    /// <param name="budget">The time the send, its retries and the read may take together.</param>
+    /// <param name="read">
+    /// Classifies and reads the response. It runs for every attempt, also one that is sent again, and must
+    /// finish within the token it receives.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read on behalf of the caller.</param>
+    /// <returns>The result of <paramref name="read"/> for the final response.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The organization address is no Azure DevOps Services address, the API address lies outside it, or the
+    /// credential was not issued for a workspace read of Azure DevOps. Nothing was sent.
+    /// </exception>
+    /// <exception cref="ProviderUnreachableException">No usable answer arrived within the budget.</exception>
+    /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
     public async Task<TResult> ReadAsync<TResult>(Uri organization, Uri address, string routeTemplate, string mediaType,
         ProviderCredential credential, TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read,
         CancellationToken cancellationToken)
     {
-        if (credential.Grant != ProviderGrant.Workspace)
-        {
-            throw new InvalidOperationException("The Azure DevOps hosted read requires a workspace credential.");
-        }
-
         using var operation = new ProviderOperation(_clock, budget, cancellationToken);
         return await SendReadAsync(RequireOrganization(organization), address, routeTemplate, mediaType,
-            credential, operation, read, cancellationToken).ConfigureAwait(false);
+            credential, ProviderGrant.Workspace, operation, read, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -86,44 +129,32 @@ public sealed class AdoTransport : IDisposable
     /// </summary>
     internal IAdoConnection Open(AdoOrganizationUrl organization, Func<ProviderCredential> readCredential, SdkOperation operation)
     {
-        lock (_gate)
+        AdoConnectionCache.Lease lease = _connections.Open(organization, () =>
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
             ProviderCredential credential = readCredential();
-            if (credential.Provider != "AzureDevOps" || credential.Grant != ProviderGrant.Host
-                || credential.IsInvalid || credential.Secret is null)
-            {
-                throw AdoFailure.MissingToken("The Azure DevOps SDK requires a usable Azure DevOps host credential.");
-            }
-
-            var key = new ConnectionKey(organization.Key, organization.Value, credential.Fingerprint);
-            if (!_connections.TryGetValue(key, out ConnectionEntry? entry))
-            {
-                entry = CreateConnection(organization, credential);
-                _connections.Add(key, entry);
-            }
-
-            entry.Retired = false;
-            entry.Leases++;
-            foreach (ConnectionKey previous in _connections.Keys.Where(previous => previous.Organization == key.Organization && previous != key).ToArray())
-            {
-                Retire(previous, _connections[previous]);
-            }
-
-            return new AdoConnection(entry.Connection, new AdoCommitReader(this, organization, credential, operation),
-                () => Release(key, entry));
-        }
+            return credential.IsAdmittedFor(CredentialProvider, ProviderGrant.Host) && credential.Secret is not null
+                ? credential
+                : throw AdoFailure.MissingToken("The Azure DevOps SDK requires a usable Azure DevOps host credential.");
+        });
+        operation.ObserveRequests();
+        return new AdoConnection(lease.Connection, new AdoCommitReader(this, organization, lease.Credential, operation), lease.Release);
     }
 
     /// <summary>
     /// Sends raw REST traffic through the same pipeline as the SDK.
     /// </summary>
     internal async Task<TResult> SendReadAsync<TResult>(AdoOrganizationUrl organization, Uri address, string routeTemplate,
-        string mediaType, ProviderCredential credential, ProviderOperation operation,
+        string mediaType, ProviderCredential credential, ProviderGrant grant, ProviderOperation operation,
         Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken)
     {
-        EnsureAddress(organization, address);
-        if (credential.Provider != "AzureDevOps" || credential.IsInvalid || credential.Secret is null && !credential.IsAnonymous)
+        // Epic builds the address of a raw read itself, so one outside the organization is a defect of the
+        // caller and not an answer of the provider.
+        if (!organization.Admits(address))
+        {
+            throw new InvalidOperationException("The Azure DevOps API address lies outside the admitted organization.");
+        }
+
+        if (!credential.IsAdmittedFor(CredentialProvider, grant) || !credential.CanBeSent)
         {
             throw new InvalidOperationException("The Azure DevOps request requires an admitted credential.");
         }
@@ -159,8 +190,9 @@ public sealed class AdoTransport : IDisposable
         catch (Exception error) when (error is HttpRequestException or IOException
             or ProviderUnreachableException or OperationCanceledException)
         {
-            RecordFailure(activity, error);
-            throw new ProviderUnreachableException(dispatched);
+            var failure = ProviderUnreachableException.From(error, dispatched);
+            RecordFailure(activity, error, failure.Cause);
+            throw failure;
         }
     }
 
@@ -170,26 +202,16 @@ public sealed class AdoTransport : IDisposable
     internal TimeSpan? ReadRetryAfter(HttpResponseMessage response) =>
         ProviderThrottling.RetryAfter(response, _clock.GetUtcNow());
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Retires the cached SDK connections. The pipeline stays with the composition that owns it.
+    /// </summary>
     public void Dispose()
     {
-        lock (_gate)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            _disposed = true;
-            foreach (ConnectionKey key in _connections.Keys.ToArray())
-            {
-                Retire(key, _connections[key]);
-            }
-            _pipeline.Dispose();
-        }
+        _connections.Dispose();
+        _pipeline.Dispose();
     }
 
-    private ConnectionEntry CreateConnection(AdoOrganizationUrl organization, ProviderCredential credential)
+    private AdoConnectionCache.Entry CreateConnection(AdoOrganizationUrl organization, ProviderCredential credential)
     {
         using AssemblyLoadContext.ContextualReflectionScope reflection = AssemblyLoadContext.EnterContextualReflection(typeof(AdoTransport).Assembly);
         VssHttpRequestSettings settings = VssClientHttpRequestSettings.Default.Clone();
@@ -205,48 +227,9 @@ public sealed class AdoTransport : IDisposable
     /// </summary>
     internal HttpMessageHandler CreateSdkHandler(AdoOrganizationUrl organization) => new SdkHandler(this, organization);
 
-    private void Retire(ConnectionKey key, ConnectionEntry entry)
-    {
-        entry.Retired = true;
-        if (entry.Leases == 0)
-        {
-            _connections.Remove(key);
-            entry.Dispose();
-        }
-    }
-
-    private void Release(ConnectionKey key, ConnectionEntry entry)
-    {
-        lock (_gate)
-        {
-            entry.Leases--;
-            if (entry.Leases == 0 && entry.Retired)
-            {
-                Retire(key, entry);
-            }
-        }
-    }
-
     private static AdoOrganizationUrl RequireOrganization(Uri address) =>
         AdoOrganizationUrl.TryCreate(address, out AdoOrganizationUrl? organization)
             ? organization : throw new InvalidOperationException("The Azure DevOps organization address is unsupported.");
-
-    private static void EnsureAddress(AdoOrganizationUrl organization, Uri? address)
-    {
-        if (address is null || !address.IsAbsoluteUri || address.Scheme != Uri.UriSchemeHttps || !address.IsDefaultPort
-            || address.UserInfo.Length != 0 || address.Fragment.Length != 0)
-        {
-            throw new InvalidOperationException("The Azure DevOps API address is unsupported.");
-        }
-
-        string? path = address.Host == AdoOrganizationUrl.CloudHost
-            ? address.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() : null;
-        var endpoint = new Uri(address.GetLeftPart(UriPartial.Authority) + "/" + path);
-        if (RequireOrganization(endpoint).Key != organization.Key)
-        {
-            throw new InvalidOperationException("The Azure DevOps API address belongs to a different organization.");
-        }
-    }
 
     private static Activity? StartRequest(HttpRequestMessage request, string routeTemplate)
     {
@@ -259,41 +242,59 @@ public sealed class AdoTransport : IDisposable
     private static void RecordResponse(Activity? activity, HttpResponseMessage response) =>
         activity?.SetTag("http.response.status_code", (int)response.StatusCode);
 
-    private static void RecordFailure(Activity? activity, Exception error)
+    private static void RecordFailure(Activity? activity, Exception error, ProviderFailureCause? cause = null)
     {
         activity?.SetStatus(ActivityStatusCode.Error);
         activity?.SetTag("error.type", error.GetType().FullName);
+        if (cause is { } stopped)
+        {
+            activity?.SetTag("epic.failure.cause", stopped.ToString());
+        }
     }
 
     /// <summary>
     /// Carries the deadline and write-dispatch state for one SDK operation.
     /// </summary>
+    /// <remarks>
+    /// The requests of one operation may complete on different threads, so the state is read and written as
+    /// volatile fields. An instance belongs to one operation and is never shared between operations.
+    /// </remarks>
     internal sealed class SdkOperation(ProviderOperation deadline)
     {
+        private volatile bool _observed;
+        private volatile bool _writeSent;
+
         /// <summary>
         /// Bounds the SDK and raw commit reads with the same operation budget.
         /// </summary>
         internal ProviderOperation Deadline { get; } = deadline;
 
         /// <summary>
-        /// Distinguishes a failed preparatory read from a dispatched write.
+        /// Tells whether a failure of the write step may hide a completed write.
         /// </summary>
-        internal bool WriteDispatched { get; set; }
-    }
+        /// <remarks>
+        /// Only a connection opened by this transport reports its requests. For any other connection the write
+        /// counts as sent from the moment its step starts, because that answer never hides a completed write.
+        /// </remarks>
+        /// <value>
+        /// <see langword="false"/> only when this transport observed the step and saw no changing request leave.
+        /// </value>
+        internal bool WriteMayBeSent => !_observed || _writeSent;
 
-    private sealed record ConnectionKey(string Organization, Uri Endpoint, string Fingerprint);
+        /// <summary>
+        /// Records that the requests of this operation pass through this transport.
+        /// </summary>
+        internal void ObserveRequests() => _observed = true;
 
-    private sealed class ConnectionEntry(VssConnection connection, VssHttpMessageHandler handler) : IDisposable
-    {
-        internal VssConnection Connection { get; } = connection;
-        internal int Leases { get; set; }
-        internal bool Retired { get; set; }
+        /// <summary>
+        /// Forgets the requests of the preparing reads, so that only the write step is judged.
+        /// </summary>
+        internal void StartWriteStep() => _writeSent = false;
 
-        public void Dispose()
-        {
-            Connection.Dispose();
-            handler.Dispose();
-        }
+        /// <summary>
+        /// Records that a request that may change Azure DevOps was handed to the pipeline.
+        /// </summary>
+        internal void RecordWrite() => _writeSent = true;
     }
 
     // The SDK owns this wrapper. Disposing it cannot dispose the shared provider pipeline.
@@ -301,19 +302,26 @@ public sealed class AdoTransport : IDisposable
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            EnsureAddress(organization, request.RequestUri);
+            // The SDK takes its addresses from the locations that Azure DevOps reports. An address outside the
+            // organization is an answer that cannot be followed, and it is refused before anything is sent.
+            if (!organization.Admits(request.RequestUri))
+            {
+                throw new AdoAddressFailure();
+            }
+
             SdkOperation scope = owner._sdkOperation.Value
                 ?? throw new InvalidOperationException("Azure DevOps SDK calls require an operation budget.");
             cancellationToken.ThrowIfCancellationRequested();
             using Activity? activity = StartRequest(request, "azure-devops/sdk");
             try
             {
-                if (request.Method != HttpMethod.Get && request.Method != HttpMethod.Head)
+                bool read = IsRead(request.Method);
+                if (!read)
                 {
-                    scope.WriteDispatched = true;
+                    scope.RecordWrite();
                 }
                 HttpResponseMessage response = await ProviderRequest.SendBufferedAsync(owner._pipeline, request, scope.Deadline,
-                    request.Method == HttpMethod.Get, activity, cancellationToken).ConfigureAwait(false);
+                    read, activity, SdkResponseLimit, cancellationToken).ConfigureAwait(false);
                 RecordResponse(activity, response);
                 if (ProviderThrottling.IsTransient(response.StatusCode))
                 {
@@ -326,14 +334,22 @@ public sealed class AdoTransport : IDisposable
             }
             catch (Exception error) when (error is HttpRequestException or IOException)
             {
-                RecordFailure(activity, error);
-                throw new ProviderUnreachableException(true);
+                var failure = ProviderUnreachableException.From(error, requestDispatched: true);
+                RecordFailure(activity, error, failure.Cause);
+                throw failure;
             }
-            catch (Exception error) when (error is OperationCanceledException or ProviderUnreachableException or AdoResponseFailure)
+            catch (Exception error) when (error is OperationCanceledException or ProviderUnreachableException
+                or AdoResponseFailure or ProviderResponseTooLargeException)
             {
-                RecordFailure(activity, error);
+                RecordFailure(activity, error, (error as ProviderUnreachableException)?.Cause);
                 throw;
             }
         }
+
+        // GET, HEAD and OPTIONS change nothing at Azure DevOps, so they may be sent again and never count as a
+        // write. The SDK discovers its resource locations with OPTIONS before the first request to an area. Any
+        // other method may change something, also where the SDK reads with POST.
+        private static bool IsRead(HttpMethod method) =>
+            method == HttpMethod.Get || method == HttpMethod.Head || method == HttpMethod.Options;
     }
 }

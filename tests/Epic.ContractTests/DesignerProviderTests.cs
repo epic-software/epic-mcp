@@ -1191,4 +1191,116 @@ public sealed class ProviderCompositionTests
         await Assert.That(log.Messages).IsEmpty();
     }
 
+    [Test]
+    [Property("Requirement", "provider-replay-and-deadlines")]
+    [Arguments(HttpStatusCode.ServiceUnavailable)]
+    [Arguments(HttpStatusCode.TooManyRequests)]
+    public async Task HostedRead_ThatSucceedsWhenSentAgain_LogsNoFailure(HttpStatusCode refusal)
+    {
+        var log = new DesignerProviderTests.CapturedProviderLog();
+        var reads = new RepositoryReads(refusal, refusals: 1);
+        using var endpoint = new DesignerProviderTests.CallbackHandler(reads.Respond);
+        using ServiceProvider provider = HostedReads(reads.Workspace, endpoint, log);
+
+        ResolvedHostedRepository resolved = await provider.GetRequiredService<IWorkspaceHostedRepositories>()
+            .ResolveAsync(reads.Connection, "owner/repository", Cancellation);
+
+        await Assert.That(resolved).IsNotNull();
+        await Assert.That(reads.Attempts).IsEqualTo(2);
+        await Assert.That(ProviderReadEntries(log)).IsEmpty();
+    }
+
+    [Test]
+    [Property("Requirement", "provider-replay-and-deadlines")]
+    [Arguments(HttpStatusCode.ServiceUnavailable)]
+    [Arguments(HttpStatusCode.TooManyRequests)]
+    public async Task HostedRead_ThatKeepsFailing_LogsOneEntryForAllItsAttempts(HttpStatusCode refusal)
+    {
+        var log = new DesignerProviderTests.CapturedProviderLog();
+        var reads = new RepositoryReads(refusal, refusals: int.MaxValue);
+        using var endpoint = new DesignerProviderTests.CallbackHandler(reads.Respond);
+        using ServiceProvider provider = HostedReads(reads.Workspace, endpoint, log);
+
+        WorkspaceProviderException failure = (await Assert.That(() => provider.GetRequiredService<IWorkspaceHostedRepositories>()
+            .ResolveAsync(reads.Connection, "owner/repository", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+
+        await Assert.That(failure.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(reads.Attempts).IsEqualTo(3);
+        string entry = (await Assert.That(ProviderReadEntries(log)).HasSingleItem())!;
+        await Assert.That(entry).Contains($"answered {(int)refusal}", StringComparison.Ordinal);
+    }
+
+    [Test]
+    [Property("Requirement", "provider-replay-and-deadlines")]
+    public async Task HostedRead_WithoutAnAnswer_LogsWhatStoppedItAndNoProviderText()
+    {
+        const string sentinel = "provider-network-sentinel";
+        var log = new DesignerProviderTests.CapturedProviderLog();
+        var workspace = Guid.NewGuid();
+        using var endpoint = new DesignerProviderTests.CallbackHandler((HttpRequestMessage _) => Task.FromException<HttpResponseMessage>(
+            new HttpRequestException(sentinel, null, HttpStatusCode.ProxyAuthenticationRequired)));
+        using ServiceProvider provider = HostedReads(workspace, endpoint, log);
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "GitHub", new("https://github.com"));
+
+        WorkspaceProviderException failure = (await Assert.That(() => provider.GetRequiredService<IWorkspaceHostedRepositories>()
+            .ResolveAsync(connection, "owner/repository", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+
+        await Assert.That(failure.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        string entry = (await Assert.That(ProviderReadEntries(log)).HasSingleItem())!;
+        await Assert.That(entry).EndsWith("did not complete: Proxy.", StringComparison.Ordinal);
+        await Assert.That(string.Join("\n", log.Messages)).DoesNotContain(sentinel, StringComparison.Ordinal);
+        await Assert.That(failure.ToString()).DoesNotContain(sentinel, StringComparison.Ordinal);
+    }
+
+    private static ServiceProvider HostedReads(Guid workspace, HttpMessageHandler endpoint, DesignerProviderTests.CapturedProviderLog log)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(log));
+        services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{workspace:D}=https://github.com", _ => "synthetic-token"));
+        new WorkspaceModule().ConfigureServices(services);
+        services.UseScriptedProvider(ProviderEndpoint.GitHub, () => endpoint);
+        return services.BuildServiceProvider();
+    }
+
+    private static IEnumerable<string> ProviderReadEntries(DesignerProviderTests.CapturedProviderLog log) =>
+        log.Messages.Where(message => message.StartsWith("Provider read of", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Refuses the repository read a number of times before it answers, and lets the pipeline resend at once.
+    /// </summary>
+    private sealed class RepositoryReads(HttpStatusCode refusal, int refusals)
+    {
+        private int _attempts;
+
+        internal Guid Workspace { get; } = Guid.NewGuid();
+
+        internal WorkspaceProviderConnection Connection => new(Guid.NewGuid(), Workspace, "GitHub", new("https://github.com"));
+
+        internal int Attempts => Volatile.Read(ref _attempts);
+
+        internal HttpResponseMessage Respond(HttpRequestMessage request)
+        {
+            if (request.RequestUri!.AbsolutePath != "/repos/owner/repository")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") };
+            }
+
+            if (Interlocked.Increment(ref _attempts) <= refusals)
+            {
+                // A wait of zero seconds is honoured as it stands, so no test waits for a backoff.
+                var refused = new HttpResponseMessage(refusal) { Content = new StringContent("{}") };
+                refused.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.Zero);
+                return refused;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"id":42,"name":"repository","owner":{"login":"owner"},"private":true,"visibility":"private",
+                     "has_issues":true,"archived":false,"html_url":"https://github.com/owner/repository"}
+                    """)
+            };
+        }
+    }
+
 }

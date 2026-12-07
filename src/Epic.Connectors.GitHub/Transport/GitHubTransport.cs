@@ -10,6 +10,16 @@ namespace Epic.Connectors.GitHub.Transport;
 /// <summary>
 /// Sends GitHub API calls through the host pipeline under the grant and deadline of each call.
 /// </summary>
+/// <remarks>
+/// A request leaves only for the GitHub API origin and only with a credential that was issued for GitHub under
+/// the grant of the request. An instance holds no mutable state, is shared by all operations of the host and is
+/// safe to use from any thread. Dispose it once, after the last operation ended.
+/// </remarks>
+/// <param name="pipeline">
+/// The GitHub provider pipeline. The transport does not dispose it, because the composition that created it
+/// also releases it.
+/// </param>
+/// <param name="clock">Measures operation budgets.</param>
 public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider clock) : IDisposable
 {
     private static readonly ProductInfoHeaderValue s_userAgent = new("Epic.Connectors.GitHub", "1.0");
@@ -17,8 +27,32 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
     private const string ApiVersion = "2026-03-10";
 
     /// <summary>
+    /// Names GitHub the way a credential names its provider.
+    /// </summary>
+    internal const string CredentialProvider = "GitHub";
+
+    /// <summary>
     /// Lets Workspace inspect a bounded response under the same deadline as the send.
     /// </summary>
+    /// <typeparam name="TResult">What the reader makes of the response.</typeparam>
+    /// <param name="address">The API address to read. It must lie on the GitHub API origin.</param>
+    /// <param name="routeTemplate">The route without its values, as diagnostics report it.</param>
+    /// <param name="mediaType">The media type to accept.</param>
+    /// <param name="credential">A workspace credential for GitHub: approved, or anonymous.</param>
+    /// <param name="budget">The time the send, its retries and the read may take together.</param>
+    /// <param name="read">
+    /// Classifies and reads the response. It runs for every attempt, also one that is sent again, and must
+    /// finish within the token it receives.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read on behalf of the caller.</param>
+    /// <returns>The result of <paramref name="read"/> for the final response.</returns>
+    /// <exception cref="PullRequestAccessException">The address lies outside the GitHub API origin. Nothing was sent.</exception>
+    /// <exception cref="InvalidOperationException">
+    /// The credential was not issued for a workspace read of GitHub, and nothing was sent; or the response came
+    /// from another address than the request.
+    /// </exception>
+    /// <exception cref="ProviderUnreachableException">No usable answer arrived within the budget.</exception>
+    /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
     public Task<TResult> ReadAsync<TResult>(Uri address, string routeTemplate, string mediaType, ProviderCredential credential,
         TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken) =>
         ReadWorkspaceAsync(GitHubRequest.Read(new(address.AbsoluteUri, routeTemplate)), mediaType, credential, budget, read, cancellationToken);
@@ -51,7 +85,7 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
                 throw GitHubFailure.UnsupportedAddress();
             }
 
-            if (credential.Provider != "GitHub" || credential.Grant != grant || credential.IsInvalid || credential.Secret is null && !credential.IsAnonymous)
+            if (!credential.IsAdmittedFor(CredentialProvider, grant) || !credential.CanBeSent)
             {
                 throw new InvalidOperationException("The GitHub request requires an admitted credential.");
             }
@@ -87,14 +121,19 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or ProviderUnreachableException)
         {
-            GitHubDiagnostics.RecordFailure(activity, PullRequestFailureKind.Unavailable, error);
-            throw new ProviderUnreachableException(dispatched);
+            var failure = ProviderUnreachableException.From(error, dispatched, cancellationToken.IsCancellationRequested);
+            GitHubDiagnostics.RecordFailure(activity, PullRequestFailureKind.Unavailable, error, failure.Cause);
+            throw failure;
         }
     }
 
     /// <summary>
     /// Keeps credentials on the admitted origin and renews pooled connections for DNS changes.
     /// </summary>
+    /// <returns>
+    /// A new primary handler that follows no redirect, keeps no cookies and gives up connecting after
+    /// 15 seconds. The caller owns it.
+    /// </returns>
     public static SocketsHttpHandler CreatePrimaryHandler() => new()
     {
         AllowAutoRedirect = false,
@@ -104,6 +143,8 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
         PooledConnectionLifetime = TimeSpan.FromMinutes(2)
     };
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Releases the sender. The pipeline stays with the composition that owns it.
+    /// </summary>
     public void Dispose() => _sender.Dispose();
 }

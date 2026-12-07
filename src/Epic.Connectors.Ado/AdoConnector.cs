@@ -67,12 +67,36 @@ public sealed class AdoConnector
     /// <summary>
     /// Composes provider services over the transport and credential policy supplied by Workspace.
     /// </summary>
-    /// <param name="readConfiguredOrganization">Reads the organization from Settings after admission.</param>
-    /// <param name="transport">Supplies the operation budget, SDK clients and raw REST sends.</param>
-    /// <param name="credentials">Supplies the current host grant.</param>
-    /// <param name="missingTokenMessage">Overrides the recovery text for a missing token.</param>
-    /// <param name="clock">Supplies observation times.</param>
-    /// <param name="createConnection">Supplies a substitute SDK connection for connector tests.</param>
+    /// <param name="readConfiguredOrganization">
+    /// Returns the organization from Settings, or <see langword="null"/> when none is chosen. It is called once
+    /// for every operation that needs it, after the arguments of that operation were validated.
+    /// </param>
+    /// <param name="transport">
+    /// Supplies the operation budget, the SDK connections and the raw REST reads. The connector never disposes
+    /// it.
+    /// </param>
+    /// <param name="credentials">
+    /// Supplies the host credential for Azure DevOps. It is asked once for every operation, and only after the
+    /// origin, the arguments and the organization of that operation were validated.
+    /// </param>
+    /// <param name="missingTokenMessage">
+    /// The instruction shown when no token is configured. The host knows where its token comes from; when
+    /// <see langword="null"/>, the message names the host setting that the credential reports.
+    /// </param>
+    /// <param name="clock">
+    /// The clock for observation times. When <see langword="null"/>, the system clock is used.
+    /// </param>
+    /// <param name="createConnection">
+    /// Opens the SDK connection for an admitted organization and a token. Every operation opens one connection
+    /// and disposes it. When <see langword="null"/>, the operation leases a connection of
+    /// <paramref name="transport"/>; tests pass in-memory SDK clients here.
+    /// </param>
+    /// <returns>A connector whose services share one session.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="readConfiguredOrganization"/>, <paramref name="transport"/> or
+    /// <paramref name="credentials"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="missingTokenMessage"/> is empty or white space.</exception>
     public static AdoConnector Create(
         Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization,
         AdoTransport transport,

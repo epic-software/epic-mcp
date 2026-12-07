@@ -22,12 +22,23 @@ public enum ProviderGrant
 /// <summary>
 /// Carries a credential to the transport while keeping its secret out of diagnostics.
 /// </summary>
+/// <remarks>
+/// Only provider access code creates a credential, so the provider and the grant it carries are a decision of
+/// the credential source and never a label a caller chose. An instance is immutable and safe on any thread.
+/// </remarks>
 public sealed class ProviderCredential
 {
     /// <summary>
     /// Validates the input once so both grants apply the same token rules.
     /// </summary>
-    public ProviderCredential(string provider, ProviderGrant grant, string? token, string? variable = null)
+    /// <param name="provider">The provider that issued the token, "GitHub" or "AzureDevOps".</param>
+    /// <param name="grant">The reason the credential may be sent.</param>
+    /// <param name="token">
+    /// The token, or null or white space when none is configured. A token with a control or non-ASCII
+    /// character is refused and never sent.
+    /// </param>
+    /// <param name="variable">The host setting to name when a host credential has no token, or null.</param>
+    internal ProviderCredential(string provider, ProviderGrant grant, string? token, string? variable = null)
     {
         Provider = provider;
         Grant = grant;
@@ -61,7 +72,11 @@ public sealed class ProviderCredential
     /// <summary>
     /// Distinguishes cached connections after credential rotation.
     /// </summary>
-    public string Fingerprint { get; }
+    /// <remarks>
+    /// The value is derived from the token, so it stays with provider access code like the token itself.
+    /// </remarks>
+    /// <value>A short digest of the token, or an empty string when the credential carries none.</value>
+    internal string Fingerprint { get; }
 
     /// <summary>
     /// Distinguishes a refused credential from one that has never been configured.
@@ -72,6 +87,31 @@ public sealed class ProviderCredential
     /// Gives only provider access code the value needed to authenticate.
     /// </summary>
     internal string? Secret { get; }
+
+    /// <summary>
+    /// Tells whether a request may leave with this credential: with its token, or without one for a public
+    /// read that a workspace approved.
+    /// </summary>
+    /// <value>
+    /// <see langword="false"/> for a refused token and for a host credential without a token.
+    /// </value>
+    internal bool CanBeSent => Secret is not null || IsAnonymous;
+
+    /// <summary>
+    /// Tells whether the credential source issued this credential for a provider and a grant.
+    /// </summary>
+    /// <remarks>
+    /// Every place that sends a credential asks this one question, so the rule cannot drift between them. A
+    /// credential without a token is admitted too: whether a request may leave without one is a separate
+    /// question, answered by <see cref="CanBeSent"/>.
+    /// </remarks>
+    /// <param name="provider">The provider of the request, compared exactly.</param>
+    /// <param name="grant">The grant the request is sent under.</param>
+    /// <returns>
+    /// <see langword="true"/> when provider and grant match and the token was not refused.
+    /// </returns>
+    internal bool IsAdmittedFor(string provider, ProviderGrant grant) =>
+        Provider == provider && Grant == grant && !IsInvalid;
 
     /// <inheritdoc />
     public override string ToString()

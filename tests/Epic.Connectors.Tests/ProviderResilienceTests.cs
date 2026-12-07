@@ -284,7 +284,7 @@ public sealed class ProviderResilienceTests
         return response;
     }
 
-    private sealed class RetryTestClock : TimeProvider
+    internal sealed class RetryTestClock : TimeProvider
     {
         private readonly FakeTimeProvider _clock = new();
         private readonly TaskCompletionSource<TimeSpan> _retry = new(TaskCreationOptions.RunContinuationsAsynchronously);

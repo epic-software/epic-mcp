@@ -7,6 +7,19 @@ namespace Epic.Providers.Http;
 /// <summary>
 /// Owns one primary handler and the only retry and timeout policy for its provider.
 /// </summary>
+/// <remarks>
+/// <para>
+/// A request is sent again only when its sender marked it as safe to replay through
+/// <see cref="ProviderRequest"/>: after a transport fault, a connect timeout, an attempt that ran out of time
+/// or a transient answer. It is sent at most three times, each attempt gets 30 seconds, and a wait that the
+/// provider advertises is honoured up to 5 seconds and only while the budget of the operation has room for it.
+/// A request without that mark is sent once.
+/// </para>
+/// <para>
+/// An instance is shared by all requests of its provider and is safe to use from any thread. Disposing it
+/// disposes the primary handler.
+/// </para>
+/// </remarks>
 public sealed class ProviderPipeline : DelegatingHandler
 {
     private static readonly TimeSpan s_maxRetryAfter = TimeSpan.FromSeconds(5);
@@ -17,6 +30,9 @@ public sealed class ProviderPipeline : DelegatingHandler
     /// <summary>
     /// Builds a pipeline with status and exception information kept inside the provider boundary.
     /// </summary>
+    /// <param name="provider">The provider, which selects how a throttled answer is recognized.</param>
+    /// <param name="primary">The handler that sends the request. The pipeline owns it from here on.</param>
+    /// <param name="clock">Measures attempt timeouts and waits, and interprets the date form of a wait.</param>
     public ProviderPipeline(ProviderEndpoint provider, HttpMessageHandler primary, TimeProvider clock) : base(primary)
     {
         // A standalone Polly builder has no host telemetry listener. Preserve only the explicit safe activity tags.
@@ -73,7 +89,7 @@ public sealed class ProviderPipeline : DelegatingHandler
         }
         catch (TimeoutRejectedException)
         {
-            throw new ProviderUnreachableException(true);
+            throw new ProviderUnreachableException(true, ProviderFailureCause.AttemptTimeout);
         }
         finally
         {
@@ -93,7 +109,11 @@ public sealed class ProviderPipeline : DelegatingHandler
 
         bool gitHub = provider == ProviderEndpoint.GitHub;
         HttpResponseMessage? response = outcome.Result;
-        if (outcome.Exception is not (HttpRequestException { StatusCode: null } or IOException or TimeoutRejectedException)
+
+        // A cancellation that wraps a timeout is the connect timeout of the primary handler. The caller did not
+        // cancel, which was ruled out above, and no request left, so the next attempt may reach another address.
+        if (outcome.Exception is not (HttpRequestException { StatusCode: null } or IOException or TimeoutRejectedException
+                or OperationCanceledException { InnerException: TimeoutException })
             && (response is null || !ProviderThrottling.IsTransient(response.StatusCode)
                 && !(gitHub && ProviderThrottling.IsGitHubThrottle(response))))
         {

@@ -67,6 +67,26 @@ public sealed class GitHubConnector
     /// <summary>
     /// Composes Reviews adapters over the transport and credential policy supplied by Workspace.
     /// </summary>
+    /// <param name="transport">
+    /// Sends every request. It follows no redirect and bounds each operation as a whole, including repeated
+    /// reads and the response body. The connector never disposes it.
+    /// </param>
+    /// <param name="credentials">
+    /// Supplies the host credential for GitHub. It is asked once for every operation, and only after the
+    /// origin and the arguments of that operation were validated.
+    /// </param>
+    /// <param name="missingTokenMessage">
+    /// The instruction shown when no token is configured. The host knows where its token comes from; when
+    /// <see langword="null"/>, the message names the host setting that the credential reports.
+    /// </param>
+    /// <param name="clock">
+    /// The clock for observation times and waits. When <see langword="null"/>, the system clock is used.
+    /// </param>
+    /// <returns>A connector whose services share one transport.</returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="transport"/> or <paramref name="credentials"/> is <see langword="null"/>.
+    /// </exception>
+    /// <exception cref="ArgumentException"><paramref name="missingTokenMessage"/> is empty or white space.</exception>
     public static GitHubConnector Create(GitHubTransport transport, IProviderCredentials credentials,
         string? missingTokenMessage = null, TimeProvider? clock = null)
     {

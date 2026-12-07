@@ -91,6 +91,63 @@ public sealed class AdoTransportTests
     }
 
     [Test]
+    public async Task Cache_KeepsAConnectionForEachHostFormOfAnOrganization()
+    {
+        using var endpoint = new ProviderResilienceTests.ScriptedEndpoint((_, _, _) =>
+            Task.FromResult(ProviderResilienceTests.Response(HttpStatusCode.OK)));
+        using var sut = new AdoTransport(endpoint, TimeProvider.System);
+        AdoOrganizationUrl.TryCreate(new Uri("https://northwind.visualstudio.com/"), out AdoOrganizationUrl? legacy);
+        AdoOrganizationUrl.TryCreate(s_endpoint, out AdoOrganizationUrl? modern);
+        var credential = new ProviderCredential("AzureDevOps", ProviderGrant.Host, "synthetic-token");
+
+        VssConnection Lease(AdoOrganizationUrl organization, AdoTransport.SdkOperation scope)
+        {
+            using var lease = (AdoConnection)sut.Open(organization, () => credential, scope);
+            return lease.SdkConnection;
+        }
+
+        await sut.RunAsync(async scope =>
+        {
+            VssConnection first = Lease(legacy!, scope);
+            VssConnection other = Lease(modern!, scope);
+
+            await Assert.That(other).IsNotSameReferenceAs(first);
+            await Assert.That(Lease(legacy!, scope)).IsSameReferenceAs(first);
+            await Assert.That(Lease(modern!, scope)).IsSameReferenceAs(other);
+            return true;
+        }, Cancellation);
+    }
+
+    [Test]
+    public async Task Cache_RetiresEveryHostFormOfAnOrganizationWhenTheCredentialRotates()
+    {
+        using var endpoint = new ProviderResilienceTests.ScriptedEndpoint((_, _, _) =>
+            Task.FromResult(ProviderResilienceTests.Response(HttpStatusCode.OK)));
+        using var sut = new AdoTransport(endpoint, TimeProvider.System);
+        AdoOrganizationUrl.TryCreate(new Uri("https://northwind.visualstudio.com/"), out AdoOrganizationUrl? legacy);
+        AdoOrganizationUrl.TryCreate(s_endpoint, out AdoOrganizationUrl? modern);
+        AdoOrganizationUrl.TryCreate(new Uri("https://dev.azure.com/contoso"), out AdoOrganizationUrl? neighbour);
+        var original = new ProviderCredential("AzureDevOps", ProviderGrant.Host, "original-pat");
+        var rotated = new ProviderCredential("AzureDevOps", ProviderGrant.Host, "rotated-pat");
+
+        VssConnection Lease(AdoOrganizationUrl organization, ProviderCredential credential, AdoTransport.SdkOperation scope)
+        {
+            using var lease = (AdoConnection)sut.Open(organization, () => credential, scope);
+            return lease.SdkConnection;
+        }
+
+        (VssConnection Legacy, VssConnection Modern, VssConnection Neighbour) before = await sut.RunAsync(scope =>
+            Task.FromResult((Lease(legacy!, original, scope), Lease(modern!, original, scope), Lease(neighbour!, original, scope))),
+            Cancellation);
+        await sut.RunAsync(scope => Task.FromResult(Lease(modern!, rotated, scope)), Cancellation);
+
+        await Assert.That(() => before.Legacy.ConnectAsync(Cancellation)).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(() => before.Modern.ConnectAsync(Cancellation)).ThrowsExactly<ObjectDisposedException>();
+        VssConnection kept = await sut.RunAsync(scope => Task.FromResult(Lease(neighbour!, original, scope)), Cancellation);
+        await Assert.That(kept).IsSameReferenceAs(before.Neighbour);
+    }
+
+    [Test]
     public async Task Connector_RejectsTheWrongProvidersCredentialBeforeAnySdkRequest()
     {
         using var endpoint = new ProviderResilienceTests.ScriptedEndpoint((_, _, _) =>

@@ -55,4 +55,35 @@ public sealed class ProviderCredentialsTests
             await Assert.That(scoped.ToString()).DoesNotContain("known-secret", StringComparison.Ordinal);
         }
     }
+
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments("GitHub", ProviderGrant.Host, "known-secret", true)]
+    [Arguments("GitHub", ProviderGrant.Host, null, true)]
+    [Arguments("GitHub", ProviderGrant.Host, "line\nbreak", false)]
+    [Arguments("GitHub", ProviderGrant.Workspace, "known-secret", false)]
+    [Arguments("AzureDevOps", ProviderGrant.Host, "known-secret", false)]
+    [Arguments("github", ProviderGrant.Host, "known-secret", false)]
+    public async Task Credential_IsAdmittedOnlyForItsOwnProviderAndGrantWithATokenThatWasNotRefused(
+        string provider, ProviderGrant grant, string? token, bool admitted)
+    {
+        var credential = new ProviderCredential(provider, grant, token);
+
+        await Assert.That(credential.IsAdmittedFor("GitHub", ProviderGrant.Host)).IsEqualTo(admitted);
+    }
+
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    [Arguments(ProviderGrant.Host, "known-secret", true)]
+    [Arguments(ProviderGrant.Workspace, "known-secret", true)]
+    [Arguments(ProviderGrant.Workspace, null, true)]
+    [Arguments(ProviderGrant.Host, null, false)]
+    [Arguments(ProviderGrant.Host, "line\nbreak", false)]
+    [Arguments(ProviderGrant.Workspace, "line\nbreak", false)]
+    public async Task Credential_CanBeSentWithItsTokenOrAsAnApprovedPublicRead(ProviderGrant grant, string? token, bool sendable)
+    {
+        var credential = new ProviderCredential("GitHub", grant, token);
+
+        await Assert.That(credential.CanBeSent).IsEqualTo(sendable);
+    }
 }

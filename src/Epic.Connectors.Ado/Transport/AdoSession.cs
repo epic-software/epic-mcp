@@ -16,7 +16,9 @@ namespace Epic.Connectors.Ado.Transport;
 /// <para>
 /// A write runs in two steps on one connection: the reads that prepare it, and then the write itself. A failure
 /// of the first step leaves no doubt, because nothing was sent yet. From the moment the write starts, a failure
-/// without a usable answer may hide a completed write.
+/// without a usable answer may hide a completed write. The transport narrows that for its own connections: a
+/// write step that fails before a changing request left, for example while the SDK discovers its resource
+/// locations, leaves no doubt either. A substituted connection reports no requests and keeps the wider rule.
 /// </para>
 /// <para>
 /// A session holds no mutable state and is safe to use from any thread.
@@ -147,7 +149,7 @@ internal sealed class AdoSession
                     : _transport.Open(organization, ReadCredential, scope);
                 Func<Task<TResult>> lastStep = await prepare(connection, target, deadline).ConfigureAwait(false);
                 deadline.ThrowIfCancellationRequested();
-                scope.WriteDispatched = false;
+                scope.StartWriteStep();
                 writeStarted = operation.IsWrite;
                 return await lastStep().ConfigureAwait(false);
             }
@@ -162,8 +164,7 @@ internal sealed class AdoSession
             }
             catch (Exception error) when (AdoFailure.IsExpected(error))
             {
-                bool dispatched = writeStarted && (scope.WriteDispatched || _createConnection is not null);
-                PullRequestAccessException failure = AdoFailure.Translate(error, dispatched);
+                PullRequestAccessException failure = AdoFailure.Translate(error, writeStarted && scope.WriteMayBeSent);
                 AdoDiagnostics.RecordFailure(activity, failure.Kind, error, AdoFailure.ReadStatus(error));
                 throw failure;
             }
@@ -171,8 +172,8 @@ internal sealed class AdoSession
 
     private ProviderCredential ReadCredential()
     {
-        ProviderCredential credential = _credentials.ForHost("AzureDevOps");
-        if (credential.Provider != "AzureDevOps" || credential.Grant != ProviderGrant.Host || credential.IsInvalid)
+        ProviderCredential credential = _credentials.ForHost(AdoTransport.CredentialProvider);
+        if (!credential.IsAdmittedFor(AdoTransport.CredentialProvider, ProviderGrant.Host))
         {
             throw AdoFailure.MissingToken("The configured Azure DevOps credential cannot be used for host operations.");
         }

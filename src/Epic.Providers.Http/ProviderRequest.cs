@@ -6,6 +6,10 @@ namespace Epic.Providers.Http;
 /// <summary>
 /// Binds a send to the operation, activity, and body reader that own it.
 /// </summary>
+/// <remarks>
+/// Both methods also work over a sender that is no <see cref="ProviderPipeline"/>. The response is then read
+/// once, after the send, without retries and without an attempt timeout.
+/// </remarks>
 public static class ProviderRequest
 {
     internal static readonly HttpRequestOptionsKey<Attempt> Options = new("Epic.Provider.Attempt");
@@ -13,6 +17,20 @@ public static class ProviderRequest
     /// <summary>
     /// Consumes the provider response under the attempt deadline and keeps feature error types intact.
     /// </summary>
+    /// <typeparam name="TResult">What the reader makes of the response.</typeparam>
+    /// <param name="sender">The provider pipeline.</param>
+    /// <param name="request">The request. The caller keeps ownership and disposes it.</param>
+    /// <param name="operation">The operation whose budget bounds the send, its retries and the read.</param>
+    /// <param name="replaySafe">Whether the request may be sent again after a failed attempt.</param>
+    /// <param name="activity">The activity that receives the status code and the resend count, or null.</param>
+    /// <param name="read">
+    /// Reads the response. It runs for every attempt, also one that is sent again. An exception it throws for
+    /// an unsuccessful answer is kept and rethrown only when that answer is the final one.
+    /// </param>
+    /// <returns>The result of <paramref name="read"/> for the final response. The response is disposed.</returns>
+    /// <exception cref="ProviderUnreachableException">An attempt ran out of time.</exception>
+    /// <exception cref="HttpRequestException">The last attempt failed in transit.</exception>
+    /// <exception cref="OperationCanceledException">The budget of the operation ran out, or its caller cancelled.</exception>
     public static async Task<TResult> ReadAsync<TResult>(HttpMessageInvoker sender, HttpRequestMessage request,
         ProviderOperation operation, bool replaySafe, Activity? activity,
         Func<HttpResponseMessage, CancellationToken, Task<TResult>> read)
@@ -26,17 +44,83 @@ public static class ProviderRequest
     /// <summary>
     /// Supplies the SDK with a response whose body is already inside the completed attempt budget.
     /// </summary>
-    public static Task<HttpResponseMessage> SendBufferedAsync(HttpMessageInvoker sender, HttpRequestMessage request,
-        ProviderOperation operation, bool replaySafe, Activity? activity, CancellationToken cancellationToken)
+    /// <remarks>
+    /// The body is read into memory before the caller sees the response, so its size is capped. A transient
+    /// answer is not read at all, because the pipeline sends its request again or reports its status.
+    /// </remarks>
+    /// <param name="sender">The provider pipeline.</param>
+    /// <param name="request">The request. The caller keeps ownership and disposes it.</param>
+    /// <param name="operation">The operation whose budget bounds the send, its retries and the read.</param>
+    /// <param name="replaySafe">Whether the request may be sent again after a failed attempt.</param>
+    /// <param name="activity">The activity that receives the status code and the resend count, or null.</param>
+    /// <param name="responseLimit">The largest body in bytes that is read into memory. Greater than zero.</param>
+    /// <param name="cancellationToken">Cancels the send on behalf of the caller.</param>
+    /// <returns>The final response with a buffered body. The caller disposes it.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="responseLimit"/> is zero or negative.</exception>
+    /// <exception cref="ProviderResponseTooLargeException">
+    /// The body is larger than <paramref name="responseLimit"/>. The request is not sent again.
+    /// </exception>
+    /// <exception cref="ProviderUnreachableException">An attempt ran out of time.</exception>
+    /// <exception cref="HttpRequestException">The last attempt failed in transit.</exception>
+    /// <exception cref="OperationCanceledException">The caller cancelled, or the budget of the operation ran out.</exception>
+    public static async Task<HttpResponseMessage> SendBufferedAsync(HttpMessageInvoker sender, HttpRequestMessage request,
+        ProviderOperation operation, bool replaySafe, Activity? activity, long responseLimit, CancellationToken cancellationToken)
     {
-        request.Options.Set(Options, new(operation, replaySafe, activity,
-            static (response, token) => ProviderThrottling.IsTransient(response.StatusCode)
-                ? Task.CompletedTask : response.Content.LoadIntoBufferAsync(token)));
-        return sender.SendAsync(request, cancellationToken);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(responseLimit);
+        var buffer = new ResponseBuffer(responseLimit);
+        request.Options.Set(Options, new(operation, replaySafe, activity, buffer.ConsumeAsync));
+        HttpResponseMessage response = await sender.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        if (buffer.Consumed)
+        {
+            return response;
+        }
+
+        // A sender without the provider pipeline hands back a response nobody read. The cap holds there too.
+        try
+        {
+            await buffer.ConsumeAsync(response, cancellationToken).ConfigureAwait(false);
+            return response;
+        }
+        catch
+        {
+            response.Dispose();
+            throw;
+        }
     }
 
     internal sealed record Attempt(ProviderOperation Operation, bool ReplaySafe, Activity? Activity,
         Func<HttpResponseMessage, CancellationToken, Task> Consume);
+
+    private sealed class ResponseBuffer(long limit)
+    {
+        internal bool Consumed { get; private set; }
+
+        // The declared length refuses an oversized body before a byte is read. The read is capped as well,
+        // because a sender may declare no length or a wrong one.
+        internal async Task ConsumeAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+        {
+            Consumed = true;
+            if (ProviderThrottling.IsTransient(response.StatusCode))
+            {
+                return;
+            }
+
+            if (response.Content.Headers.ContentLength > limit)
+            {
+                throw new ProviderResponseTooLargeException(limit);
+            }
+
+            try
+            {
+                await response.Content.LoadIntoBufferAsync(limit, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HttpRequestException error) when (error.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+            {
+                // Without this the pipeline would take the refusal for a transport fault and send the request again.
+                throw new ProviderResponseTooLargeException(limit);
+            }
+        }
+    }
 
     private sealed class ResponseReader<TResult>(Func<HttpResponseMessage, CancellationToken, Task<TResult>> read)
     {

@@ -267,7 +267,24 @@ public sealed class LayeringTests
     }
 
     /// <summary>
-    /// Prevents another unmanaged client or primary handler from bypassing the provider pipeline.
+    /// Leaves creating a credential, and every value derived from its token, to provider access code. A grant
+    /// is then a decision of the credential source and never a label that a caller chose.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task ProviderCredential_IsCreatedAndInspectedByProviderAccessOnly()
+    {
+        Type credential = System.Reflection.Assembly.Load("Epic.Workspace.Contracts")
+            .GetType("Epic.Workspace.Contracts.ProviderCredential", throwOnError: true)!;
+
+        await Assert.That(credential.GetConstructors()).IsEmpty();
+        await Assert.That(credential.GetProperties().Select(property => property.Name))
+            .IsEquivalentTo(new[] { "Provider", "Grant", "IsAnonymous", "MissingVariable" }, CollectionOrdering.Any);
+    }
+
+    /// <summary>
+    /// Prevents another unmanaged client, primary handler or Azure DevOps SDK connection from bypassing the
+    /// provider pipeline.
     /// </summary>
     [Test]
     [Property("Requirement", "provider-access-ownership")]
@@ -286,24 +303,48 @@ public sealed class LayeringTests
     public async Task HttpClientGuard_DetectsQualifiedAndInferredTypes(string source) =>
         await Assert.That(UnmanagedClients([CSharpSyntaxTree.ParseText(source)])).HasSingleItem();
 
+    /// <summary>
+    /// Proves that the guard sees a second Azure DevOps stack built the way the SDK documents it: a connection
+    /// or a client from an address and credentials, with a handler of its own.
+    /// </summary>
+    [Test]
+    [Arguments("using Microsoft.VisualStudio.Services.WebApi; class Reader { object Open(System.Uri address) => new VssConnection(address, null); }")]
+    [Arguments("using Microsoft.VisualStudio.Services.WebApi; class Reader { VssConnection Open(System.Uri address) { VssConnection connection = new(address, null); return connection; } }")]
+    [Arguments("using Microsoft.VisualStudio.Services.Common; class Reader { object Open() => new VssHttpMessageHandler(null, null); }")]
+    [Arguments("using Microsoft.TeamFoundation.SourceControl.WebApi; class Reader { object Open(System.Uri address) => new GitHttpClient(address, null); }")]
+    [Arguments("using Microsoft.TeamFoundation.WorkItemTracking.WebApi; class Reader { object Open(System.Uri address) => new WorkItemTrackingHttpClient(address, null); }")]
+    public async Task SdkGuard_DetectsAConnectionOrClientBuiltOutsideTheTransport(string source) =>
+        await Assert.That(UnmanagedClients([CSharpSyntaxTree.ParseText(source)])).HasSingleItem();
+
     private static IEnumerable<string> UnmanagedClients(IEnumerable<SyntaxTree> trees)
     {
         var compilation = CSharpCompilation.Create("ProviderOwnershipGuard",
             trees.Append(CSharpSyntaxTree.ParseText("global using System.Net.Http;")),
-            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
-             MetadataReference.CreateFromFile(typeof(HttpClient).Assembly.Location)]);
+            SdkAssemblies().Prepend(typeof(HttpClient).Assembly.Location).Prepend(typeof(object).Assembly.Location)
+                .Select(path => MetadataReference.CreateFromFile(path)));
         foreach (SyntaxTree tree in compilation.SyntaxTrees)
         {
             SemanticModel model = compilation.GetSemanticModel(tree);
             foreach (BaseObjectCreationExpressionSyntax creation in tree.GetRoot().DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
             {
-                if (IsUnmanagedHttpType(model.GetTypeInfo(creation).Type as INamedTypeSymbol) && !IsPrimaryHandlerFactory(tree, creation))
+                if (IsUnowned(tree, creation, model.GetTypeInfo(creation).Type as INamedTypeSymbol))
                 {
                     yield return $"{tree.FilePath}:{creation.GetLocation().GetLineSpan().StartLinePosition.Line + 1}";
                 }
             }
         }
     }
+
+    // The SDK spreads its clients over one assembly per service area. A client whose assembly is missing here
+    // would stay an unresolved name without a base type, so every SDK assembly next to the tests is referenced.
+    private static IEnumerable<string> SdkAssemblies() =>
+        Directory.EnumerateFiles(AppContext.BaseDirectory, "Microsoft.*.dll").Where(path =>
+            Path.GetFileName(path).StartsWith("Microsoft.VisualStudio.Services.", StringComparison.Ordinal)
+            || Path.GetFileName(path).StartsWith("Microsoft.TeamFoundation.", StringComparison.Ordinal));
+
+    private static bool IsUnowned(SyntaxTree tree, BaseObjectCreationExpressionSyntax creation, INamedTypeSymbol? type) =>
+        IsUnmanagedHttpType(type) && !IsPrimaryHandlerFactory(tree, creation)
+        || IsAdoSdkType(type) && !IsSdkConnectionFactory(tree, creation);
 
     private static bool IsUnmanagedHttpType(INamedTypeSymbol? type)
     {
@@ -322,6 +363,26 @@ public sealed class LayeringTests
         tree.FilePath.Replace(Path.DirectorySeparatorChar, '/') is "src/Epic.Connectors.Ado/Transport/AdoTransport.cs"
             or "src/Epic.Connectors.GitHub/Transport/GitHubTransport.cs"
         && creation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "CreatePrimaryHandler";
+
+    // An SDK connection, its handler and every SDK client send requests. Built from an address and credentials
+    // they bring a handler, a retry loop and a credential of their own, which is a second path to Azure DevOps.
+    private static bool IsAdoSdkType(INamedTypeSymbol? type)
+    {
+        for (; type is not null; type = type.BaseType)
+        {
+            if (type.ToDisplayString() is "Microsoft.VisualStudio.Services.WebApi.VssConnection"
+                or "Microsoft.VisualStudio.Services.Common.VssHttpMessageHandler"
+                or "Microsoft.VisualStudio.Services.WebApi.VssHttpClientBase")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsSdkConnectionFactory(SyntaxTree tree, BaseObjectCreationExpressionSyntax creation) =>
+        tree.FilePath.Replace(Path.DirectorySeparatorChar, '/') is "src/Epic.Connectors.Ado/Transport/AdoTransport.cs"
+        && creation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "CreateConnection";
 
     private static IEnumerable<string> ProviderSourceFiles() =>
         Directory.EnumerateFiles(Path.Combine(Sut, "src"), "*.cs", SearchOption.AllDirectories)

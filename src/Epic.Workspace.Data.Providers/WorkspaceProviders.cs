@@ -19,9 +19,19 @@ public static class WorkspaceProviders
     /// Registers hosted repository reads, origin resolution, commit verification and work items under the host's credential policy.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A host may supply its own <see cref="IWorkspaceHostedRepositories"/> or
     /// <see cref="IWorkspaceHostedCommitReader"/> registration.
+    /// </para>
+    /// <para>
+    /// The adapters need four registrations that this method does not add: <see cref="GitHubTransport"/>,
+    /// <see cref="AdoTransport"/>, <see cref="IProviderCredentials"/> and <see cref="TimeProvider"/>. The
+    /// Workspace module adds them. They are resolved when an adapter is first used, so a missing one fails the
+    /// first hosted read with an <see cref="InvalidOperationException"/> of the container and not this call.
+    /// A registered <see cref="ILogger{TCategoryName}"/> is used when present.
+    /// </para>
     /// </remarks>
+    /// <param name="services">The services of the host, to which the adapters are added.</param>
     public static void AddWorkspaceProviders(this IServiceCollection services)
     {
         services.AddKeyedSingleton(ProviderEndpoint.GitHub, (provider, _) => new HostedProviderHttp(

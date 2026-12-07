@@ -16,7 +16,8 @@ namespace Epic.Workspace.Data.Providers;
 /// </summary>
 /// <remarks>
 /// Failed reads are logged here with the provider, route template and any available status, because
-/// the application reports them as hidden or unavailable. A missing commit is an expected result.
+/// the application reports them as hidden or unavailable. A read is logged once, for the answer its caller
+/// receives: an attempt that the pipeline sends again leaves no entry. A missing commit is an expected result.
 /// A token, a query string and a response body are never logged.
 /// </remarks>
 /// <param name="send">Sends a read through the selected provider pipeline.</param>
@@ -121,24 +122,50 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
         CancellationToken cancellationToken)
     {
         ProviderCredential credential = credentials.ForConnection(connection);
-        if (credential.IsInvalid || credential.Provider != connection.Provider || credential.Grant != ProviderGrant.Workspace)
+        if (!credential.IsAdmittedFor(connection.Provider, ProviderGrant.Workspace))
         {
             throw WorkspaceProviderException.Unavailable("The approved provider credential is invalid.");
         }
 
+        // The pipeline hands the reader every attempt, also one it sends again. The reader therefore only
+        // notes the answer it refused, and the entry is written once, for the answer the caller receives.
+        (HttpStatusCode Status, string? Reason)? refused = null;
         try
         {
             return await send(connection, route, mediaType, credential, ReadResponseAsync, cancellationToken).ConfigureAwait(false);
         }
-        catch (ProviderUnreachableException)
+        catch (ProviderUnreachableException failure)
         {
-            ProviderReadLog.Incomplete(_logger, connection.Provider, route.Template);
+            // The failure itself is not attached: an error report prints the cause of an exception. The entry
+            // keeps what stopped the read, in a word of the transport.
+            ProviderReadLog.Incomplete(_logger, connection.Provider, route.Template, failure.Cause);
             throw WorkspaceProviderException.Unavailable("The provider could not complete the read.");
+        }
+        catch (WorkspaceProviderException) when (refused is not null)
+        {
+            (HttpStatusCode status, string? reason) = refused.Value;
+            if (reason is null)
+            {
+                ProviderReadLog.Hidden(_logger, connection.Provider, route.Template, (int)status);
+            }
+            else
+            {
+                ProviderReadLog.Failed(_logger, connection.Provider, route.Template, (int)status, reason);
+            }
+
+            throw;
+        }
+
+        WorkspaceProviderException Failed(HttpStatusCode status, string message)
+        {
+            refused = (status, message);
+            return WorkspaceProviderException.Unavailable(message);
         }
 
         async Task<(byte[] Bytes, string[] Continuations, bool MissingCommit)> ReadResponseAsync(
             HttpResponseMessage response, CancellationToken token)
         {
+            refused = null;
             if (await IsRateLimitedAsync(connection, response, token).ConfigureAwait(false))
             {
                 TimeSpan? delay = connection.Provider == "GitHub" ? ProviderThrottling.GitHubWait(response, clock.GetUtcNow())
@@ -146,7 +173,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
                 string message = delay is { } wait
                     ? $"The provider is limiting reads. Wait {Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture)} seconds before retrying."
                     : "The provider is limiting reads. Try again later.";
-                throw Failed(connection.Provider, route.Template, response.StatusCode, message);
+                throw Failed(response.StatusCode, message);
             }
 
             // A refused credential is an outage of this connection. Reporting it as hidden content would
@@ -155,7 +182,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             // or a permission is withdrawn.
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden && !credential.IsAnonymous)
             {
-                throw Failed(connection.Provider, route.Template, response.StatusCode, "The provider refused the credential approved for this connection.");
+                throw Failed(response.StatusCode, "The provider refused the credential approved for this connection.");
             }
 
             if (allowMissingCommit && response.StatusCode == HttpStatusCode.NotFound)
@@ -165,7 +192,7 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
 
             if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
             {
-                ProviderReadLog.Hidden(_logger, connection.Provider, route.Template, (int)response.StatusCode);
+                refused = (response.StatusCode, null);
                 throw WorkspaceProviderException.NotFound("The requested content is unavailable through this provider connection.");
             }
 
@@ -176,11 +203,11 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
                 string message = wait is { } delay
                     ? $"The provider could not complete the read. Wait {Math.Ceiling(delay.TotalSeconds).ToString(CultureInfo.InvariantCulture)} seconds before retrying."
                     : "The provider could not complete the read.";
-                throw Failed(connection.Provider, route.Template, response.StatusCode, message);
+                throw Failed(response.StatusCode, message);
             }
 
             byte[] bytes = await ReadBoundedAsync(response.Content, sizeLimit, token).ConfigureAwait(false)
-                ?? throw Failed(connection.Provider, route.Template, response.StatusCode, "The provider response exceeded the inspection size limit.");
+                ?? throw Failed(response.StatusCode, "The provider response exceeded the inspection size limit.");
             string[] continuations = readContinuations && response.Headers.TryGetValues("x-ms-continuationtoken", out IEnumerable<string>? values)
                 ? values.ToArray()
                 : [];
@@ -260,12 +287,6 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             output.Write(buffer, 0, count);
         }
     }
-
-    private WorkspaceProviderException Failed(string provider, string routeTemplate, HttpStatusCode status, string message)
-    {
-        ProviderReadLog.Failed(_logger, provider, routeTemplate, (int)status, message);
-        return WorkspaceProviderException.Unavailable(message);
-    }
 }
 
 /// <summary>
@@ -291,8 +312,12 @@ internal static partial class ProviderReadLog
     internal static partial void Failed(ILogger logger, string provider, string routeTemplate, int status, string reason);
 
     /// <summary>
-    /// Logs a read that ended without an answer: a transport fault or the deadline of one request.
+    /// Logs a read that ended without an answer: a transport fault or a deadline.
     /// </summary>
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Provider read of {Provider} {RouteTemplate} did not complete.")]
-    internal static partial void Incomplete(ILogger logger, string provider, string routeTemplate);
+    /// <param name="logger">Receives the entry.</param>
+    /// <param name="provider">The provider of the connection.</param>
+    /// <param name="routeTemplate">The route without its values.</param>
+    /// <param name="cause">What stopped the read, so that a name that does not resolve differs from a timeout.</param>
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Provider read of {Provider} {RouteTemplate} did not complete: {Cause}.")]
+    internal static partial void Incomplete(ILogger logger, string provider, string routeTemplate, ProviderFailureCause cause);
 }

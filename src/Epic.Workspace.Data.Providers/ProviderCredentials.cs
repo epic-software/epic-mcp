@@ -6,6 +6,10 @@ namespace Epic.Workspace.Data.Providers;
 /// <summary>
 /// Owns provider settings and limits credentials to the grant approved for each call.
 /// </summary>
+/// <remarks>
+/// The approvals are read once, when the instance is created, and do not change afterwards. A token is read
+/// from its host setting on every call and is never kept. An instance is safe to use from any thread.
+/// </remarks>
 public sealed class ProviderCredentials : IProviderCredentials
 {
     private const string ScopesVariable = "EPIC_PROVIDER_CREDENTIAL_SCOPES";
@@ -18,6 +22,10 @@ public sealed class ProviderCredentials : IProviderCredentials
     /// <summary>
     /// Parses approvals at startup while leaving token reads until an operation needs them.
     /// </summary>
+    /// <exception cref="InvalidOperationException">
+    /// An entry in <c>EPIC_PROVIDER_CREDENTIAL_SCOPES</c> is malformed or names an unsupported endpoint. The
+    /// message names the variable and the position of the entry, never the value.
+    /// </exception>
     public ProviderCredentials() : this(Environment.GetEnvironmentVariable(ScopesVariable), Environment.GetEnvironmentVariable)
     {
     }
