@@ -106,7 +106,9 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     setBusy(true)
     try {
       if (!sources.has(indexKey(index))) void readSources(index)
-      const view = await call("dossier", { ...scope(index, entry.id), revisionId: entry.revisionId })
+      // The list can still show the previous revision while a post-save refresh is in flight.
+      const view = await call("dossier", scope(index, entry.id))
+      if (view.dossier.id !== entry.id) throw new Error("Epic returned a different dossier. Try opening it again.")
       setOpened({ index, view })
     } catch (failure) {
       setError(message(failure))

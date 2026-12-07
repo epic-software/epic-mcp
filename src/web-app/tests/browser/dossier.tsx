@@ -13,12 +13,13 @@ export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", exec
 export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description })
 
 // One dossier whose first read after the first save fails.
-function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurrentSave: boolean) {
+function createDossierFixture({ lostSave, lostRefusal, concurrentSave, holdSavedRefresh }: DossierFixtureOptions) {
   const stored = new Map([[initialDraft.dossierId, initialDraft]])
   const revisions = new Map([[initialDraft.revisionId, initialDraft]])
   let failRead = false
   let lost = false
   const saves: (string | null)[] = []
+  let releaseRefresh: (() => void) | undefined
   function record(draft: DossierDraft) {
     stored.set(draft.dossierId, draft)
     revisions.set(draft.revisionId, draft)
@@ -29,7 +30,16 @@ function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurren
   }
   const gateway = {
     async call(operation: string, args: Record<string, unknown> = {}) {
-      if (operation === "dossiers") return { dossiers: [...stored.values()].map(dossierEntry) }
+      if (operation === "dossiers") {
+        if (holdSavedRefresh && saves.length === 1 && !releaseRefresh) {
+          await new Promise<void>(resolve => {
+            releaseRefresh = resolve
+            document.body.dataset.dossierRefresh = "pending"
+          })
+          document.body.dataset.dossierRefresh = "complete"
+        }
+        return { dossiers: [...stored.values()].map(dossierEntry) }
+      }
       if (operation === "dossierSave") {
         const next = args.draft as DossierDraft
         const previous = stored.get(next.dossierId)
@@ -67,18 +77,23 @@ function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurren
     },
     canMessage: false, requestSummary: async () => {}, openLink: async () => {},
   } as unknown as IndexGateway
-  return { gateway, saves, advance }
+  return { gateway, saves, advance, resumeRefresh: () => releaseRefresh?.() }
 }
 
-export function Dossier({ lostSave = false, lostRefusal = false, concurrentSave = false }: {
+type DossierFixtureOptions = {
   lostSave?: boolean; lostRefusal?: boolean; concurrentSave?: boolean
-}) {
-  const [{ gateway, saves, advance }] = useState(() => createDossierFixture(lostSave, lostRefusal, concurrentSave))
+  holdSavedRefresh?: boolean
+}
+
+export function Dossier(options: DossierFixtureOptions) {
+  const { lostSave, concurrentSave, holdSavedRefresh } = options
+  const [{ gateway, saves, advance, resumeRefresh }] = useState(() => createDossierFixture(options))
   return <><DossierPanel sidebar={null} workspace={workspace}
     activeIndex={index} indexes={indexes} sources={new Map()} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
     onIndex={() => {}} onSources={() => {}} refreshSources={async () => {}} />
     {(lostSave || concurrentSave) && <button type="button" onClick={advance}>Save another revision</button>}
+    {holdSavedRefresh && <button type="button" onClick={resumeRefresh}>Resume dossier list refresh</button>}
     <button type="button" onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
 }

@@ -9,7 +9,8 @@ import { Reviews } from "./fixtures/reviews"
 const params = new URLSearchParams(location.search)
 const mode = params.get("mode")
 if (mode === "flag-detail") await import("./finding-quickview.css")
-const view = mode === "dossier" ? <Dossier lostSave={params.has("lostSave")} lostRefusal={params.has("lostRefusal")} concurrentSave={params.has("concurrentSave")} />
+const view = mode === "dossier" ? <Dossier lostSave={params.has("lostSave")} lostRefusal={params.has("lostRefusal")}
+  concurrentSave={params.has("concurrentSave")} holdSavedRefresh={params.has("holdSavedRefresh")} />
   : mode === "pinned-dossier" ? <PinnedDossier mixedEndings={params.has("mixedEndings")} twoPins={params.has("twoPins")} />
   : mode === "dossier-batch" ? <DossierBatch rejectRetry={params.has("rejectRetry")} />
   : mode === "callback" ? <CallbackFailure />

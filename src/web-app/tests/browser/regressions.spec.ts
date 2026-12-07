@@ -69,6 +69,23 @@ test("saved dossier survives a failed read and the next edit uses its new baseli
   expect(baselines[0]).not.toBe(baselines[1])
 })
 
+test("an older dossier row opens the current revision during post-save list refresh", async ({ page }) => {
+  await page.goto("/?mode=dossier&holdSavedRefresh")
+  const oldRow = page.getByRole("button", { name: "Design", exact: true })
+  await oldRow.click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  await page.getByLabel("Dossier title").fill("Design revised")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("Dossier saved. Read unavailable")
+  await expect(page.locator("body")).toHaveAttribute("data-dossier-refresh", "pending")
+  await oldRow.click()
+  const currentTitle = page.getByRole("heading", { name: "Design revised", exact: true })
+  await expect(currentTitle).toBeVisible()
+  await page.getByRole("button", { name: "Resume dossier list refresh" }).click()
+  await expect(page.locator("body")).toHaveAttribute("data-dossier-refresh", "complete")
+  await expect(currentTitle).toBeVisible()
+})
+
 test("Markdown edits, undo and redo keep the claim at its passage using raw offsets", async ({ page }) => {
   await page.goto("/?mode=pinned-dossier")
   await page.getByText("Pinned claims", { exact: true }).click()
