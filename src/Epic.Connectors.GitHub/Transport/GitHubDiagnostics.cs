@@ -35,6 +35,7 @@ internal static class GitHubDiagnostics
         if (attempt > 0)
         {
             activity?.SetTag("http.request.resend_count", attempt);
+            activity?.SetTag(OperationFailure.Status, null);
         }
     }
 

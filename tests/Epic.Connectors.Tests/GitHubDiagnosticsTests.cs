@@ -72,4 +72,36 @@ public sealed class GitHubDiagnosticsTests
 
     private static HttpResponseMessage Response(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
+
+    [Test]
+    public async Task ListAsync_TransportFailureAfterAnHttpResponse_ClearsTheEarlierStatus(CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage retry = Response(HttpStatusCode.ServiceUnavailable, "{}");
+        retry.Headers.RetryAfter = new(TimeSpan.Zero);
+        int attempts = 0;
+        using var api = new GitHubTestApi
+        {
+            SendResponse = _ => Interlocked.Increment(ref attempts) == 1
+                ? Task.FromResult(retry)
+                : Task.FromException<HttpResponseMessage>(new HttpRequestException(HttpRequestError.ConnectionError, "Connection closed"))
+        };
+        using GitHubTestConnection connection = api.Connect();
+        var recorded = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == GitHubConnector.ActivitySourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = recorded.Enqueue
+        };
+        ActivitySource.AddActivityListener(listener);
+        using Activity trace = new Activity("Retry diagnostics test").SetIdFormat(ActivityIdFormat.W3C).Start();
+
+        await Assert.That(() => connection.PullRequests.ListActiveAsync("https://github.com/team/repo.git", cancellationToken))
+            .ThrowsExactly<PullRequestAccessException>();
+
+        Activity operation = await Assert.That(recorded.Where(activity => activity.TraceId == trace.TraceId)).HasSingleItem();
+        await Assert.That(attempts).IsGreaterThan(1);
+        await Assert.That(operation.GetTagItem("http.response.status_code")).IsNull();
+        await Assert.That(operation.GetTagItem("epic.error.http_request_error")).IsEqualTo("ConnectionError");
+    }
 }

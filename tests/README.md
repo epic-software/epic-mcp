@@ -65,8 +65,8 @@
 ## Failure tracing
 
 - Published startup tests verify the diagnostic and inner cause when a comma-only workspace list fails startup. Blank workspace access denies every workspace. Formatter tests verify that early startup diagnostics mask all three configured tokens, including overlapping values.
-- The MCP boundary logs one entry for an Epic error result. Published and in-process tests check the severity, the retained storage cause, and the same scope on tool logs and SDK exception logs.
-- Fake provider tests verify HTTP, socket, TLS, and JSON facts without retaining provider text. Real Git tests distinguish unexpected exits from expected probes, and local logging tests verify that only Debug includes masked Git standard error. Trace configuration is covered by the host telemetry suite.
+- The MCP boundary logs one entry for an Epic error result. Published and in-process tests check the severity, the retained storage cause, and the same scope on tool logs and SDK exception logs. A storage failure on a read keeps its cause and omits the write outcome.
+- Fake provider tests verify HTTP, socket, TLS, and JSON facts without retaining provider text or carrying an earlier HTTP status into a failed retry. Real Git tests distinguish unexpected exits from expected probes and bounded patches. Local logging tests verify that only Debug includes masked Git standard error. Trace configuration is covered by the host telemetry suite.
 
 ## Index SQL query contract
 

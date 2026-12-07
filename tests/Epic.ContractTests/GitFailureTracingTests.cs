@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using Epic.Infra.Git;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace;
 
 namespace Epic.ContractTests;
 
@@ -11,6 +12,34 @@ namespace Epic.ContractTests;
 [Property("Requirement", "failure-tracing-git")]
 public sealed class GitFailureTracingTests
 {
+    [Test]
+    public async Task PatchAsync_OversizedOutput_ReturnsTooLargeWithoutReportingAGitFailure(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        await fixture.GitAsync(["init", "--template=", "-b", "main"], cancellationToken);
+        const string path = "large.txt";
+        await File.WriteAllTextAsync(Path.Combine(fixture.Path, path), new string('x', 512 * 1024), cancellationToken);
+        var recorded = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Epic.Infra.Git",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = recorded.Enqueue
+        };
+        ActivitySource.AddActivityListener(listener);
+        using Activity trace = new Activity("Git patch test").SetIdFormat(ActivityIdFormat.W3C).Start();
+        var reader = new GitRepositoryDiffReader();
+        RepositoryChangeList changes = await reader.ListAsync(fixture.Path, "workingTree", null, cancellationToken);
+        RepositoryChangedFile file = await Assert.That(changes.Files).HasSingleItem();
+
+        RepositoryPatch patch = await reader.PatchAsync(fixture.Path, changes, file, cancellationToken);
+
+        await Assert.That(patch.State).IsEqualTo("tooLarge");
+        Activity diff = await Assert.That(recorded.Where(activity => activity.TraceId == trace.TraceId && activity.DisplayName == "git diff"))
+            .HasSingleItem();
+        await Assert.That(diff.Status).IsEqualTo(ActivityStatusCode.Unset);
+    }
+
     [Test]
     public async Task RunAsync_UnexpectedRevisionAndMissingOrigin_AreReportedButAnAcceptedProbeIsQuiet(CancellationToken cancellationToken)
     {

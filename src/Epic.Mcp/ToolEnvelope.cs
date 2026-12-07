@@ -160,8 +160,13 @@ internal sealed record ToolFailureRecord(string Message, WriteOutcome? Outcome, 
 /// <param name="isClientFault">Selects the exception types whose message the caller may see.</param>
 /// <param name="storageFailure">Records a classified storage failure before client faults are handled, where the module declares one.</param>
 public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault,
-    Func<Exception, CallToolResult?>? storageFailure = null)
+    Func<Exception, CallToolResult?>? storageFailure)
 {
+    /// <summary>
+    /// Applies authorization and client-fault handling for modules without a storage failure policy.
+    /// </summary>
+    public ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault) : this(deniedMessage, isClientFault, null) { }
+
     /// <summary>
     /// Demands one capability, then runs a synchronous operation.
     /// </summary>

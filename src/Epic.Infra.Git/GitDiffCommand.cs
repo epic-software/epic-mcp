@@ -123,12 +123,18 @@ internal static class GitDiffCommand
 
                 (string text, bool truncated) = await output.ConfigureAwait(false);
                 int exitCode = process.ExitCode;
+                if (truncated)
+                {
+                    // The output reader stopped Git at the caller's limit. That exit code is not a Git failure.
+                    return new(exitCode, text, true, GitFailureReason.None);
+                }
+
                 string standardError = await error.ConfigureAwait(false);
                 bool accepted = acceptedExitCodes?.Contains(exitCode) ?? exitCode == 0;
                 GitFailureReason reason = accepted ? GitFailureReason.None : GitDiagnostics.Classify(standardError);
                 if (arguments[0] == "remote" && accepted && string.IsNullOrWhiteSpace(text))
                 {
-                    reason = truncated ? GitFailureReason.Other : GitFailureReason.NoOrigin;
+                    reason = GitFailureReason.NoOrigin;
                 }
 
                 if (reason != GitFailureReason.None)

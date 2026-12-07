@@ -39,11 +39,12 @@ public sealed class HostProtocolTests
     /// Verifies that a storage failure classified by a module reaches the scoped tool log with its SQLite cause.
     /// </summary>
     [Test, Property("Requirement", "failure-tracing-tools")]
-    [Arguments("DesignerDomains", "designer_domain_list", "DesignerStorageException", "Warning", "Rejected")]
+    [Arguments("DesignerDomains", "designer_domain_list", "DesignerStorageException", "Warning", null)]
     [Arguments("Indexes", "index_create", "IndexStorageException", "Error", "Unknown")]
-    [Arguments("Findings", "reviews_findings_list", "ReviewStorageException", "Warning", "Rejected")]
+    [Arguments("Findings", "reviews_findings_list", "ReviewStorageException", "Warning", null)]
+    [Arguments("WorkspaceContextBindings", "workspace_context_resolve", "WorkspaceStorageException", "Warning", null)]
     public async Task PublishedHost_ClassifiedStorageFailure_LogsTheCause(string table, string tool, string cause,
-        string level, string outcome, CancellationToken cancellationToken)
+        string level, string? outcome, CancellationToken cancellationToken)
     {
         await using ServerProcess server = await ServerProcess.StartAsync("designer,index,reviews,workspace-catalog", Sut,
             seedCatalog: true, capabilities: ServerProcess.AppsClient);
@@ -56,7 +57,9 @@ public sealed class HostProtocolTests
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        Dictionary<string, object?> args = new() { ["workspaceId"] = CatalogSeed.Workspace };
+        Dictionary<string, object?> args = tool == "workspace_context_resolve"
+            ? new() { ["context"] = new { authority = "test/account", threadId = "thread" } }
+            : new() { ["workspaceId"] = CatalogSeed.Workspace };
         if (tool == "index_create")
         {
             args["shortKey"] = "fault";
@@ -65,6 +68,7 @@ public sealed class HostProtocolTests
 
         CallToolResult result = await server.Client.CallToolAsync(tool, args, cancellationToken: cancellationToken);
         await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?["epic/writeOutcome"]?.GetValue<string>()).IsEqualTo(outcome);
 
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));

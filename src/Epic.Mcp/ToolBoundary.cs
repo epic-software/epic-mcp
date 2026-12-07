@@ -59,11 +59,19 @@ public static partial class ToolBoundary
             });
             filters.AddCallToolFilter(next => async (context, cancellationToken) =>
             {
-                CallToolResult result = Refuse(context) ?? await next(context, cancellationToken).ConfigureAwait(false);
+                Tool? tool = FindTool(context);
+                CallToolResult? refusal = Refuse(context, tool);
+                CallToolResult result = refusal ?? await next(context, cancellationToken).ConfigureAwait(false);
+                bool readError = refusal is null && result.IsError == true && tool?.Annotations?.ReadOnlyHint == true;
+                if (readError && result.Meta is { } meta && meta.Remove(ToolResults.WriteOutcomeKey) && meta.Count == 0)
+                {
+                    result.Meta = null;
+                }
+
                 if (result.IsError == true && ToolResults.FailureOf(result) is { } failure
                     && ToolLogger(context.Services ?? context.Server.Services) is { } logger)
                 {
-                    LogFailure(logger, failure);
+                    LogFailure(logger, readError ? failure with { Outcome = null } : failure);
                 }
 
                 return result;
@@ -85,8 +93,7 @@ public static partial class ToolBoundary
     [LoggerMessage(EventId = 3101, Message = "Tool call failed: {Outcome}. {Message}")]
     private static partial void ToolFailed(ILogger logger, LogLevel level, WriteOutcome? outcome, string message, Exception? cause);
 
-    // Returns the refusal for a call that must not reach its tool, or null when the call may proceed.
-    private static CallToolResult? Refuse(RequestContext<CallToolRequestParams> context)
+    private static Tool? FindTool(RequestContext<CallToolRequestParams> context)
     {
         Tool? tool = (context.MatchedPrimitive as McpServerTool)?.ProtocolTool;
         if (tool is null && context.Params?.Name is { } name
@@ -95,6 +102,12 @@ public static partial class ToolBoundary
             tool = registered.ProtocolTool;
         }
 
+        return tool;
+    }
+
+    // Returns the refusal for a call that must not reach its tool, or null when the call may proceed.
+    private static CallToolResult? Refuse(RequestContext<CallToolRequestParams> context, Tool? tool)
+    {
         if (tool is null)
         {
             // The SDK answers an unknown tool with its own protocol error.
