@@ -274,6 +274,38 @@ public sealed class DesignerTests
         await Assert.That(app.Git.Captures).IsEqualTo(0);
     }
 
+    [Test]
+    [Arguments("Implemented", ImplementationAssessment.Implemented)]
+    [Arguments("Partial", ImplementationAssessment.Partial)]
+    [Arguments("NoImplementationFound", ImplementationAssessment.NoImplementationFound)]
+    [Arguments("implemented", null)]
+    [EpicRequirement("designer-update-replay")]
+    public async Task ReadUpdate_DecodesFrozenAssessmentNamesAndReportsMalformedRows(string stored, ImplementationAssessment? expected)
+    {
+        await using Fixture app = await Sut;
+        RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
+        await app.Evidence.RecordUpdateAsync(request, "reviewer", Cancellation);
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(app.DatabasePath))
+        {
+            await seed.Database.OpenConnectionAsync(Cancellation);
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = ON;", Cancellation);
+            await seed.Database.ExecuteSqlAsync($"UPDATE DesignerImplementationUpdates SET Assessment = {stored}", Cancellation);
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = OFF;", Cancellation);
+        }
+
+        if (expected is { } assessment)
+        {
+            ImplementationUpdateDetail retained = await app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation);
+            await Assert.That(retained.Update.Assessment).IsEqualTo(assessment);
+            return;
+        }
+
+        DesignerStorageException error = (await Assert.That(() =>
+            app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation)).ThrowsExactly<DesignerStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+    }
+
     /// <summary>
     /// Recovers a matching receipt when a concurrent assessment wins before the branch moves.
     /// </summary>
@@ -1114,7 +1146,7 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Gives both discovery operations the same rejected outcome when the Workspace database cannot be read.
+    /// Gives both discovery operations the same unavailable error when the Workspace database cannot be read.
     /// </summary>
     [Test]
     [EpicRequirement("designer-workspace-discovery")]
@@ -1136,7 +1168,8 @@ public sealed class DesignerTests
         {
             await Assert.That(result.IsError).IsTrue();
             await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("MOD101: Workspace storage is temporarily unavailable.");
-            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+            await Assert.That(result.StructuredContent).IsNull();
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsNull();
         }
 
         Task<CallToolResult> Call(string name, object arguments) =>
@@ -1415,7 +1448,7 @@ public sealed class DesignerTests
         }
 
         // Act
-        CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [],
+        CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [DesignerActions.WorkspaceWrite, DesignerActions.Write],
             () => app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation));
 
         // Assert

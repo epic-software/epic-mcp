@@ -1,5 +1,4 @@
 using Epic.Reviews.Data.Sql.Rows;
-using Epic.Reviews.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -19,7 +18,6 @@ internal sealed class FlagDecisionConfiguration : IEntityTypeConfiguration<FlagD
             table.HasCheckConstraint("CK_FlagDecisions_Actor", "length(trim(DecidedBy)) > 0");
         });
         builder.HasKey(row => row.FlagId);
-        builder.Property(row => row.DecidedUtc).HasConversion<UtcTimestamp>();
         builder.HasIndex(row => row.FindingId).IsUnique();
         builder.HasOne<FlagRow>().WithOne(flag => flag.Decision)
             .HasForeignKey<FlagDecisionRow>(row => new { row.RepositoryId, row.FlagId, row.ReviewedRevisionId })

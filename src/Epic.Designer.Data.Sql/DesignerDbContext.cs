@@ -1,3 +1,4 @@
+using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Designer.Data.Sql;
@@ -7,6 +8,9 @@ namespace Epic.Designer.Data.Sql;
 /// </summary>
 internal sealed class DesignerDbContext(DbContextOptions<DesignerDbContext> options) : DbContext(options)
 {
+    /// <inheritdoc/>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder) => DesignerDataModel.Configure(modelBuilder);
 }

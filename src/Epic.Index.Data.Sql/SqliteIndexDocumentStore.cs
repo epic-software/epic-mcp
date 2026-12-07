@@ -3,9 +3,9 @@ using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
+using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Index.Data.Sql;
 
@@ -16,15 +16,13 @@ namespace Epic.Index.Data.Sql;
 /// <param name="catalog">Resolves the workspaces this host may serve.</param>
 internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IIndexDocumentStore
 {
+    private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
+
     /// <inheritdoc/>
     /// <remarks>Callers must not mutate the request buffer during the operation.</remarks>
-    public UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
+    public UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken) =>
+        _work.Write<UploadStoreResult>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             Guid workspace = catalog.RequireWorkspace(upload.Destination.WorkspaceId, cancellationToken);
             MarkdownDocument document = upload.Document;
             var documents = new DocumentStore(db);
@@ -45,31 +43,14 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
                 result = new UploadStoreResult.IdentityCollision();
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-            db.SaveChanges();
-            transaction.Commit();
-            return result;
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+            return new(result, HasWrite: result is UploadStoreResult.Committed { Created: true });
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Retry upload {upload.UploadId} with the same request."), cancellationToken);
 
     /// <inheritdoc/>
-    public async Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken)
-    {
-        try
-        {
-            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            return await new DocumentStore(db).ReadAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, id.Value,
-                cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+    public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>
+        _work.ReadAsync(db => new DocumentStore(db).ReadAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, id.Value,
+            cancellationToken), IndexStorageFailures.Translate, cancellationToken);
 
     // Within one workspace, a repeated upload ID returns its saved receipt only for the same request.
     private static UploadReceipt Replay(AdmittedUpload upload, IndexUploadReceiptRow retained)

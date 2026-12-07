@@ -21,6 +21,7 @@ internal static class DesignerToolPolicy
     /// </summary>
     internal static async Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, string[] actions, Func<Task<T>> operation)
     {
+        bool write = actions.Contains(DesignerActions.Write);
         try
         {
             foreach (string action in actions)
@@ -32,25 +33,29 @@ internal static class DesignerToolPolicy
         }
         catch (CapabilityDeniedException)
         {
-            return Failure("Designer access is not authorized.");
+            return Failure("Designer access is not authorized.", write);
         }
         catch (DesignerStorageException error)
         {
-            return StorageFailure(error, error.OutcomeUnknown);
+            return StorageFailure(error, error.OutcomeUnknown, write);
         }
         catch (WorkspaceStorageException error)
         {
-            return StorageFailure(error, error.OutcomeUnknown);
+            return StorageFailure(error, error.OutcomeUnknown, write);
         }
         catch (Exception error) when (error is DesignerValidationException or DesignerConflictException or DesignerNotFoundException or DesignerSourceException)
         {
-            return Failure(error.Message);
+            return Failure(error.Message, write);
         }
     }
 
-    private static CallToolResult StorageFailure(Exception error, bool outcomeUnknown) =>
-        ToolResults.Error((outcomeUnknown ? ModuleErrorCodes.OutcomeUnknown : ModuleErrorCodes.Unavailable) + ": " + error.Message,
-            outcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected, error);
+    private static CallToolResult StorageFailure(Exception error, bool outcomeUnknown, bool write)
+    {
+        string code = outcomeUnknown ? ModuleErrorCodes.OutcomeUnknown : ModuleErrorCodes.Unavailable;
+        WriteOutcome? outcome = write ? (outcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected) : null;
+        return ToolResults.Error(code + ": " + error.Message, outcome, error);
+    }
 
-    private static CallToolResult Failure(string message) => ToolResults.Rejected(message);
+    private static CallToolResult Failure(string message, bool write) =>
+        write ? ToolResults.Rejected(message) : ToolResults.Error(message);
 }

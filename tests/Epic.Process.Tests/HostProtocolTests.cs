@@ -40,7 +40,7 @@ public sealed class HostProtocolTests
     /// </summary>
     [Test, Property("Requirement", "failure-tracing-tools")]
     [Arguments("DesignerDomains", "designer_domain_list", "DesignerStorageException", "Warning", null)]
-    [Arguments("Indexes", "index_create", "IndexStorageException", "Error", "Unknown")]
+    [Arguments("Indexes", "index_create", "IndexStorageException", "Warning", "Rejected")]
     [Arguments("Findings", "reviews_findings_list", "ReviewStorageException", "Warning", null)]
     [Arguments("WorkspaceContextBindings", "workspace_context_resolve", "WorkspaceStorageException", "Warning", null)]
     public async Task PublishedHost_ClassifiedStorageFailure_LogsTheCause(string table, string tool, string cause,

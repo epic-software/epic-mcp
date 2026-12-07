@@ -211,7 +211,7 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     public partial ValueTask<CallToolResult> RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
         CancellationToken cancellationToken) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write, IndexActions.Read], async () =>
-            ToolResults.Ok(await summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken)));
+            ToolResults.Ok(await summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken)), WriteFailure);
 
     /// <summary>
     /// Reports whether an agent completed the requested summary.
@@ -260,9 +260,11 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
             : WriteFailure(message, error);
     }
 
-    // A refusal before storage is Rejected. A storage fault can come after the commit, so its outcome is Unknown.
-    private static CallToolResult WriteFailure(string message, Exception error) =>
-        error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException
-            ? ToolResults.Rejected(message)
-            : ToolResults.Error(message, WriteOutcome.Unknown, error);
+    // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
+    private static CallToolResult WriteFailure(string message, Exception error) => error switch
+    {
+        IndexCommitUnknownException => ToolResults.Error(message, WriteOutcome.Unknown, error),
+        IndexStorageException => ToolResults.Error(message, WriteOutcome.Rejected, error),
+        _ => ToolResults.Rejected(message)
+    };
 }

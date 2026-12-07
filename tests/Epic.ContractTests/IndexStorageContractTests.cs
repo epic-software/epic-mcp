@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text;
 using System.Threading.RateLimiting;
 using Epic.Database.Migrations;
@@ -10,6 +11,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
 using ModelContextProtocol.Protocol;
 
@@ -37,12 +39,12 @@ public sealed class IndexStorageContractTests : IDisposable
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.OpenConnectionAsync(cancellationToken);
         const string productVersion = "11.0.0";
-        const string later = "20261204000000_LaterMigration";
+        const string later = "20261208000000_LaterMigration";
         string[] migrations = [.. db.Database.GetMigrations(), later];
         await db.Database.ExecuteSqlRawAsync("CREATE TABLE LaterData (Id INTEGER PRIMARY KEY); INSERT INTO LaterData VALUES (42);", cancellationToken);
         await db.Database.ExecuteSqlAsync($"INSERT INTO __EFMigrationsHistory VALUES ({later}, {productVersion});", cancellationToken);
 
-        await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(db, migrations, migrations.Length - 2, cancellationToken);
+        await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(db, migrations, Array.IndexOf(migrations, SchemaUpgradeFixture.BeforeIndexTimestamps), cancellationToken);
 
         await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken)).IsEquivalentTo(migrations, CollectionOrdering.Matching);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT Id AS Value FROM LaterData").SingleAsync(cancellationToken)).IsEqualTo(42);
@@ -292,6 +294,193 @@ public sealed class IndexStorageContractTests : IDisposable
         await Assert.That(await db.Database.SqlQueryRaw<string>(select).SingleAsync(cancellationToken)).IsEqualTo("retained");
     }
 
+    /// <summary>
+    /// Retains precise instants and graph references across a race between independent preparers.
+    /// </summary>
+    [Test]
+    public async Task IndexTimestampUpgrade_PreservesOffsetsTicksNullsAndPins(CancellationToken cancellationToken)
+    {
+        await SchemaUpgradeFixture.PrepareAsync(Database, SchemaUpgradeFixture.BeforeWorkspaceIdentities, cancellationToken);
+        await using EpicDbContext legacy = EpicDbContextFactory.Create(Database);
+        (Guid dossier, Guid revision, _, Guid subpage) = await SeedHistoricalDossierAsync(legacy, Database, cancellationToken);
+        const string offset = "2026-01-03T02:00:00.1234567+02:00";
+        const string utc = "2026-01-03 00:00:00.1234567";
+        const string statement = "00000000-0000-0000-0000-0000000000cc";
+        await legacy.Database.ExecuteSqlAsync($"""
+            UPDATE IndexRecordingRevisions
+            SET CreatedAtUtc = CASE WHEN Title = 'Main' THEN {offset} ELSE {utc} END;
+            INSERT INTO IndexStatementRevisions (DossierId, StatementRevisionId, StatementId, Markdown, Sources, CreatedAtUtc)
+            VALUES ({dossier.ToString("D")}, {statement}, {statement}, 'Claim', '[]', {offset});
+            """, cancellationToken);
+
+        await legacy.Database.OpenConnectionAsync(cancellationToken);
+        string[] migrations = [.. legacy.Database.GetMigrations()];
+        await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(legacy, migrations,
+            Array.IndexOf(migrations, SchemaUpgradeFixture.BeforeIndexTimestamps), cancellationToken);
+        await legacy.Database.ExecuteSqlRawAsync("""
+            CREATE VIEW RevisionLabel AS SELECT 1 AS IndexDossierRevisions, 'IndexDossierRevisions' AS Label;
+            CREATE TRIGGER RevisionLabelTrigger AFTER UPDATE ON IndexRecordings
+            BEGIN
+                -- IndexRecordingRevisions
+                SELECT 'IndexStatementRevisions';
+            END;
+            """, cancellationToken);
+
+        var race = new PrepareBeforeIndexWriter(Database);
+        DbContextOptionsBuilder<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(Database)).AddInterceptors(race);
+        await using var stale = new EpicDbContext(options.Options);
+        await EpicDatabaseMigrator.ApplyAsync(stale, cancellationToken);
+
+        await Assert.That(race.Completed).IsTrue();
+        await Assert.That(await legacy.Database.GetAppliedMigrationsAsync(cancellationToken))
+            .IsEquivalentTo(migrations, CollectionOrdering.Matching);
+        await Assert.That(await legacy.Database.SqlQueryRaw<string>("SELECT Label AS Value FROM RevisionLabel")
+            .SingleAsync(cancellationToken)).IsEqualTo("IndexDossierRevisions");
+        await Assert.That(await legacy.Database.SqlQueryRaw<string>("SELECT name AS Value FROM sqlite_schema WHERE name = 'RevisionLabelTrigger'")
+            .SingleAsync(cancellationToken)).IsEqualTo("RevisionLabelTrigger");
+
+        long ticks = new DateTime(2026, 1, 3, 0, 0, 0, DateTimeKind.Utc).Ticks + 1234567;
+        long[] recordingTimes = await legacy.Database.SqlQueryRaw<long>(
+            "SELECT CreatedAtUtc AS Value FROM IndexRecordingRevisions").ToArrayAsync(cancellationToken);
+        await Assert.That(recordingTimes).IsEquivalentTo(new[] { ticks, ticks });
+        await Assert.That(await legacy.Database.SqlQueryRaw<long>(
+            "SELECT CreatedAtUtc AS Value FROM IndexStatementRevisions").SingleAsync(cancellationToken)).IsEqualTo(ticks);
+        await Assert.That(await legacy.Database.SqlQueryRaw<long?>(
+            "SELECT CreatedAtUtc AS Value FROM IndexDossierRevisions").SingleAsync(cancellationToken)).IsNull();
+        await Assert.That((await Sut.ReadDossierPageAsync(s_workspace, Index, dossier, revision, subpage, cancellationToken)).Markdown).IsEqualTo("Subpage body");
+        await Assert.That(await legacy.Database.SqlQueryRaw<string>(
+            "SELECT \"table\" AS Value FROM pragma_foreign_key_check").ToArrayAsync(cancellationToken)).IsEmpty();
+    }
+
+    /// <summary>
+    /// Leaves the last compatible schema usable when a rebuild or migration history write cannot finish.
+    /// </summary>
+    [Test]
+    [Arguments("timestamp")]
+    [Arguments("history")]
+    [Arguments("index")]
+    [Arguments("trigger")]
+    [Arguments("view")]
+    [Arguments("view-qualified")]
+    [Arguments("view-comma")]
+    public async Task IndexTimestampUpgrade_RefusalPreservesSourceAndHistory(string failure, CancellationToken cancellationToken)
+    {
+        await SchemaUpgradeFixture.PrepareAsync(Database, SchemaUpgradeFixture.BeforeWorkspaceIdentities, cancellationToken);
+        await using EpicDbContext legacy = EpicDbContextFactory.Create(Database);
+        await SeedHistoricalDossierAsync(legacy, Database, cancellationToken);
+        await legacy.Database.OpenConnectionAsync(cancellationToken);
+        string[] migrations = [.. legacy.Database.GetMigrations()];
+        await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(legacy, migrations,
+            Array.IndexOf(migrations, SchemaUpgradeFixture.BeforeIndexTimestamps), cancellationToken);
+        string pin = await StoredAsync(Database, "SELECT RecordingRevisionId AS Value FROM IndexRecordingRevisions WHERE Title = 'Main'");
+        const string normal = "2026-01-03T00:00:00Z";
+        const string damaged = "2026-01-03T00:00:00.12345678Z";
+        string setup = failure switch
+        {
+            "timestamp" => "UPDATE IndexRecordingRevisions SET CreatedAtUtc = '2026-01-03T00:00:00.12345678Z' WHERE Title = 'Main';",
+            "history" => """
+                CREATE TRIGGER RefuseHistory BEFORE INSERT ON __EFMigrationsHistory
+                BEGIN SELECT RAISE(ABORT, 'Index history write blocked'); END;
+                """,
+            "index" => "CREATE INDEX ExtraRevisionIndex ON IndexRecordingRevisions (Title);",
+            "trigger" => """
+                CREATE TRIGGER ExtraRevisionTrigger AFTER UPDATE ON IndexRecordings
+                BEGIN UPDATE IndexRecordingRevisions SET Title = Title; END;
+                """,
+            "view" => "CREATE VIEW ExtraRevisionView AS SELECT Title FROM IndexRecordingRevisions;",
+            "view-qualified" => "CREATE VIEW ExtraRevisionView AS SELECT Title FROM main.[IndexRecordingRevisions];",
+            "view-comma" => "CREATE VIEW ExtraRevisionView AS SELECT revisions.Title FROM IndexRecordings, IndexRecordingRevisions AS revisions;",
+            _ => throw new ArgumentOutOfRangeException(nameof(failure))
+        };
+        await legacy.Database.ExecuteSqlRawAsync(setup, cancellationToken);
+
+        Exception? error = await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(Database, cancellationToken).AsTask()).Throws<Exception>();
+        string detail = failure switch
+        {
+            "timestamp" => $"IndexRecordingRevisions for revision {pin}",
+            "history" => "Index history write blocked",
+            _ => "ExtraRevision"
+        };
+        await Assert.That(error!.Message).Contains(detail);
+        await Assert.That((await legacy.Database.GetAppliedMigrationsAsync(cancellationToken)).Last())
+            .IsEqualTo(SchemaUpgradeFixture.BeforeIndexTimestamps);
+        await Assert.That(await StoredAsync(Database,
+            "SELECT CreatedAtUtc AS Value FROM IndexRecordingRevisions WHERE Title = 'Main'"))
+            .IsEqualTo(failure == "timestamp" ? damaged : normal);
+        await Assert.That(await StoredAsync(Database,
+            "SELECT type AS Value FROM pragma_table_info('IndexRecordingRevisions') WHERE name = 'CreatedAtUtc'"))
+            .IsEqualTo("TEXT");
+    }
+
+    /// <summary>
+    /// Lets an admitted migration outlive the preparation deadline and still honor caller cancellation.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IndexTimestampUpgrade_AfterWriterAdmission_OnlyCallerCancellationStopsTheRebuild(
+        bool cancelCaller, CancellationToken cancellationToken)
+    {
+        await SchemaUpgradeFixture.PrepareAsync(Database, SchemaUpgradeFixture.BeforeIndexTimestamps, cancellationToken);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var preparationTimeout = new CancellationTokenSource();
+        CancellationTokenSource signal = cancelCaller ? caller : preparationTimeout;
+        var interceptor = new CancelDuringIndexRebuild(signal);
+        DbContextOptionsBuilder<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(Database))
+            .AddInterceptors(interceptor);
+        await using var db = new EpicDbContext(options.Options);
+
+        if (cancelCaller)
+        {
+            await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(db, caller.Token, preparationTimeout.Token).AsTask())
+                .Throws<OperationCanceledException>();
+        }
+        else
+        {
+            await EpicDatabaseMigrator.ApplyAsync(db, caller.Token, preparationTimeout.Token);
+        }
+
+        await Assert.That(signal.IsCancellationRequested).IsTrue();
+        string expectedMigration = cancelCaller ? SchemaUpgradeFixture.BeforeIndexTimestamps : db.Database.GetMigrations().Last();
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(expectedMigration);
+        await Assert.That(await StoredAsync(Database,
+            "SELECT type AS Value FROM pragma_table_info('IndexRecordingRevisions') WHERE name = 'CreatedAtUtc'"))
+            .IsEqualTo(cancelCaller ? "TEXT" : "INTEGER");
+    }
+
+    private sealed class CancelDuringIndexRebuild(CancellationTokenSource signal) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("CREATE TABLE \"ef_temp_Index", StringComparison.Ordinal))
+            {
+                signal.Cancel();
+            }
+
+            return ValueTask.FromResult(result);
+        }
+    }
+
+    private sealed class PrepareBeforeIndexWriter(string path) : DbTransactionInterceptor
+    {
+        internal bool Completed { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbTransaction>> TransactionStartingAsync(
+            DbConnection connection, TransactionStartingEventData eventData, InterceptionResult<DbTransaction> result,
+            CancellationToken cancellationToken = default)
+        {
+            if (!Completed)
+            {
+                // The first preparer has decided the Index migration is pending and has yet to take the writer.
+                await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+                Completed = true;
+            }
+
+            return result;
+        }
+    }
+
     private static async Task<(Guid Dossier, Guid Revision, Guid Main, Guid Subpage)> SeedHistoricalDossierAsync(
         EpicDbContext db, string path, CancellationToken cancellationToken)
     {
@@ -539,6 +728,32 @@ public sealed class IndexStorageContractTests : IDisposable
     }
 
     [Test]
+    public async Task UploadDossierSource_UnconfirmedCommitReplaysTheSameRevisionAfterReopening()
+    {
+        (string path, _) = await PrepareAsync(_directory);
+        DossierEntry initial = Sut.SaveDossier(s_workspace, Index, UncitedDraft(), CancellationToken.None);
+        var revision = Guid.NewGuid();
+        var content = Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence));
+        var authorization = new CapabilityAuthorization(null);
+        CallToolResult Send(IndexTestStore attempt) => new IndexTestApplication(attempt).Tools(authorization)
+            .UploadDossierSource(s_workspace, Index, initial.Id, revision, "Evidence.md", content);
+
+        var acknowledgement = new LostSqliteCommitAcknowledgement();
+        var interrupted = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path), acknowledgement);
+        acknowledgement.Arm();
+        CallToolResult first = Send(interrupted);
+
+        await Assert.That(((TextContentBlock)first.Content[0]).Text).Contains(revision.ToString());
+        await Assert.That(first.StructuredContent).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(first)).IsEqualTo(WriteOutcome.Unknown);
+        var reopened = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        CallToolResult replay = Send(reopened);
+        await Assert.That(replay.StructuredContent!.Value.GetProperty("revisionId").GetGuid()).IsEqualTo(revision);
+        await Assert.That((await reopened.SourcesAsync(s_workspace, Index, CancellationToken.None)).Documents).HasSingleItem();
+        await Assert.That((await reopened.ReadDossierAsync(s_workspace, Index, initial.Id, revision, CancellationToken.None)).Sources).HasSingleItem();
+    }
+
+    [Test]
     public async Task SaveDossier_RetainedEmbedsInOtherText_KeepsThePageRevision()
     {
         // Arrange
@@ -713,6 +928,98 @@ public sealed class IndexStorageContractTests : IDisposable
                 MainPage = current.MainPage with { Embeds = [placement with { Offset = offset }] }
             };
         }
+    }
+
+    [Test]
+    [Arguments("text", "not a timestamp")]
+    [Arguments("real", 0.5)]
+    [Arguments("integer", -1L)]
+    public async Task ReadActivity_WhenPreviousDossierTimestampIsDamaged_ReportsStorageFailure(string storageClass, object value)
+    {
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        DossierDraft original = UncitedDraft();
+        Sut.SaveDossier(s_workspace, Index, original, CancellationToken.None);
+        DossierDraft current = await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None);
+        Sut.SaveDossier(s_workspace, Index, current with { RevisionId = Guid.NewGuid() }, CancellationToken.None);
+        await ExecuteAsync(path, $"UPDATE IndexDossierRevisions SET CreatedAtUtc = {value} WHERE Sequence = 1");
+        await Assert.That(await StoredAsync(path, "SELECT typeof(CreatedAtUtc) AS Value FROM IndexDossierRevisions WHERE Sequence = 1"))
+            .IsEqualTo(storageClass);
+
+        IndexStorageException error = (await Assert.That(() =>
+            store.ReadDossierActivityAsync(s_workspace, Index, original.DossierId, null, 2, CancellationToken.None)).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+    }
+
+    [Test]
+    [Arguments("not a timestamp")]
+    [Arguments(0.5)]
+    [Arguments(-1L)]
+    [Arguments(long.MaxValue)]
+    public async Task SaveDossier_WhenEquivalentHistoricalPageTimestampIsDamaged_LeavesHeadUnchanged(object value)
+    {
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        DossierDraft original = UncitedDraft();
+        Sut.SaveDossier(s_workspace, Index, original, CancellationToken.None);
+        Guid first = (await store.ReadDossierAsync(s_workspace, Index, original.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
+        DossierDraft current = await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None);
+        DossierDraft changed = current with { RevisionId = Guid.NewGuid(), MainPage = current.MainPage with { Markdown = "Changed" } };
+        Sut.SaveDossier(s_workspace, Index, changed, CancellationToken.None);
+        await ExecuteAsync(path, $"UPDATE IndexRecordingRevisions SET CreatedAtUtc = {value} WHERE RecordingRevisionId = {first.ToString("D")}");
+        DossierDraft restore = (await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None)) with
+        {
+            RevisionId = Guid.NewGuid(),
+            MainPage = original.MainPage
+        };
+
+        IndexStorageException error = (await Assert.That(() =>
+            Sut.SaveDossier(s_workspace, Index, restore, CancellationToken.None)).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+        await Assert.That((await store.ReadDossierActivityAsync(s_workspace, Index, original.DossierId, null, 3, CancellationToken.None)).Select(item => item.RevisionId))
+            .IsEquivalentTo(new[] { changed.RevisionId, original.RevisionId }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Matches the managed GUID tie-break when historical page revisions share an instant.
+    /// </summary>
+    [Test]
+    public async Task SaveDossier_EquivalentHistoricalPagesUseTickOrderAndTheGuidTieBreak()
+    {
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        IndexDossiers dossiers = Sut;
+        DossierDraft original = UncitedDraft();
+        dossiers.SaveDossier(s_workspace, Index, original, CancellationToken.None);
+        Guid first = (await store.ReadDossierAsync(s_workspace, Index, original.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
+        DossierDraft current = await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None);
+        dossiers.SaveDossier(s_workspace, Index, current with
+        {
+            RevisionId = Guid.NewGuid(),
+            MainPage = current.MainPage with { Markdown = "Changed" }
+        }, CancellationToken.None);
+
+        var older = new Guid("00000000-0000-0000-0000-000000000001");
+        var newest = new Guid("80000000-0000-0000-0000-000000000000");
+        var tie = new Guid("7fffffff-0000-0000-0000-000000000000");
+        long ticks = DateTimeOffset.UtcNow.UtcTicks;
+        (Guid Id, long Ticks)[] candidates = [(older, ticks), (newest, ticks + 1), (tie, ticks + 1)];
+        await ExecuteAsync(path, $"UPDATE IndexRecordingRevisions SET CreatedAtUtc = {ticks - 1} WHERE RecordingRevisionId = {first.ToString("D")}");
+        foreach ((Guid id, long instant) in candidates)
+        {
+            await ExecuteAsync(path, $"""
+                INSERT INTO IndexRecordingRevisions (DossierId, RecordingRevisionId, RecordingId, Title, Markdown, Embeds, CreatedAtUtc)
+                SELECT DossierId, {id.ToString("D")}, RecordingId, Title, Markdown, Embeds, {instant}
+                FROM IndexRecordingRevisions WHERE RecordingRevisionId = {first.ToString("D")};
+                """);
+        }
+
+        DossierDraft restored = (await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None)) with
+        {
+            RevisionId = Guid.NewGuid(),
+            MainPage = original.MainPage
+        };
+        dossiers.SaveDossier(s_workspace, Index, restored, CancellationToken.None);
+
+        Guid actual = (await store.ReadDossierAsync(s_workspace, Index, original.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
+        await Assert.That(actual).IsEqualTo(candidates.OrderByDescending(row => row.Ticks).ThenBy(row => row.Id).First().Id);
     }
 
     [Test]

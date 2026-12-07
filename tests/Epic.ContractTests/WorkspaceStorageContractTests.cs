@@ -1,5 +1,13 @@
+using System.Data.Common;
 using System.Diagnostics;
+using System.Text.Json;
+using Epic.Configuration;
 using Epic.Database.Migrations;
+using Epic.Infra.Sqlite;
+using Epic.Mcp;
+using Epic.Mcp.Host;
+using Epic.Modules.Workspace;
+using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -7,6 +15,7 @@ using Epic.Workspace.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -118,9 +127,12 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         Func<IReadOnlyList<WorkspaceSummary>> act = () => provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces();
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InvalidDataException>();
-        await Assert.That(() => provider.GetRequiredService<IWorkspaceRegistrationStorageService>()
-            .List(WorkspaceCatalogScope.OrganizationId)).ThrowsExactly<InvalidDataException>();
+        WorkspaceStorageException catalog = (await Assert.That(act).ThrowsExactly<WorkspaceStorageException>())!;
+        WorkspaceStorageException registration = (await Assert.That(() => provider.GetRequiredService<IWorkspaceRegistrationStorageService>()
+            .List(WorkspaceCatalogScope.OrganizationId)).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(catalog.OutcomeUnknown).IsFalse();
+        await Assert.That(catalog.InnerException).IsTypeOf<InvalidDataException>();
+        await Assert.That(registration.InnerException).IsTypeOf<InvalidDataException>();
     }
 
     [Test]
@@ -183,7 +195,10 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         Func<RepositoryRegistration?> act = () => catalog.FindRepository(repository);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InvalidDataException>();
+        WorkspaceStorageException error = (await Assert.That(act).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+        await Assert.That(error.ReadFailure).IsTrue();
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
     /// <summary>
@@ -209,7 +224,10 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             store.Read(WorkspaceCatalogScope.OrganizationId, [new("host/account", "thread", "damaged")], CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InvalidDataException>();
+        WorkspaceStorageException error = (await Assert.That(act).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+        await Assert.That(error.ReadFailure).IsTrue();
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
     [Test]
@@ -288,6 +306,216 @@ public sealed class WorkspaceStorageContractTests : IDisposable
     }
 
     [Test]
+    [Arguments("Unknown")]
+    [Arguments("Local")]
+    [Arguments("GitHub")]
+    [Arguments("AzureDevOps")]
+    [Arguments("github")]
+    [Arguments("missing")]
+    public async Task HostedPin_RehydratesFrozenRepositoryOriginsAndReportsCorruption(string origin)
+    {
+        string path = await PrepareAsync(_directory);
+        var workspace = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        var connection = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            await seed.Database.OpenConnectionAsync();
+            seed.InsertWorkspace(workspace.ToString("D"), s_organization, "hosted", "Hosted");
+            seed.InsertProvider(connection.ToString("D"), s_organization, "GitHub", "https://github.com");
+            if (origin == "missing")
+            {
+                await seed.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF;");
+            }
+            else
+            {
+                await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = ON;");
+                seed.InsertRepository(repository.ToString("D"), s_organization, origin);
+                await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = OFF;");
+            }
+
+            seed.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), s_organization, "Hosted", "HOSTED", "C:/hosted");
+        }
+
+        await using ServiceProvider provider = Sut;
+        IWorkspaceHostedRemoteStore pins = provider.GetRequiredService<IWorkspaceHostedRemoteStore>();
+        HostedCheckoutSnapshot checkout = pins.ReadCheckout(workspace, repository, default)!;
+        var observation = new HostedRemoteIdentity(new("github", "https://github.com/owner", "42"), "owner/repo",
+            new Uri("https://github.com/owner/repo.git"));
+
+        if (origin is "missing" or "github")
+        {
+            WorkspaceStorageException error = (await Assert.That(() =>
+                pins.TryBind(workspace, repository, checkout, connection, observation, default)).ThrowsExactly<WorkspaceStorageException>())!;
+            await Assert.That(error.OutcomeUnknown).IsFalse();
+            await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+            await Assert.That(pins.ReadCheckout(workspace, repository, default)!.HostedRepositories).IsEmpty();
+            return;
+        }
+
+        await Assert.That(pins.TryBind(workspace, repository, checkout, connection, observation, default)).IsEqualTo(HostedBindOutcome.Bound);
+        await Assert.That(pins.ReadCheckout(workspace, repository, default)!.HostedRepositories.Single().Identity)
+            .IsEqualTo(observation.Identity);
+        await using EpicDbContext stored = EpicDbContextFactory.Create(path);
+        await Assert.That(await TextAsync(stored, "SELECT Origin AS Value FROM Repositories")).IsEqualTo(origin);
+    }
+
+    [Test]
+    [Arguments("GitHub", true)]
+    [Arguments("AzureDevOps", true)]
+    [Arguments("github", false)]
+    public async Task ProviderConnection_ReadsFrozenNamesOrReportsDamagedRetainedData(string name, bool readable)
+    {
+        string path = await PrepareAsync(_directory);
+        var workspace = Guid.NewGuid();
+        var connection = Guid.NewGuid();
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            await seed.Database.OpenConnectionAsync();
+            seed.InsertWorkspace(workspace.ToString("D"), s_organization, "provider", "Provider");
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = ON;");
+            seed.InsertProvider(connection.ToString("D"), s_organization, name, "https://example.test");
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = OFF;");
+        }
+
+        await using ServiceProvider provider = Sut;
+        IWorkspaceProviderConnections connections = provider.GetRequiredService<IWorkspaceProviderConnections>();
+        if (readable)
+        {
+            await Assert.That(connections.Find(workspace, connection, default)!.Provider).IsEqualTo(name);
+            return;
+        }
+
+        WorkspaceStorageException error = (await Assert.That(() =>
+            connections.Find(workspace, connection, default)).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.ReadFailure).IsTrue();
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+    }
+
+    [Test]
+    [Arguments("workspace_launch", "save")]
+    [Arguments("workspace_launch", "commit")]
+    [Arguments("workspace_launch", "readback")]
+    [Arguments("workspace_context_link", "save")]
+    [Arguments("workspace_context_link", "before-write")]
+    [Arguments("workspace_context_link", "commit")]
+    [Arguments("workspace_context_link", "readback")]
+    [Arguments("workspace_context_unlink", "save")]
+    [Arguments("workspace_context_unlink", "commit")]
+    [Arguments("workspace_context_unlink", "readback")]
+    public async Task RegisteredWriteTool_ReturnsTheReferenceForEachFailurePhase(string tool, string phase)
+    {
+        string path = await PrepareAsync(_directory);
+        var draft = Guid.NewGuid();
+        var workspace = Guid.NewGuid();
+        var context = new WorkspaceContextInput("test-host", "thread-42");
+        var reference = new WorkspaceContextReference(context.Authority, "thread", context.ThreadId!);
+        bool launch = tool == "workspace_launch";
+        bool unlink = tool == "workspace_context_unlink";
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
+        {
+            seed.InsertWorkspace(workspace.ToString("D"), s_organization, "registered", "Registered");
+            if (unlink)
+            {
+                seed.InsertContextBinding(s_organization, reference.Authority, reference.Scope, reference.ExternalId, workspace.ToString("D"));
+            }
+
+            if (phase == "save")
+            {
+                string trigger = tool switch
+                {
+                    "workspace_launch" => "CREATE TRIGGER RejectWrite BEFORE INSERT ON Workspaces BEGIN SELECT RAISE(ABORT, 'Test save blocked'); END;",
+                    "workspace_context_unlink" => "CREATE TRIGGER RejectWrite BEFORE DELETE ON WorkspaceContextBindings BEGIN SELECT RAISE(ABORT, 'Test save blocked'); END;",
+                    _ => "CREATE TRIGGER RejectWrite BEFORE INSERT ON WorkspaceContextBindings BEGIN SELECT RAISE(ABORT, 'Test save blocked'); END;"
+                };
+                await seed.Database.ExecuteSqlRawAsync(trigger);
+            }
+        }
+
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+        if (phase == "commit")
+        {
+            var acknowledgement = new LostSqliteCommitAcknowledgement();
+            acknowledgement.AttachTo(services);
+            acknowledgement.Arm();
+        }
+        else if (phase is "readback" or "before-write")
+        {
+            var readback = new RejectReadback { Armed = phase == "before-write" };
+            LostSqliteCommitAcknowledgement.AttachTo(services, readback);
+            if (phase == "readback")
+            {
+                LostSqliteCommitAcknowledgement.AttachTo(services, new ObserveCommit(() => readback.Armed = true));
+            }
+        }
+
+        await using ServiceProvider faulted = services.BuildServiceProvider();
+        var module = new WorkspaceModule();
+        object arguments = launch
+            ? new { draftId = draft, name = "Draft", repositories = Array.Empty<WorkspaceRepositoryInput>() }
+            : unlink ? new { context, scope = "thread" } : new { context, scope = "thread", workspaceId = workspace, confirmed = true };
+
+        CallToolResult result = await RegisteredTools.InvokeAsync(module, registrations =>
+        {
+            module.ConfigureServices(registrations);
+            registrations.AddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(path));
+            registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceRegistrationStorageService>());
+            registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceContextStorageService>());
+            registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceCatalogQueryService>());
+            registrations.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        }, tool, arguments, CancellationToken.None);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.StructuredContent).IsNull();
+        JsonElement savedReference = JsonSerializer.SerializeToElement(result.Meta!["epic/reference"]);
+        if (phase == "readback" && !launch)
+        {
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsNull();
+        }
+        else
+        {
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(phase is "commit" or "readback" ? WriteOutcome.Unknown : WriteOutcome.Rejected);
+        }
+
+        await using ServiceProvider reopened = Sut;
+        bool committed = phase is "commit" or "readback";
+        if (launch)
+        {
+            await Assert.That(savedReference.GetProperty("draftId").GetGuid()).IsEqualTo(draft);
+            await Assert.That(reopened.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(draft) is not null).IsEqualTo(committed);
+            return;
+        }
+
+        await Assert.That(savedReference.GetProperty("context").GetProperty("threadId").GetString()).IsEqualTo(context.ThreadId);
+        await Assert.That(savedReference.GetProperty("context").GetProperty("authority").GetString()).IsEqualTo(context.Authority);
+        await Assert.That(savedReference.GetProperty("scope").GetString()).IsEqualTo("thread");
+        if (!unlink)
+        {
+            await Assert.That(savedReference.GetProperty("workspaceId").GetGuid()).IsEqualTo(workspace);
+        }
+
+        WorkspaceContextBinding[] bindings = reopened.GetRequiredService<IWorkspaceContextStorageService>()
+            .Read(WorkspaceCatalogScope.OrganizationId, [reference], default);
+        await Assert.That(bindings.Select(binding => binding.WorkspaceId))
+            .IsEquivalentTo(committed != unlink ? new[] { workspace } : Array.Empty<Guid>());
+    }
+
+    private sealed class RejectReadback : DbCommandInterceptor
+    {
+        internal bool Armed { get; set; }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result) =>
+            Armed ? throw new IOException("The test caller could not read Workspace storage.") : result;
+    }
+
+    private sealed class ObserveCommit(Action committed) : DbTransactionInterceptor
+    {
+        public override void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData) => committed();
+    }
+
+    [Test]
     public async Task IdentityPin_ReplaysOnlyTheVerifiedIdentityForAnAdmittedCheckout()
     {
         // Arrange
@@ -346,6 +574,82 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         await Assert.That(catalog.FindRepository(repository.Id)!.HostedRepositories).IsEmpty();
         await Assert.That(pin.TryPin(workspace.Id, repository.Id, valid, repositoryUrl, CancellationToken.None)).IsTrue();
         await Assert.That((catalog.FindRepository(repository.Id)!.HostedRepositories.Single()).Identity).IsEqualTo(valid);
+    }
+
+    /// <summary>
+    /// Exposes a known save failure and an unconfirmed commit for each catalog mutation.
+    /// </summary>
+    [Test]
+    [Arguments("register", false)]
+    [Arguments("register", true)]
+    [Arguments("link", false)]
+    [Arguments("link", true)]
+    [Arguments("unlink", false)]
+    [Arguments("unlink", true)]
+    [Arguments("pin", false)]
+    [Arguments("pin", true)]
+    public async Task Write_ReportsSaveFailureOrUnconfirmedCommitWithItsCause(string operation, bool unknown)
+    {
+        string path = await PrepareAsync(_directory);
+        var acknowledgement = new LostSqliteCommitAcknowledgement();
+        await using ServiceProvider provider = Compose(path, acknowledgement);
+        IWorkspaceRegistrationStorageService registrations = provider.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "write", "Write");
+        GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
+        var checkouts = new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") };
+        IWorkspaceContextStorageService contexts = provider.GetRequiredService<IWorkspaceContextStorageService>();
+        var binding = new WorkspaceContextBinding(workspace.OrganizationId, workspace.Id, new("host/account", "thread", "write"));
+        IWorkspaceRepositoryIdentityStore identity = provider.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
+        IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
+        if (operation != "register")
+        {
+            registrations.TryRegister(workspace, checkouts, default);
+        }
+
+        if (operation == "unlink")
+        {
+            contexts.Link(binding, null, default);
+        }
+
+        (string Table, string Verb, Action Write, Func<bool> IsRetained) scenario = operation switch
+        {
+            "register" => ("Workspaces", "INSERT", () => registrations.TryRegister(workspace, checkouts, default),
+                () => catalog.FindWorkspace(workspace.Id) is not null),
+            "link" => ("WorkspaceContextBindings", "INSERT", () => contexts.Link(binding, null, default),
+                () => contexts.Read(workspace.OrganizationId, [binding.Reference], default).Length == 1),
+            "unlink" => ("WorkspaceContextBindings", "DELETE", () => contexts.Unlink(workspace.OrganizationId, binding.Reference, default),
+                () => contexts.Read(workspace.OrganizationId, [binding.Reference], default).Length == 0),
+            "pin" => ("RepositoryRemotes", "INSERT", () => identity.TryPin(workspace.Id, repository.Id,
+                new("github", "https://github.com/owner", "42"), new Uri("https://github.com/owner/repo"), default),
+                () => catalog.FindRepository(repository.Id)!.HostedRepositories.Count == 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(operation))
+        };
+
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        if (!unknown)
+        {
+            string trigger = $"CREATE TRIGGER RejectWrite BEFORE {scenario.Verb} ON {scenario.Table} BEGIN SELECT RAISE(ABORT, 'save failed'); END;";
+            await db.Database.ExecuteSqlRawAsync(trigger);
+        }
+
+        if (unknown)
+        {
+            acknowledgement.Arm();
+        }
+
+        WorkspaceStorageException error = (await Assert.That(scenario.Write).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsEqualTo(unknown);
+        await Assert.That(error.ReadFailure).IsFalse();
+        if (unknown)
+        {
+            await Assert.That(error.InnerException).IsTypeOf<IOException>();
+        }
+        else
+        {
+            await Assert.That(error.InnerException).IsTypeOf<DbUpdateException>();
+        }
+
+        await Assert.That(scenario.IsRetained()).IsEqualTo(unknown);
     }
 
     [Test]
@@ -527,10 +831,11 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         return path;
     }
 
-    private static ServiceProvider Compose(string path)
+    private static ServiceProvider Compose(string path, LostSqliteCommitAcknowledgement? acknowledgement = null)
     {
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+        acknowledgement?.AttachTo(services);
         return services.BuildServiceProvider();
     }
 

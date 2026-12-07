@@ -90,6 +90,28 @@ public sealed class ReviewsToolFailureTests
     }
 
     [Test]
+    public async Task ReadTool_UnavailableStorageOmitsTheWriteOutcome()
+    {
+        ReviewStorageException failure = new(ReviewStorageFailure.Unavailable, "Reviews storage is unavailable.", new IOException("disk"));
+        ReviewsModule module = Sut;
+        module.AttachToApp("ui://test/workspace");
+        CallToolResult result = await RegisteredTools.InvokeAsync(module, services =>
+        {
+            services.AddSingleton<IFlagDecisionService>(new Decisions(null));
+            services.AddSingleton<IReviewQueryService>(new Unused(failure));
+            services.AddSingleton<IFindingCommentService>(new Unused());
+            services.AddSingleton<IFindingIssueService>(new Unused());
+            services.AddSingleton<IDecisionActor>(new Actor());
+            services.AddSingleton<ICapabilityAuthorization>(new Authorization());
+        }, "reviews_findings_list", new { workspaceId = Workspace }, TestContext.Current!.Execution.CancellationToken);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.StructuredContent).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsNull();
+        await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo("MOD101: Reviews storage is unavailable.");
+    }
+
+    [Test]
     public async Task FlagsRegister_ProgrammingError_IsNotReportedAsInvalidInput()
     {
         // Arrange
@@ -353,13 +375,14 @@ public sealed class ReviewsToolFailureTests
         }
     }
 
-    private sealed class Unused : IReviewQueryService, IFindingCommentService, IFindingIssueService
+    private sealed class Unused(ReviewStorageException? readFailure = null) : IReviewQueryService, IFindingCommentService, IFindingIssueService
     {
         internal int Posts { get; private set; }
 
         public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken) =>
+            Task.FromException<ReviewSnapshot>(readFailure ?? throw new NotSupportedException());
         public Task<FindingDetail?> FindFindingAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FindingCommentReceipt> PostAsync(PostFindingComment command, CancellationToken cancellationToken)

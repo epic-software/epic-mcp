@@ -9,13 +9,14 @@ namespace Epic.ContractTests;
 /// <summary>
 /// Exercises the registered SQL ports without naming private adapter or row types.
 /// </summary>
-internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService catalog) : IIndexCatalogStore, IIndexDocumentStore, IIndexSummaryStore, IDossierStore
+internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService catalog, LostSqliteCommitAcknowledgement? acknowledgement = null) : IIndexCatalogStore, IIndexDocumentStore, IIndexSummaryStore, IDossierStore
 {
     private T Use<TPort, T>(Func<TPort, T> operation) where TPort : notnull
     {
         var services = new ServiceCollection();
         services.AddSingleton(catalog);
         services.AddIndexDataSql(path);
+        acknowledgement?.AttachTo(services);
         using ServiceProvider provider = services.BuildServiceProvider();
         return operation(provider.GetRequiredService<TPort>());
     }

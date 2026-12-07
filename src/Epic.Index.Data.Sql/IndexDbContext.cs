@@ -1,4 +1,3 @@
-using Epic.Index;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
@@ -80,17 +79,8 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
     /// </summary>
     internal DbSet<DossierSourceRow> DossierSources => Set<DossierSourceRow>();
 
-    /// <summary>
-    /// Opens a SQLite read snapshot without taking the writer lock. The caller owns the transaction
-    /// and enlists this context in it.
-    /// </summary>
-    /// <param name="cancellationToken">Cancels opening the connection.</param>
-    /// <returns>The deferred transaction, which the caller disposes.</returns>
-    internal async Task<SqliteTransaction> BeginDeferredTransactionAsync(CancellationToken cancellationToken)
-    {
-        await Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-        return ((SqliteConnection)Database.GetDbConnection()).BeginTransaction(deferred: true);
-    }
+    /// <inheritdoc/>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
 
     /// <inheritdoc/>
     /// <remarks>Rows are immutable records that operations add or update in the database, so no query tracks what it reads.</remarks>
@@ -98,7 +88,28 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
         optionsBuilder.UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 
     /// <inheritdoc/>
-    protected override void OnModelCreating(ModelBuilder model) => IndexDataModel.Configure(model);
+    protected override void OnModelCreating(ModelBuilder model)
+    {
+        IndexDataModel.Configure(model);
+        model.HasDbFunction(() => TimestampStorageClass(default)).HasName("typeof").IsBuiltIn();
+    }
+
+    /// <summary>
+    /// Reads the SQLite storage class before the provider can coerce a damaged timestamp to an integer.
+    /// </summary>
+    internal static string TimestampStorageClass(DateTimeOffset? timestamp) =>
+        throw new InvalidOperationException("The SQLite storage class is only available in a database query.");
+
+    /// <summary>
+    /// Rejects retained timestamps whose storage class cannot represent UTC ticks.
+    /// </summary>
+    internal static void RequireTimestampStorage(string storageClass, bool nullable = false)
+    {
+        if (storageClass != "integer" && !(nullable && storageClass == "null"))
+        {
+            throw new InvalidDataException("A SQLite timestamp is not stored as integer UTC ticks.");
+        }
+    }
 
     /// <summary>
     /// Creates an operation-owned context for the selected database file and access mode.

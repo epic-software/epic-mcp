@@ -2,10 +2,9 @@ using Epic.Index;
 using Epic.Index.Data.Sql.Projections;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
+using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Index.Data.Sql;
 
@@ -16,65 +15,40 @@ namespace Epic.Index.Data.Sql;
 /// <param name="catalog">Resolves workspaces and publishes the operator's workspace limit.</param>
 internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IIndexSummaryStore
 {
+    private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
+
     /// <inheritdoc/>
-    public async Task<byte[]> ReadSummarySourceAsync(Guid requestId, CancellationToken cancellationToken)
-    {
-        try
+    public Task<byte[]> ReadSummarySourceAsync(Guid requestId, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
-            await using SqliteTransaction transaction = await db.BeginDeferredTransactionAsync(cancellationToken).ConfigureAwait(false);
-            await using IDbContextTransaction? enlistment = await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
             SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
             byte[] bytes = await new DocumentStore(db).ReadAsync(request.WorkspaceId, request.IndexKey, request.DocumentId, cancellationToken)
                 .ConfigureAwait(false);
-            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return bytes;
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
-    public void ReserveSummary(Guid workspaceId, string shortKey, DocumentId id, IndexSummaryReservation reservation)
-    {
-        try
+    public void ReserveSummary(Guid workspaceId, string shortKey, DocumentId id, IndexSummaryReservation reservation) =>
+        _work.Write<bool>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             new SummaryRequestStore(db).Reserve(catalog.RequireWorkspace(workspaceId), shortKey, id.Value, reservation);
-            db.SaveChanges();
-            transaction.Commit();
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+
+            return new(true, HasWrite: true);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Check summary request {reservation.RequestId} before making a new reservation."), CancellationToken.None);
 
     /// <inheritdoc/>
-    public async Task<IndexSummaryStatus> SummaryStatusAsync(Guid requestId, CancellationToken cancellationToken)
-    {
-        try
+    public Task<IndexSummaryStatus> SummaryStatusAsync(Guid requestId, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
             SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
             return new IndexSummaryStatus(request.Completed, request.Title, request.Description);
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
-    public IndexDocumentSummary CompleteSummary(Guid requestId, IndexSummaryUpdate update)
-    {
-        try
+    public IndexDocumentSummary CompleteSummary(Guid requestId, IndexSummaryUpdate update) =>
+        _work.Write<IndexDocumentSummary>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             var requests = new SummaryRequestStore(db);
             SummaryRequest request = Find(requests, requestId);
             var title = request.Title;
@@ -87,14 +61,9 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
                 requests.Complete(requestId);
             }
 
-            transaction.Commit();
-            return new IndexDocumentSummary(title, description);
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+            return new(new IndexDocumentSummary(title, description), HasWrite: !request.Completed);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Check summary request {requestId} before saving it again."), CancellationToken.None);
 
     private SummaryRequest Find(SummaryRequestStore requests, Guid requestId) => Admit(requests.Find(requestId));
 

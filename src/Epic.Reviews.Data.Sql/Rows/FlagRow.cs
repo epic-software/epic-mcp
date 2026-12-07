@@ -48,7 +48,7 @@ internal sealed class FlagRow
     /// <summary>
     /// The stored identity of the catalog repository the Flag belongs to.
     /// </summary>
-    public required string RepositoryId { get; init; }
+    public required Guid RepositoryId { get; init; }
 
     /// <summary>
     /// Points at the evidence revision. It is part of a key that decisions reference, so it changes only through a guarded update.

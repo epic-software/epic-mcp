@@ -110,6 +110,7 @@ internal static class ReviewsToolPolicy
     /// </returns>
     internal static async Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation)
     {
+        bool write = actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish);
         try
         {
             foreach (string action in actions)
@@ -121,7 +122,7 @@ internal static class ReviewsToolPolicy
         }
         catch (CapabilityDeniedException)
         {
-            return FailureResult(DeniedMessage, ModuleFailure.Validation);
+            return FailureResult(DeniedMessage, ModuleFailure.Validation, write);
         }
         catch (Exception error) when (error is PublishBudgetExceededException or OperationBudgetExceededException)
         {
@@ -130,15 +131,18 @@ internal static class ReviewsToolPolicy
         }
         catch (Exception error) when (Classify(error) is { } failure)
         {
-            return FailureResult(failure.Message, failure.Failure, failure.InnerException);
+            return FailureResult(failure.Message, failure.Failure, write, failure.InnerException);
         }
     }
 
-    private static CallToolResult FailureResult(string message, ModuleFailure failure, Exception? cause = null)
+    private static CallToolResult FailureResult(string message, ModuleFailure failure, bool write, Exception? cause = null)
     {
-        WriteOutcome outcome = failure == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected;
-        return cause is not null && failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown
-            ? ToolResults.Error(message, outcome, cause)
-            : ToolResults.Error(message, outcome);
+        WriteOutcome? outcome = write ? (failure == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected) : null;
+        if (cause is not null && failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown)
+        {
+            return ToolResults.Error(message, outcome, cause);
+        }
+
+        return outcome is { } known ? ToolResults.Error(message, known) : ToolResults.Error(message);
     }
 }
