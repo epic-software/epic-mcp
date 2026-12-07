@@ -24,10 +24,10 @@ internal sealed class AdoRepositoryService : IRepositoryService
             nameof(ListAsync),
             _session.RequireConfiguredOrganizationAsync,
             static organization => organization,
-            async (connection, _) =>
+            async (connection, _, deadline) =>
             {
-                GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(cancellationToken).ConfigureAwait(false);
-                List<GitRepository> repositories = await git.GetRepositoriesAsync(scope, cancellationToken: cancellationToken).ConfigureAwait(false);
+                GitHttpClient git = await connection.GetClientAsync<GitHttpClient>(deadline).ConfigureAwait(false);
+                List<GitRepository> repositories = await git.GetRepositoriesAsync(scope, cancellationToken: deadline).ConfigureAwait(false);
                 if (repositories is null)
                 {
                     throw AdoFailure.InvalidResponse();

@@ -6,8 +6,6 @@
   <ItemGroup>
     <ProjectReference Include="../Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
-    <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
-    <ProjectReference Include="../Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <ProjectReference Include="../Epic.Reviews/Epic.Reviews.csproj" />

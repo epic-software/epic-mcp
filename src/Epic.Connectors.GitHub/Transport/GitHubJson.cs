@@ -33,7 +33,8 @@ internal static class GitHubJson
                     ?? throw GitHubFailure.InvalidResponse(isWrite);
             }
         }
-        catch (Exception error) when (error is JsonException or NotSupportedException or IOException or HttpRequestException)
+        catch (Exception error) when (error is JsonException or NotSupportedException
+            || (isWrite && error is IOException or HttpRequestException))
         {
             if (activity is not null)
             {
@@ -63,7 +64,7 @@ internal static class GitHubJson
                     : null;
             }
         }
-        catch (Exception error) when (error is JsonException or NotSupportedException or IOException)
+        catch (Exception error) when (error is JsonException or NotSupportedException)
         {
             return null;
         }

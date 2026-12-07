@@ -226,39 +226,59 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Keeps a retained assessment and its pinned excerpt addressable by the original operation identity.
+    /// Keeps retained Designer evidence and work-item links readable after preparing either earlier schema.
     /// </summary>
     [Test]
+    [Arguments(SchemaUpgradeFixture.BeforeWorkspaceIdentities)]
+    [Arguments(SchemaUpgradeFixture.BeforeWorkspaceProviderConnections)]
     [EpicRequirement("designer-update-replay")]
-    public async Task RecordUpdate_PreUpgradeUpdate_ReplaysTheOriginalAssessment()
+    [EpicRequirement("designer-work-item-references")]
+    public async Task RecordUpdate_PreUpgradeUpdate_ReplaysTheOriginalAssessment(string originalSchema)
     {
         // Arrange
-        await using Fixture app = await Fixture.CreateAsync(beforeWorkspaceIdentities: true);
-        RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
+        await using Fixture app = await Fixture.CreateAsync(originalSchema: originalSchema);
+        RecordImplementationUpdate request = await PrepareAssessmentAsync(app, storedBeforeUpgrade: true);
         CodeLocationInput location = request.Locations.Single();
         const string actor = "reviewer";
         const string excerpt = "The original reviewed code.";
         string fingerprint = ImplementationUpdateFingerprint.Of(request, actor);
         string update = request.UpdateId.ToString("D");
+        bool hasRequestId = originalSchema == SchemaUpgradeFixture.BeforeWorkspaceProviderConnections;
+        string row = hasRequestId ? Guid.NewGuid().ToString("D") : update;
         string source = request.GitRepositorySourceId.ToString("D");
         long recorded = DateTimeOffset.UnixEpoch.UtcTicks;
+        const string scenario = "acquire";
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        app.Processes.SaveScenario(new(s_workspace, domain, scenario, "Acquire order", Narrative()), Cancellation);
+        var reference = Guid.NewGuid();
+        string boards = Guid.NewGuid().ToString("D");
         await using (EpicDbContext previous = EpicDbContextFactory.Create(app.DatabasePath))
         {
+            previous.InsertProvider(boards, WorkspaceCatalogScope.OrganizationId.ToString("D"), "AzureDevOps", "https://dev.azure.com/approved");
             await previous.Database.ExecuteSqlAsync($"""
+                INSERT INTO DesignerWorkItemReferences (WorkspaceId, Id, ProviderConnectionId, ExternalId, Title)
+                    VALUES ({s_workspace.ToString("D")}, {reference.ToString("D")}, {boards}, '42', 'Retained board item');
+                INSERT INTO DesignerScenarioWorkItems (WorkspaceId, DomainId, ScenarioId, WorkItemReferenceId)
+                    VALUES ({s_workspace.ToString("D")}, {domain}, {scenario}, {reference.ToString("D")});
                 INSERT INTO DesignerImplementationUpdates
                     (Id, WorkspaceId, StepId, RequirementId, GitRepositorySourceId, RefName, ReviewedOrganization,
                      ReviewedLocator, ReviewedRepositoryName, ReviewedRequirementDescription, ReviewedStepDescription,
                      Assessment, Summary, Gaps, RecordedAtUtc, RecordedBy, Sequence, Fingerprint)
-                    VALUES ({update}, {s_workspace.ToString("D")}, {request.StepId.ToString("D")}, {request.RequirementId}, {source},
+                    VALUES ({row}, {s_workspace.ToString("D")}, {request.StepId.ToString("D")}, {request.RequirementId}, {source},
                             {request.RefName}, 'https://github.com/energy', 'energy/pricing', 'pricing', 'Record the price.', 'Build quote',
                             'Implemented', {request.Summary}, NULL, {recorded}, {actor}, 1, {fingerprint});
                 INSERT INTO DesignerGitSourceBaselines (ImplementationUpdateId, GitRepositorySourceId, ScannedHeadCommit, ScannedAtUtc)
-                    VALUES ({update}, {source}, {Head}, {recorded});
+                    VALUES ({row}, {source}, {Head}, {recorded});
                 INSERT INTO DesignerCodeLocations (ImplementationUpdateId, Position, GitRepositorySourceId, RelativePath,
                                                   StartLine, EndLine, Excerpt, LastChangedCommit, Explanation)
-                    VALUES ({update}, 0, {source}, {location.RelativePath}, {location.StartLine}, {location.EndLine}, {excerpt},
+                    VALUES ({row}, 0, {source}, {location.RelativePath}, {location.StartLine}, {location.EndLine}, {excerpt},
                             {LastChange}, {location.Explanation});
                 """, Cancellation);
+            if (hasRequestId)
+            {
+                await previous.Database.ExecuteSqlAsync(
+                    $"UPDATE DesignerImplementationUpdates SET RequestId = {update} WHERE Id = {row};", Cancellation);
+            }
         }
 
         // Act
@@ -272,6 +292,10 @@ public sealed class DesignerTests
         await Assert.That(retained.Excerpt).IsEqualTo(excerpt);
         await Assert.That((await app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation)).Update).IsEqualTo(replay.Update);
         await Assert.That(app.Git.Captures).IsEqualTo(0);
+        await Assert.That((await app.Sources.ListSourcesAsync(s_workspace, Cancellation)).Sources.Single().Id).IsEqualTo(request.GitRepositorySourceId);
+        WorkItemLinkDetail workItem = (await app.WorkItems.ReadScenarioAsync(s_workspace, domain, scenario, Cancellation)).References.Single();
+        await Assert.That(workItem.ReferenceId).IsEqualTo(reference);
+        await Assert.That(workItem.Item?.ExternalId).IsEqualTo("42");
     }
 
     [Test]
@@ -1334,6 +1358,40 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Offers a workspace only its own provider connections, so nothing in it can be linked through the
+    /// connection of another workspace.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-work-item-references")]
+    public async Task WorkItemProviders_BelongToTheWorkspaceThatRegisteredThem()
+    {
+        // Arrange
+        await using Fixture app = await Fixture.CreateAsync(restrictWorkspace: false);
+        Guid other = await app.RegisterWorkspace();
+        string domain = app.Definitions.SaveDomain(other, null, DomainInput(), Cancellation).Id;
+        app.Processes.SaveScenario(new(other, domain, "acquire", "Acquire order", Narrative()), Cancellation);
+        var registration = new RegisterDesignerProvider(s_workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
+        DesignerProvider provider = app.Sources.RegisterProvider(registration, Cancellation);
+
+        // Act
+        WorkItemProviderConnection[] actual = app.WorkItems.ListProviders(other, Cancellation);
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+        await Assert.That(app.Sources.ListProviders(other, Cancellation)).IsEmpty();
+        await Assert.That(() =>
+            app.WorkItems.LinkScenarioAsync(other, domain, "acquire", provider.Id, "42", Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That((app.WorkItems.ListProviders(s_workspace, Cancellation).Single()).Id).IsEqualTo(provider.Id);
+
+        // The other workspace gets the connection by registering the same organization itself.
+        DesignerProvider own = app.Sources.RegisterProvider(registration with { WorkspaceId = other }, Cancellation);
+        await Assert.That(own.Id).IsEqualTo(provider.Id);
+        await Assert.That((app.WorkItems.ListProviders(other, Cancellation).Single()).Id).IsEqualTo(provider.Id);
+        WorkItemLinkDetail linked = await app.WorkItems.LinkScenarioAsync(other, domain, "acquire", provider.Id, "42", Cancellation);
+        await Assert.That(linked.Item?.Organization).IsEqualTo("approved");
+    }
+
+    /// <summary>
     /// Verifies the placement upgrade preserves existing scenario rows and gives unnamed sections the order used by authoring.
     /// </summary>
     [Test]
@@ -1736,7 +1794,7 @@ public sealed class DesignerTests
         return (string)command.ExecuteScalar()!;
     }
 
-    private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app, Guid? workspaceId = null)
+    private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app, Guid? workspaceId = null, bool storedBeforeUpgrade = false)
     {
         Guid workspace = workspaceId ?? s_workspace;
         string domain = app.Definitions.SaveDomain(workspace, null, DomainInput(), Cancellation).Id;
@@ -1744,11 +1802,31 @@ public sealed class DesignerTests
         ProcessFlowResult flow = app.Processes.SaveFlow(new(workspace, domain, Guid.NewGuid(), "Review", null, null,
             Steps: [new(step, "Quote", "Build quote", 0)]), Cancellation);
         StepRequirementLinkReceipt linked = app.Requirements.LinkRequirement(new(workspace, step, "req-01", "Record the price."), Cancellation);
-        DesignerProvider provider = app.Sources.RegisterProvider(new(workspace, "github", new("https://github.com")), Cancellation);
-        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(workspace, provider.Id, "energy/pricing"), Cancellation);
-        return new(workspace, step, linked.Requirement.Id, source.Id, Main, Head, linked.Requirement.DescriptionVersion,
+        Guid source = storedBeforeUpgrade
+            ? await StoreSourceBeforeUpgradeAsync(app, workspace)
+            : (await app.Sources.RegisterSourceAsync(new(workspace,
+                app.Sources.RegisterProvider(new(workspace, "github", new("https://github.com")), Cancellation).Id, "energy/pricing"), Cancellation)).Id;
+        return new(workspace, step, linked.Requirement.Id, source, Main, Head, linked.Requirement.DescriptionVersion,
             (await Assert.That(flow.Steps).HasSingleItem()).DescriptionVersion, null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null,
             [new("src/Pricing.cs", 1, 2, "Saves it.")]);
+    }
+
+    // A database from before the upgrade does not record which workspace uses an endpoint, so the current
+    // adapter cannot register one in it. The endpoint and the source are stored the way that version stored
+    // them, and the upgrade has to give the workspace the endpoint its source uses.
+    private static async Task<Guid> StoreSourceBeforeUpgradeAsync(Fixture app, Guid workspace)
+    {
+        var source = Guid.NewGuid();
+        string connection = Guid.NewGuid().ToString("D");
+        await using EpicDbContext previous = EpicDbContextFactory.Create(app.DatabasePath);
+        previous.InsertProvider(connection, WorkspaceCatalogScope.OrganizationId.ToString("D"), "GitHub", "https://github.com");
+        await previous.Database.ExecuteSqlAsync($"""
+            INSERT INTO DesignerGitRepositorySources
+                (Id, WorkspaceId, ProviderConnectionId, Provider, ProviderOrganization, NativeRepositoryId, RepositoryLocator, RepositoryName)
+                VALUES ({source.ToString("D")}, {workspace.ToString("D")}, {connection}, 'github', 'https://github.com/energy', '42',
+                        'energy/pricing', 'pricing');
+            """, Cancellation);
+        return source;
     }
 
     private static Task<InMemoryMcpSession> StartToolsAsync(Fixture app) => InMemoryMcpSession.StartAsync(new DesignerModule(), services =>
@@ -1797,7 +1875,7 @@ public sealed class DesignerTests
         public string DatabasePath => Path.Combine(directory.Path, "designer.db");
 
         public static async Task<Fixture> CreateAsync(bool restrictWorkspace = true, TimeProvider? clock = null, bool withCheckout = false,
-            bool beforeWorkspaceIdentities = false)
+            string? originalSchema = null)
         {
             var directory = new TemporaryDirectory();
             string file = Path.Combine(directory.Path, "designer.db");
@@ -1805,9 +1883,9 @@ public sealed class DesignerTests
             ServiceProvider? provider = null;
             try
             {
-                if (beforeWorkspaceIdentities)
+                if (originalSchema is not null)
                 {
-                    await SchemaUpgradeFixture.PrepareAsync(file, SchemaUpgradeFixture.BeforeWorkspaceIdentities, Cancellation);
+                    await SchemaUpgradeFixture.PrepareAsync(file, originalSchema, Cancellation);
                 }
                 else
                 {

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/connectors/">
+    <Project Path="src/Epic.Providers.Http/Epic.Providers.Http.csproj" />
     <Project Path="src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
     <Project Path="src/Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
   </Folder>

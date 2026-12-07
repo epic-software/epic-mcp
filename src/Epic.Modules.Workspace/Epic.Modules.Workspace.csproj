@@ -8,12 +8,15 @@
   </PropertyGroup>
   <Import Project="../../scripts/build/WebFrontend.targets" />
   <ItemGroup>
+    <ProjectReference Include="../Epic.Providers.Http/Epic.Providers.Http.csproj" />
     <InternalsVisibleTo Include="Epic.ContractTests" />
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <ProjectReference Include="../Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
+    <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <ProjectReference Include="../Epic.Workspace/Epic.Workspace.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
