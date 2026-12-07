@@ -14,6 +14,9 @@ namespace Epic.Database.Migrations;
 public sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : DbContext(options)
 {
     /// <inheritdoc/>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
+
+    /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder options) => ReviewsDataModel.ConfigureRuntime(options);
 
     /// <inheritdoc/>

@@ -62,8 +62,8 @@ internal sealed class SavedDossier
     /// </summary>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The page with its unexpanded Markdown and statement placements.</returns>
-    internal async Task<DossierPageSnapshot> MainPageAsync(CancellationToken cancellationToken) =>
-        Snapshot(await Pages().SingleOrDefaultAsync(page => page.RecordingRevisionId == _mainPage, cancellationToken).ConfigureAwait(false));
+    internal Task<DossierPageSnapshot> MainPageAsync(CancellationToken cancellationToken) =>
+        ReadPageAsync(Pages().Where(page => page.RecordingRevisionId == _mainPage), cancellationToken);
 
     /// <summary>
     /// Reads one page at the revision this dossier revision pins, whether it is the entry page or a subpage.
@@ -72,11 +72,10 @@ internal sealed class SavedDossier
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The page with its unexpanded Markdown and statement placements.</returns>
     /// <exception cref="ArgumentException">This revision does not pin the page.</exception>
-    internal async Task<DossierPageSnapshot> PageAsync(Guid pageId, CancellationToken cancellationToken) =>
-        Snapshot(await Pages().SingleOrDefaultAsync(page => page.RecordingId == pageId
+    internal Task<DossierPageSnapshot> PageAsync(Guid pageId, CancellationToken cancellationToken) =>
+        ReadPageAsync(Pages().Where(page => page.RecordingId == pageId
             && (page.RecordingRevisionId == _mainPage || _db.DossierPageLinks.Any(link =>
-                link.RevisionRowId == _revisionRowId && link.RecordingRevisionId == page.RecordingRevisionId)), cancellationToken)
-            .ConfigureAwait(false));
+                link.RevisionRowId == _revisionRowId && link.RecordingRevisionId == page.RecordingRevisionId))), cancellationToken);
 
     /// <summary>
     /// Lists the navigation map in saved order without loading page bodies.
@@ -111,9 +110,19 @@ internal sealed class SavedDossier
         (await _db.DossierPageLinks
             .Where(link => link.RevisionRowId == _revisionRowId)
             .OrderBy(link => link.Position)
-            .Select(link => new { link.Page, link.WhenToRead, link.ParentPageId })
+            .Select(link => new
+            {
+                link.Page,
+                link.WhenToRead,
+                link.ParentPageId,
+                StorageClass = IndexDbContext.TimestampStorageClass(link.Page.CreatedAtUtc)
+            })
             .ToListAsync(cancellationToken).ConfigureAwait(false))
-        .Select(row => (PageRowMapper.ToSnapshot(row.Page), row.WhenToRead, row.ParentPageId))
+        .Select(row =>
+        {
+            IndexDbContext.RequireTimestampStorage(row.StorageClass);
+            return (PageRowMapper.ToSnapshot(row.Page), row.WhenToRead, row.ParentPageId);
+        })
         .ToArray();
 
     /// <summary>
@@ -160,7 +169,12 @@ internal sealed class SavedDossier
 
         Dictionary<Guid, DossierStatementRevisionRow> statements = await _db.DossierStatementRevisions
             .Where(statement => statement.DossierRowId == _dossierRowId && revisionIds.Contains(statement.StatementRevisionId))
-            .ToDictionaryAsync(statement => statement.StatementRevisionId, cancellationToken).ConfigureAwait(false);
+            .Select(statement => new { Statement = statement, StorageClass = IndexDbContext.TimestampStorageClass(statement.CreatedAtUtc) })
+            .ToDictionaryAsync(row => row.Statement.StatementRevisionId, row =>
+            {
+                IndexDbContext.RequireTimestampStorage(row.StorageClass);
+                return row.Statement;
+            }, cancellationToken).ConfigureAwait(false);
         return revisionIds.Select(id => statements.TryGetValue(id, out DossierStatementRevisionRow? statement)
             ? StatementRowMapper.ToDraft(statement)
             : throw new IndexStorageException("The saved dossier refers to a missing statement revision.")).ToArray();
@@ -172,10 +186,16 @@ internal sealed class SavedDossier
     private IQueryable<DossierRecordingRevisionRow> Pages() =>
         _db.DossierRecordingRevisions.Where(page => page.DossierRowId == _dossierRowId);
 
+    private static async Task<DossierPageSnapshot> ReadPageAsync(IQueryable<DossierRecordingRevisionRow> pages, CancellationToken cancellationToken)
+    {
+        var row = await pages.Select(page => new { Page = page, StorageClass = IndexDbContext.TimestampStorageClass(page.CreatedAtUtc) })
+            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new ArgumentException("This page is unavailable in the saved dossier revision.");
+        IndexDbContext.RequireTimestampStorage(row.StorageClass);
+        return PageRowMapper.ToSnapshot(row.Page);
+    }
+
     private IQueryable<DossierSourceRow> AttachedSources() => _db.DossierSources
         .Where(source => source.RevisionRowId == _revisionRowId && source.WorkspaceId == _workspace && source.IndexKey == _shortKey);
 
-    private static DossierPageSnapshot Snapshot(DossierRecordingRevisionRow? page) => page is null
-        ? throw new ArgumentException("This page is unavailable in the saved dossier revision.")
-        : PageRowMapper.ToSnapshot(page);
 }

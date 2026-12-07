@@ -1,5 +1,4 @@
 using Epic.Workspace.Data.Sql.Rows;
-using Epic.Workspace.Data.Sql.StoredFormats;
 using Epic.Workspace.Domain;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
@@ -37,7 +36,7 @@ internal static class RegistrationRowMapper
         {
             RepositoryId = checkout.RepositoryId,
             OrganizationId = workspace.OrganizationId,
-            Origin = StoredRepositoryOrigin.Write(RepositoryOrigin.Local),
+            Origin = RepositoryOrigin.Local,
             ShortName = details.ShortName
         }
     };

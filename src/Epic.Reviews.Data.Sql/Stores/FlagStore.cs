@@ -22,15 +22,16 @@ internal sealed class FlagStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="repositories">The stored identities of the repositories in scope, or null for every repository.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A row that can be mapped to the aggregate, or null when no Flag in scope has this identity.</returns>
-    internal Task<FlagRow?> FindAsync(string flagId, string[]? repositories, CancellationToken cancellationToken)
+    internal FlagRow? Find(string flagId, Guid[]? repositories, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IQueryable<FlagRow> flags = db.Flags.Include(flag => flag.Revision).Include(flag => flag.Decision);
         if (repositories is not null)
         {
             flags = flags.Where(flag => repositories.Contains(flag.RepositoryId));
         }
 
-        return flags.SingleOrDefaultAsync(flag => flag.FlagId == flagId, cancellationToken);
+        return flags.SingleOrDefault(flag => flag.FlagId == flagId);
     }
 
     /// <summary>
@@ -39,10 +40,14 @@ internal sealed class FlagStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="flagId">The identity of a retained Flag.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The display number.</returns>
-    internal Task<long> FindDisplayNumberAsync(string flagId, CancellationToken cancellationToken) => db.FlagDisplayNumbers
-        .Where(display => display.FlagId == flagId)
-        .Select(display => display.Number)
-        .SingleAsync(cancellationToken);
+    internal long FindDisplayNumber(string flagId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return db.FlagDisplayNumbers
+            .Where(display => display.FlagId == flagId)
+            .Select(display => display.Number)
+            .Single();
+    }
 
     /// <summary>
     /// Stages a new Flag with its evidence and the request for a display number.
@@ -52,9 +57,10 @@ internal sealed class FlagStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="cancellationToken">Cancels the revision lookup.</param>
     /// <returns>The display number row. The database fills in its number when the operation is saved.</returns>
     /// <exception cref="ReviewConflictException">The revision identity already belongs to different evidence.</exception>
-    internal async Task<FlagDisplayNumberRow> AddAsync(Flag flag, string repositoryId, CancellationToken cancellationToken)
+    internal FlagDisplayNumberRow Add(Flag flag, Guid repositoryId, CancellationToken cancellationToken)
     {
-        await revisions.AdmitAsync(repositoryId, flag.DraftContentRevision, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        revisions.Admit(repositoryId, flag.DraftContentRevision, cancellationToken);
         db.Flags.Add(FlagRowMapper.ToRow(flag, repositoryId));
         var display = new FlagDisplayNumberRow { FlagId = flag.Id.Value };
         db.FlagDisplayNumbers.Add(display);
@@ -89,18 +95,20 @@ internal sealed class FlagStore(ReviewsDbContext db, RevisionStore revisions)
     /// properties. So the new revision is saved first, because the pointer can only reference a saved row, and
     /// a guarded set-based update then moves the pointer and proves in the same statement that nothing changed.
     /// </remarks>
-    internal async Task ReplaceRevisionAsync(FlagRow flag, Flag revised, CancellationToken cancellationToken)
+    internal void ReplaceRevision(FlagRow flag, Flag revised, CancellationToken cancellationToken)
     {
-        await revisions.AdmitAsync(flag.RepositoryId, revised.DraftContentRevision, cancellationToken).ConfigureAwait(false);
-        await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        revisions.Admit(flag.RepositoryId, revised.DraftContentRevision, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        db.SaveChanges();
+        cancellationToken.ThrowIfCancellationRequested();
         string nextRevisionId = revised.DraftContentRevisionId.RevisionId.Value;
-        int moved = await db.Flags
+        int moved = db.Flags
             .Where(candidate => candidate.FlagId == flag.FlagId
                 && candidate.RepositoryId == flag.RepositoryId
                 && candidate.RevisionId == flag.RevisionId
                 && candidate.State == StoredFlagState.Raised)
-            .ExecuteUpdateAsync(update => update.SetProperty(candidate => candidate.RevisionId, nextRevisionId), cancellationToken)
-            .ConfigureAwait(false);
+            .ExecuteUpdate(update => update.SetProperty(candidate => candidate.RevisionId, nextRevisionId));
         if (moved != 1)
         {
             throw new ReviewConflictException("Flag evidence no longer matches the selected revision.");

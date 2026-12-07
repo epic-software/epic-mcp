@@ -19,7 +19,7 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
     /// </summary>
     public HostedCheckoutSnapshot? ReadCheckout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
         access.Allows(workspaceId)
-            ? work.ReadWithStorageOutcome(db => ReadCheckout(db, workspaceId, repositoryId), cancellationToken)
+            ? work.Read(db => ReadCheckout(db, workspaceId, repositoryId), cancellationToken)
             : null;
 
     private static HostedCheckoutSnapshot? ReadCheckout(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId)
@@ -41,7 +41,7 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
     public HostedBindOutcome TryBind(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId,
         HostedRemoteIdentity observed, CancellationToken cancellationToken) =>
         access.Allows(workspaceId)
-            ? work.WriteWithStorageOutcome(db => Bind(db, workspaceId, repositoryId, checkout, connectionId, observed), cancellationToken)
+            ? work.Write(db => Bind(db, workspaceId, repositoryId, checkout, connectionId, observed), cancellationToken)
             : HostedBindOutcome.Rejected;
 
     // Checks what only the store can know (the checkout path and the endpoint still exist), rebuilds the
@@ -70,14 +70,7 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
             return HostedBindOutcome.Rejected;
         }
 
-        var repository = new GitRepository(repositoryId, organization);
-        foreach (RepositoryRemoteRow row in retained)
-        {
-            repository.RestoreRemote(new Uri(row.CloneUrl), row.ConnectionId, row.RepositoryLocator, ToIdentity(StoredProviderIdentity.Read(row.ProviderIdentity)));
-        }
-
-        var connection = new ProviderConnection(endpoint.ConnectionId, endpoint.OrganizationId, Enum.Parse<RemoteProvider>(endpoint.Provider),
-            new Uri(endpoint.ServiceUrl));
+        (GitRepository repository, ProviderConnection connection) = Rehydrate(db, repositoryId, organization, retained, endpoint);
         if (!repository.TryPinHostedRemote(observed.CloneUrl, connection, observed.Locator, ToIdentity(observed.Identity)!))
         {
             return HostedBindOutcome.Rejected;
@@ -111,6 +104,27 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
         }
 
         return HostedBindOutcome.Bound;
+    }
+
+    private static (GitRepository Repository, ProviderConnection Endpoint) Rehydrate(WorkspaceDbContext db, Guid repositoryId, Guid organization,
+        RepositoryRemoteRow[] retained, ProviderConnectionRow endpoint)
+    {
+        RepositoryRow repositoryRow = db.Repositories.SingleOrDefault(row => row.RepositoryId == repositoryId && row.OrganizationId == organization)
+            ?? throw new InvalidDataException("A retained Workspace checkout has no repository.");
+        try
+        {
+            var repository = new GitRepository(repositoryId, organization, repositoryRow.Origin);
+            foreach (RepositoryRemoteRow row in retained)
+            {
+                repository.RestoreRemote(new Uri(row.CloneUrl), row.ConnectionId, row.RepositoryLocator, ToIdentity(StoredProviderIdentity.Read(row.ProviderIdentity)));
+            }
+
+            return (repository, new ProviderConnection(endpoint.ConnectionId, endpoint.OrganizationId, endpoint.Provider, new Uri(endpoint.ServiceUrl)));
+        }
+        catch (Exception error) when (error is ArgumentException or UriFormatException)
+        {
+            throw new InvalidDataException("A retained Workspace repository or endpoint is invalid.", error);
+        }
     }
 
     private static RepositoryRemoteRow[] Remotes(WorkspaceDbContext db, Guid repositoryId) =>

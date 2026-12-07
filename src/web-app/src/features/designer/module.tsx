@@ -10,7 +10,8 @@ import { DesignerView } from "./designer-view"
 import { designerContext, designerHome, designerScenario } from "./routes"
 
 function render({ contextId, scenarioId }: { contextId?: string; scenarioId?: string }, context: PageContext) {
-  return <DesignerView app={context.services.bridge} workspace={context.workspace!} contextId={contextId} scenarioId={scenarioId} />
+  return <DesignerView app={context.services.bridge} workspace={context.workspace!} workspaceScope={context.scopes.workspace}
+    contextId={contextId} scenarioId={scenarioId} />
 }
 
 function DesignerWorkspaceChoice({ context }: { context: PageContext }) {

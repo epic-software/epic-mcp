@@ -1,5 +1,4 @@
 using Epic.Reviews.Data.Sql.Rows;
-using Epic.Reviews.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -21,7 +20,6 @@ internal sealed class FlagConfiguration : IEntityTypeConfiguration<FlagRow>
             table.HasCheckConstraint("CK_Flags_HostedSourceCommit", "SourceHostedRepositoryJson IS NULL OR SourceCommit IS NOT NULL");
         });
         builder.HasKey(row => row.FlagId);
-        builder.Property(row => row.RaisedUtc).HasConversion<UtcTimestamp>();
         builder.HasAlternateKey(row => new { row.RepositoryId, row.FlagId, row.RevisionId });
         builder.HasOne(row => row.Revision).WithMany()
             .HasForeignKey(row => new { row.RepositoryId, row.RevisionId })

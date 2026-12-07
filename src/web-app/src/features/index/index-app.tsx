@@ -1,7 +1,7 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { indexPageContext } from "./model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { DraftMarker, useDraft, useDraftSignal, usePageHome } from "@epic/web-ui/chrome/leave-guard"
+import { DraftMarker, useDraftSignal, usePageHome, useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
 
@@ -87,7 +87,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
 
   const hasRetainedDraft = editingDossier || dossierUploads.size > 0 || uploadRetries.size > 0
   const hasDraft = hasRetainedDraft || Boolean(action)
-  const setDraftActive = useDraft("Index", hasDraft)
+  const setDraftActive = useReportedDraft("Index", hasDraft)
   const uploadSignal = useDraftSignal()
   useLayoutEffect(() => { onDraftChange(hasDraft) }, [hasDraft, onDraftChange])
   const { value: shown, visit } = useDeferredPage(shownKey, { location: route, workspaceId: scopeId }, {

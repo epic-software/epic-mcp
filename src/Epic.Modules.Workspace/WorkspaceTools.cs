@@ -325,10 +325,9 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             {
                 return ToolResults.Ok(EntryWorkspace.From(registration.Launch(draftId, name, inputs, cancellationToken)));
             }
-            catch (WorkspaceStorageException error) when (error.OutcomeUnknown)
+            catch (WorkspaceStorageException error)
             {
-                return ToolResults.Error("Epic could not confirm the workspace registration result. Retry the same setup draft to recover it.",
-                    WriteOutcome.Unknown);
+                return WorkspaceToolEnvelope.WriteFailure(error, new { draftId });
             }
         }));
 

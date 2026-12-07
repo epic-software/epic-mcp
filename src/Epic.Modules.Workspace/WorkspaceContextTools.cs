@@ -75,19 +75,26 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
         Write(Envelope.RunAsync(authorization, WorkspaceActions.Write, async () =>
         {
             (WorkspaceContextInput current, string target) = Target(requestContext, context, scope);
-            if (!await settings.AskBeforeLinkingAsync(cancellationToken))
+            try
             {
-                return Commit(workspaceId, current, target, cancellationToken);
-            }
+                if (!await settings.AskBeforeLinkingAsync(cancellationToken))
+                {
+                    return Commit(workspaceId, current, target, cancellationToken);
+                }
 
-            string question = Question(Workspace(workspaceId, cancellationToken), current, target);
-            return await PersonConfirmation.AskAsync(requestContext, question, cancellationToken) switch
+                string question = Question(Workspace(workspaceId, cancellationToken), current, target);
+                return await PersonConfirmation.AskAsync(requestContext, question, cancellationToken) switch
+                {
+                    PersonAnswer.Yes => Commit(workspaceId, current, target, cancellationToken),
+                    PersonAnswer.No => ToolResults.Rejected("The person declined the link. Nothing was linked. Do not link this workspace again unless the person asks for it."),
+                    _ when confirmed => Commit(workspaceId, current, target, cancellationToken),
+                    _ => Pending(workspaceId, current, cancellationToken)
+                };
+            }
+            catch (WorkspaceStorageException error)
             {
-                PersonAnswer.Yes => Commit(workspaceId, current, target, cancellationToken),
-                PersonAnswer.No => ToolResults.Rejected("The person declined the link. Nothing was linked. Do not link this workspace again unless the person asks for it."),
-                _ when confirmed => Commit(workspaceId, current, target, cancellationToken),
-                _ => Pending(workspaceId, current, cancellationToken)
-            };
+                return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope = target, workspaceId }, readBeforeWrite: true);
+            }
         }));
 
     /// <summary>
@@ -109,9 +116,16 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
         Write(Envelope.RunAsync(authorization, WorkspaceActions.Write, async () =>
         {
             (WorkspaceContextInput current, string target) = Target(requestContext, context, scope);
-            return !confirmed && await settings.AskBeforeLinkingAsync(cancellationToken)
-                ? Pending(workspaceId, current, cancellationToken)
-                : Commit(workspaceId, current, target, cancellationToken);
+            try
+            {
+                return !confirmed && await settings.AskBeforeLinkingAsync(cancellationToken)
+                    ? Pending(workspaceId, current, cancellationToken)
+                    : Commit(workspaceId, current, target, cancellationToken);
+            }
+            catch (WorkspaceStorageException error)
+            {
+                return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope = target, workspaceId }, readBeforeWrite: true);
+            }
         }));
 
     /// <summary>
@@ -129,12 +143,31 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
     public partial ValueTask<CallToolResult> Unlink(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         ContextScope scope = ContextScope.Thread, HostContext? context = null) =>
         ValueTask.FromResult(WorkspaceToolEnvelope.Write(Envelope.Run(authorization, WorkspaceActions.Write, () =>
-            ToolResults.Ok(WorkspaceContextSelectionResult.From(links.Unlink(Required(requestContext, context), ScopeName(scope), cancellationToken))))));
+        {
+            (WorkspaceContextInput current, string target) = Target(requestContext, context, scope);
+            try
+            {
+                return ToolResults.Ok(WorkspaceContextSelectionResult.From(links.Unlink(current, target, cancellationToken)));
+            }
+            catch (WorkspaceStorageException error)
+            {
+                return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope = target });
+            }
+        })));
 
     private static async ValueTask<CallToolResult> Write(ValueTask<CallToolResult> result) => WorkspaceToolEnvelope.Write(await result);
 
-    private CallToolResult Commit(Guid workspaceId, WorkspaceContextInput context, string scope, CancellationToken cancellationToken) =>
-        ToolResults.Ok(WorkspaceContextLinkResult.From(links.Link(workspaceId, context, scope, cancellationToken), context));
+    private CallToolResult Commit(Guid workspaceId, WorkspaceContextInput context, string scope, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return ToolResults.Ok(WorkspaceContextLinkResult.From(links.Link(workspaceId, context, scope, cancellationToken), context));
+        }
+        catch (WorkspaceStorageException error)
+        {
+            return WorkspaceToolEnvelope.WriteFailure(error, new { context, scope, workspaceId });
+        }
+    }
 
     private CallToolResult Pending(Guid workspaceId, WorkspaceContextInput context, CancellationToken cancellationToken) =>
         ToolResults.Ok(WorkspaceContextLinkResult.From(links.Resolve(context, cancellationToken), context, workspaceId));

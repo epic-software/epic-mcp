@@ -202,11 +202,16 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
                 revision.RevisionId,
                 revision.Sequence,
                 revision.CreatedAtUtc,
+                StorageClass = IndexDbContext.TimestampStorageClass(revision.CreatedAtUtc),
                 revision.Title,
                 revision.Description,
                 revision.ExecutiveSummary,
                 MainPage = new { revision.MainPage.RecordingId, revision.MainPage.RecordingRevisionId, revision.MainPage.Title }
             }).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        foreach (var revision in revisions)
+        {
+            IndexDbContext.RequireTimestampStorage(revision.StorageClass, nullable: true);
+        }
 
         // Reuse the window to read its page links without repeating its sequence bounds.
         ILookup<Guid, DossierLink> subpages = (await (
@@ -243,7 +248,7 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     }
 
     // The newest first, so the first row is the current revision when none is selected.
-    private IQueryable<DossierRevisionRow> Revisions(Guid workspace, string shortKey, Guid dossierId, Guid? revisionId)
+    private IQueryable<RevisionRead> Revisions(Guid workspace, string shortKey, Guid dossierId, Guid? revisionId)
     {
         IQueryable<DossierRevisionRow> revisions = db.DossierRevisions.Where(revision =>
             revision.WorkspaceId == workspace && revision.Dossier.IndexKey == shortKey && revision.Dossier.DossierId == dossierId);
@@ -252,9 +257,20 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
             revisions = revisions.Where(revision => revision.RevisionId == selected);
         }
 
-        return revisions.OrderByDescending(revision => revision.Sequence);
+        return revisions.OrderByDescending(revision => revision.Sequence)
+            .Select(revision => new RevisionRead(revision, IndexDbContext.TimestampStorageClass(revision.CreatedAtUtc)));
     }
 
-    private SavedDossier? Saved(Guid workspace, string shortKey, Guid dossierId, DossierRevisionRow? saved) =>
-        saved is null ? null : new(db, documents, workspace, shortKey, dossierId, saved);
+    private SavedDossier? Saved(Guid workspace, string shortKey, Guid dossierId, RevisionRead? saved)
+    {
+        if (saved is null)
+        {
+            return null;
+        }
+
+        IndexDbContext.RequireTimestampStorage(saved.StorageClass, nullable: true);
+        return new(db, documents, workspace, shortKey, dossierId, saved.Revision);
+    }
+
+    private sealed record RevisionRead(DossierRevisionRow Revision, string StorageClass);
 }

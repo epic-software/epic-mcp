@@ -1,3 +1,5 @@
+using Epic.Designer.Domain;
+
 namespace Epic.Designer.Data.Sql.Rows;
 
 /// <summary>
@@ -68,7 +70,7 @@ internal sealed class UpdateRow
     /// <summary>
     /// The assessment. Stored as Implemented, Partial or NoImplementationFound.
     /// </summary>
-    public required string Assessment { get; init; }
+    public required Assessment Assessment { get; init; }
 
     /// <summary>
     /// The summary of what the inspection found.

@@ -234,7 +234,9 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         Func<bool> act = () => store.TryRegister(candidate.Workspace, candidate.Paths, CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<DbUpdateException>();
+        WorkspaceStorageException error = (await Assert.That(act).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+        await Assert.That(error.InnerException).IsTypeOf<DbUpdateException>();
         IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
         await Assert.That(catalog.FindWorkspace(candidate.Workspace.Id)).IsNull();
         await Assert.That(catalog.FindRepository(candidate.Paths.Keys.Single(key => key != conflictId))).IsNull();

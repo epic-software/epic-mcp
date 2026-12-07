@@ -1,4 +1,5 @@
-import { DraftMarker, useDraft } from "@epic/web-ui/chrome/leave-guard"
+import { DraftMarker } from "@epic/web-ui/chrome/leave-guard"
+import { useDraft, type Scope } from "@epic/web-ui/scope"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { href } from "@epic/web-ui/router"
 import { ToolError } from "@epic/web-ui/tools"
@@ -11,7 +12,7 @@ import { Card, CardContent } from "@epic/web-ui/components/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
-import type { WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { workspaceSetupDraft, type WorkspaceEntry, type WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { WorkspaceRepositoryDraft, WorkspaceSetupGateway } from "./workspace-tools"
 
 function WorkspaceFlask() {
@@ -82,8 +83,15 @@ function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetup
   )
 }
 
-export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace, onWorkspaceRegistered, onOpenWithoutLinking }: {
+type LaunchAttempt = { draftId: string; name: string; repositories: WorkspaceRepositoryDraft[] }
+type SetupDraft = { name: string; repositories: WorkspaceRepositoryDraft[]; pendingLaunch?: LaunchAttempt }
+
+const blank: SetupDraft = { name: "", repositories: [] }
+
+export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWorkspace, onWorkspaceRegistered, onOpenWithoutLinking }: {
   entry: Extract<WorkspaceEntry, { mode: "setup" }>
+  /** The launch scope. Setup belongs to no workspace, so a workspace is not what ends its draft. */
+  scope: Scope
   gateway: WorkspaceSetupGateway
   holdSelection: <T>(work: Promise<T>) => Promise<T>
   onOpenWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
@@ -95,12 +103,17 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
     visible.current = true
     return () => { visible.current = false }
   }, [])
-  const [name, setName] = useState("")
-  const [repositories, setRepositories] = useState<WorkspaceRepositoryDraft[]>([])
+  // The scope holds what is typed, so the shell reads it without a render, and it outlives this form. Blank input is no draft.
+  const [{ name, repositories, pendingLaunch }, setDraft, draft] = useDraft(scope, workspaceSetupDraft(entry.draftId), {
+    label: "Workspace setup", initial: blank, dirty: value => Boolean(value.name.trim() || value.repositories.length),
+  })
+  const setName = (name: string) => setDraft(current => ({ ...current, name }))
+  const setRepositories = (change: (current: WorkspaceRepositoryDraft[]) => WorkspaceRepositoryDraft[]) =>
+    setDraft(current => ({ ...current, repositories: change(current.repositories) }))
+  const setPendingLaunch = (pendingLaunch: LaunchAttempt | undefined) => setDraft(current => ({ ...current, pendingLaunch }))
   const [pickerOpen, setPickerOpen] = useState(false)
   const [launching, setLaunching] = useState(false)
   const launchInFlight = useRef(false)
-  const [pendingLaunch, setPendingLaunch] = useState<{ draftId: string; name: string; repositories: WorkspaceRepositoryDraft[] }>()
   const [savedWorkspace, setSavedWorkspace] = useState<WorkspaceIdentity>()
   const [error, setError] = useState("")
 
@@ -111,11 +124,10 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
       setError("That repository folder is already selected.")
       return
     }
-    setRepositories([...repositories, { path, name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? "", shortKey: "" }])
+    setRepositories(current => [...current, { path, name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? "", shortKey: "" }])
   }
 
-  const hasDraft = !savedWorkspace && Boolean(name.trim() || repositories.length)
-  const setDraftActive = useDraft("Workspace setup", hasDraft)
+  const hasDraft = draft.dirty()
   const complete = Boolean(name.trim()) && repositories.every(repository => repository.name.trim() && repository.shortKey.trim())
   const formLocked = launching || pendingLaunch !== undefined
 
@@ -139,8 +151,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
     try {
       const workspace = await holdSelection(gateway.launchWorkspace(attempt.draftId, attempt.name, attempt.repositories))
       registrationConfirmed = true
-      setPendingLaunch(undefined)
-      setDraftActive(false)
+      draft.clear()
       setSavedWorkspace(workspace)
       onWorkspaceRegistered(workspace)
       if (visible.current) await onOpenWorkspace(workspace)

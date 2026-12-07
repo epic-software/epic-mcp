@@ -94,4 +94,9 @@ public sealed record IndexSummaryUpdate(string Description, string? SuggestedTit
 /// <summary>
 /// Reports a storage failure without exposing a database error to callers.
 /// </summary>
-public sealed class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner);
+public class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// Identifies a commit that requires readback or exact replay to confirm.
+/// </summary>
+public sealed class IndexCommitUnknownException(string message, Exception inner) : IndexStorageException(message, inner);

@@ -21,7 +21,8 @@ internal sealed class FolderStore(IndexDbContext db)
     /// <param name="folderId">The identity of the folder.</param>
     /// <returns>True when the folder is retained in that index.</returns>
     internal bool Exists(Guid workspace, string shortKey, Guid folderId) =>
-        db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId);
+        db.IndexFolders.Local.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId)
+        || db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId);
 
     /// <summary>
     /// Tells whether an index already has a folder with a name, compared without regard to case.
@@ -66,8 +67,7 @@ internal sealed class FolderStore(IndexDbContext db)
     /// <param name="name">The folder name.</param>
     /// <returns>The identity of the retained or the new folder.</returns>
     /// <remarks>
-    /// Call it under the writer lock. A new folder is saved at once, inside the open transaction, so
-    /// the lookups that follow in the same operation find it.
+    /// Call it under the writer lock. The staged folder commits with its first document.
     /// </remarks>
     internal Guid FindOrAdd(Guid workspace, string shortKey, string name)
     {
@@ -82,7 +82,6 @@ internal sealed class FolderStore(IndexDbContext db)
 
         var folder = Guid.NewGuid();
         db.IndexFolders.Add(CatalogRowMapper.ToRow(folder, name, workspace, shortKey));
-        db.SaveChanges();
         return folder;
     }
 }

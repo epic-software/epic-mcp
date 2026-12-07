@@ -1,4 +1,5 @@
 using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -13,7 +14,8 @@ internal sealed class ProviderConnectionConfiguration : IEntityTypeConfiguration
     public void Configure(EntityTypeBuilder<ProviderConnectionRow> builder)
     {
         builder.ToTable("ProviderConnections", table => table.HasCheckConstraint("CK_ProviderConnections_Provider",
-            "Provider IN ('GitHub', 'AzureDevOps')"));
+            StoredRemoteProvider.Constraint));
+        builder.Property(row => row.Provider).HasConversion<StoredRemoteProvider>();
         builder.HasKey(row => row.ConnectionId);
         builder.HasAlternateKey(row => new { row.ConnectionId, row.OrganizationId });
         builder.HasIndex(row => new { row.OrganizationId, row.Provider, row.ServiceUrl }).IsUnique();

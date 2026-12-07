@@ -211,6 +211,30 @@ public sealed class IndexUploadTests : IDisposable
     }
 
     [Test]
+    public async Task Upload_UnconfirmedCommitReplaysTheExactRequestAfterTheStoreReopens()
+    {
+        (string path, Guid workspace, Guid folder, _) = await PrepareAsync(_directory);
+        var id = Guid.NewGuid();
+        var authorization = new CapabilityAuthorization(null);
+        CallToolResult Send(IndexTestApplication attempt) => attempt.Tools(authorization)
+            .Upload(id, workspace, "research", folder, "Evidence.md", Encode(Markdown), null, null, CancellationToken.None);
+
+        var acknowledgement = new LostSqliteCommitAcknowledgement();
+        var interrupted = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path), acknowledgement));
+        acknowledgement.Arm();
+        CallToolResult first = Send(interrupted);
+
+        await Assert.That(((TextContentBlock)first.Content[0]).Text).Contains(id.ToString());
+        await Assert.That(first.StructuredContent).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(first)).IsEqualTo(WriteOutcome.Unknown);
+        IndexTestApplication reopened = Sut;
+        CallToolResult replay = Send(reopened);
+        await Assert.That(replay.StructuredContent!.Value.GetProperty("created").GetBoolean()).IsFalse();
+        await Assert.That(replay.StructuredContent!.Value.GetProperty("receipt").GetProperty("uploadId").GetGuid()).IsEqualTo(id);
+        await Assert.That((await reopened.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents).HasSingleItem();
+    }
+
+    [Test]
     public async Task Upload_DocumentIdentityCollisionDoesNotReserveTheOperation()
     {
         // Arrange

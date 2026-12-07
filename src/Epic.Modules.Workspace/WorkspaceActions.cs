@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Epic.Mcp;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -28,6 +29,8 @@ internal static class WorkspaceActions
 /// </summary>
 internal static class WorkspaceToolEnvelope
 {
+    private const string WriteReferenceKey = "epic/reference";
+
     /// <summary>
     /// Shared envelope: setup, repository, work item, argument and JSON faults reach the caller; everything else propagates.
     /// </summary>
@@ -36,17 +39,24 @@ internal static class WorkspaceToolEnvelope
             or ArgumentException or JsonException or KeyNotFoundException);
 
     /// <summary>
-    /// States the outcome of a failed Workspace write: refused before anything was written.
+    /// Supplies a recovery reference and the write outcome when storage can state it.
     /// </summary>
-    /// <remarks>
-    /// The envelope returns an error result only for a denied capability and for the client faults above, and
-    /// Workspace raises those while it checks a write, before storage commits. A storage failure propagates and
-    /// never reaches this method.
-    /// </remarks>
-    /// <param name="result">The result of a Workspace write tool.</param>
-    /// <returns>The same result, with <see cref="WriteOutcome.Rejected"/> stated when it is an error without an outcome.</returns>
+    internal static CallToolResult WriteFailure<T>(WorkspaceStorageException error, T reference, bool readBeforeWrite = false)
+    {
+        CallToolResult result = error.ReadFailure && !readBeforeWrite
+            ? ToolResults.Error(error.Message)
+            : ToolResults.Error(error.Message, error.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
+
+        result.Meta ??= new JsonObject();
+        result.Meta[WriteReferenceKey] = JsonSerializer.SerializeToNode(reference, ModuleContract.Json);
+        return result;
+    }
+
+    /// <summary>
+    /// Marks admission refusals while preserving the recovery metadata of classified storage failures.
+    /// </summary>
     internal static CallToolResult Write(CallToolResult result) =>
-        result.IsError == true && ToolResults.WriteOutcomeOf(result) is null
+        result.IsError == true && ToolResults.WriteOutcomeOf(result) is null && result.Meta?.ContainsKey(WriteReferenceKey) != true
             ? ToolResults.Rejected(string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)))
             : result;
 }

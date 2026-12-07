@@ -2,6 +2,7 @@ import type { ComponentType, ReactNode } from "react"
 import { match, type Route, type RouteParams, type ViewId } from "../router/route.ts"
 import type { LinkBridge, MessageBridge, ToolBridge } from "../tools/tool-client.ts"
 import type { ResourceReader } from "../diagram-renderer.ts"
+import type { Scope } from "../scope.ts"
 
 export interface WorkspaceIdentity {
   id: string
@@ -38,6 +39,9 @@ export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWork
   selectionSource?: "thread" | "project" | "explicit" | null
 }
 
+/** The key of the Workspace setup draft in the launch scope. The feature holds the draft under it, and the shell discards it when setup is left. */
+export const workspaceSetupDraft = (draftId: string) => `workspace.setup:${draftId}`
+
 
 export type EpicBridge = ToolBridge & LinkBridge & MessageBridge & ResourceReader
 
@@ -55,6 +59,11 @@ export interface PageContext {
   active: boolean
   leavePage: (apply: () => void) => void
   services: { bridge: EpicBridge }
+  /**
+   * Where a feature keeps what must outlive its components. `launch` holds what belongs to no workspace and lives until
+   * the host launches Epic again. `workspace` holds what belongs to the selected workspace and ends when another one is committed.
+   */
+  scopes: { launch: Scope; workspace: Scope }
   addWorkspace: (workspace: WorkspaceIdentity) => void
   discoverWorkspaces: (workspaces: WorkspaceIdentity[]) => void
   setWorkspaceDestination?: (hash: string, destination: string) => void
