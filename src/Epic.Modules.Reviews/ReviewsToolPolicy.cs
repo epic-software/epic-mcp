@@ -131,12 +131,18 @@ internal static class ReviewsToolPolicy
         }
         catch (Exception error) when (Classify(error) is { } failure)
         {
-            return FailureResult(failure.Message, failure.Failure, write);
+            return FailureResult(failure.Message, failure.Failure, write, failure.InnerException);
         }
     }
 
-    private static CallToolResult FailureResult(string message, ModuleFailure failure, bool write) =>
-        write
-            ? ToolResults.Error(message, failure == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected)
-            : ToolResults.Error(message);
+    private static CallToolResult FailureResult(string message, ModuleFailure failure, bool write, Exception? cause = null)
+    {
+        WriteOutcome? outcome = write ? (failure == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected) : null;
+        if (cause is not null && failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown)
+        {
+            return ToolResults.Error(message, outcome, cause);
+        }
+
+        return outcome is { } known ? ToolResults.Error(message, known) : ToolResults.Error(message);
+    }
 }

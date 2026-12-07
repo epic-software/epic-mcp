@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Security.Authentication;
 using Epic.Connectors.Ado;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
@@ -48,6 +49,31 @@ public sealed class AdoDiagnosticsTests : IDisposable
         foreach (KeyValuePair<string, object?> tag in operation.TagObjects)
         {
             await Assert.That(Convert.ToString(tag.Value, CultureInfo.InvariantCulture) ?? string.Empty).DoesNotContain("test-token", StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>
+    /// Distinguishes a TLS failure from an HTTP status without copying the authentication exception message.
+    /// </summary>
+    [Test, Property("Requirement", "failure-tracing-operations")]
+    public async Task Diagnostics_ReportsTlsFailureWithoutProviderText()
+    {
+        var reported = new ConcurrentQueue<Activity>();
+        using ActivityListener listener = Listen(reported);
+        using Activity trace = new Activity("test").Start();
+        _api.Git.Failure = new HttpRequestException(HttpRequestError.SecureConnectionError, "tls-secret-url",
+            new AuthenticationException("tls-secret-details"));
+
+        await Assert.That(() => Sut.GetAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None))
+            .ThrowsExactly<PullRequestAccessException>();
+
+        Activity operation = await Assert.That(reported.Where(activity => activity.TraceId == trace.TraceId)).HasSingleItem();
+        await Assert.That(operation.GetTagItem("epic.error.http_request_error")).IsEqualTo("SecureConnectionError");
+        await Assert.That(operation.GetTagItem("epic.error.chain"))
+            .IsEqualTo("System.Net.Http.HttpRequestException > System.Security.Authentication.AuthenticationException");
+        foreach (KeyValuePair<string, object?> tag in operation.TagObjects)
+        {
+            await Assert.That(Convert.ToString(tag.Value, CultureInfo.InvariantCulture) ?? string.Empty).DoesNotContain("tls-secret", StringComparison.Ordinal);
         }
     }
 

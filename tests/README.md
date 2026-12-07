@@ -88,6 +88,12 @@
 
 - Document and dossier resources demand the same Index read capability as their matching tools. Both surfaces return a leading third-party notice and the same first window so resource clients can continue the read with the tool.
 
+## Failure tracing
+
+- Published startup tests verify the diagnostic and inner cause when a comma-only workspace list fails startup. Blank workspace access denies every workspace. Formatter tests verify that early startup diagnostics mask all three configured tokens, including overlapping values.
+- The MCP boundary logs one entry for an Epic error result. Published and in-process tests check the severity, the retained storage cause, and the same scope on tool logs and SDK exception logs. A storage failure on a read keeps its cause and omits the write outcome. An Index write that fails before commit keeps its cause and reports Rejected. A spent budget preserves the refusal outcome.
+- Fake provider tests verify HTTP, socket, TLS, and JSON facts without retaining provider text or carrying an earlier HTTP status into a failed retry. Real Git tests distinguish unexpected exits and an origin output limit from expected probes and bounded patches. Local logging tests verify that only Debug includes masked Git standard error. Trace configuration is covered by the host telemetry suite.
+
 ## Index SQL query contract
 
 - Domain and SQLite compare folder names and filenames using the same invariant uppercase key.

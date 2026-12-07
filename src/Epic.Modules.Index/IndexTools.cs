@@ -261,6 +261,10 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     }
 
     // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
-    private static CallToolResult WriteFailure(string message, Exception error) =>
-        error is IndexCommitUnknownException ? ToolResults.Error(message, WriteOutcome.Unknown) : ToolResults.Rejected(message);
+    private static CallToolResult WriteFailure(string message, Exception error) => error switch
+    {
+        IndexCommitUnknownException => ToolResults.Error(message, WriteOutcome.Unknown, error),
+        IndexStorageException => ToolResults.Error(message, WriteOutcome.Rejected, error),
+        _ => ToolResults.Rejected(message)
+    };
 }

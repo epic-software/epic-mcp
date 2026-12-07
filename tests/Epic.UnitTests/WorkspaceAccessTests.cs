@@ -34,6 +34,7 @@ public sealed class WorkspaceAccessTests
 
     [Test]
     [Arguments("workspace")]
+    [Arguments(" , ")]
     [Arguments("10000000-0000-0000-0000-000000000001,workspace")]
     [Arguments("00000000-0000-0000-0000-000000000000")]
     [Arguments("10000000-0000-0000-0000-000000000001;20000000-0000-0000-0000-000000000002")]

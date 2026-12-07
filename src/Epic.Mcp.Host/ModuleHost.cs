@@ -44,7 +44,7 @@ public static class ModuleHost
                 ValidateOnBuild = true
             }));
             builder.Logging.ClearProviders();
-            builder.Logging.AddJsonConsole();
+            builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
             builder.Services.Configure<ConsoleLoggerOptions>(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
             var permissions = new CapabilityAuthorization(Environment.GetEnvironmentVariable("MCP_ALLOWED_ACTIONS"));
             using var authorization = new RateLimitedAuthorization(permissions);
@@ -68,7 +68,9 @@ public static class ModuleHost
             }
 
             using IHost host = builder is WebApplicationBuilder application ? application.Build() : ((HostApplicationBuilder)builder).Build();
-            ILogger logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Epic.Mcp.Startup");
+            ILoggerFactory loggers = host.Services.GetRequiredService<ILoggerFactory>();
+            using var operationFailures = OperationFailureLog.Start(loggers);
+            ILogger logger = loggers.CreateLogger("Epic.Mcp.Startup");
             logger.LogInformation("Capability policy: {Policy}", permissions.Policy);
             if (tracing)
             {
@@ -104,7 +106,7 @@ public static class ModuleHost
         }
         catch (ModuleException error)
         {
-            Console.Error.WriteLine(error.Message);
+            Console.Error.WriteLine(StartupFailure.Format(error));
             return 1;
         }
         catch (OperationCanceledException)
@@ -113,7 +115,7 @@ public static class ModuleHost
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine($"MOD020: Host composition failed ({error.GetType().Name}).");
+            Console.Error.WriteLine(StartupFailure.Format(error));
             return 1;
         }
     }
