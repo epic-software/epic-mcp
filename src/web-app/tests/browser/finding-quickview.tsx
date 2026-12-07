@@ -206,7 +206,8 @@ function Quickview() {
     if (params.has("issueUnsupported")) throw new Error("Opening issues is not available for the provider of this checkout.")
     const visibility = params.has("issueStale") && issueTargetReads.current > 1 ? "Public" : (params.get("issueVisibility") ?? "Private") as RepositoryVisibility
     setGithubRepositoryLinked(true)
-    return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility, acceptsIssues: !params.has("issueDisabled") }
+    return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility,
+      acceptsIssues: !params.has("issueDisabled"), nativeRepositoryId: params.get("issueRepositoryId") ?? issueReference.repository.nativeRepositoryId }
   }
   async function openIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt> {
     const first = issueWrites.current++ === 0

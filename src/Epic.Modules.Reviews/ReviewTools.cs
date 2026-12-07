@@ -115,15 +115,16 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// <param name="title">Exact issue title: one line, at most 256 characters.</param>
     /// <param name="body">Exact issue text, at most 65536 characters.</param>
     /// <param name="confirmedVisibility">The visibility reviews_finding_issue_target reported and the person accepted; the call fails when the repository's visibility has changed since.</param>
+    /// <param name="confirmedRepositoryId">The native repository ID returned by reviews_finding_issue_target when the person saw the destination.</param>
     /// <param name="cancellationToken">Cancels before dispatch; a dispatched issue is never recalled.</param>
     /// <returns>The issue receipt, or an error result.</returns>
     [McpServerTool(Name = OpenIssueName, Title = "Open a Finding issue", ReadOnly = false, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FindingIssueReceipt))]
-    [Description("Opens one GitHub issue with the exact title and text for a Finding, in the repository the Finding belongs to. Pass the visibility that the issue target reported. Reuse the operation key and payload after response loss.")]
+    [Description("Opens a GitHub issue with the exact title and text for a Finding. Pass the repository ID and visibility shown by the issue target. Reuse the operation key and payload after response loss.")]
     public partial Task<CallToolResult> OpenIssueAsync(Guid workspaceId, string findingId, string revisionId, Guid operationKey,
-        string title, string body, RepositoryVisibility confirmedVisibility, CancellationToken cancellationToken = default) =>
+        string title, string body, RepositoryVisibility confirmedVisibility, string confirmedRepositoryId, CancellationToken cancellationToken = default) =>
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
-            issues.OpenAsync(new OpenFindingIssue(workspaceId, findingId, revisionId, operationKey, title, body, confirmedVisibility), cancellationToken));
+            issues.OpenAsync(new OpenFindingIssue(workspaceId, findingId, revisionId, operationKey, title, body, confirmedVisibility, confirmedRepositoryId), cancellationToken));
 
     /// <summary>
     /// Reads one page of Findings and one page of Flags from the same committed state.

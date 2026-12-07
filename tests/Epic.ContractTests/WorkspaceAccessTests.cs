@@ -309,7 +309,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(() => issues.GetTargetAsync(arranged.Hidden, retained.Id, CancellationToken.None))
             .ThrowsExactly<ReviewNotFoundException>();
         await Assert.That(() => issues.OpenAsync(new(arranged.Hidden, retained.Id, "revision-follow-up", Guid.NewGuid(),
-            "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None))
+            "Issue title", "Body", RepositoryVisibility.Private, provider.Identity.NativeRepositoryId), CancellationToken.None))
             .ThrowsExactly<ReviewNotFoundException>();
         await Assert.That(provider.Dispatches).IsEqualTo(0);
 
@@ -317,7 +317,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(target.WebUrl).IsEqualTo(provider.Url);
         await Assert.That(provider.Resolutions).IsEqualTo(custom ? 0 : 1);
         FindingIssueReceipt receipt = await issues.OpenAsync(new(arranged.Permitted, retained.Id, "revision-follow-up", Guid.NewGuid(),
-            "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None);
+            "Issue title", "Body", RepositoryVisibility.Private, target.NativeRepositoryId), CancellationToken.None);
         await Assert.That(receipt.Status).IsEqualTo(FindingIssueStatus.Opened);
         await Assert.That(receipt.Issue!.Repository).IsEqualTo(provider.Identity);
         await Assert.That(provider.Dispatches).IsEqualTo(1);
@@ -357,7 +357,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         var issues = new FindingIssueService(host.GetRequiredService<IFindingPublicationTargetReader>(),
             host.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, new ReviewsWorkspaceAssignments(catalog),
             probe, probe, TimeProvider.System, pinHost.GetRequiredService<IWorkspaceRepositoryIdentityStore>());
-        var command = new OpenFindingIssue(arranged.Permitted, finding.Id, "revision-pin-failure", Guid.NewGuid(), "Issue title", "Body", RepositoryVisibility.Private);
+        var command = new OpenFindingIssue(arranged.Permitted, finding.Id, "revision-pin-failure", Guid.NewGuid(), "Issue title", "Body", RepositoryVisibility.Private, probe.Identity.NativeRepositoryId);
         var module = new ReviewsModule();
         module.AttachToApp("ui://test/workspace");
         Task<CallToolResult> Invoke(string tool, object arguments) => RegisteredTools.InvokeAsync(module, services =>
@@ -387,7 +387,8 @@ public sealed class WorkspaceAccessTests : IDisposable
             command.OperationKey,
             command.Title,
             command.Body,
-            command.ConfirmedVisibility
+            command.ConfirmedVisibility,
+            command.ConfirmedRepositoryId
         };
         if (lostAcknowledgement)
         {

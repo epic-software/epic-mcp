@@ -50,7 +50,7 @@ public sealed class ReviewsToolResultTests
             () => ("reviews_flag_detail", $$"""{"workspaceId":"{{workspace}}","flagId":"flag-1"}""", true),
             () => ("reviews_finding_comment_post", $$$"""{"workspaceId":"{{{workspace}}}","findingId":"finding-1","revisionId":"revision-1","operationKey":"{{{Guid.Empty}}}","body":"Comment","placement":{"path":"src/a.cs","startLine":3,"endLine":4,"sourceRevision":"abc"}}""", false),
             () => ("reviews_finding_issue_target", $$"""{"workspaceId":"{{workspace}}","findingId":"finding-1"}""", false),
-            () => ("reviews_finding_issue_open", $$"""{"workspaceId":"{{workspace}}","findingId":"finding-1","revisionId":"revision-1","operationKey":"{{Guid.Empty}}","title":"Title","body":"Body","confirmedVisibility":"Private"}""", false),
+            () => ("reviews_finding_issue_open", $$"""{"workspaceId":"{{workspace}}","findingId":"finding-1","revisionId":"revision-1","operationKey":"{{Guid.Empty}}","title":"Title","body":"Body","confirmedVisibility":"Private","confirmedRepositoryId":"42"}""", false),
             () => ("reviews_finding_register", JsonSerializer.Serialize(CompositionCases.ValidArguments("reviews_finding_register"), ModuleContract.Json), false),
             () => ("reviews_finding_get", """{"id":"FND-0001"}""", false),
             () => ("reviews_findings_query", """{"text":"Title"}""", false),
@@ -270,7 +270,7 @@ public sealed class ReviewsToolResultTests
         public Task<FindingCommentReceipt> PostAsync(PostFindingComment command, CancellationToken cancellationToken) => Task.FromResult(CommentReceipt());
 
         public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) =>
-            Task.FromResult(new FindingIssueTarget("Repository", new Uri("https://github.com/octo/repo"), RepositoryVisibility.Internal, true));
+            Task.FromResult(new FindingIssueTarget("Repository", new Uri("https://github.com/octo/repo"), RepositoryVisibility.Internal, true, "42"));
 
         public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => Task.FromResult(IssueReceipt());
 

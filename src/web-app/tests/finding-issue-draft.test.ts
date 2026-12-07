@@ -14,7 +14,7 @@ const content: ConcernContentRevisionViewModel = {
 const reference = { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" },
   number: 55, issueId: "6430608264", webUrl: "https://github.com/acme/repo/issues/55" }
 const target = (visibility: RepositoryVisibility = "Private", acceptsIssues = true): FindingIssueTarget =>
-  ({ repositoryName: "repo", webUrl: "https://github.com/acme/repo", visibility, acceptsIssues })
+  ({ repositoryName: "repo", webUrl: "https://github.com/acme/repo", visibility, acceptsIssues, nativeRepositoryId: "42" })
 const opened = (command: OpenFindingIssue): FindingIssueReceipt => ({ ...command, status: "Opened", issue: reference, message: null, openedAt: "2026-11-16T12:00:00Z" })
 function scenario(answer: (command: OpenFindingIssue) => FindingIssueReceipt = opened, visibility: RepositoryVisibility = "Private") {
   const commands: OpenFindingIssue[] = []
@@ -44,7 +44,7 @@ test("public confirmation gates the exact edited command", async () => {
   draft.edit({ confirmed: true })
   await draft.submit()
   assert.deepEqual(commands[0], { operationKey: commands[0].operationKey, findingId: "finding", revisionId: content.id,
-    title: "Edited", body: "Evidence", confirmedVisibility: "Public" })
+    title: "Edited", body: "Evidence", confirmedVisibility: "Public", confirmedRepositoryId: "42" })
   assert.equal(draft.snapshot().phase, "opened")
 })
 
@@ -98,10 +98,26 @@ test("a request lost before dispatch can be retried with the same command after 
   assert.equal(draft.snapshot().phase, "uncertain")
   assert.deepEqual(commands, [original])
   lost = false
+  await draft.retry()
+  assert.deepEqual(commands, [original])
+  await draft.verifyRetryTarget()
   await Promise.all([draft.retry(), draft.retry()])
   assert.deepEqual(commands, [original, original])
   assert.equal(draft.snapshot().phase, "opened")
   assert.equal(saved(), null)
+})
+
+test("a saved attempt without a confirmed repository ID can only check its status", async () => {
+  const previous = JSON.parse('{"operationKey":"previous-key","title":"Issue","body":"Evidence","confirmedVisibility":"Private"}')
+  const draft = createFindingIssueDraft({ findingId: "finding", content, previous,
+    readTarget: async () => { throw new Error("Must not verify a new repository") },
+    readAttempts: async () => [], publish: async () => { throw new Error("Must not publish") }, remember() {},
+  })
+
+  await draft.start([], true)
+  assert.equal(draft.canVerifyRetryTarget(), false)
+  assert.equal(draft.canRetry(), false)
+  assert.match(draft.snapshot().message, /no verified repository ID/)
 })
 
 test("a definitive refusal refreshes the destination and gives a new submit a fresh key", async () => {
@@ -142,7 +158,7 @@ test("a competing issue publication shows the existing issue rather than reopeni
   const { draft, commands, setReceipts } = scenario(() => { throw new ReviewWriteRejected("Already opened") })
   await draft.start([])
   setReceipts([opened({ findingId: "finding", revisionId: content.id, operationKey: "other-key", title: "Other issue",
-    body: "Already published", confirmedVisibility: "Private" })])
+    body: "Already published", confirmedVisibility: "Private", confirmedRepositoryId: "42" })])
   await draft.submit()
 
   assert.equal(commands.length, 1)

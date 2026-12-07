@@ -27,7 +27,7 @@ public sealed class FindingIssueToolTests
         var probe = new Probe();
         var authorization = new Authorization();
         var command = new OpenFindingIssue(new Guid("10000000-0000-0000-0000-000000000010"), "finding", "revision", new Guid("10000000-0000-0000-0000-000000000042"), "Exact title",
-            "Exact **text**\r\n\r\nEvidence.", RepositoryVisibility.Internal);
+            "Exact **text**\r\n\r\nEvidence.", RepositoryVisibility.Internal, "1442702952");
 
         // Act
         CallToolResult result = await InvokeAsync("reviews_finding_issue_open", Arguments(command), probe, authorization, caller.Token);
@@ -57,7 +57,7 @@ public sealed class FindingIssueToolTests
         // Arrange
         var probe = new Probe();
         var authorization = new Authorization { Denied = denied };
-        var command = new OpenFindingIssue(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        var command = new OpenFindingIssue(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private, "1442702952");
 
         // Act
         CallToolResult result = await InvokeAsync("reviews_finding_issue_open", Arguments(command), probe, authorization, cancellationToken);
@@ -118,7 +118,17 @@ public sealed class FindingIssueToolTests
     }
 
     private static object Arguments(OpenFindingIssue command) =>
-        new { command.WorkspaceId, command.FindingId, command.RevisionId, command.OperationKey, command.Title, command.Body, command.ConfirmedVisibility };
+        new
+        {
+            command.WorkspaceId,
+            command.FindingId,
+            command.RevisionId,
+            command.OperationKey,
+            command.Title,
+            command.Body,
+            command.ConfirmedVisibility,
+            command.ConfirmedRepositoryId
+        };
 
     private Task<CallToolResult> InvokeAsync(string tool, object arguments, Probe probe, Authorization authorization, CancellationToken token)
     {
@@ -169,7 +179,7 @@ public sealed class FindingIssueToolTests
             TargetRead = (workspaceId, findingId);
             return Failure is { } failure
                 ? Task.FromException<FindingIssueTarget>(failure)
-                : Task.FromResult(new FindingIssueTarget("Repository", new Uri("https://github.com/acme/repo"), RepositoryVisibility.Public, true));
+                : Task.FromResult(new FindingIssueTarget("Repository", new Uri("https://github.com/acme/repo"), RepositoryVisibility.Public, true, "1442702952"));
         }
 
         public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken)

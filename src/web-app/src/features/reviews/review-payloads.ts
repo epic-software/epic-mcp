@@ -177,7 +177,7 @@ export const findingIssueReceipt: Parser<FindingIssueReceipt> = (value, path) =>
   return receipt
 }
 export const findingIssueTarget = shape<FindingIssueTarget>({
-  repositoryName: text, webUrl: text, visibility, acceptsIssues: flag,
+  repositoryName: text, webUrl: text, visibility, acceptsIssues: flag, nativeRepositoryId: text,
 })
 
 type FindingDetailPayload = Omit<FindingDetail, "comments" | "issues" | "publicationHistoryUnavailable"> & {

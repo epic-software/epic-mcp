@@ -79,7 +79,8 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
             observed = await issues.GetTargetAsync(origin, RequirePinnedIdentity(registration), cancellationToken);
         }
 
-        return new FindingIssueTarget(observed.WebUrl.AbsolutePath.Trim('/'), observed.WebUrl, observed.Visibility, observed.AcceptsIssues);
+        return new FindingIssueTarget(observed.WebUrl.AbsolutePath.Trim('/'), observed.WebUrl, observed.Visibility, observed.AcceptsIssues,
+            observed.Repository.NativeRepositoryId);
     }
 
     /// <inheritdoc />
@@ -92,6 +93,11 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
             ?? throw new ReviewNotFoundException("The Finding is unavailable in this workspace.");
         RepositoryCheckout checkout = FindCheckout(command.WorkspaceId, target, cancellationToken);
         var destination = new IssueDestination(checkout, RequirePinnedIdentity(FindRegistration(checkout, cancellationToken)));
+        if (!string.Equals(command.ConfirmedRepositoryId, destination.Repository.NativeRepositoryId, StringComparison.Ordinal))
+        {
+            throw new ReviewValidationException("The repository has changed since this issue was prepared.");
+        }
+
         FindingIssueReceipt? retained = await publications.FindReplayAsync(command, destination.Repository, cancellationToken);
         if (retained is not null)
         {
@@ -215,6 +221,11 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         if (!Enum.IsDefined(command.ConfirmedVisibility))
         {
             throw new ReviewValidationException("Confirm the visibility of the repository as it was shown.");
+        }
+
+        if (string.IsNullOrWhiteSpace(command.ConfirmedRepositoryId))
+        {
+            throw new ReviewValidationException("Confirm the repository as it was shown.");
         }
 
         return new FindingId(command.FindingId);

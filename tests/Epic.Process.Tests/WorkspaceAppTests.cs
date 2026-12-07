@@ -416,7 +416,7 @@ public sealed class WorkspaceAppTests
                 "reviews_flag_detail" => ["flagId", "workspaceId"],
                 "reviews_finding_comment_post" => ["body", "findingId", "operationKey", "placement", "revisionId", "workspaceId"],
                 "reviews_finding_issue_target" => ["findingId", "workspaceId"],
-                "reviews_finding_issue_open" => ["body", "confirmedVisibility", "findingId", "operationKey", "revisionId", "title", "workspaceId"],
+                "reviews_finding_issue_open" => ["body", "confirmedRepositoryId", "confirmedVisibility", "findingId", "operationKey", "revisionId", "title", "workspaceId"],
                 _ => new[] { "findingCursor", "flagCursor", "pageSize", "workspaceId" }
             }, CollectionOrdering.Matching);
         }

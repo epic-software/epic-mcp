@@ -98,7 +98,7 @@ public sealed class FindingIssueRoutingTests
     {
         // Arrange
         var command = new OpenFindingIssue(new Guid("11111111-1111-1111-1111-111111111111"), "finding", "revision",
-            new Guid("22222222-2222-2222-2222-222222222222"), "Title", "Body", RepositoryVisibility.Internal);
+            new Guid("22222222-2222-2222-2222-222222222222"), "Title", "Body", RepositoryVisibility.Internal, s_repository.NativeRepositoryId);
         const string Layout = """{"version":1,"workspaceId":"11111111-1111-1111-1111-111111111111","findingId":"finding","revisionId":"revision","operationKey":"22222222-2222-2222-2222-222222222222","title":"Title","body":"Body","confirmedVisibility":"Internal","repository":{"provider":"github","organization":"https://github.com/acme","nativeRepositoryId":"42"}}""";
 
         // Act
@@ -116,7 +116,7 @@ public sealed class FindingIssueRoutingTests
     public async Task Fingerprint_AnyPartOfTheIntent_ChangesIt()
     {
         // Arrange
-        var command = new OpenFindingIssue(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        var command = new OpenFindingIssue(Guid.NewGuid(), "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private, s_repository.NativeRepositoryId);
         byte[] original = RegistrationFingerprint.ForIssue(command, s_repository);
 
         // Act

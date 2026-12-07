@@ -431,7 +431,7 @@ if (params.has("app")) {
     reviews_finding_issue_target: (args) => {
       if (params.has("findingDraft") && args?.findingId === findingId) {
         return { content: [], structuredContent: { repositoryName: "Repository",
-          webUrl: "https://github.com/owner/repository", visibility: "Private", acceptsIssues: true } }
+          webUrl: "https://github.com/owner/repository", visibility: "Private", acceptsIssues: true, nativeRepositoryId: "1442702952" } }
       }
     },
     reviews_finding_issue_open: (args) => {

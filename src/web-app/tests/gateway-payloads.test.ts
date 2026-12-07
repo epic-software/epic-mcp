@@ -45,7 +45,7 @@ const valid: Record<string, unknown> = {
   reviews_finding_detail: { summary: finding, initialRevision: evidenceRevision, currentRevision: evidenceRevision, comments: [comment], issues: [issue] },
   reviews_flag_detail: { summary: { ...flag, status: "Accepted", decision }, revision: evidenceRevision },
   reviews_finding_comment_post: comment,
-  reviews_finding_issue_target: { repositoryName: "acme/repo", webUrl: "https://github.com/acme/repo", visibility: "Internal", acceptsIssues: true },
+  reviews_finding_issue_target: { repositoryName: "acme/repo", webUrl: "https://github.com/acme/repo", visibility: "Internal", acceptsIssues: true, nativeRepositoryId: "42" },
   reviews_finding_issue_open: issue,
   reviews_catalog: { repositories: [{ ...catalogEntry, reviewError: "Untrusted error from the catalog" }] },
   reviews_list: { reviews: [{ repositoryId: "repository", identity }] },
@@ -76,7 +76,7 @@ const context = { authority: "client", threadId: "chat", projectId: null }
 const file = { path: "src/retry.cs", layer: "staged", status: "M" } as const
 const changes = { branch: null, headCommit: null, baseRef: null, baseCommit: null, files: [file], comparison: "workingTree" as const, commit: null }
 const commentCommand = { findingId: "finding", revisionId: "revision", operationKey: "comment-key", body: "Text", placement: null }
-const issueCommand = { findingId: "finding", revisionId: "revision", operationKey: "issue-key", title: "Title", body: "Text", confirmedVisibility: "Private" as const }
+const issueCommand = { findingId: "finding", revisionId: "revision", operationKey: "issue-key", title: "Title", body: "Text", confirmedVisibility: "Private" as const, confirmedRepositoryId: "42" }
 
 type Gateway = ReturnType<typeof createMcpWorkspaceGateway>
 const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
