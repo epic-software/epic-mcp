@@ -12,6 +12,8 @@ $originalCodexHome = $env:CODEX_HOME
 $originalClaudeConfig = $env:CLAUDE_CONFIG_DIR
 $originalJunieHome = $env:JUNIE_HOME
 $originalCI = $env:CI
+$releaseRsa = $null
+$foreignRsa = $null
 try {
   if (-not $PackageRoot) {
     $PackageRoot = Join-Path $root 'package'
@@ -29,7 +31,9 @@ try {
   $bundle = Join-Path $root 'bundle.zip'
   Compress-Archive -Path (Join-Path $PackageRoot '*') -DestinationPath $bundle
   $fixtureState = @{ Bundle = $bundle; Hash = ''; Version = ''; Downloads = 0; FailActivation = $false
-    Unsigned = ''; Untimestamped = ''; OtherPublisher = ''; Verified = [Collections.Generic.List[string]]::new() }
+    Unsigned = ''; Untimestamped = ''; OtherPublisher = ''; Verified = [Collections.Generic.List[string]]::new()
+    ManifestVersion = ''; ManifestSchema = 1; ManifestHash = ''; MissingAsset = ''; ForeignSignature = $false
+    TruncateSignature = $false; ManifestBytes = $null; AssetRequests = [Collections.Generic.List[string]]::new() }
   $fixtureState.Hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.1'
   $fixtureState.Downloads = 0
@@ -40,7 +44,22 @@ try {
   $env:CLAUDE_CONFIG_DIR = $root
   $env:JUNIE_HOME = Join-Path $root '.junie'
   $installed = Join-Path $env:LOCALAPPDATA 'EpicMcp/current'
-  $installer = Join-Path $repository 'scripts/install.ps1'
+  $releaseRsa = [Security.Cryptography.RSA]::Create(3072)
+  $foreignRsa = [Security.Cryptography.RSA]::Create(3072)
+  $oldRsa = [Security.Cryptography.RSA]::Create(3072)
+  try {
+    $pins = foreach ($rsa in $oldRsa, $releaseRsa) {
+      $key = $rsa.ExportParameters($false)
+      "  @{ Modulus = '$([Convert]::ToBase64String($key.Modulus))'; Exponent = '$([Convert]::ToBase64String($key.Exponent))' }"
+    }
+  }
+  finally { $oldRsa.Dispose() }
+  $rolloutInstaller = Join-Path $repository 'scripts/install.ps1'
+  $installer = Join-Path $root 'install.ps1'
+  $source = [IO.File]::ReadAllText($rolloutInstaller)
+  $source = $source -creplace '(?m)^\$manifestPolicy = ''(?:rollout|required)''', '$manifestPolicy = ''required'''
+  $source = $source -creplace '(?ms)(^  # BEGIN EPIC RELEASE KEYS\r?\n).*?(^  # END EPIC RELEASE KEYS)', ('$1' + ($pins -join "`r`n") + "`r`n" + '$2')
+  [IO.File]::WriteAllText($installer, $source)
   function Invoke-RestMethod {
     param($Uri)
     if ($Uri.EndsWith('/latest')) { return [pscustomobject]@{ draft = $false; prerelease = $false; tag_name = $fixtureState.Version } }
@@ -55,10 +74,31 @@ try {
     )
   }
   function Invoke-WebRequest {
-    param($Uri, $OutFile)
+    param($Uri, $OutFile, [switch]$UseBasicParsing)
     $fixtureState.Downloads++
-    if ($Uri.EndsWith('.sha256')) {
-      # Releases now hold the sha256sum line (#101); older ones, like the main-* tags, hold a bare hash.
+    $name = $Uri.Split('/')[-1]
+    $tag = $Uri.Split('/')[-2]
+    $fixtureState.AssetRequests.Add($name)
+    if ($name -eq $fixtureState.MissingAsset) {
+      $response = [Net.Http.HttpResponseMessage]::new([Net.HttpStatusCode]::NotFound)
+      throw [Microsoft.PowerShell.Commands.HttpResponseException]::new('Fixture asset is missing.', $response)
+    }
+    if ($name -eq 'epic-release.json') {
+      $manifestTag = if ($fixtureState.ManifestVersion) { $fixtureState.ManifestVersion } else { $tag }
+      $digest = if ($fixtureState.ManifestHash) { $fixtureState.ManifestHash } else { $fixtureState.Hash.ToLowerInvariant() }
+      $json = @{ schema = $fixtureState.ManifestSchema; version = $manifestTag; commit = ('a' * 40)
+        assets = @{ 'epic-win-x64.zip' = $digest } } | ConvertTo-Json -Compress
+      $fixtureState.ManifestBytes = [Text.Encoding]::UTF8.GetBytes($json)
+      [IO.File]::WriteAllBytes($OutFile, $fixtureState.ManifestBytes)
+    }
+    elseif ($name -eq 'epic-release.json.sig') {
+      $rsa = if ($fixtureState.ForeignSignature) { $foreignRsa } else { $releaseRsa }
+      $signature = $rsa.SignData([byte[]]$fixtureState.ManifestBytes, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+      if ($fixtureState.TruncateSignature) { $signature = $signature[0..99] }
+      [IO.File]::WriteAllBytes($OutFile, $signature)
+    }
+    elseif ($Uri.EndsWith('.sha256')) {
+      # The rollout installer still reads the checksums of immutable historical releases.
       $hash = $fixtureState.Hash.ToLowerInvariant()
       $line = if ($Uri -match '/download/main-') { $hash } else { "$hash  $([IO.Path]::GetFileNameWithoutExtension($Uri))`n" }
       [IO.File]::WriteAllText($OutFile, $line)
@@ -101,6 +141,15 @@ try {
       if ($_.Exception.Message -notmatch $Expected) { throw }
     }
     if (-not $caught) { throw "Expected failure: $Expected" }
+  }
+  function Assert-ManifestRefusal([string]$Expected, [string]$Hash, [string]$Tag, [string[]]$Requests) {
+    $fixtureState.AssetRequests.Clear()
+    $before = $fixtureState.Verified.Count
+    Assert-Failure $Expected { & $installer -Version $Tag }
+    Assert-Preserved $Hash
+    if (($fixtureState.AssetRequests -join ',') -cne ($Requests -join ',') -or $fixtureState.Verified.Count -ne $before) {
+      throw 'Manifest refusal reached an unverified asset or Authenticode inspection.'
+    }
   }
   function Assert-ClientSetup {
     function codex { throw 'Unexpected Codex invocation' }
@@ -189,7 +238,10 @@ try {
     }
   }
   Assert-Failure 'outside the EpicMcp installation directory' { & $installer -Database (Join-Path $installed 'epic.db') }
-  & $installer
+  $fixtureState.ManifestVersion = 'v0.0.1-beta.3'
+  $firstInstall = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+  if ($firstInstall -notmatch 'Verified release manifest: v0\.0\.1') { throw 'Stable install did not verify its promoted manifest.' }
+  $fixtureState.ManifestVersion = ''
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne $fixtureState.Version) { throw 'Selected the wrong release.' }
   if (-not (Test-Path -LiteralPath $env:EPIC_DATABASE -PathType Leaf)) { throw 'Fresh install did not prepare its database.' }
   $signingTargets = @(& (Join-Path $repository 'scripts/release/Get-EpicPackageFiles.ps1') -PackageRoot $PackageRoot |
@@ -207,10 +259,38 @@ try {
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
+  $pair = @('epic-release.json', 'epic-release.json.sig')
+  $fixtureState.ForeignSignature = $true
+  Assert-ManifestRefusal 'not signed by the Epic release key' $databaseHash 'v0.0.2' $pair
+  $fixtureState.ForeignSignature = $false
+  $fixtureState.TruncateSignature = $true
+  Assert-ManifestRefusal 'not signed by the Epic release key' $databaseHash 'v0.0.2' $pair
+  $fixtureState.TruncateSignature = $false
+  $fixtureState.ManifestVersion = 'v1.0.0-beta.3'
+  Assert-ManifestRefusal 'belongs to v1\.0\.0-beta\.3, not v9\.0\.0-beta\.1' $databaseHash 'v9.0.0-beta.1' $pair
+  Assert-ManifestRefusal 'belongs to v1\.0\.0-beta\.3, not v0\.0\.2' $databaseHash 'v0.0.2' $pair
+  $fixtureState.ManifestVersion = ''
+  $fixtureState.ManifestSchema = 2
+  Assert-ManifestRefusal 'Unsupported signed release manifest schema' $databaseHash 'v0.0.2' $pair
+  $fixtureState.ManifestSchema = 1
+  $fixtureState.ManifestHash = 'incorrect'
+  Assert-ManifestRefusal 'no valid SHA-256' $databaseHash 'v0.0.2' $pair
+  $fixtureState.MissingAsset = 'epic-release.json'
+  Assert-ManifestRefusal 'carries no signed manifest' $databaseHash 'main-45-1' @('epic-release.json')
+  $fixtureState.MissingAsset = 'epic-release.json.sig'
+  Assert-ManifestRefusal 'carries no signed manifest' $databaseHash 'v0.0.2' $pair
+  $fixtureState.MissingAsset = ''
   $validHash = $fixtureState.Hash
-  $fixtureState.Hash = 'incorrect'
-  Assert-Failure 'Checksum verification failed' { & $installer }
-  Assert-Preserved $databaseHash
+  $fixtureState.ManifestHash = $validHash.ToLowerInvariant()
+  $fixtureState.Bundle = Join-Path $root 'modified.zip'
+  Copy-Item -LiteralPath $bundle -Destination $fixtureState.Bundle
+  $stream = [IO.File]::Open($fixtureState.Bundle, 'Append')
+  try { $stream.WriteByte(0) }
+  finally { $stream.Dispose() }
+  $fixtureState.Hash = (Get-FileHash -LiteralPath $fixtureState.Bundle -Algorithm SHA256).Hash
+  Assert-ManifestRefusal 'differs from the signed manifest' $databaseHash 'v0.0.2' ($pair + 'epic-win-x64.zip')
+  $fixtureState.ManifestHash = ''
+  $fixtureState.Bundle = $bundle
   $fixtureState.Hash = $validHash
   $incomplete = Join-Path $root 'incomplete'
   [void][IO.Directory]::CreateDirectory($incomplete)
@@ -269,12 +349,17 @@ try {
   Assert-Failure 'mutually exclusive' { & $installer -Beta -Version 'v0.0.1' }
   & $installer -Beta
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.3-beta.101') { throw 'Beta did not select the highest published beta across pages.' }
-  & $installer -Version 'main-45-1'
-  if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'main-45-1') { throw 'An exact legacy tag could not be installed.' }
+  if ($source -cnotmatch '(?m)^\$manifestPolicy = ''required''') { throw 'The verification fixture did not enable enforcement.' }
+  if ([IO.File]::ReadAllText($rolloutInstaller) -cmatch '(?m)^\$manifestPolicy = ''rollout''') {
+    & $rolloutInstaller -Version 'main-45-1'
+    if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'main-45-1') { throw 'The rollout installer rejected a historical tag.' }
+  }
   & (Join-Path $PSScriptRoot 'Test-Development.ps1') -PackageRoot $PackageRoot
-  Write-Host 'Passed PowerShell installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, signature check, activation rollback, locked binaries, install lock, corrupt database, update and retained backup.'
+  Write-Host 'Passed PowerShell installer: signed manifests, release selection, client setup, Authenticode, bundle and database validation, rollback, update and retained backup.'
 }
 finally {
+  if ($releaseRsa) { $releaseRsa.Dispose() }
+  if ($foreignRsa) { $foreignRsa.Dispose() }
   $env:CI = $originalCI
   $env:LOCALAPPDATA = $originalLocalAppData
   $env:EPIC_DATABASE = $originalDatabase
