@@ -16,24 +16,32 @@ This page is for maintainers. To install Epic, start with the [quick start](../R
 
 ## Verify build provenance manually
 
-The beta workflow publishes [GitHub build attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) for the final three packages and both installer scripts. Windows is attested after Authenticode signing and repacking. Stable promotion reuses the same asset bytes and commit, so the existing attestation also applies to the promoted file.
+The beta workflow publishes build attestations for the final three packages and both installer release assets. The Windows archive is attested after Authenticode signing and repacking. Verify the installer asset from a tagged release. The Windows bootstrap URL serves the Git blob with LF line endings, while the attested installer asset has CRLF line endings. Stable promotion copies the same asset bytes. [GitHub build attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
 
 To verify a download before unpacking or running it:
 
-1. Download the file from the exact release you want, and note the tag (beta or stable). Use a current [GitHub CLI](https://cli.github.com/) signed in to GitHub.com for the commands below. Installing Epic does not require the CLI.
-2. Resolve the release tag to its source commit. Replace `TAG` with the release tag:
+1. Download the asset from the exact beta or stable release and note its tag. Sign in to GitHub.com with the current GitHub CLI. [GitHub CLI](https://cli.github.com/)
+2. Verify that the asset belongs to that immutable release. Replace `TAG` and `FILE` with the release tag and downloaded file path.
+
+   ```text
+   gh release verify-asset TAG "FILE" --repo epic-software/epic-mcp
+   ```
+
+3. Resolve the verified release tag to its source commit.
 
    ```text
    gh api --hostname github.com repos/epic-software/epic-mcp/commits/tags/TAG --jq .sha
    ```
 
-3. Replace `FILE` with the downloaded archive or installer path, and `COMMIT_SHA` with the full SHA from step 2. Run this in PowerShell or a shell:
+4. Verify the build attestation using the full `COMMIT_SHA` from step 3.
 
    ```text
    gh attestation verify "FILE" --repo epic-software/epic-mcp --signer-workflow epic-software/epic-mcp/.github/workflows/beta-release.yml --source-ref refs/heads/main --source-digest COMMIT_SHA --deny-self-hosted-runners
    ```
 
-A successful [verification](https://cli.github.com/manual/gh_attestation_verify) confirms that the downloaded bytes match a build attested by Epic's beta workflow at that commit. It does not confirm stable promotion approval. Releases published before attestations were enabled have no build attestation. Installers still use their existing checksum checks and Windows Authenticode checks; they do not call GitHub CLI.
+- The release check binds the downloaded bytes to the selected tag. The build check binds those bytes to the beta workflow and its source commit. A candidate skipped by the publisher can still have a build attestation. [Release verification](https://cli.github.com/manual/gh_release_verify-asset) · [Build verification](https://cli.github.com/manual/gh_attestation_verify)
+- The beta workflow verifies each build attestation before publication. The attestation job runs on a GitHub-hosted runner outside the production environment so only the Windows signing job receives that environment's Azure identity. [Beta workflow](../.github/workflows/beta-release.yml)
+- Releases from before this workflow change have no Epic build attestation. GitHub CLI is optional for installation. The installers run their documented checksum and platform signature checks. [Installer checks](../scripts/README.md#update-guarantees-and-recovery)
 
 ## Configure Windows signing
 

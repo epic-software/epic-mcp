@@ -129,9 +129,47 @@ jobs:
           name: signed-win-x64
           path: artifacts/signed/*
           if-no-files-found: error
-  release:
+  attest:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [package, sign-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      SUBJECT_PATHS: |-
+        release/signed/epic-win-x64.zip
+        release/unsigned/epic-linux-x64.tar.gz
+        release/unsigned/epic-osx-arm64.tar.gz
+        scripts/install.ps1
+        scripts/install.sh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: release/unsigned
+          pattern: package-*
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed-win-x64
+          path: release/signed
+      - name: Attest the final release packages and installers
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.SUBJECT_PATHS }}
+      - name: Verify the build attestations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t subjects <<< "$SUBJECT_PATHS"
+          bash scripts/release/verify-build-attestations.sh "${subjects[@]}"
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: attest
     concurrency:
       group: epic-release-publish
       queue: max
@@ -139,8 +177,6 @@ jobs:
     environment: production
     permissions:
       contents: read
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -158,16 +194,6 @@ jobs:
         with:
           name: signed-win-x64
           path: release/signed
-      - name: Attest the final release packages and installers
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
-        with:
-          subject-path: |
-            release/signed/epic-win-x64.zip
-            release/unsigned/epic-linux-x64.tar.gz
-            release/unsigned/epic-osx-arm64.tar.gz
-            scripts/install.ps1
-            scripts/install.sh
-          create-storage-record: false
       - name: Mint repository-scoped release token
         id: release-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
