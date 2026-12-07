@@ -43,9 +43,10 @@ export function SettingsPageForm({ page, scope, href, gateway, onSavingChange }:
   }, [onSavingChange])
   const validation = values && settingsValidationError(page, values)
   const changed = draft.dirty()
+  const ready = initial.status === "ready" && initial.data !== undefined
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saveRequest.current || !values || !changed || validation) return
+    if (saveRequest.current || !ready || !values || !changed || validation) return
     const controller = new AbortController()
     saveRequest.current = controller
     setSaving(true); onSavingChange(true); setError(undefined); setSaved(false)
@@ -93,7 +94,10 @@ export function SettingsPageForm({ page, scope, href, gateway, onSavingChange }:
         </div>
       })}
       {(error || validation) && <p role="alert" className="text-sm text-destructive">{error || validation}</p>}
-      <div className="flex items-center gap-3"><Button type="submit" disabled={saving || !changed || !!validation} className="bg-action text-action-foreground hover:bg-action/90">{saving ? "Saving..." : "Save settings"}</Button>{saved && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}</div>
+      {!ready && (initial.error
+        ? <div className="space-y-3"><p role="alert">{initial.error.message}</p><Button type="button" variant="outline" onClick={initial.reload}>Try again</Button></div>
+        : <p role="status" className="text-sm text-muted-foreground">Refreshing settings...</p>)}
+      <div className="flex items-center gap-3"><Button type="submit" disabled={saving || !ready || !changed || !!validation} className="bg-action text-action-foreground hover:bg-action/90">{saving ? "Saving..." : "Save settings"}</Button>{saved && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}</div>
     </form>
   </CardContent></Card>
 }

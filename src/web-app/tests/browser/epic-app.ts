@@ -276,11 +276,12 @@ if (params.has("app")) {
   window.addEventListener("change-ado-organization", () => { adoSettings.azureDevOpsOrganizationUrl = "https://dev.azure.com/updated" })
   // A page reads twice when it mounts or shows again in the development build, and only the second read counts.
   // So these switches hold for every read until the case ends them, not for one read.
-  // After hold-settings-read every read of settings values waits for release-settings-read. After fail-settings-read every read fails.
+  // Keep reads pending or failed until the fixture explicitly resumes them.
   let heldSettingsRead: Promise<void> | undefined
   window.addEventListener("hold-settings-read", () => { heldSettingsRead = release("release-settings-read") })
   let failSettingsRead = false
   window.addEventListener("fail-settings-read", () => { failSettingsRead = true })
+  window.addEventListener("restore-settings-read", () => { failSettingsRead = false })
   // After fail-flow-read every read of process steps fails, until restore-flow-read.
   let failFlowRead = false
   let denyFlowRead = false

@@ -425,9 +425,16 @@ test("a Settings edit uses the refreshed value of an untouched field", { tag: se
   const app = page.frameLocator("iframe")
   await pageLink(app, "Settings").click()
   await app.getByLabel("Comment writing style").fill("Keep this style")
-  await page.evaluate(() => window.dispatchEvent(new Event("change-ado-organization")))
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("change-ado-organization"))
+    window.dispatchEvent(new Event("hold-settings-read"))
+  })
   await remountSettings(app)
 
+  await expect.poll(() => hostFlag(page, "heldSettingsRead")).toBe("true")
+  await expect(app.getByLabel("Comment writing style")).toHaveValue("Keep this style")
+  await expect(saveSettings(app)).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("release-settings-read")))
   await expect(app.getByLabel("Organization URL")).toHaveValue("https://dev.azure.com/updated")
   await expect(app.getByLabel("Comment writing style")).toHaveValue("Keep this style")
   await saveSettings(app).click()
@@ -499,13 +506,14 @@ test("a Settings draft shows at once while its values are read again", { tag: se
 
   await expect.poll(() => hostFlag(page, "heldSettingsRead")).toBe("true")
   await settings.expectDraft(app)
-  await expect(saveSettings(app)).toBeEnabled()
+  await expect(saveSettings(app)).toBeDisabled()
   await page.evaluate(() => window.dispatchEvent(new Event("release-settings-read")))
   await expect.poll(() => hostFlag(page, "heldSettingsRead")).toBe("false")
   await settings.expectDraft(app)
+  await expect(saveSettings(app)).toBeEnabled()
 })
 
-test("a Settings draft stays when its values cannot be read again, and still saves", { tag: settings.requirement }, async ({ page }) => {
+test("a Settings draft stays editable when refresh fails and can save after retry", { tag: settings.requirement }, async ({ page }) => {
   await page.goto(settings.url)
   const app = page.frameLocator("iframe")
   await settings.open(app)
@@ -516,6 +524,10 @@ test("a Settings draft stays when its values cannot be read again, and still sav
 
   await expect.poll(() => hostFlag(page, "failedSettingsReads")).toBeDefined()
   await settings.expectDraft(app)
+  await expect(app.getByRole("alert")).toHaveText("The settings could not be read.")
+  await expect(saveSettings(app)).toBeDisabled()
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-settings-read")))
+  await app.getByRole("button", { name: "Try again", exact: true }).click()
   await saveSettings(app).click()
   await expect(app.getByText("Settings saved.", { exact: true })).toBeVisible()
   await settings.expectDraft(app)
