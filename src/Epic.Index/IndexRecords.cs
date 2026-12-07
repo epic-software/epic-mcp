@@ -5,75 +5,81 @@ namespace Epic.Index;
 /// <summary>
 /// Projects the workspaces and indexes available for navigation.
 /// </summary>
-public sealed record IndexCatalog(
-    [property: Description("Workspaces that can hold indexes, including workspaces without an index.")] IReadOnlyList<IndexWorkspace> Workspaces,
-    [property: Description("Every index of those workspaces, by title.")] IReadOnlyList<IndexEntry> Indexes);
+/// <param name="Workspaces">Workspaces that can hold indexes, including workspaces without an index.</param>
+/// <param name="Indexes">Every index of those workspaces, by title.</param>
+public sealed record IndexCatalog(IReadOnlyList<IndexWorkspace> Workspaces, IReadOnlyList<IndexEntry> Indexes);
 
 /// <summary>
 /// Projects the folders and completed uploads of one index without loading document content.
 /// </summary>
-public sealed record IndexSources(
-    [property: Description("Folders of the index, by name.")] IReadOnlyList<IndexFolder> Folders,
-    [property: Description("Uploaded documents of the index with their current metadata, by title. Content is read with index_document_read.")] IReadOnlyList<IndexDocument> Documents);
+/// <param name="Folders">Folders of the index, by name.</param>
+/// <param name="Documents">Uploaded documents of the index with their current metadata, by title.</param>
+public sealed record IndexSources(IReadOnlyList<IndexFolder> Folders, IReadOnlyList<IndexDocument> Documents);
 
 /// <summary>
 /// Identifies the registered workspace that owns indexes.
 /// </summary>
-public sealed record IndexWorkspace(
-    [property: Description("Workspace ID. Pass it as workspaceId to the Index tools.")] Guid Id,
-    [property: Description("Short code of the workspace.")] string Code,
-    [property: Description("Display name of the workspace.")] string Name);
+/// <param name="Id">Workspace ID.</param>
+/// <param name="Code">Short code of the workspace.</param>
+/// <param name="Name">Display name of the workspace.</param>
+public sealed record IndexWorkspace(Guid Id, string Code, string Name);
 
 /// <summary>
 /// Identifies a workspace-relative index.
 /// </summary>
-public sealed record IndexEntry(
-    [property: Description("ID of the workspace that owns the index.")] Guid WorkspaceId,
-    [property: Description("Key of the index within its workspace. Pass it as shortKey to the Index tools.")] string ShortKey,
-    [property: Description("Display title of the index.")] string Title,
-    [property: Description("What the index collects; empty when none was given.")] string Description);
+/// <param name="WorkspaceId">ID of the workspace that owns the index.</param>
+/// <param name="ShortKey">Key of the index within its workspace.</param>
+/// <param name="Title">Display title of the index.</param>
+/// <param name="Description">What the index collects; empty when none was given.</param>
+public sealed record IndexEntry(Guid WorkspaceId, string ShortKey, string Title, string Description);
 
 /// <summary>
 /// Identifies a folder within the selected index.
 /// </summary>
-public sealed record IndexFolder(
-    [property: Description("Folder ID. Pass it as folderId to an upload.")] Guid Id,
-    [property: Description("ID of the workspace that owns the index.")] Guid WorkspaceId,
-    [property: Description("Key of the index that holds the folder.")] string IndexKey,
-    [property: Description("Name of the folder, unique in the index without regard to case.")] string Name);
+/// <param name="Id">Folder ID.</param>
+/// <param name="WorkspaceId">ID of the workspace that owns the index.</param>
+/// <param name="IndexKey">Key of the index that holds the folder.</param>
+/// <param name="Name">Name of the folder, unique in the index without regard to case.</param>
+public sealed record IndexFolder(Guid Id, Guid WorkspaceId, string IndexKey, string Name);
 
 /// <summary>
 /// Describes a completed upload without exposing storage details.
 /// </summary>
+/// <param name="Id">Document ID, eight lowercase characters.</param>
+/// <param name="FolderId">ID of the folder that holds the document.</param>
+/// <param name="Title">Current title of the document.</param>
+/// <param name="Description">Current description of the document; empty when none is set.</param>
+/// <param name="Size">Size of the uploaded file in bytes.</param>
+/// <param name="OriginalFileName">Filename the document was uploaded with.</param>
 public sealed record IndexDocument(
-    [property: Description("Document ID, eight lowercase characters. Pass it as documentId to read the document.")] string Id,
-    [property: Description("ID of the folder that holds the document.")] Guid FolderId,
-    [property: Description("Current title of the document.")] string Title,
-    [property: Description("Current description of the document; empty when none is set.")] string Description,
-    [property: Description("Size of the uploaded file in bytes.")] long Size,
-    [property: Description("Filename the document was uploaded with.")] string OriginalFileName);
+    string Id,
+    Guid FolderId,
+    string Title,
+    string Description,
+    long Size,
+    string OriginalFileName);
 
 /// <summary>
 /// Identifies a pending conversation summary and its title policy.
 /// </summary>
-public sealed record IndexSummaryReservation(
-    [property: Description("Summary request ID. Pass it as requestId to index_document_summary_read and index_document_summary_save.")] Guid RequestId,
-    [property: Description("True when the saved summary may also replace the document title.")] bool SuggestTitle);
+/// <param name="RequestId">Summary request ID.</param>
+/// <param name="SuggestTitle">True when the saved summary may also replace the document title.</param>
+public sealed record IndexSummaryReservation(Guid RequestId, bool SuggestTitle);
 
 /// <summary>
 /// Reports whether a reservation produced a saved summary.
 /// </summary>
-public sealed record IndexSummaryStatus(
-    [property: Description("True once a summary was saved for the request.")] bool Completed,
-    [property: Description("Current title of the document.")] string Title,
-    [property: Description("Current description of the document; the saved summary once the request is completed.")] string Description);
+/// <param name="Completed">True once a summary was saved for the request.</param>
+/// <param name="Title">Current title of the document.</param>
+/// <param name="Description">Current description of the document; the saved summary once the request is completed.</param>
+public sealed record IndexSummaryStatus(bool Completed, string Title, string Description);
 
 /// <summary>
 /// Returns the document metadata committed for a summary request.
 /// </summary>
-public sealed record IndexDocumentSummary(
-    [property: Description("Title of the document after the save.")] string Title,
-    [property: Description("Description of the document after the save: the saved summary.")] string Description);
+/// <param name="Title">Title of the document after the save.</param>
+/// <param name="Description">Description of the document after the save: the saved summary.</param>
+public sealed record IndexDocumentSummary(string Title, string Description);
 
 /// <summary>
 /// Applies a validated summary while respecting the reservation's title policy.

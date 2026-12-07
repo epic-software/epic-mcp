@@ -21,25 +21,29 @@ public sealed record DossierActivitySource(string Id, string FileName);
 /// <summary>
 /// Names a derived change and, when relevant, its page title or filename.
 /// </summary>
-public sealed record DossierActivityChange(
-    [property: Description("What changed: dossierCreated, titleUpdated, descriptionUpdated, summaryUpdated, mainPageSelected, mainPageUpdated, pageAdded, pageUpdated, guidanceUpdated, pageMoved, pageRemoved, pagesReordered, sourceAdded, sourceRemoved or revisionSaved.")] string Kind,
-    [property: Description("The page title or filename the change concerns; null when it concerns the dossier as a whole.")] string? Subject = null);
+/// <param name="Kind">What changed: dossierCreated, titleUpdated, descriptionUpdated, summaryUpdated, mainPageSelected, mainPageUpdated, pageAdded, pageUpdated, guidanceUpdated, pageMoved, pageRemoved, pagesReordered, sourceAdded, sourceRemoved or revisionSaved.</param>
+/// <param name="Subject">The page title or filename the change concerns; null when it concerns the dossier as a whole.</param>
+public sealed record DossierActivityChange(string Kind, string? Subject = null);
 
 /// <summary>
 /// Reports changes against the preceding saved revision; a null time preserves missing historical provenance.
 /// </summary>
+/// <param name="RevisionId">ID of the saved revision.</param>
+/// <param name="Sequence">Place of the revision in the dossier history, starting at 1.</param>
+/// <param name="CreatedAtUtc">When the revision was saved; null when the time was not recorded.</param>
+/// <param name="Changes">What changed compared with the revision before it.</param>
 public sealed record DossierActivityEntry(
-    [property: Description("ID of the saved revision.")] Guid RevisionId,
-    [property: Description("Place of the revision in the dossier history, starting at 1.")] int Sequence,
-    [property: Description("When the revision was saved; null when the time was not recorded.")] DateTimeOffset? CreatedAtUtc,
-    [property: Description("What changed compared with the revision before it.")] DossierActivityChange[] Changes);
+    Guid RevisionId,
+    int Sequence,
+    DateTimeOffset? CreatedAtUtc,
+    DossierActivityChange[] Changes);
 
 /// <summary>
 /// Returns recent revisions and an exclusive sequence cursor, or null when no older batch remains.
 /// </summary>
-public sealed record DossierActivityResult(
-    [property: Description("At most 25 revisions, newest first.")] DossierActivityEntry[] Revisions,
-    [property: Description("Pass as beforeSequence to read older revisions; null when no older revision remains.")] int? NextBeforeSequence);
+/// <param name="Revisions">At most 25 revisions, newest first.</param>
+/// <param name="NextBeforeSequence">Pass as beforeSequence to read older revisions; null when no older revision remains.</param>
+public sealed record DossierActivityResult(DossierActivityEntry[] Revisions, int? NextBeforeSequence);
 
 public sealed partial class IndexDossiers
 {

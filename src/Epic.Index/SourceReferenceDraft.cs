@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Epic.Index.Domain;
 
@@ -7,15 +6,23 @@ namespace Epic.Index;
 /// <summary>
 /// Keeps citation wire fields separate from the validated domain identity.
 /// </summary>
+/// <param name="Title">Title of the source.</param>
+/// <param name="Locator">Where the source can be found, such as a URL or a document reference.</param>
+/// <param name="ExactPassage">The passage that supports the statement, quoted exactly. For an uploaded document it must occur verbatim in that document.</param>
+/// <param name="RetrievedAt">When the source was read, as an ISO 8601 date and time with offset.</param>
+/// <param name="Publication">Publication or publisher of the source; null when unknown.</param>
+/// <param name="PublishedOn">Publication date as YYYY-MM-DD; null when unknown.</param>
+/// <param name="PassageLocation">Where in the source the passage is, such as a page or section; null when not given.</param>
+/// <param name="DocumentId">Document ID of the uploaded Index document the passage comes from; null for an external source. The document must be in sourceIds.</param>
 public sealed record SourceReferenceDraft(
-    [property: JsonPropertyOrder(0)][property: Description("Title of the source.")] string Title,
-    [property: JsonPropertyOrder(3)][property: Description("Where the source can be found, such as a URL or a document reference.")] string Locator,
-    [property: JsonPropertyOrder(6)][property: Description("The passage that supports the statement, quoted exactly. For an uploaded document it must occur verbatim in that document.")] string ExactPassage,
-    [property: JsonPropertyOrder(7)][property: Description("When the source was read, as an ISO 8601 date and time with offset.")] DateTimeOffset RetrievedAt,
-    [property: JsonPropertyOrder(1)][property: Description("Publication or publisher of the source; null when unknown.")] string? Publication = null,
-    [property: JsonPropertyOrder(2)][property: Description("Publication date as YYYY-MM-DD; null when unknown.")] DateOnly? PublishedOn = null,
-    [property: JsonPropertyOrder(5)][property: Description("Where in the source the passage is, such as a page or section; null when not given.")] string? PassageLocation = null,
-    [property: JsonPropertyOrder(4)][property: Description("Document ID of the uploaded Index document the passage comes from; null for an external source. The document must be in sourceIds.")] string? DocumentId = null)
+    [property: JsonPropertyOrder(0)] string Title,
+    [property: JsonPropertyOrder(3)] string Locator,
+    [property: JsonPropertyOrder(6)] string ExactPassage,
+    [property: JsonPropertyOrder(7)] DateTimeOffset RetrievedAt,
+    [property: JsonPropertyOrder(1)] string? Publication = null,
+    [property: JsonPropertyOrder(2)] DateOnly? PublishedOn = null,
+    [property: JsonPropertyOrder(5)] string? PassageLocation = null,
+    [property: JsonPropertyOrder(4)] string? DocumentId = null)
 {
     /// <summary>
     /// Reports malformed upload identities using the input field rather than a nested constructor parameter.

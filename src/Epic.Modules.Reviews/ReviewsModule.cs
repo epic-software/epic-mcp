@@ -10,6 +10,7 @@ using Epic.Reviews.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Epic.Modules.Reviews.SchemaText;
 
 namespace Epic.Modules.Reviews;
 
@@ -91,7 +92,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc />
     public void ConfigureMcp(IMcpServerBuilder server)
     {
-        server.WithTools<FindingTools>().WithTools<FlagTools>().WithResources<FindingTools>().WithResources<PullRequestReviewResources>()
+        server.WithDescribedTools<FindingTools>(ReviewsSchemaText.Descriptions).WithDescribedTools<FlagTools>(ReviewsSchemaText.Descriptions).WithResources<FindingTools>().WithResources<PullRequestReviewResources>()
             .WithPrompts<ReviewsPrompts>();
         PullRequestReviewTools.Register(server, _appResourceUri);
         if (_appResourceUri is not null)

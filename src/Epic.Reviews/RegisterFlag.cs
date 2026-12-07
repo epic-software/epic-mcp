@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Text;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
@@ -11,18 +10,29 @@ namespace Epic.Reviews;
 /// <summary>
 /// Keeps the source and available evidence together for Flag admission.
 /// </summary>
+/// <param name="FlagId">Stable caller-generated Flag ID. The initial evidence revision ID is flag- followed by this ID.</param>
+/// <param name="WorkspaceId">ID of the workspace the repository is registered in.</param>
+/// <param name="RepositoryId">ID of the registered repository you reviewed.</param>
+/// <param name="Title">Short title of the concern.</param>
+/// <param name="ShortDescription">State the concern and its concrete consequence.</param>
+/// <param name="RaisedBy">Identify who raised the Flag.</param>
+/// <param name="Commit">Full Git commit SHA where the concern was found.</param>
+/// <param name="Evidence">Supply all available fields. Include the chain of events and reproduction plan whenever the evidence supports them.</param>
+/// <param name="Severity">Choose Critical, High, Medium or Low. Use Medium when impact is uncertain.</param>
+/// <param name="ReportMarkdown">Include the full review report if available.</param>
+/// <param name="Branch">Git branch where the concern was found, when known. Omit or use null for a detached checkout with no known branch.</param>
 public sealed record RegisterFlag(
-    [property: Description("Stable caller-generated Flag ID. The initial evidence revision ID is flag- followed by this ID.")] string FlagId,
-    [property: Description("ID of the workspace the repository is registered in, from workspace_catalog.")] Guid WorkspaceId,
-    [property: Description("ID of the registered repository you reviewed, from workspace_catalog.")] Guid RepositoryId,
-    [property: Description("Short title of the concern.")] string Title,
-    [property: Description("State the concern and its concrete consequence.")] string ShortDescription,
-    [property: Description("Identify who raised the Flag.")] string RaisedBy,
-    [property: Description("Full Git commit SHA where the concern was found.")] string Commit,
-    [property: Description("Supply all available fields. Include the chain of events and reproduction plan whenever the evidence supports them.")] EvidencePayload Evidence,
-    [property: Description("Choose Critical, High, Medium or Low. Use Medium when impact is uncertain.")] SeverityLevel Severity = SeverityLevel.Medium,
-    [property: Description("Include the full review report if available.")] string? ReportMarkdown = null,
-    [property: Description("Git branch where the concern was found, when known. Omit or use null for a detached checkout with no known branch.")] string? Branch = null)
+    string FlagId,
+    Guid WorkspaceId,
+    Guid RepositoryId,
+    string Title,
+    string ShortDescription,
+    string RaisedBy,
+    string Commit,
+    EvidencePayload Evidence,
+    SeverityLevel Severity = SeverityLevel.Medium,
+    string? ReportMarkdown = null,
+    string? Branch = null)
 {
     /// <summary>
     /// Identifies the immutable evidence of a Flag's original registration.
@@ -56,13 +66,19 @@ public sealed record RegisterFlag(
 /// <summary>
 /// Confirms which raised observation was retained.
 /// </summary>
+/// <param name="Id">Retained ID of the Flag; the flagId that was sent.</param>
+/// <param name="DisplayId">Display ID people use, such as FLG-0001.</param>
+/// <param name="Status">State of the Flag: Raised until a person decides it.</param>
+/// <param name="Title">Short title of the concern.</param>
+/// <param name="Severity">Critical, High, Medium or Low.</param>
+/// <param name="RevisionId">ID of the evidence revision the Flag was raised with.</param>
 public sealed record RegisteredFlag(
-    [property: Description("Retained ID of the Flag; the flagId that was sent.")] string Id,
-    [property: Description("Display ID people use, such as FLG-0001.")] string DisplayId,
-    [property: Description("State of the Flag: Raised until a person decides it.")] string Status,
-    [property: Description("Short title of the concern.")] string Title,
-    [property: Description("Critical, High, Medium or Low.")] string Severity,
-    [property: Description("ID of the evidence revision the Flag was raised with.")] string RevisionId);
+    string Id,
+    string DisplayId,
+    string Status,
+    string Title,
+    string Severity,
+    string RevisionId);
 
 /// <summary>
 /// Turns the report text of a Flag command into the exact bytes a revision retains.

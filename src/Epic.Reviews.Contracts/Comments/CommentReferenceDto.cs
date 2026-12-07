@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Epic.Reviews.Contracts.PullRequests;
 
@@ -24,8 +23,12 @@ public enum CommentKind
 /// <summary>
 /// Keeps native IDs opaque and scoped; a reference does not grant permission to mutate a comment.
 /// </summary>
+/// <param name="PullRequest">The pull request the comment was posted on.</param>
+/// <param name="Kind">General for a comment on the whole pull request, File for a comment on lines of a file.</param>
+/// <param name="CommentId">The provider's own ID of the comment.</param>
+/// <param name="ThreadId">The provider's ID of the discussion thread that holds the comment, or null when the provider has none.</param>
 public sealed record CommentReferenceDto(
-    [property: Description("The pull request the comment was posted on.")] PullRequestLocatorDto PullRequest,
-    [property: Description("General for a comment on the whole pull request, File for a comment on lines of a file.")] CommentKind Kind,
-    [property: Description("The provider's own ID of the comment.")] string CommentId,
-    [property: Description("The provider's ID of the discussion thread that holds the comment, or null when the provider has none.")] string? ThreadId);
+    PullRequestLocatorDto PullRequest,
+    CommentKind Kind,
+    string CommentId,
+    string? ThreadId);

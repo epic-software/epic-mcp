@@ -4,6 +4,7 @@ using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
+using Epic.Modules.Index.SchemaText;
 
 namespace Epic.Modules.Index;
 
@@ -58,7 +59,8 @@ internal static class IndexToolSurface
     private static McpServerTool Create(ToolMethod registration)
     {
         var tool = McpServerTool.Create(registration.Method,
-            context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!));
+            context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!),
+            new McpServerToolCreateOptions { SchemaCreateOptions = IndexSchemaText.Descriptions.SchemaOptions });
         if (registration.Visibility is { } visibility)
         {
             McpApps.SetAppUi(tool, new() { Visibility = visibility });
