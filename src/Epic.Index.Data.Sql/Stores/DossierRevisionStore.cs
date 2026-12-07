@@ -53,8 +53,16 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
             revisions = revisions.Where(revision => revision.RevisionId == selected);
         }
 
-        DossierRevisionRow? saved = revisions.OrderByDescending(revision => revision.Sequence).FirstOrDefault();
-        return saved is null ? null : new(db, documents, workspace, shortKey, dossierId, saved);
+        var saved = revisions.OrderByDescending(revision => revision.Sequence)
+            .Select(revision => new { Revision = revision, StorageClass = IndexDbContext.TimestampStorageClass(revision.CreatedAtUtc) })
+            .FirstOrDefault();
+        if (saved is null)
+        {
+            return null;
+        }
+
+        IndexDbContext.RequireTimestampStorage(saved.StorageClass, nullable: true);
+        return new(db, documents, workspace, shortKey, dossierId, saved.Revision);
     }
 
     /// <summary>
@@ -194,11 +202,16 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
                 revision.RevisionId,
                 revision.Sequence,
                 revision.CreatedAtUtc,
+                StorageClass = IndexDbContext.TimestampStorageClass(revision.CreatedAtUtc),
                 revision.Title,
                 revision.Description,
                 revision.ExecutiveSummary,
                 MainPage = new { revision.MainPage.RecordingId, revision.MainPage.RecordingRevisionId, revision.MainPage.Title }
             }).ToArray();
+        foreach (var revision in revisions)
+        {
+            IndexDbContext.RequireTimestampStorage(revision.StorageClass, nullable: true);
+        }
 
         // Reuse the window to read its page links without repeating its sequence bounds.
         ILookup<Guid, DossierLink> subpages = (

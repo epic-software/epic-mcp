@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -41,17 +42,24 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
         Envelope.RunAsync(authorization, WorkspaceActions.Write, async () =>
         {
             WorkspaceContextInput current = Required(requestContext, context);
-            WorkspaceContextSelection selection = links.Resolve(current, cancellationToken);
-            if ((scope != "thread" || current.ThreadId is null) && (scope != "project" || current.ProjectId is null))
+            try
             {
-                throw new WorkspaceSetupException("The selected scope requires its external identifier.");
+                WorkspaceContextSelection selection = links.Resolve(current, cancellationToken);
+                if ((scope != "thread" || current.ThreadId is null) && (scope != "project" || current.ProjectId is null))
+                {
+                    throw new WorkspaceSetupException("The selected scope requires its external identifier.");
+                }
+                if (!confirmed && await settings.AskBeforeLinkingAsync(cancellationToken))
+                {
+                    return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current, true, workspaceId));
+                }
+                selection = links.Link(workspaceId, current, scope, cancellationToken);
+                return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current));
             }
-            if (!confirmed && await settings.AskBeforeLinkingAsync(cancellationToken))
+            catch (WorkspaceStorageException error)
             {
-                return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current, true, workspaceId));
+                return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope, workspaceId });
             }
-            selection = links.Link(workspaceId, current, scope, cancellationToken);
-            return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current));
         });
 
     /// <summary>
@@ -63,7 +71,17 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
     public ValueTask<CallToolResult> Unlink(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         string scope = "thread", WorkspaceContextInput? context = null) =>
         ValueTask.FromResult(Envelope.Run(authorization, WorkspaceActions.Write, () =>
-            ToolResults.Ok(links.Unlink(Required(requestContext, context), scope, cancellationToken))));
+        {
+            WorkspaceContextInput current = Required(requestContext, context);
+            try
+            {
+                return ToolResults.Ok(links.Unlink(current, scope, cancellationToken));
+            }
+            catch (WorkspaceStorageException error)
+            {
+                return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope });
+            }
+        }));
 
     private static WorkspaceContextInput Required(RequestContext<CallToolRequestParams> request, WorkspaceContextInput? context) =>
         WorkspaceRequestContext.Read(request, context)

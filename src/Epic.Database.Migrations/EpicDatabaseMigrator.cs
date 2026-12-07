@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Database.Migrations;
@@ -108,6 +109,13 @@ public static class EpicDatabaseMigrator
             if (applied.Length <= workspaceUpgradeIndex)
             {
                 await ApplyWorkspaceIdentityUpgradeAsync(db, migrations, workspaceUpgradeIndex, deadline.Token);
+                applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
+            }
+
+            int indexUtcUpgradeIndex = Array.IndexOf(migrations, _20261207024823_StoreIndexTimesInUtc.Id);
+            if (applied.Length <= indexUtcUpgradeIndex)
+            {
+                await ApplyIndexUtcUpgradeAsync(db, migrations, indexUtcUpgradeIndex, deadline.Token);
                 applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
             }
 
@@ -222,6 +230,43 @@ public static class EpicDatabaseMigrator
             await SqliteSchemaValidationService.VerifyProjectionAsync(
                 connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer, s_workspaceIdentityRebuiltTables);
             await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            await VerifyAndRecordRebuildAsync(db, writer, id, migrationName, cancellationToken);
+            return true;
+        }
+    }
+
+    private static Task ApplyIndexUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex, CancellationToken cancellationToken)
+    {
+        const string migrationName = "Index UTC";
+        string id = migrations[upgradeIndex];
+        IReadOnlyList<MigrationCommand> commands = BuildRebuildCommands(db, id, migrationName, _20261207024823_StoreIndexTimesInUtc.BuildAtomicUpgrade);
+        return InRebuildTransactionAsync(db, ApplyAsync, cancellationToken);
+
+        async Task<bool> ApplyAsync(SqliteTransaction writer)
+        {
+            string[] applied = await SqliteSchemaValidationService.ReadHistoryAsync(writer, cancellationToken);
+            if (!NeedsRebuild(applied, migrations, upgradeIndex))
+            {
+                return false;
+            }
+
+            string previous = migrations[upgradeIndex - 1];
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, previous), cancellationToken, writer,
+                IndexTimestampUpgrade.RebuiltTables);
+            IRelationalModel source = ReadModelAfter(db, previous);
+            IReadOnlyList<MigrationOperation> expected = db.GetService<IMigrationsModelDiffer>().GetDifferences(null, source);
+            IReadOnlyList<MigrationCommand> sourceCommands = db.GetService<IMigrationsSqlGenerator>().Generate(expected, source.Model);
+            IndexTimestampUpgrade.VerifySourceObjects(writer, sourceCommands, cancellationToken);
+
+            long[] before = IndexTimestampUpgrade.ReadCounts(writer, cancellationToken);
+            IndexTimestampUpgrade.ConvertTimestamps(writer, cancellationToken);
+            await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            if (!before.SequenceEqual(IndexTimestampUpgrade.ReadCounts(writer, cancellationToken)))
+            {
+                throw new SqliteSchemaException("The Index UTC migration changed the number of retained revisions.");
+            }
+
             await VerifyAndRecordRebuildAsync(db, writer, id, migrationName, cancellationToken);
             return true;
         }

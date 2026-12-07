@@ -5,7 +5,10 @@ using Epic.Designer.Contracts;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Infra.Git;
+using Epic.Mcp;
+using Epic.Mcp.Host;
 using Epic.Modules.Designer;
+using Epic.Modules.Reviews;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
@@ -19,7 +22,9 @@ using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -312,6 +317,90 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(receipt.Status).IsEqualTo(FindingIssueStatus.Opened);
         await Assert.That(receipt.Issue!.Repository).IsEqualTo(provider.Identity);
         await Assert.That(provider.Dispatches).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false, "MOD101", "Rejected")]
+    [Arguments(true, "MOD102", "Unknown")]
+    [Property("Requirement", "BR-REVIEW-ISSUES")]
+    public async Task RegisteredIssueTarget_WhenFirstPinFails_ReportsItsOutcomeWithoutDispatch(bool lostAcknowledgement, string code, string outcome)
+    {
+        Arrangement arranged = await ArrangeAsync(_directory);
+        var probe = new FollowUpProvider();
+        CancellationToken token = CancellationToken.None;
+        await using ServiceProvider host = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        IWorkspaceCatalogQueryService catalog = host.GetRequiredService<IWorkspaceCatalogQueryService>();
+        var findings = new FindingService(host.GetRequiredService<IFindingStorageService>(), catalog, TimeProvider.System);
+        FindingResponse finding = await findings.RegisterAsync(Request("pin-failure", arranged.PermittedRepository), token);
+        await using EpicDbContext db = EpicDbContextFactory.Create(arranged.Path);
+        var storage = new ServiceCollection();
+        storage.AddWorkspacePersistence(arranged.Path, WorkspaceAccess.Unrestricted);
+        if (lostAcknowledgement)
+        {
+            var acknowledgement = new LostSqliteCommitAcknowledgement();
+            acknowledgement.AttachTo(storage);
+            acknowledgement.Arm();
+        }
+        else
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER RejectFirstPin BEFORE INSERT ON RepositoryRemotes
+                BEGIN SELECT RAISE(ABORT, 'Test pin save blocked'); END;
+                """, token);
+        }
+
+        await using ServiceProvider pinHost = storage.BuildServiceProvider();
+        var issues = new FindingIssueService(host.GetRequiredService<IFindingPublicationTargetReader>(),
+            host.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, host.GetRequiredService<ReviewsWorkspaceAssignments>(),
+            probe, probe, TimeProvider.System, pinHost.GetRequiredService<IWorkspaceRepositoryIdentityStore>());
+        var command = new OpenFindingIssue(arranged.Permitted, finding.Id, "revision-pin-failure", Guid.NewGuid(), "Issue title", "Body", RepositoryVisibility.Private);
+        var module = new ReviewsModule();
+        module.AttachToApp("ui://test/workspace");
+        Task<CallToolResult> Invoke(string tool, object arguments) => RegisteredTools.InvokeAsync(module, services =>
+        {
+            module.ConfigureServices(services);
+            services.AddSingleton(catalog);
+            services.AddSingleton<IFindingIssueService>(issues);
+            services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        }, tool, arguments, token);
+
+        CallToolResult target = await Invoke("reviews_finding_issue_target", new { command.WorkspaceId, command.FindingId });
+
+        await Assert.That(target.IsError).IsTrue();
+        await Assert.That(((TextContentBlock)target.Content.Single()).Text).StartsWith(code + ": ");
+        await Assert.That(target.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(outcome);
+        await Assert.That(probe.Resolutions).IsEqualTo(1);
+        await Assert.That(probe.Dispatches).IsEqualTo(0);
+
+        var reopened = new SqliteWorkspaceCatalogQueryService(arranged.Path);
+        IReadOnlyList<HostedRepository> pins = reopened.FindRepository(arranged.PermittedRepository)!.HostedRepositories;
+        var arguments = new
+        {
+            command.WorkspaceId,
+            command.FindingId,
+            command.RevisionId,
+            command.OperationKey,
+            command.Title,
+            command.Body,
+            command.ConfirmedVisibility
+        };
+        if (lostAcknowledgement)
+        {
+            await Assert.That(pins.Single().Identity).IsEqualTo(probe.Identity);
+            await Assert.That((await Invoke("reviews_finding_issue_target", new { command.WorkspaceId, command.FindingId })).IsError == true).IsFalse();
+            await Assert.That(probe.Dispatches).IsEqualTo(0);
+        }
+        else
+        {
+            await Assert.That(pins).IsEmpty();
+            await Assert.That((await Invoke("reviews_finding_issue_open", arguments)).IsError).IsTrue();
+            await Assert.That(probe.Dispatches).IsEqualTo(0);
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectFirstPin", token);
+            await Assert.That((await Invoke("reviews_finding_issue_target", new { command.WorkspaceId, command.FindingId })).IsError == true).IsFalse();
+        }
+
+        await Assert.That((await Invoke("reviews_finding_issue_open", arguments)).IsError == true).IsFalse();
+        await Assert.That(probe.Dispatches).IsEqualTo(1);
     }
 
     /// <summary>

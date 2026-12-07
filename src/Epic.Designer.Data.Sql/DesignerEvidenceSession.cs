@@ -79,7 +79,7 @@ internal sealed class DesignerEvidenceSession(DesignerDbContext db) : IDesignerE
             ReviewedRepositoryName = record.SourceLabels.RepositoryName,
             ReviewedRequirementDescription = record.ReviewedRequirementDescription,
             ReviewedStepDescription = record.ReviewedStepDescription,
-            Assessment = record.Assessment.ToString(),
+            Assessment = record.Assessment,
             Summary = record.Summary,
             Gaps = record.Gaps,
             RecordedAtUtc = record.RecordedAtUtc,
@@ -136,7 +136,7 @@ internal sealed class DesignerEvidenceSession(DesignerDbContext db) : IDesignerE
     private static AssessmentRecord ToRecord(SavedUpdate row) =>
         new(row.Update.RequestId, row.Update.WorkspaceId, row.Update.StepId, row.Update.RequirementId, ToBaseline(row),
             new GitSourceLabels(row.Update.ReviewedOrganization, row.Update.ReviewedLocator, row.Update.ReviewedRepositoryName),
-            row.Update.ReviewedRequirementDescription, row.Update.ReviewedStepDescription, Enum.Parse<Assessment>(row.Update.Assessment),
+            row.Update.ReviewedRequirementDescription, row.Update.ReviewedStepDescription, row.Update.Assessment,
             row.Update.Summary, row.Update.Gaps, row.Update.RecordedAtUtc, row.Update.RecordedBy, row.Update.Sequence, row.Update.Fingerprint);
 
     private sealed record SavedUpdate(UpdateRow Update, BaselineRow Baseline);

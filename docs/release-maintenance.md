@@ -30,4 +30,6 @@ Store `RELEASE_APP_PRIVATE_KEY` as a secret of the `production` environment, not
 
 ## Recovery
 
+- The Index timestamp upgrade stores revision times as UTC ticks. Earlier Epic binaries cannot read the upgraded Index timestamps. To roll back, restore the pre-upgrade database backup with the previous package. [Installer recovery](../scripts/README.md#update-guarantees-and-recovery)
+
 Keep the previous verified package with its matching database backup. Stop users of the database before restoring it, especially when an upgrade cannot be reversed. See the [recovery reference](../scripts/README.md#update-guarantees-and-recovery).

@@ -275,7 +275,10 @@ internal sealed class WorkspaceTools(WorkspaceRegistration registration,
     [Description("Registers the workspace and selected repository folders with their names and short keys.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public CallToolResult LaunchWorkspace(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken) =>
-        Envelope.Run(authorization, WorkspaceActions.Write, () => ToolResults.Ok(registration.Launch(draftId, name, repositories, cancellationToken)));
+        Envelope.Run(authorization, WorkspaceActions.Write, () => ToolResults.Ok(registration.Launch(draftId, name, repositories, cancellationToken)),
+            (message, error) => error is WorkspaceStorageException storage
+                ? WorkspaceToolEnvelope.WriteFailure(storage, new { draftId })
+                : ToolResults.Error(message));
 
     // A client that cannot display the view gets the state and where the view is available, never a prompt to look at it.
     private static string Summary(RequestContext<CallToolRequestParams> requestContext, string prompt, string state) =>

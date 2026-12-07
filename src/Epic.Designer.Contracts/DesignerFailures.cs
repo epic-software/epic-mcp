@@ -8,7 +8,9 @@ public sealed class DesignerValidationException(string message) : Exception(mess
 /// <summary>
 /// Reports a stale edit, incompatible link, or conflicting replay.
 /// </summary>
-public sealed class DesignerConflictException(string message) : Exception(message);
+/// <param name="message">The reconciliation message.</param>
+/// <param name="innerException">The storage error that caused the conflict, if any.</param>
+public sealed class DesignerConflictException(string message, Exception? innerException = null) : Exception(message, innerException);
 
 /// <summary>
 /// Reports a model or provider resource outside the caller's visible scope.

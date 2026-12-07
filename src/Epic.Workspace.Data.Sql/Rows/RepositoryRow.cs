@@ -1,3 +1,5 @@
+using Epic.Workspace.Domain;
+
 namespace Epic.Workspace.Data.Sql.Rows;
 
 /// <summary>
@@ -18,7 +20,7 @@ internal sealed class RepositoryRow
     /// <summary>
     /// Where the repository came from. Stored under frozen names.
     /// </summary>
-    public required string Origin { get; init; }
+    public required RepositoryOrigin Origin { get; init; }
 
     /// <summary>
     /// The short label of the repository, or null when it has none.

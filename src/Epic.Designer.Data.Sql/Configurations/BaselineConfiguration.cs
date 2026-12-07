@@ -16,7 +16,6 @@ internal sealed class BaselineConfiguration : IEntityTypeConfiguration<BaselineR
         builder.HasKey(row => row.ImplementationUpdateId);
         builder.Property(row => row.ImplementationUpdateId).ValueGeneratedNever();
         builder.HasAlternateKey(row => new { row.ImplementationUpdateId, row.GitRepositorySourceId });
-        builder.Property(row => row.ScannedAtUtc).HasConversion(DesignerDataModel.s_instant);
         builder.HasOne<UpdateRow>().WithOne().HasForeignKey<BaselineRow>(row => new { row.ImplementationUpdateId, row.GitRepositorySourceId })
             .HasPrincipalKey<UpdateRow>(row => new { row.Id, row.GitRepositorySourceId }).OnDelete(DeleteBehavior.Restrict);
     }

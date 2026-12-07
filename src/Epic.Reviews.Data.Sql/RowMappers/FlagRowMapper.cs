@@ -22,7 +22,7 @@ internal static class FlagRowMapper
     /// <param name="flag">The aggregate.</param>
     /// <param name="repositoryId">The stored identity of the catalog repository the Flag is raised in.</param>
     /// <returns>A new row. The revision row and the decision row are written separately.</returns>
-    internal static FlagRow ToRow(Flag flag, string repositoryId) => new()
+    internal static FlagRow ToRow(Flag flag, Guid repositoryId) => new()
     {
         FlagId = flag.Id.Value,
         OwnerReference = flag.Owner.Value,

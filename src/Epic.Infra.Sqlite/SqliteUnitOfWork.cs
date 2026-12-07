@@ -1,0 +1,271 @@
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+
+namespace Epic.Infra.Sqlite;
+
+/// <summary>
+/// Distinguishes failures before a commit from failures of its acknowledgement.
+/// </summary>
+public enum SqliteOperationPhase
+{
+    /// <summary>
+    /// The operation has yet to attempt a commit.
+    /// </summary>
+    BeforeCommit,
+
+    /// <summary>
+    /// The operation called commit and needs its acknowledgement.
+    /// </summary>
+    Commit
+}
+
+/// <summary>
+/// Carries the operation result and whether it wrote or staged data, including writes outside EF tracking.
+/// </summary>
+public readonly record struct SqliteWrite<T>(T Value, bool HasWrite);
+
+/// <summary>
+/// Owns the context and transaction for one SQLite storage operation.
+/// </summary>
+public sealed class SqliteUnitOfWork<TContext>(
+    IDbContextFactory<TContext> factory,
+    QueryTrackingBehavior readTracking,
+    bool readOnly = false) where TContext : DbContext
+{
+    /// <summary>
+    /// Materializes a result in one deferred snapshot.
+    /// </summary>
+    public T Read<T>(Func<TContext, T> read, Func<Exception, Exception?> translate, CancellationToken cancellationToken) =>
+        Run(lease =>
+        {
+            TContext db = lease.Context;
+            db.ChangeTracker.QueryTrackingBehavior = readTracking;
+            if (readOnly)
+            {
+                // A pooled read-only handle can close last and leave WAL sidecars after a file handoff.
+                db.Database.SetConnectionString(new SqliteConnectionStringBuilder(db.Database.GetConnectionString())
+                {
+                    Mode = SqliteOpenMode.ReadOnly,
+                    Pooling = false
+                }.ToString());
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            db.Database.OpenConnection();
+            lease.Snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
+            lease.Transaction = db.Database.UseTransaction(lease.Snapshot);
+            T result = read(db);
+            cancellationToken.ThrowIfCancellationRequested();
+            return result;
+        }, (error, _) => translate(error), cancellationToken);
+
+    /// <summary>
+    /// Takes the writer lock before a decision that depends on retained state.
+    /// </summary>
+    public T Write<T>(Func<TContext, SqliteWrite<T>> write, Func<Exception, SqliteOperationPhase, Exception?> translate,
+        CancellationToken cancellationToken) => Run(lease =>
+        {
+            lease.BeginWrite(cancellationToken);
+            return Finish(lease, write(lease.Context), cancellationToken);
+        }, translate, cancellationToken);
+
+    /// <summary>
+    /// Makes a version-protected decision before taking the writer lock for its save.
+    /// </summary>
+    public T SaveOptimistic<T>(Func<TContext, SqliteWrite<T>> change, Func<Exception, SqliteOperationPhase, Exception?> translate,
+        CancellationToken cancellationToken) => Run(lease =>
+        {
+            SqliteWrite<T> result = change(lease.Context);
+            if (result.HasWrite)
+            {
+                lease.BeginWrite(cancellationToken);
+            }
+
+            return Finish(lease, result, cancellationToken);
+        }, translate, cancellationToken);
+
+    /// <summary>
+    /// Keeps the writer lock across a staged registration decision and its save.
+    /// </summary>
+    public WriteLease StageWrite(Func<Exception, Exception?> translate, CancellationToken cancellationToken)
+    {
+        WriteLease? lease = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lease = new WriteLease(factory.CreateDbContext());
+            lease.BeginWrite(cancellationToken);
+            return lease;
+        }
+        catch (Exception error)
+        {
+            lease?.Close(error);
+            if (translate(error) is { } translated)
+            {
+                throw translated;
+            }
+
+            throw;
+        }
+    }
+
+    private T Run<T>(Func<WriteLease, T> operation, Func<Exception, SqliteOperationPhase, Exception?> translate,
+        CancellationToken cancellationToken)
+    {
+        WriteLease? lease = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lease = new WriteLease(factory.CreateDbContext());
+            T result = operation(lease);
+            lease.Close();
+            return result;
+        }
+        catch (Exception error)
+        {
+            lease?.Close(error);
+            if (translate(error, lease?.Phase ?? SqliteOperationPhase.BeforeCommit) is { } translated)
+            {
+                throw translated;
+            }
+
+            throw;
+        }
+    }
+
+    private static T Finish<T>(WriteLease lease, SqliteWrite<T> result, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (result.HasWrite)
+        {
+            lease.SaveAndCommit(cancellationToken);
+        }
+
+        return result.Value;
+    }
+
+    /// <summary>
+    /// Rolls back an abandoned registration and guards its single save attempt.
+    /// </summary>
+    public sealed class WriteLease : IDisposable
+    {
+        private readonly TContext _context;
+        private bool _closed;
+        private bool _committed;
+
+        internal WriteLease(TContext context)
+        {
+            _context = context;
+        }
+
+        /// <summary>
+        /// Gives the registration adapter access to its retained rows.
+        /// </summary>
+        public TContext Context => !_closed ? _context : throw new ObjectDisposedException(nameof(WriteLease));
+
+        /// <summary>
+        /// Tracks the native transaction behind a deferred snapshot.
+        /// </summary>
+        internal SqliteTransaction? Snapshot { get; set; }
+
+        /// <summary>
+        /// Tracks the transaction enlisted with EF.
+        /// </summary>
+        internal IDbContextTransaction? Transaction { get; set; }
+
+        /// <summary>
+        /// Identifies whether EF reached the commit call.
+        /// </summary>
+        internal SqliteOperationPhase Phase { get; private set; }
+
+        /// <summary>
+        /// Stages the registration and confirms its commit before releasing the writer lock.
+        /// </summary>
+        public T Commit<T>(Func<TContext, T> stage, Func<Exception, SqliteOperationPhase, Exception?> translate,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                T result = stage(Context);
+                SaveAndCommit(cancellationToken);
+                Close();
+                return result;
+            }
+            catch (Exception error)
+            {
+                Close(error);
+                if (translate(error, Phase) is { } translated)
+                {
+                    throw translated;
+                }
+
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Uses the provider's immediate write transaction and configured command timeout.
+        /// </summary>
+        internal void BeginWrite(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Context.Database.OpenConnection();
+            Transaction = Context.Database.BeginTransaction();
+        }
+
+        /// <summary>
+        /// Checks cancellation on both sides of the save, then observes the commit to completion.
+        /// </summary>
+        internal void SaveAndCommit(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            Context.SaveChanges();
+            cancellationToken.ThrowIfCancellationRequested();
+            Phase = SqliteOperationPhase.Commit;
+            Transaction!.Commit();
+            _committed = true;
+        }
+
+        /// <summary>
+        /// Attempts every disposal while preserving the original operation error and a confirmed commit.
+        /// </summary>
+        internal void Close(Exception? primary = null, bool suppressCleanupError = false)
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            _closed = true;
+            Exception? cleanup = null;
+            Release(Transaction);
+            Release(Snapshot);
+            Release(_context);
+            if (cleanup is not null && primary is not null)
+            {
+                primary.Data["SQLite cleanup failure"] = cleanup;
+            }
+            else if (cleanup is not null && !_committed && !suppressCleanupError)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cleanup);
+            }
+
+            void Release(IDisposable? resource)
+            {
+                try
+                {
+                    resource?.Dispose();
+                }
+                catch (Exception error)
+                {
+                    cleanup ??= error;
+                }
+            }
+        }
+
+        /// <inheritdoc />
+        public void Dispose() => Close(suppressCleanupError: true);
+    }
+}

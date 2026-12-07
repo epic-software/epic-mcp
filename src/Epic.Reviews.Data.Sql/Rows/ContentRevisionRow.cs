@@ -9,7 +9,7 @@ internal sealed class ContentRevisionRow
     /// <summary>
     /// The stored identity of the catalog repository that owns the revision. First part of the key.
     /// </summary>
-    public required string RepositoryId { get; init; }
+    public required Guid RepositoryId { get; init; }
 
     /// <summary>
     /// The identity of the revision within its repository. Second part of the key.

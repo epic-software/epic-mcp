@@ -18,10 +18,11 @@ internal sealed class IssuePublicationStore(ReviewsDbContext db)
     /// <param name="operationKey">The caller's replay identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The retained attempt, or null when the key is new.</returns>
-    internal Task<FindingIssuePublicationRow?> FindAsync(Guid operationKey, CancellationToken cancellationToken)
+    internal FindingIssuePublicationRow? Find(Guid operationKey, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         string key = IssuePublicationRowMapper.ToKey(operationKey);
-        return db.FindingIssuePublications.SingleOrDefaultAsync(publication => publication.OperationKey == key, cancellationToken);
+        return db.FindingIssuePublications.SingleOrDefault(publication => publication.OperationKey == key);
     }
 
     /// <summary>
@@ -30,8 +31,11 @@ internal sealed class IssuePublicationStore(ReviewsDbContext db)
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The attempts in no particular order. Empty when there are none.</returns>
-    internal Task<List<FindingIssuePublicationRow>> ListForFindingAsync(string findingId, CancellationToken cancellationToken) =>
-        db.FindingIssuePublications.Where(publication => publication.FindingId == findingId).ToListAsync(cancellationToken);
+    internal List<FindingIssuePublicationRow> ListForFinding(string findingId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return db.FindingIssuePublications.Where(publication => publication.FindingId == findingId).ToList();
+    }
 
     /// <summary>
     /// Checks for an acknowledged issue or a claim whose outcome is still unknown.
@@ -39,8 +43,12 @@ internal sealed class IssuePublicationStore(ReviewsDbContext db)
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>True when another dispatch could duplicate an issue.</returns>
-    internal Task<bool> HasActiveClaimAsync(string findingId, CancellationToken cancellationToken) => db.FindingIssuePublications
-        .AnyAsync(publication => publication.FindingId == findingId && publication.Status != FindingIssueStatus.Rejected, cancellationToken);
+    internal bool HasActiveClaim(string findingId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return db.FindingIssuePublications
+            .Any(publication => publication.FindingId == findingId && publication.Status != FindingIssueStatus.Rejected);
+    }
 
     /// <summary>
     /// Stages the first receipt of a claimed issue.

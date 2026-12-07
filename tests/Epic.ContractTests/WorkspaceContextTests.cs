@@ -129,9 +129,11 @@ public sealed class WorkspaceContextTests
         await Assert.That(() => fixture.Links.Resolve(Context("cancelled"), cancelled.Token)).ThrowsExactly<OperationCanceledException>();
         await Assert.That(fixture.Links.Resolve(Context("other"), default).WorkspaceId).IsNull();
         var missing = Guid.NewGuid();
-        await Assert.That(() => fixture.Store.Link(
+        WorkspaceStorageException error = (await Assert.That(() => fixture.Store.Link(
             new(WorkspaceCatalogScope.OrganizationId, missing, new("host/account", "thread", "foreign")),
-            new(WorkspaceCatalogScope.OrganizationId, missing, new("host/account", "project", "project")), default)).ThrowsExactly<DbUpdateException>();
+            new(WorkspaceCatalogScope.OrganizationId, missing, new("host/account", "project", "project")), default)).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+        await Assert.That(error.InnerException).IsTypeOf<DbUpdateException>();
         await Assert.That(fixture.Links.Resolve(Context("other"), default).WorkspaceId).IsNull();
     }
 

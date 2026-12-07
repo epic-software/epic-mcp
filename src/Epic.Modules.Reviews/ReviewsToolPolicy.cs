@@ -107,6 +107,7 @@ internal static class ReviewsToolPolicy
     /// <returns>The operation result, or an error result for a denied capability and for a business failure.</returns>
     internal static async Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation)
     {
+        bool write = actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish);
         try
         {
             foreach (string action in actions)
@@ -118,21 +119,25 @@ internal static class ReviewsToolPolicy
         }
         catch (CapabilityDeniedException)
         {
-            return FailureResult(DeniedMessage, ModuleFailure.Validation);
+            return FailureResult(DeniedMessage, ModuleFailure.Validation, write);
         }
         catch (Exception error) when (Classify(error) is { } failure)
         {
-            return FailureResult(failure.Message, failure.Failure);
+            return FailureResult(failure.Message, failure.Failure, write);
         }
     }
 
-    private static CallToolResult FailureResult(string message, ModuleFailure failure) => new()
+    private static CallToolResult FailureResult(string message, ModuleFailure failure, bool write)
     {
-        IsError = true,
-        Content = [new TextContentBlock { Text = message }],
-        StructuredContent = JsonSerializer.SerializeToElement(new
+        CallToolResult result = ToolResults.Error(message);
+        if (write)
         {
-            writeOutcome = failure == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected"
-        }, ModuleContract.Json)
-    };
+            result.StructuredContent = JsonSerializer.SerializeToElement(new
+            {
+                writeOutcome = failure == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected"
+            }, ModuleContract.Json);
+        }
+
+        return result;
+    }
 }
