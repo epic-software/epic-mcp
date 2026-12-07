@@ -29,8 +29,7 @@ try {
   $bundle = Join-Path $root 'bundle.zip'
   Compress-Archive -Path (Join-Path $PackageRoot '*') -DestinationPath $bundle
   $fixtureState = @{ Bundle = $bundle; Hash = ''; Version = ''; Downloads = 0; FailActivation = $false
-    Unsigned = ''; Untimestamped = ''; OtherPublisher = ''; Verified = [Collections.Generic.List[string]]::new()
-    VerifyProvenance = $false; FailProvenance = $false; InvalidTagCommit = $false }
+    Unsigned = ''; Untimestamped = ''; OtherPublisher = ''; Verified = [Collections.Generic.List[string]]::new() }
   $fixtureState.Hash = (Get-FileHash -LiteralPath $bundle -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.1'
   $fixtureState.Downloads = 0
@@ -83,24 +82,6 @@ try {
       SignerCertificate = if ($signed) { [pscustomobject]@{ Subject = $subject } }
       TimeStamperCertificate = if ($signed -and $name -ne $fixtureState.Untimestamped) { [pscustomobject]@{ Subject = 'CN=Fixture Timestamp' } }
     }
-  }
-  function gh {
-    $origin = 'epic-software/epic-mcp'
-    $sourceCommit = 'a' * 40
-    if (-not $fixtureState.VerifyProvenance) { throw 'An ordinary install must not call gh.' }
-    $global:LASTEXITCODE = 0
-    if ($args[0] -eq 'api') {
-      $expected = @('api', '--hostname', 'github.com', "repos/$origin/commits/tags/$($fixtureState.Version)", '--jq', '.sha')
-      if (($args -join '|') -cne ($expected -join '|')) { throw 'The installer did not resolve the selected release tag.' }
-      if ($fixtureState.InvalidTagCommit) { return 'not-a-commit' }
-      return $sourceCommit
-    }
-    $expected = @('attestation', 'verify', $args[2], '--repo', $origin,
-      '--signer-workflow', "$origin/.github/workflows/beta-release.yml",
-      '--source-ref', 'refs/heads/main', '--source-digest', $sourceCommit, '--deny-self-hosted-runners')
-    if (($args -join '|') -cne ($expected -join '|') -or $env:GH_HOST -cne 'github.com') { throw 'Unexpected provenance policy.' }
-    if ((Get-FileHash -LiteralPath $args[2] -Algorithm SHA256).Hash -ne $fixtureState.Hash) { throw 'The installer did not verify the downloaded archive.' }
-    if ($fixtureState.FailProvenance) { $global:LASTEXITCODE = 1 }
   }
   function Move-Item {
     param($LiteralPath, $Destination)
@@ -226,16 +207,6 @@ try {
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
-  $fixtureState.VerifyProvenance = $true
-  $fixtureState.InvalidTagCommit = $true
-  Assert-Failure 'Could not resolve' { & $installer -VerifyAttestation -Client skip }
-  Assert-Preserved $databaseHash
-  $fixtureState.InvalidTagCommit = $false
-  $fixtureState.FailProvenance = $true
-  Assert-Failure 'Build provenance verification failed' { & $installer -VerifyAttestation -Client skip }
-  Assert-Preserved $databaseHash
-  $fixtureState.FailProvenance = $false
-  $fixtureState.VerifyProvenance = $false
   $validHash = $fixtureState.Hash
   $fixtureState.Hash = 'incorrect'
   Assert-Failure 'Checksum verification failed' { & $installer }
@@ -291,15 +262,7 @@ try {
   Assert-Failure 'Database preparation failed' { & $installer -Database $future }
   if ((Get-FileHash -LiteralPath $future -Algorithm SHA256).Hash -ne $futureHash) { throw 'Failed migration changed the original database.' }
   Assert-Preserved $databaseHash
-  $fixtureState.VerifyProvenance = $true
-  & $installer -VerifyAttestation -Client skip
-  $updatedHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
-  & $installer -VerifyAttestation -Client skip
-  $fixtureState.FailProvenance = $true
-  Assert-Failure 'Build provenance verification failed' { & $installer -VerifyAttestation -Client skip }
-  if ((Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash -ne $updatedHash) { throw 'A repeat verification changed the installed database.' }
-  $fixtureState.FailProvenance = $false
-  $fixtureState.VerifyProvenance = $false
+  & $installer
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.2') { throw 'Update did not activate.' }
   $backups = @(Get-ChildItem -LiteralPath (Split-Path $env:EPIC_DATABASE -Parent) -Filter 'epic.db.previous-*')
   if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName -Algorithm SHA256).Hash -ne $databaseHash) { throw 'Update did not retain the previous database.' }
