@@ -1,5 +1,19 @@
 # Client setup
 
+## Update tool callers
+
+- Discover the current module-prefixed names with `tools/list`. Use each tool's declared output schema for successful `structuredContent`. An error carries its message in the text content.
+- Treat `_meta["epic/writeOutcome"]` as the write outcome. `Rejected` means the current attempt was refused. `NotCommitted` means this exact write was ruled out. `Unknown` means to retain the original identifiers and inputs and reconcile the same attempt.
+- Workspace write errors may include `_meta["epic/reference"]` with the identifiers needed to check the original registration or context link.
+
+```json
+{
+  "isError": true,
+  "content": [{"type": "text", "text": "The upload may have completed. Check the same upload."}],
+  "_meta": {"epic/writeOutcome": "Unknown"}
+}
+```
+
 ## Connect a client
 
 The release installer can register Epic with Codex, Claude Code, or Junie CLI after you choose the client from its menu. It also offers manual setup. When using an extracted package, [prepare a fresh database](#prepare-a-fresh-database) before registering the packaged host over stdio.
@@ -101,7 +115,7 @@ After Codex registration, restart Codex and call `workspace_catalog` on `epic-al
 
 A text-only stdio client can call `workspace_catalog` and other data tools without rendering an app. Use the browser launchers below for a local interface.
 
-Choosing a workspace links the current chat and can set a project default. Enable **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to confirm each link. Integrating clients should send stable thread and project identities using `context` or `epic/context` metadata; Epic doesn't infer them from display names.
+Choosing a workspace links the current chat and can set a project default. Enable **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to confirm each link. The Epic view asks in its own dialog. For model calls, Epic asks through clients that support elicitation. The model asks in the conversation if elicitation is unavailable. Integrating clients should send stable thread and project identities using `context` or `epic/context` metadata; Epic doesn't infer them from display names.
 
 ## Module selection
 
@@ -120,6 +134,39 @@ The installer’s printed registration enables `reviews,index,workspace-catalog`
 - An explicit `workspaceId` in `epic_open` applies to that opening, including when you switch to Workspace. On a read-only host, the workspace picker opens workspaces locally.
 - Index lists the workspaces authorized by `index_catalog`, including those outside the Workspace installation organization. Index detail links include the owning workspace. Older Index detail bookmarks that omit the workspace need to be reopened from the Index dashboard.
 - In an empty Designer view, use **Refresh workspaces** after a workspace is registered elsewhere. The host checks both Workspace and Designer read permissions.
+
+## Renamed tools
+
+| Previous name | Current name |
+| --- | --- |
+| `create_workspace` | `workspace_create` |
+| `open_work_item` | `workspace_work_item_read` |
+| `findings_register` | `reviews_finding_register` |
+| `findings_get` | `reviews_finding_get` |
+| `findings_query` | `reviews_findings_query` |
+| `flags_register` | `reviews_flag_register` |
+| `workspace_findings_list` | `reviews_findings_list` |
+| `workspace_flag_decide` | `reviews_flag_decide` |
+| `index_dossier_edit` | `index_dossier_draft_read` |
+| `index_open` | `epic_open` with `module` set to `index` |
+
+## Updated read responses
+
+Use the workspace ID and index short key from `index_catalog` to call `index_sources`. The catalog supplies navigation metadata. Read folders and documents from the scoped response's `structuredContent`.
+
+```json
+{"name":"index_sources","arguments":{"workspaceId":"10000000-0000-0000-0000-000000000010","shortKey":"wire"}}
+```
+
+```json
+{"structuredContent":{"folders":[{"id":"10000000-0000-0000-0000-000000000026","workspaceId":"10000000-0000-0000-0000-000000000010","indexKey":"wire","name":"Sources"}],"documents":[{"id":"doc-0001","folderId":"10000000-0000-0000-0000-000000000026","title":"Evidence","description":"","size":10,"originalFileName":"evidence.md"}]}}
+```
+
+In the Epic app, read suggestions from `repository_commits_list` under `structuredContent.commits`. The app passes a selected entry's full `sha` as `commit` with the `againstCommit` comparison.
+
+```json
+{"structuredContent":{"commits":[{"sha":"0123456789abcdef0123456789abcdef01234567","shortSha":"0123456","subject":"Update the API","author":"Alex Morgan","committedAt":"2026-12-01T10:00:00+01:00"}]}}
+```
 
 ## Open the interface in a browser
 

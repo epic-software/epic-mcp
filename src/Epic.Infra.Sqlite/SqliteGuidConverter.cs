@@ -11,15 +11,13 @@ namespace Epic.Infra.Sqlite;
 public sealed class SqliteGuidConverter() : ValueConverter<Guid, string>(id => id.ToString("D"), stored => Read(stored))
 {
     /// <summary>
-    /// Stores domain-supplied GUIDs as text on the rows owned by one assembly.
+    /// Keeps application-supplied GUIDs, including empty keys, from being replaced by generated values.
     /// </summary>
-    public static void ConfigureIdentities(ModelBuilder model, Assembly owner)
+    public static void KeepSuppliedIdentities(ModelBuilder model, Assembly owner)
     {
-        var converter = new SqliteGuidConverter();
         foreach (IMutableProperty identity in model.Model.GetEntityTypes().Where(type => type.ClrType.Assembly == owner)
             .SelectMany(type => type.GetProperties()).Where(property => property.ClrType == typeof(Guid) || property.ClrType == typeof(Guid?)))
         {
-            identity.SetValueConverter(converter);
             // EF would otherwise generate an ID when a single-column GUID key is empty.
             identity.ValueGenerated = ValueGenerated.Never;
         }

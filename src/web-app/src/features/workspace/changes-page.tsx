@@ -1,3 +1,4 @@
+import { useModelContext } from "@epic/web-ui/components/model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { useCallback, useEffect, useState } from "react"
 import { GitBranch, RefreshCw } from "lucide-react"
@@ -41,6 +42,9 @@ export function ChangesPage({ gateway, repositories, onNavigationChange }: { gat
   const [commitSelection, setCommitSelection] = useState<{ repositoryId: string; commit: RepositoryCommit }>()
   const selectedCommit = commitSelection?.repositoryId === repositoryId ? commitSelection.commit : undefined
   const repositoryName = repository?.name ?? "Repository"
+  useModelContext("page", { view: "Changes",
+    items: repository ? [{ kind: "repository", title: repositoryName, ids: { repositoryId } }] : [],
+  })
   const resetComparison = useCallback(() => { setComparison("workingTree"); setRefresh(value => value + 1) }, [])
   const headChanged = useCallback((headCommit: string | null | undefined, headError = false) => {
     onNavigationChange?.({ repositoryId, repositoryName, headCommit, headError, onSelect: resetComparison })

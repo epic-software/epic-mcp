@@ -52,6 +52,9 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceContextBindingRow> WorkspaceContextBindings => Set<WorkspaceContextBindingRow>();
 
     /// <inheritdoc/>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
+
+    /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder modelBuilder) => WorkspaceDataModel.Configure(modelBuilder);
 
     /// <summary>

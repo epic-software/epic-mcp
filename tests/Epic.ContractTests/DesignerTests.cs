@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +25,8 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ScenarioNarrative = Epic.Designer.Contracts.ScenarioNarrative;
@@ -223,39 +226,59 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Keeps a retained assessment and its pinned excerpt addressable by the original operation identity.
+    /// Keeps retained Designer evidence and work-item links readable after preparing either earlier schema.
     /// </summary>
     [Test]
+    [Arguments(SchemaUpgradeFixture.BeforeWorkspaceIdentities)]
+    [Arguments(SchemaUpgradeFixture.BeforeWorkspaceProviderConnections)]
     [EpicRequirement("designer-update-replay")]
-    public async Task RecordUpdate_PreUpgradeUpdate_ReplaysTheOriginalAssessment()
+    [EpicRequirement("designer-work-item-references")]
+    public async Task RecordUpdate_PreUpgradeUpdate_ReplaysTheOriginalAssessment(string originalSchema)
     {
         // Arrange
-        await using Fixture app = await Fixture.CreateAsync(beforeWorkspaceIdentities: true);
+        await using Fixture app = await Fixture.CreateAsync(originalSchema: originalSchema);
         RecordImplementationUpdate request = await PrepareAssessmentAsync(app, storedBeforeUpgrade: true);
         CodeLocationInput location = request.Locations.Single();
         const string actor = "reviewer";
         const string excerpt = "The original reviewed code.";
         string fingerprint = ImplementationUpdateFingerprint.Of(request, actor);
         string update = request.UpdateId.ToString("D");
+        bool hasRequestId = originalSchema == SchemaUpgradeFixture.BeforeWorkspaceProviderConnections;
+        string row = hasRequestId ? Guid.NewGuid().ToString("D") : update;
         string source = request.GitRepositorySourceId.ToString("D");
         long recorded = DateTimeOffset.UnixEpoch.UtcTicks;
+        const string scenario = "acquire";
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        app.Processes.SaveScenario(new(s_workspace, domain, scenario, "Acquire order", Narrative()), Cancellation);
+        var reference = Guid.NewGuid();
+        string boards = Guid.NewGuid().ToString("D");
         await using (EpicDbContext previous = EpicDbContextFactory.Create(app.DatabasePath))
         {
+            previous.InsertProvider(boards, WorkspaceCatalogScope.OrganizationId.ToString("D"), "AzureDevOps", "https://dev.azure.com/approved");
             await previous.Database.ExecuteSqlAsync($"""
+                INSERT INTO DesignerWorkItemReferences (WorkspaceId, Id, ProviderConnectionId, ExternalId, Title)
+                    VALUES ({s_workspace.ToString("D")}, {reference.ToString("D")}, {boards}, '42', 'Retained board item');
+                INSERT INTO DesignerScenarioWorkItems (WorkspaceId, DomainId, ScenarioId, WorkItemReferenceId)
+                    VALUES ({s_workspace.ToString("D")}, {domain}, {scenario}, {reference.ToString("D")});
                 INSERT INTO DesignerImplementationUpdates
                     (Id, WorkspaceId, StepId, RequirementId, GitRepositorySourceId, RefName, ReviewedOrganization,
                      ReviewedLocator, ReviewedRepositoryName, ReviewedRequirementDescription, ReviewedStepDescription,
                      Assessment, Summary, Gaps, RecordedAtUtc, RecordedBy, Sequence, Fingerprint)
-                    VALUES ({update}, {s_workspace.ToString("D")}, {request.StepId.ToString("D")}, {request.RequirementId}, {source},
+                    VALUES ({row}, {s_workspace.ToString("D")}, {request.StepId.ToString("D")}, {request.RequirementId}, {source},
                             {request.RefName}, 'https://github.com/energy', 'energy/pricing', 'pricing', 'Record the price.', 'Build quote',
                             'Implemented', {request.Summary}, NULL, {recorded}, {actor}, 1, {fingerprint});
                 INSERT INTO DesignerGitSourceBaselines (ImplementationUpdateId, GitRepositorySourceId, ScannedHeadCommit, ScannedAtUtc)
-                    VALUES ({update}, {source}, {Head}, {recorded});
+                    VALUES ({row}, {source}, {Head}, {recorded});
                 INSERT INTO DesignerCodeLocations (ImplementationUpdateId, Position, GitRepositorySourceId, RelativePath,
                                                   StartLine, EndLine, Excerpt, LastChangedCommit, Explanation)
-                    VALUES ({update}, 0, {source}, {location.RelativePath}, {location.StartLine}, {location.EndLine}, {excerpt},
+                    VALUES ({row}, 0, {source}, {location.RelativePath}, {location.StartLine}, {location.EndLine}, {excerpt},
                             {LastChange}, {location.Explanation});
                 """, Cancellation);
+            if (hasRequestId)
+            {
+                await previous.Database.ExecuteSqlAsync(
+                    $"UPDATE DesignerImplementationUpdates SET RequestId = {update} WHERE Id = {row};", Cancellation);
+            }
         }
 
         // Act
@@ -269,6 +292,42 @@ public sealed class DesignerTests
         await Assert.That(retained.Excerpt).IsEqualTo(excerpt);
         await Assert.That((await app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation)).Update).IsEqualTo(replay.Update);
         await Assert.That(app.Git.Captures).IsEqualTo(0);
+        await Assert.That((await app.Sources.ListSourcesAsync(s_workspace, Cancellation)).Sources.Single().Id).IsEqualTo(request.GitRepositorySourceId);
+        WorkItemLinkDetail workItem = (await app.WorkItems.ReadScenarioAsync(s_workspace, domain, scenario, Cancellation)).References.Single();
+        await Assert.That(workItem.ReferenceId).IsEqualTo(reference);
+        await Assert.That(workItem.Item?.ExternalId).IsEqualTo("42");
+    }
+
+    [Test]
+    [Arguments("Implemented", ImplementationAssessment.Implemented)]
+    [Arguments("Partial", ImplementationAssessment.Partial)]
+    [Arguments("NoImplementationFound", ImplementationAssessment.NoImplementationFound)]
+    [Arguments("implemented", null)]
+    [EpicRequirement("designer-update-replay")]
+    public async Task ReadUpdate_DecodesFrozenAssessmentNamesAndReportsMalformedRows(string stored, ImplementationAssessment? expected)
+    {
+        await using Fixture app = await Sut;
+        RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
+        await app.Evidence.RecordUpdateAsync(request, "reviewer", Cancellation);
+        await using (EpicDbContext seed = EpicDbContextFactory.Create(app.DatabasePath))
+        {
+            await seed.Database.OpenConnectionAsync(Cancellation);
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = ON;", Cancellation);
+            await seed.Database.ExecuteSqlAsync($"UPDATE DesignerImplementationUpdates SET Assessment = {stored}", Cancellation);
+            await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = OFF;", Cancellation);
+        }
+
+        if (expected is { } assessment)
+        {
+            ImplementationUpdateDetail retained = await app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation);
+            await Assert.That(retained.Update.Assessment).IsEqualTo(assessment);
+            return;
+        }
+
+        DesignerStorageException error = (await Assert.That(() =>
+            app.Evidence.ReadUpdateAsync(s_workspace, request.UpdateId, Cancellation)).ThrowsExactly<DesignerStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
     }
 
     /// <summary>
@@ -953,6 +1012,104 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Reports each provider read of a code inspection to a caller that asked for progress and nothing to a caller
+    /// that did not, and returns the excerpts after the third-party notice in the shape the tool declares.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-bounded-provider-reads")]
+    [EpicRequirement("designer-hosted-evidence")]
+    public async Task CodeInspectTool_ReportsProgressOnRequestAndFramesExcerptsAsThirdPartyText()
+    {
+        // Arrange
+        await using Fixture app = await Sut;
+        RecordImplementationUpdate assessment = await PrepareAssessmentAsync(app);
+        await using InMemoryMcpSession session = await StartToolsAsync(app);
+        // The client may hand notifications to the handler out of order, so the test compares them as a set.
+        var notifications = new ConcurrentQueue<string>();
+        await using IAsyncDisposable handler = session.Client.RegisterNotificationHandler(NotificationMethods.ProgressNotification, (notification, _) =>
+        {
+            notifications.Enqueue(notification.Params?["message"]?.GetValue<string>() ?? "");
+            return ValueTask.CompletedTask;
+        });
+        var arguments = new Dictionary<string, object?>
+        {
+            ["request"] = new InspectGitCode(assessment.WorkspaceId, assessment.GitRepositorySourceId, Main, Head, [new("src/Pricing.cs", 1, 2)])
+        };
+        Tool tool = (await session.Client.ListToolsAsync(cancellationToken: Cancellation)).Single(item => item.Name == "designer_git_code_inspect").ProtocolTool;
+
+        // Act
+        CallToolResult silent = await session.Client.CallToolAsync("designer_git_code_inspect", arguments, cancellationToken: Cancellation);
+        int afterSilent = notifications.Count;
+        CallToolResult reported = await session.Client.CallToolAsync("designer_git_code_inspect", arguments, new IgnoredProgress(),
+            cancellationToken: Cancellation);
+        await WaitForAsync(() => notifications.Count >= 4);
+
+        // Assert
+        await Assert.That(silent.IsError).IsNotEqualTo(true);
+        await Assert.That(afterSilent).IsEqualTo(0);
+        await Assert.That(notifications.ToArray()).IsEquivalentTo(new[]
+        {
+            "Checking access to the hosted repository.", "Reading the branch head.", "Reading the selected files.", "Read the selected ranges."
+        }, CollectionOrdering.Any);
+        await Assert.That(reported.IsError).IsNotEqualTo(true);
+        await Assert.That(ToolSurface.ResultProblems(tool, reported)).IsEmpty();
+        JsonProperty notice = reported.StructuredContent!.Value.EnumerateObject().First();
+        await Assert.That(notice.Name).IsEqualTo("dataNotice");
+        await Assert.That(notice.Value.GetString()).IsEqualTo(ThirdPartyText.Notice(CodeInspectionResult.Origin));
+        await Assert.That(tool.Description).EndsWith(ThirdPartyText.ToolDescription, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Returns what each provider-backed evidence tool declares: the recorded assessment and its direct read behind
+    /// the third-party notice, the history page, the requirement trace, the source list and the branch head.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-hosted-evidence")]
+    [EpicRequirement("designer-step-requirements")]
+    public async Task EvidenceTools_ReturnTheShapesTheyDeclare()
+    {
+        // Arrange
+        await using Fixture app = await Sut;
+        RecordImplementationUpdate assessment = await PrepareAssessmentAsync(app);
+        await using InMemoryMcpSession session = await StartToolsAsync(app);
+        var tools = (await session.Client.ListToolsAsync(cancellationToken: Cancellation))
+            .ToDictionary(item => item.Name, item => item.ProtocolTool, StringComparer.Ordinal);
+
+        // Act
+        (string Name, CallToolResult Result)[] results =
+        [
+            ("designer_implementation_update_record", await Call("designer_implementation_update_record", new() { ["request"] = assessment })),
+            ("designer_implementation_update_read", await Call("designer_implementation_update_read",
+                new() { ["workspaceId"] = assessment.WorkspaceId, ["updateId"] = assessment.UpdateId })),
+            ("designer_implementation_history", await Call("designer_implementation_history", new()
+            {
+                ["workspaceId"] = assessment.WorkspaceId, ["stepId"] = assessment.StepId, ["requirementId"] = assessment.RequirementId,
+                ["sourceId"] = assessment.GitRepositorySourceId, ["refName"] = Main
+            })),
+            ("designer_requirement_read", await Call("designer_requirement_read",
+                new() { ["workspaceId"] = assessment.WorkspaceId, ["requirementId"] = assessment.RequirementId })),
+            ("designer_git_source_list", await Call("designer_git_source_list", new() { ["workspaceId"] = assessment.WorkspaceId })),
+            ("designer_git_source_inspect", await Call("designer_git_source_inspect", new()
+            {
+                ["workspaceId"] = assessment.WorkspaceId, ["sourceId"] = assessment.GitRepositorySourceId, ["refName"] = Main
+            }))
+        ];
+
+        // Assert
+        foreach ((string name, CallToolResult result) in results)
+        {
+            await Assert.That(ToolSurface.ResultProblems(tools[name], result)).IsEmpty().Because(name);
+        }
+
+        await Assert.That(results[0].Result.StructuredContent!.Value.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+        await Assert.That(results[1].Result.StructuredContent!.Value.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+        await Assert.That(results[3].Result.StructuredContent!.Value.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+
+        async Task<CallToolResult> Call(string name, Dictionary<string, object?> arguments) =>
+            await session.Client.CallToolAsync(name, arguments, cancellationToken: Cancellation);
+    }
+
+    /// <summary>
     /// Identifies a missing concept when the MCP caller supplies an explicit null source.
     /// </summary>
     [Test]
@@ -981,7 +1138,7 @@ public sealed class DesignerTests
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Concept not found in this domain.");
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(app.Definitions.ReadDomain(s_workspace, domain.Id, Cancellation).Concepts).IsEmpty();
     }
 
@@ -1013,7 +1170,7 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Gives both discovery operations the same rejected outcome when the Workspace database cannot be read.
+    /// Gives both discovery operations the same unavailable error when the Workspace database cannot be read.
     /// </summary>
     [Test]
     [EpicRequirement("designer-workspace-discovery")]
@@ -1035,7 +1192,8 @@ public sealed class DesignerTests
         {
             await Assert.That(result.IsError).IsTrue();
             await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("MOD101: Workspace storage is temporarily unavailable.");
-            await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+            await Assert.That(result.StructuredContent).IsNull();
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsNull();
         }
 
         Task<CallToolResult> Call(string name, object arguments) =>
@@ -1348,13 +1506,13 @@ public sealed class DesignerTests
         }
 
         // Act
-        CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [],
+        CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [DesignerActions.WorkspaceWrite, DesignerActions.Write],
             () => app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation));
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).StartsWith(code, StringComparison.Ordinal);
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(outcome);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)?.ToString()).IsEqualTo(outcome);
         using var readback = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath));
         readback.Open();
         using SqliteCommand count = readback.CreateCommand();
@@ -1671,6 +1829,25 @@ public sealed class DesignerTests
         return source;
     }
 
+    private static Task<InMemoryMcpSession> StartToolsAsync(Fixture app) => InMemoryMcpSession.StartAsync(new DesignerModule(), services =>
+    {
+        services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        services.AddSingleton<IAssessmentActor, HostAccountAssessmentActor>();
+        services.AddSingleton(app.Evidence);
+        services.AddSingleton(app.Sources);
+        services.AddSingleton(app.Traces);
+    }, Cancellation);
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(10, deadline.Token);
+        }
+    }
+
     private static DomainInput DomainInput() => new("Order acquisition", "Acquire customer orders.", null, null, null, "Draft");
 
     private static ScenarioNarrative Narrative() => new("Acquire an order", new(["Customer exists"], []),
@@ -1698,7 +1875,7 @@ public sealed class DesignerTests
         public string DatabasePath => Path.Combine(directory.Path, "designer.db");
 
         public static async Task<Fixture> CreateAsync(bool restrictWorkspace = true, TimeProvider? clock = null, bool withCheckout = false,
-            bool beforeWorkspaceIdentities = false)
+            string? originalSchema = null)
         {
             var directory = new TemporaryDirectory();
             string file = Path.Combine(directory.Path, "designer.db");
@@ -1706,9 +1883,9 @@ public sealed class DesignerTests
             ServiceProvider? provider = null;
             try
             {
-                if (beforeWorkspaceIdentities)
+                if (originalSchema is not null)
                 {
-                    await SchemaUpgradeFixture.PrepareAsync(file, SchemaUpgradeFixture.BeforeWorkspaceIdentities, Cancellation);
+                    await SchemaUpgradeFixture.PrepareAsync(file, originalSchema, Cancellation);
                 }
                 else
                 {
@@ -1770,6 +1947,14 @@ public sealed class DesignerTests
         {
             await services.DisposeAsync();
             directory.Dispose();
+        }
+    }
+
+    // Asks for progress without consuming it; the notification handler of the test observes what arrives.
+    private sealed class IgnoredProgress : IProgress<ProgressNotificationValue>
+    {
+        public void Report(ProgressNotificationValue value)
+        {
         }
     }
 

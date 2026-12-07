@@ -1,5 +1,4 @@
 using Epic.Reviews.Data.Sql.Rows;
-using Epic.Reviews.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -19,8 +18,6 @@ internal sealed class FindingConfiguration : IEntityTypeConfiguration<FindingRow
             table.HasCheckConstraint("CK_Findings_Chronology", "UpdatedUtc >= CreatedUtc");
         });
         builder.HasKey(row => row.FindingId);
-        builder.Property(row => row.CreatedUtc).HasConversion<UtcTimestamp>();
-        builder.Property(row => row.UpdatedUtc).HasConversion<UtcTimestamp>();
         // SQLite has no row version type, so the writer increments this counter and the update states the value it read.
         builder.Property(row => row.Version).IsConcurrencyToken();
         builder.HasAlternateKey(row => new { row.RepositoryId, row.FindingId, row.InitialRevisionId });

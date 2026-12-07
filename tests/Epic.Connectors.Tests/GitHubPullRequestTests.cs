@@ -1261,6 +1261,7 @@ public sealed class GitHubPullRequestTests : IDisposable
         PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
 
         await Assert.That(error.Kind).IsEqualTo(kind);
+        await Assert.That(error.Message).Contains("30 seconds", StringComparison.Ordinal);
         await Assert.That(Volatile.Read(ref answers)).IsEqualTo(1);
     }
 

@@ -16,6 +16,13 @@ internal sealed class ServerProcess : IAsyncDisposable
     public static string Repository => Epic.Testing.RepositoryPaths.Root;
     public static string PublishRoot => Path.Combine(PreparedPackages.Root, "epic");
     public static string FixtureRoot => Path.Combine(PreparedPackages.Root, "fixtures");
+
+    /// <summary>
+    /// Declares the MCP Apps extension, as a client that renders the Epic app view does.
+    /// </summary>
+    /// <remarks>The host lists and runs tools declared for the app view alone only for such a client.</remarks>
+    public static ClientCapabilities AppsClient { get; } = JsonSerializer.Deserialize<ClientCapabilities>(
+        """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
     public static string Dotnet { get; } = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..",
         OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet"));
     public McpClient Client { get; private set; } = null!;
@@ -242,12 +249,13 @@ internal sealed class ServerProcess : IAsyncDisposable
     {
         IList<McpClientTool> tools = await ListOrEmptyAsync(() => Client.ListToolsAsync());
         IList<McpClientResource> resources = await ListOrEmptyAsync(() => Client.ListResourcesAsync());
+        IList<McpClientResourceTemplate> templates = await ListOrEmptyAsync(() => Client.ListResourceTemplatesAsync());
         IList<McpClientPrompt> prompts = await ListOrEmptyAsync(() => Client.ListPromptsAsync());
         JsonElement probe = await ProbeAsync();
         McpFeature[] declarations = probe.GetProperty("declaredFeatures").EnumerateObject().SelectMany(module => module.Value.EnumerateArray())
             .Select(feature => new Epic.Mcp.McpFeature(feature.GetProperty("kind").GetString()!, feature.GetProperty("name").GetString()!)).ToArray();
         return new(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal).ToArray(),
-            resources.Select(resource => resource.Name).Order(StringComparer.Ordinal).ToArray(),
+            resources.Select(resource => resource.Name).Concat(templates.Select(template => template.Name)).Order(StringComparer.Ordinal).ToArray(),
             prompts.Select(prompt => prompt.Name).Order(StringComparer.Ordinal).ToArray(), declarations);
     }
 }

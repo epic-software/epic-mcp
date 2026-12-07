@@ -41,7 +41,13 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head, Guid
         Guid[] revisionIds = statements.Select(statement => statement.RevisionId).ToArray();
         var retained = db.DossierStatementRevisions
             .Where(row => row.DossierRowId == dossierRowId && revisionIds.Contains(row.StatementRevisionId))
-            .ToDictionary(row => row.StatementRevisionId);
+            .Select(row => new { Row = row, StorageClass = IndexDbContext.TimestampStorageClass(row.CreatedAtUtc) })
+            .AsEnumerable()
+            .ToDictionary(row => row.Row.StatementRevisionId, row =>
+            {
+                IndexDbContext.RequireTimestampStorage(row.StorageClass);
+                return row.Row;
+            });
         foreach (StatementRevision statement in statements)
         {
             SourceReferenceDraft[] sources = StatementRowMapper.ToSources(statement);
@@ -130,13 +136,22 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head, Guid
             return null;
         }
 
-        return matchingText
+        // Surface a damaged equivalent before ranking the valid candidates. SQLite otherwise sorts text
+        // above integers and can let an unreadable timestamp decide which page we pin.
+        var candidate = matchingText
             .Where(row => equivalentIds.Contains(row.RecordingRevisionId))
-            .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc })
-            .AsEnumerable()
-            // Stored times do not share one text form. Order equivalent revisions by instant, not by stored text.
-            .OrderByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId)
-            .FirstOrDefault()?.RecordingRevisionId;
+            .OrderBy(row => IndexDbContext.TimestampStorageClass(row.CreatedAtUtc) == "integer"
+                && row.CreatedAtUtc >= DateTimeOffset.MinValue && row.CreatedAtUtc <= DateTimeOffset.MaxValue)
+            .ThenByDescending(row => row.CreatedAtUtc).ThenBy(row => row.RecordingRevisionId)
+            .Select(row => new { row.RecordingRevisionId, row.CreatedAtUtc, StorageClass = IndexDbContext.TimestampStorageClass(row.CreatedAtUtc) })
+            .FirstOrDefault();
+        if (candidate is null)
+        {
+            return null;
+        }
+
+        IndexDbContext.RequireTimestampStorage(candidate.StorageClass);
+        return candidate.RecordingRevisionId;
     }
 
     /// <summary>

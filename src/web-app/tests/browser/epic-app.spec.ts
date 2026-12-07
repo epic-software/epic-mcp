@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises"
 import { expect, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
 import { rolldown } from "rolldown"
-import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mjs"
+import { startMcpApp } from "../../../../scripts/browser/start-mcp-app.mts"
 import type { ScenarioNarrative } from "../../src/features/designer/scenario-model"
 
 // Chromium quantizes the intersection of fractional CSS pixels.
@@ -82,6 +82,27 @@ test("Workspace setup retries a cancelled link without creating a second workspa
   const links = await page.locator("body").getAttribute("data-workspace-links")
   expect(JSON.parse(links ?? "null")).toEqual([linkSavedWorkspace, linkSavedWorkspace, { ...linkSavedWorkspace, confirmed: true }])
 })
+
+for (const [failure, preset] of [["a failed result read", "launchReadbackFailure"], ["an unreadable reply", "launchUnreadableResult"]]) {
+  test(`Workspace setup checks the same registration after ${failure}`, async ({ page }) => {
+    await page.goto(`/epic-app.html?view=workspace&setup&${preset}`)
+    const app = page.frameLocator("iframe[title=Epic]")
+    const name = app.getByRole("textbox", { name: "Workspace name" })
+    await name.fill("Saved workspace")
+    await app.getByRole("button", { name: "Launch workspace" }).evaluate(element => {
+      const button = element as HTMLButtonElement
+      button.form?.requestSubmit(button)
+      button.form?.requestSubmit(button)
+    })
+    if (preset === "launchUnreadableResult") await expect(app.getByRole("alert")).toContainText("code must be text")
+    const check = app.getByRole("button", { name: "Check workspace registration" })
+    await expect(check).toBeEnabled()
+    await expect(name).toBeDisabled()
+    await check.click()
+    await expect(app.getByRole("dialog")).toBeVisible()
+    await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", JSON.stringify([launchWorkspace, launchWorkspace]))
+  })
+}
 
 test("Workspace setup opens the saved workspace after a failed link", async ({ page }) => {
   const app = await setupWorkspace(page, true)
@@ -1635,7 +1656,7 @@ test("a page link asks before discarding a Settings draft", { tag: "@requirement
   const changes = app.getByRole("link", { name: "Changes", exact: true })
   await changes.click()
   const guard = app.getByRole("dialog", { name: "Discard drafts?" })
-  await expect(guard).toContainText("Leaving this page discards the open draft in Settings.")
+  await expect(guard).toContainText("Leaving this page discards the open draft in Workspace linking.")
   await guard.getByRole("button", { name: "Keep drafts" }).click()
   await expect(guard).toHaveCount(0)
   expect(await hash()).toBe("#/workspace/settings")
@@ -1688,8 +1709,8 @@ test("switching workspace asks before discarding a Reviews comment", { tag: "@re
   await expect(comment).toHaveValue("Unpublished review comment")
   await workspaces.click()
   await app.getByRole("option", { name: /^Alpha\b/ }).click()
-  await guard.getByRole("button", { name: "Discard drafts" }).click()
-  await app.getByRole("button", { name: "Link workspace", exact: true }).click()
+  await guard.getByRole("button", { name: "Discard drafts" }).press("Enter")
+  await app.getByRole("button", { name: "Link workspace", exact: true }).press("Enter")
   await expect(workspaces).toHaveText("Alpha")
   await expect(comment).toHaveCount(0)
 })

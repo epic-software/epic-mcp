@@ -1,6 +1,8 @@
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Data.Sql.StoredFormats;
 using Epic.Workspace.Data.Sql.Stores;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace.Data.Sql;
 
@@ -19,7 +21,7 @@ internal sealed class SqliteWorkspaceProviderConnections(WorkspaceUnitOfWork wor
     /// <inheritdoc />
     public WorkspaceProviderConnection[] List(Guid workspaceId, CancellationToken cancellationToken) =>
         access.Allows(workspaceId)
-            ? work.ReadWithStorageOutcome(db => ProviderConnectionStore.LinkedTo(db, workspaceId)
+            ? work.Read(db => ProviderConnectionStore.LinkedTo(db, workspaceId)
                 .OrderBy(row => row.ServiceUrl).ThenBy(row => row.Provider).AsEnumerable()
                 .Select(row => Map(row, workspaceId)).ToArray(), cancellationToken)
             : [];
@@ -27,20 +29,26 @@ internal sealed class SqliteWorkspaceProviderConnections(WorkspaceUnitOfWork wor
     /// <inheritdoc />
     public WorkspaceProviderConnection? Find(Guid workspaceId, Guid connectionId, CancellationToken cancellationToken) =>
         access.Allows(workspaceId)
-            ? work.ReadWithStorageOutcome(db => ProviderConnectionStore.LinkedTo(db, workspaceId)
+            ? work.Read(db => ProviderConnectionStore.LinkedTo(db, workspaceId)
                 .SingleOrDefault(row => row.ConnectionId == connectionId) is { } row ? Map(row, workspaceId) : null, cancellationToken)
             : null;
 
     /// <inheritdoc />
     public WorkspaceProviderConnection? Register(Guid workspaceId, string provider, Uri serviceUrl, CancellationToken cancellationToken)
-        => work.WriteWithStorageOutcome<WorkspaceProviderConnection?>(db =>
+        => work.Write<WorkspaceProviderConnection?>(db =>
     {
         if (Organization(db, workspaceId) is not { } organization)
         {
             return null;
         }
 
-        ProviderConnectionRow connection = ProviderConnectionStore.FindOrAdd(db, organization, provider, serviceUrl.AbsoluteUri.TrimEnd('/'));
+        RemoteProvider remoteProvider = provider switch
+        {
+            "GitHub" => RemoteProvider.GitHub,
+            "AzureDevOps" => RemoteProvider.AzureDevOps,
+            _ => throw new ArgumentException("Choose a supported provider.", nameof(provider))
+        };
+        ProviderConnectionRow connection = ProviderConnectionStore.FindOrAdd(db, organization, remoteProvider, serviceUrl.AbsoluteUri.TrimEnd('/'));
         ProviderConnectionStore.Link(db, workspaceId, connection);
         return Map(connection, workspaceId);
     }, cancellationToken);
@@ -49,5 +57,7 @@ internal sealed class SqliteWorkspaceProviderConnections(WorkspaceUnitOfWork wor
         ? db.Workspaces.Where(row => row.WorkspaceId == workspaceId).Select(row => (Guid?)row.OrganizationId).SingleOrDefault() : null;
 
     private static WorkspaceProviderConnection Map(ProviderConnectionRow row, Guid workspaceId) =>
-        new(row.ConnectionId, workspaceId, row.Provider, new Uri(row.ServiceUrl));
+        Uri.TryCreate(row.ServiceUrl, UriKind.Absolute, out Uri? serviceUrl)
+            ? new(row.ConnectionId, workspaceId, StoredRemoteProvider.Write(row.Provider), serviceUrl)
+            : throw new InvalidDataException("A retained Workspace provider has an invalid service URL.");
 }

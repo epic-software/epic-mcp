@@ -40,6 +40,8 @@ The endpoint is `https://github.com` or an Azure DevOps Services organization. G
 
 Workspace reads use public access when approval or a token is absent. A private repository then looks the same as one that does not exist, and a Flag can retain its SHA and branch without a hosted identity. A configured token containing a control or non-ASCII character fails validation under either grant. A 401 or 403 that refuses an approved token is reported as unavailable evidence. [Credential scope checks](../tests/Epic.ContractTests/DesignerProviderTests.cs)
 
+Database preparation scopes each retained endpoint to the workspaces with a hosted checkout, Designer source, or work-item reference using it. Endpoints without a recorded use retain their IDs. Register the same endpoint again in each workspace that needs it. [Workspace migration coverage](../tests/Epic.ContractTests/WorkspaceStorageContractTests.cs)
+
 The connector factories now take a provider transport and an `IProviderCredentials` policy. A custom .NET host that previously passed a token delegate can register the Workspace policy with its own lookup. The policy still checks each workspace approval and issues credentials for the correct grant.
 
 ```csharp
@@ -65,6 +67,7 @@ Both providers use the same limits so a transient outage has a bounded cost. Eac
 - Provider activities record the HTTP method, route template, status, retry count when applicable and failure type. Workspace logs failed reads by provider, route template and status when available. Diagnostics exclude credentials, concrete URLs, query strings and provider response text.
 - The Azure DevOps transport leases SDK connections by admitted organization URL and credential fingerprint. It reads the current PAT while admitting the lease. A PAT rotation retires every connection using the old PAT across all organizations. An in-flight operation keeps its connection until it finishes.
 - Each deadline covers body consumption, including Azure DevOps SDK buffering. A replay-safe read can retry an interrupted or stalled body within the same operation budget. Malformed JSON is an invalid response. Each GitHub Reviews operation shares one budget across pages and related requests.
+- GitHub uses the status and headers of a throttled or transient read response even if its body is unreadable. A 503 with an advertised wait includes that delay in the failure message. [GitHub retry checks](../tests/Epic.Connectors.Tests/GitHubPullRequestTests.cs)
 - Workspace owns and disposes both HTTP pipelines. Provider requests use explicit grants and a keyed primary handler factory (`ProviderEndpoint`). Host-wide HTTP client defaults apply only to other clients. This keeps credentials and replay policy at the provider boundary.
 
 ## Hosted commit verification

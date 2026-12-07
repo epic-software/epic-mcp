@@ -249,20 +249,22 @@ public sealed class LayeringTests
     }
 
     /// <summary>
-    /// Keeps the provider environment names in the single credential source.
+    /// Keeps provider settings in the credential source and lets startup diagnostics redact token values.
     /// </summary>
     [Test]
     [Property("Requirement", "provider-credential-grants")]
     public async Task ProviderEnvironmentVariables_BelongToProviderCredentials()
     {
         string[] names = ["EPIC_GITHUB_TOKEN", "EPIC_ADO_PAT", "EPIC_PROVIDER_CREDENTIAL_SCOPES"];
-        string expected = Path.Combine("Epic.Workspace.Data.Providers", "ProviderCredentials.cs");
+        string credentialSource = Path.Combine("Epic.Workspace.Data.Providers", "ProviderCredentials.cs");
+        string startupRedaction = Path.Combine("Epic.Mcp.Host", "StartupFailure.cs");
         foreach (string name in names)
         {
             IEnumerable<string> matches = ProviderSourceFiles()
                 .Where(file => File.ReadAllText(file).Contains(name, StringComparison.Ordinal))
                 .Select(file => Path.GetRelativePath(Path.Combine(Sut, "src"), file));
-            await Assert.That(matches).IsEquivalentTo(new[] { expected }).Because(name);
+            string[] expected = name is "EPIC_GITHUB_TOKEN" or "EPIC_ADO_PAT" ? [credentialSource, startupRedaction] : [credentialSource];
+            await Assert.That(matches).IsEquivalentTo(expected).Because(name);
         }
     }
 

@@ -48,6 +48,7 @@ public sealed class ProviderPipeline : DelegatingHandler
                     if (args.Context.Properties.TryGetValue(s_attempt, out ProviderRequest.Attempt? attempt))
                     {
                         attempt.Activity?.SetTag("http.request.resend_count", args.AttemptNumber + 1);
+                        attempt.Activity?.SetTag("http.response.status_code", null);
                     }
                     return default;
                 }

@@ -1,4 +1,7 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Mcp;
@@ -8,40 +11,162 @@ namespace Epic.Mcp;
 /// </summary>
 public static class ToolResults
 {
+    private static readonly ConditionalWeakTable<CallToolResult, ToolFailureRecord> s_failures = new();
+
     /// <summary>
-    /// Returns structured JSON together with the text block that content-only clients read.
+    /// Returns structured JSON together with the text blocks that content-only clients read.
     /// </summary>
+    /// <remarks>
+    /// The block order is one rule: the summary, when there is one, comes first and the serialized JSON is always
+    /// the last block. A client that hands only <c>content</c> to the model therefore gets the same data a client
+    /// that reads structured content gets, and a reader of the first block still gets the summary.
+    /// </remarks>
     /// <typeparam name="T">Serializable result type.</typeparam>
-    /// <param name="value">Result serialized with <see cref="ModuleContract.Json"/>.</param>
-    /// <param name="summary">Optional text for clients that render only content; the raw JSON is used when null.</param>
-    /// <returns>A successful result whose structured content and text block carry the same data.</returns>
+    /// <param name="value">
+    /// Result serialized with <see cref="ModuleContract.Json"/>. A result that carries third-party text implements
+    /// <see cref="IThirdPartyTextResult"/>.
+    /// </param>
+    /// <param name="summary">Optional sentence for the reader, placed before the JSON; null or blank adds no block.</param>
+    /// <returns>A successful result whose structured content and last text block carry the same data.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="value"/> implements <see cref="IThirdPartyTextResult"/> without a notice, or its notice is not
+    /// the first member of its JSON. This is a programming error and never a caller fault.
+    /// </exception>
     public static CallToolResult Ok<T>(T value, string? summary = null)
     {
         JsonElement content = JsonSerializer.SerializeToElement(value, ModuleContract.Json);
-        return new() { StructuredContent = content, Content = [new TextContentBlock { Text = summary ?? content.GetRawText() }] };
+        if (value is IThirdPartyTextResult thirdParty)
+        {
+            RequireLeadingNotice(thirdParty, content);
+        }
+
+        var json = new TextContentBlock { Text = content.GetRawText() };
+        return new()
+        {
+            StructuredContent = content,
+            Content = string.IsNullOrWhiteSpace(summary) ? [json] : [new TextContentBlock { Text = summary }, json]
+        };
     }
+
+    /// <summary>
+    /// Names the result metadata member that states the write outcome of a failed call.
+    /// </summary>
+    /// <remarks>
+    /// The outcome travels in <c>_meta</c> and never in structured content, because a tool's structured content
+    /// belongs to its declared output schema and a client may validate it against that schema.
+    /// </remarks>
+    public const string WriteOutcomeKey = "epic/writeOutcome";
 
     /// <summary>
     /// Returns a caller-visible failure without exposing server internals.
     /// </summary>
     /// <param name="message">Caller-readable message.</param>
-    /// <returns>An error result with one text block.</returns>
-    public static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+    /// <returns>An error result with one text block, no structured content and no stated write outcome.</returns>
+    public static CallToolResult Error(string message) => CreateError(message, null, null);
+
+    /// <summary>
+    /// Returns a caller-visible failure that states what the call settled about its write.
+    /// </summary>
+    /// <param name="message">Caller-readable message.</param>
+    /// <param name="outcome">What the failure settled about the write.</param>
+    /// <returns>
+    /// An error result with one text block and no structured content, whose <c>_meta</c> states the outcome under
+    /// <see cref="WriteOutcomeKey"/>. The shape is the same whether or not the tool declares an output schema.
+    /// </returns>
+    public static CallToolResult Error(string message, WriteOutcome outcome) => CreateError(message, outcome, null);
+
+    /// <summary>
+    /// Keeps the cause available to the server's call boundary without putting it on the wire.
+    /// </summary>
+    /// <param name="message">Caller-readable message.</param>
+    /// <param name="outcome">What the failure settled about the write, or null when it states no write outcome.</param>
+    /// <param name="cause">Server-side exception safe for local logging.</param>
+    /// <returns>The same wire result as the overload without a cause.</returns>
+    public static CallToolResult Error(string message, WriteOutcome? outcome, Exception cause) =>
+        CreateError(message, outcome, cause);
+
+    /// <summary>
+    /// Finds the server-only cause of an Epic error result independently of SDK-generated failures.
+    /// </summary>
+    internal static ToolFailureRecord? FailureOf(CallToolResult result) => s_failures.TryGetValue(result, out ToolFailureRecord? failure) ? failure : null;
+
+    private static CallToolResult CreateError(string message, WriteOutcome? outcome, Exception? cause)
+    {
+        var result = new CallToolResult
+        {
+            IsError = true,
+            Content = [new TextContentBlock { Text = message }],
+            Meta = outcome is { } known ? new JsonObject { [WriteOutcomeKey] = known.ToString() } : null
+        };
+        s_failures.Add(result, new ToolFailureRecord(message, outcome, cause));
+        return result;
+    }
+
+    /// <summary>
+    /// Returns a failure for a call whose current attempt was refused before it could commit.
+    /// </summary>
+    /// <param name="message">Caller-readable reason for the refusal.</param>
+    /// <returns>
+    /// An error result that states <see cref="WriteOutcome.Rejected"/>, so a caller can distinguish a refusal
+    /// from an unknown outcome of this attempt.
+    /// </returns>
+    public static CallToolResult Rejected(string message) => Error(message, WriteOutcome.Rejected);
+
+    /// <summary>
+    /// Reads the write outcome a result states.
+    /// </summary>
+    /// <param name="result">A tool result as a tool or the boundary built it.</param>
+    /// <returns>The stated outcome, or null when the result states none.</returns>
+    public static WriteOutcome? WriteOutcomeOf(CallToolResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return result.Meta?[WriteOutcomeKey] is JsonValue value && value.TryGetValue(out string? text)
+            && Array.IndexOf(Enum.GetNames<WriteOutcome>(), text) >= 0
+            ? Enum.Parse<WriteOutcome>(text)
+            : null;
+    }
+
+    // A reader must meet the notice before the text it frames, so it leads the JSON of the result.
+    private static void RequireLeadingNotice(IThirdPartyTextResult result, JsonElement content)
+    {
+        if (string.IsNullOrWhiteSpace(result.DataNotice))
+        {
+            throw new InvalidOperationException("A result that carries third-party text must state its notice. Use ThirdPartyText.Notice.");
+        }
+
+        if (content.ValueKind != JsonValueKind.Object || content.EnumerateObject().Select(member => member.Name).FirstOrDefault() != "dataNotice")
+        {
+            throw new InvalidOperationException("A result that carries third-party text must declare DataNotice as its first member.");
+        }
+    }
 }
+
+/// <summary>
+/// Keeps the original failure details only as long as the corresponding result is in use.
+/// </summary>
+internal sealed record ToolFailureRecord(string Message, WriteOutcome? Outcome, Exception? Cause);
 
 /// <summary>
 /// Applies one authorization and failure policy to every tool of a module.
 /// </summary>
 /// <remarks>
 /// Permission is demanded before the operation runs. A denied capability and the module's own client faults
-/// become error results. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
+/// become error results. A spent operation or publishing budget becomes an error result marked
+/// <see cref="WriteOutcome.Rejected"/>, because nothing ran. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
 /// and programming errors such as <see cref="InvalidOperationException"/>, propagates to the SDK, which logs it
 /// and returns a generic error, so internal messages never reach a client by accident.
 /// </remarks>
 /// <param name="deniedMessage">Text returned when the caller lacks the demanded capability.</param>
 /// <param name="isClientFault">Selects the exception types whose message the caller may see.</param>
-public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault)
+/// <param name="storageFailure">Records a classified storage failure before client faults are handled, where the module declares one.</param>
+public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault,
+    Func<Exception, CallToolResult?>? storageFailure)
 {
+    /// <summary>
+    /// Applies authorization and client-fault handling for modules without a storage failure policy.
+    /// </summary>
+    public ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault) : this(deniedMessage, isClientFault, null) { }
+
     /// <summary>
     /// Demands one capability, then runs a synchronous operation.
     /// </summary>
@@ -61,9 +186,9 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             {
                 authorization.Demand(action);
             }
-            catch (OperationBudgetExceededException error) when (errorResult is not null)
+            catch (McpException error) when (IsBudgetRefusal(error))
             {
-                return errorResult(error.Message, error);
+                return errorResult?.Invoke(error.Message, error) ?? ToolResults.Rejected(error.Message);
             }
 
             return operation();
@@ -74,7 +199,7 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
         }
         catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
         {
-            return errorResult?.Invoke(error.Message, error) ?? ToolResults.Error(error.Message);
+            return errorResult?.Invoke(error.Message, error) ?? storageFailure?.Invoke(error) ?? ToolResults.Error(error.Message);
         }
     }
 
@@ -95,27 +220,57 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
     /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
     /// <param name="operation">Operation that builds the successful result.</param>
     /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
-    public async ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<ValueTask<CallToolResult>> operation)
+    public ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<ValueTask<CallToolResult>> operation) =>
+        RunAsync(authorization, actions, operation, (message, error) => error switch
+        {
+            CapabilityDeniedException => ToolResults.Error(message),
+            _ when IsBudgetRefusal(error) => ToolResults.Rejected(message),
+            _ => storageFailure?.Invoke(error) ?? ToolResults.Error(message)
+        });
+
+    /// <summary>
+    /// Applies the capability and client-fault policy for an operation with its own response format.
+    /// </summary>
+    /// <typeparam name="TResult">Response type for both success and failure.</typeparam>
+    /// <param name="authorization">Caller permission and operation-budget policy.</param>
+    /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
+    /// <param name="operation">Operation that builds the successful response.</param>
+    /// <param name="failure">Formats a known client fault or pre-dispatch refusal.</param>
+    /// <returns>The response in the format chosen by the caller.</returns>
+    public async ValueTask<TResult> RunAsync<TResult>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions,
+        Func<ValueTask<TResult>> operation, Func<string, Exception, TResult> failure)
     {
         ArgumentNullException.ThrowIfNull(authorization);
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(failure);
         try
         {
-            foreach (var action in actions)
+            try
             {
-                authorization.Demand(action);
+                foreach (var action in actions)
+                {
+                    authorization.Demand(action);
+                }
+            }
+            catch (McpException error) when (IsBudgetRefusal(error))
+            {
+                return failure(error.Message, error);
             }
 
             return await operation();
         }
-        catch (CapabilityDeniedException)
+        catch (CapabilityDeniedException error)
         {
-            return ToolResults.Error(deniedMessage);
+            return failure(deniedMessage, error);
         }
         catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
         {
-            return ToolResults.Error(error.Message);
+            return failure(error.Message, error);
         }
     }
+
+    // A spent budget refuses the call before anything runs, so the caller is told nothing was written and may retry.
+    private static bool IsBudgetRefusal(Exception error) =>
+        error is OperationBudgetExceededException or PublishBudgetExceededException;
 }

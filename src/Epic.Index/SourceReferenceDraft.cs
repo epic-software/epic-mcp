@@ -6,6 +6,14 @@ namespace Epic.Index;
 /// <summary>
 /// Keeps citation wire fields separate from the validated domain identity.
 /// </summary>
+/// <param name="Title">Title of the source.</param>
+/// <param name="Locator">Where the source can be found, such as a URL or a document reference.</param>
+/// <param name="ExactPassage">The passage that supports the statement, quoted exactly. For an uploaded document it must occur verbatim in that document.</param>
+/// <param name="RetrievedAt">When the source was read, as an ISO 8601 date and time with offset.</param>
+/// <param name="Publication">Publication or publisher of the source; null when unknown.</param>
+/// <param name="PublishedOn">Publication date as YYYY-MM-DD; null when unknown.</param>
+/// <param name="PassageLocation">Where in the source the passage is, such as a page or section; null when not given.</param>
+/// <param name="DocumentId">Document ID of the uploaded Index document the passage comes from; null for an external source. The document must be in sourceIds.</param>
 public sealed record SourceReferenceDraft(
     [property: JsonPropertyOrder(0)] string Title,
     [property: JsonPropertyOrder(3)] string Locator,

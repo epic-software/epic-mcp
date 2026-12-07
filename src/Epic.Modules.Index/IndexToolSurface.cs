@@ -1,6 +1,7 @@
 using System.Reflection;
 using Epic.Index;
 using Epic.Mcp;
+using Epic.Modules.Index.SchemaText;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
@@ -8,14 +9,14 @@ using ModelContextProtocol.Server;
 namespace Epic.Modules.Index;
 
 /// <summary>
-/// Keeps tool visibility separate from the legacy Index entry.
+/// Declares which Index tools the model and the app view may call, apart from the tools themselves.
 /// </summary>
 internal static class IndexToolSurface
 {
     private static readonly ToolMethod[] Tools =
     [
-        Describe(nameof(IndexTools.Open), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Catalog), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
+        Describe(nameof(IndexTools.Sources), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.ReadSummary)),
         Describe(nameof(IndexTools.SaveSummary)),
         Describe(nameof(IndexTools.ListDossiers), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
@@ -58,13 +59,11 @@ internal static class IndexToolSurface
     private static McpServerTool Create(ToolMethod registration)
     {
         var tool = McpServerTool.Create(registration.Method,
-            context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!));
+            context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!),
+            new McpServerToolCreateOptions { SchemaCreateOptions = IndexSchemaText.Descriptions.SchemaOptions });
         if (registration.Visibility is { } visibility)
         {
-            McpApps.SetAppUi(tool, new()
-            {
-                Visibility = visibility
-            });
+            McpApps.SetAppUi(tool, new() { Visibility = visibility });
         }
 
         return tool;

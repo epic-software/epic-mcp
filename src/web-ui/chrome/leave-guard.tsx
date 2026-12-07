@@ -1,32 +1,51 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState, type MouseEvent } from "react"
+import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, type MouseEvent } from "react"
 
-import type { DraftBoundary, ViewDrafts } from "./drafts.ts"
+import type { Scope } from "../scope.ts"
+
+type DraftBoundary = "page" | "workspace"
+
+/** What a view offers the sites that still report a draft from component state. A site that holds its draft in a scope needs none of it. */
+export interface ViewDrafts {
+  /** Ends when a page discard or a workspace change discards the page this view shows. */
+  page: Scope
+  workspace: Scope
+  visible: () => boolean
+}
 
 export const Drafts = createContext<ViewDrafts | undefined>(undefined)
 export const DraftInteractionLocked = createContext(false)
 export const PageNavigation = createContext<((href: string) => void) | undefined>(undefined)
 
-export function useDraft(label: string, dirty: boolean, boundary: DraftBoundary = "page") {
-  const drafts = useContext(Drafts)
-  const [id] = useState(() => Symbol(label))
-  const signal = drafts?.signalFor(boundary)
+/**
+ * Reports a draft that still lives in component state: the scope lists it, the component holds it.
+ * The scope cannot keep such a draft through an unmount. A site that moves to `useDraft` of "@epic/web-ui/scope" stops reporting.
+ * The scope cannot clear it either: a discard by key leaves it listed. It ends with its scope, or when its component reports no draft.
+ */
+export function useReportedDraft(label: string, dirty: boolean, boundary: DraftBoundary = "page") {
+  const view = useContext(Drafts)
+  const scope = view?.[boundary]
+  const key = `reported:${useId()}`
+  const release = useRef<() => void>(undefined)
   const setDirty = useCallback((value: boolean) => {
-    if (signal) drafts?.update(id, label, boundary, value, signal)
-  }, [boundary, drafts, id, label, signal])
+    // A caller may keep this function across a discard. The scope it reported to has ended by then.
+    if (!scope || scope.signal.aborted) return
+    release.current?.()
+    release.current = value ? scope.drafts.adopt(key, { label, dirty: () => true, clear() {} }) : undefined
+  }, [key, label, scope])
   useLayoutEffect(() => { setDirty(dirty) }, [dirty, setDirty])
   const registration = useRef(0)
   useLayoutEffect(() => {
     const current = ++registration.current
     return () => queueMicrotask(() => {
       // Activity disconnects child effects before the shell records which view is now visible.
-      if (registration.current === current && drafts?.isVisible()) setDirty(false)
+      if (registration.current === current && view?.visible()) setDirty(false)
     })
-  }, [drafts, setDirty])
+  }, [view, setDirty])
   return setDirty
 }
 
 export function useDraftSignal() {
-  return useContext(Drafts)?.signalFor("page")
+  return useContext(Drafts)?.page.signal
 }
 
 export function DraftMarker({ label, dirty }: { label: string; dirty: boolean }) {
@@ -34,7 +53,7 @@ export function DraftMarker({ label, dirty }: { label: string; dirty: boolean })
 }
 
 export function DraftGuard({ label, dirty, boundary }: { label: string; dirty: boolean; boundary?: DraftBoundary }) {
-  useDraft(label, dirty, boundary)
+  useReportedDraft(label, dirty, boundary)
   return <DraftMarker label={label} dirty={dirty} />
 }
 

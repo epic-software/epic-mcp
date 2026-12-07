@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Epic.Providers.Http/Epic.Providers.Http.csproj" />
+    <Compile Include="../Shared/OperationFailure.cs" Link="Diagnostics/OperationFailure.cs" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
   </ItemGroup>

@@ -678,8 +678,8 @@ partial class ScopeProviderConnectionsToWorkspaces
                 b.Property<string>("RecordingRevisionId")
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset>("CreatedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long>("CreatedAtUtc")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Embeds")
                     .IsRequired()
@@ -726,8 +726,8 @@ partial class ScopeProviderConnectionsToWorkspaces
                     .HasColumnType("TEXT")
                     .HasColumnName("RevisionId");
 
-                b.Property<DateTimeOffset?>("CreatedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long?>("CreatedAtUtc")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Description")
                     .IsRequired()
@@ -841,8 +841,8 @@ partial class ScopeProviderConnectionsToWorkspaces
                 b.Property<string>("StatementRevisionId")
                     .HasColumnType("TEXT");
 
-                b.Property<DateTimeOffset>("CreatedAtUtc")
-                    .HasColumnType("TEXT");
+                b.Property<long>("CreatedAtUtc")
+                    .HasColumnType("INTEGER");
 
                 b.Property<string>("Markdown")
                     .IsRequired()

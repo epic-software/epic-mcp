@@ -14,7 +14,6 @@ internal sealed class StepRequirementConfiguration : IEntityTypeConfiguration<St
     {
         builder.ToTable("DesignerStepRequirements");
         builder.HasKey(row => new { row.WorkspaceId, row.StepId, row.RequirementId });
-        builder.Property(row => row.UnlinkedAtUtc).HasConversion(DesignerDataModel.s_instant);
         builder.HasOne<StepRow>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.StepId }).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<RequirementRow>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.RequirementId }).OnDelete(DeleteBehavior.Restrict);
     }

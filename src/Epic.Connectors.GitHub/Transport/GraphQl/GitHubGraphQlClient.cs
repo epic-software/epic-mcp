@@ -41,19 +41,21 @@ internal sealed class GitHubGraphQlClient
         var body = new GraphRequest<TVariables>(query, variables);
         var request = new GitHubRequest(HttpMethod.Post, GitHubRoutes.GraphQl, IsWrite: false, () => GitHubJson.Write(body, requestInfo));
 
-        GraphResponse<T> envelope = await _connection.SendAsync(
+        return await _connection.SendAsync(
             request,
-            (response, deadline) => GitHubJson.ReadAsync(response, responseInfo, isWrite: false, deadline),
+            async (response, activity, deadline) =>
+            {
+                GraphResponse<T> envelope = await GitHubJson.ReadAsync(response, responseInfo, isWrite: false, activity, deadline).ConfigureAwait(false);
+                if (envelope.Errors is { Length: > 0 } || envelope.Data is null)
+                {
+                    throw new PullRequestAccessException(
+                        "GitHub could not read complete evidence. Check repository and pull request read permissions.",
+                        PullRequestFailureKind.IncompleteDetail);
+                }
+
+                return envelope.Data;
+            },
             expectedFailure: null,
             cancellationToken).ConfigureAwait(false);
-
-        if (envelope.Errors is { Length: > 0 } || envelope.Data is null)
-        {
-            throw new PullRequestAccessException(
-                "GitHub could not read complete evidence. Check repository and pull request read permissions.",
-                PullRequestFailureKind.IncompleteDetail);
-        }
-
-        return envelope.Data;
     }
 }

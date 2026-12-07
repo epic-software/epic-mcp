@@ -363,7 +363,7 @@ public sealed class WorkspaceHostedCommitTests
             }, originReader: origin);
         var clock = new VerificationClock();
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), clock, arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), clock, arranged.Verifier);
         var request = new RegisterFlag("slow-provider", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -459,7 +459,7 @@ public sealed class WorkspaceHostedCommitTests
             services.AddSingleton(arranged.Verifier);
             services.AddSingleton<TimeProvider>(new FixedClock());
             services.AddReviewsCore(database);
-        }, "flags_register", arguments, token);
+        }, "reviews_flag_register", arguments, token);
 
         await Assert.That(result.IsError == true).IsFalse();
         await Assert.That(result.StructuredContent!.Value.GetProperty("id").GetString()).IsEqualTo(flagId);
@@ -498,7 +498,7 @@ public sealed class WorkspaceHostedCommitTests
                 : throw new InvalidOperationException($"Unexpected provider route {request}."),
             originReader: origin, commitReader: reader);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag(flagId, CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A reviewed commit in the transferred repository.", "Raiser", Commit.ToUpperInvariant(), new EvidencePayload(), Branch: "topic");
         Uri? expectedUrl = expectedLink is null ? null : new Uri(expectedLink);
@@ -608,7 +608,7 @@ public sealed class WorkspaceHostedCommitTests
         await BindAndRaiseAsync(arranged, token);
         int requestCount = arranged.Requests.Count;
 
-        JsonElement list = await ReadReviewsAsync(arranged, "workspace_findings_list",
+        JsonElement list = await ReadReviewsAsync(arranged, "reviews_findings_list",
             new { WorkspaceId = CatalogSeed.Workspace }, token);
 
         JsonElement summary = (await Assert.That(list.GetProperty("flags").GetProperty("items").EnumerateArray()).HasSingleItem())!;
@@ -631,7 +631,7 @@ public sealed class WorkspaceHostedCommitTests
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -822,7 +822,7 @@ public sealed class WorkspaceHostedCommitTests
         await using Arrangement arranged = await ArrangeAsync(directory, origin.Url, s_ado, s_adoEndpoint,
             request => throw new InvalidOperationException($"Unexpected provider route {request}."), originReader: origin);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(Path.Combine(directory.Path, "epic.db")));
-        var flags = new FlagRegistrationService(storage, new(arranged.Catalog), new FixedClock(), arranged.Verifier);
+        var flags = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(arranged.Catalog), new FixedClock(), arranged.Verifier);
         var request = new RegisterFlag("unsupported-origin", CatalogSeed.Workspace, CatalogSeed.Repository, "Concern",
             "A local commit under review.", "Raiser", Commit, new EvidencePayload(), Branch: "topic");
 
@@ -925,7 +925,7 @@ public sealed class WorkspaceHostedCommitTests
         await Assert.That(arranged.ReadPinnedIdentity()).IsEqualTo(s_pinned);
 
         arranged.Origin.ExpectRegistrationCancellation();
-        JsonElement flag = await InvokeToolAsync(new ReviewsModule(), arranged.ConfigureReviews, "flags_register",
+        JsonElement flag = await InvokeToolAsync(new ReviewsModule(), arranged.ConfigureReviews, "reviews_flag_register",
             new
             {
                 request = new

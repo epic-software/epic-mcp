@@ -46,7 +46,7 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
     /// </summary>
     internal async Task<TResult> SendAsync<TResult>(
         GitHubRequest request,
-        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read,
+        Func<HttpResponseMessage, Activity?, CancellationToken, Task<TResult>> read,
         GitHubExpectedFailure<TResult>? expectedFailure,
         CancellationToken cancellationToken)
     {
@@ -72,7 +72,7 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
             {
                 if (response.IsSuccessStatusCode)
                 {
-                    return await read(response, token).ConfigureAwait(false);
+                    return await read(response, activity, token).ConfigureAwait(false);
                 }
 
                 PullRequestFailureKind kind = GitHubFailure.Classify(response);

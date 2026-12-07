@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using Epic.Diagnostics;
 
 namespace Epic.Connectors.GitHub.Transport;
 
@@ -19,6 +21,7 @@ internal static class GitHubJson
         HttpResponseMessage response,
         JsonTypeInfo<T> typeInfo,
         bool isWrite,
+        Activity? activity,
         CancellationToken cancellationToken)
     {
         try
@@ -33,6 +36,11 @@ internal static class GitHubJson
         catch (Exception error) when (error is JsonException or NotSupportedException
             || (isWrite && error is IOException or HttpRequestException))
         {
+            if (activity is not null)
+            {
+                OperationFailure.Describe(activity, error, typeInfo);
+            }
+
             throw GitHubFailure.InvalidResponse(isWrite);
         }
     }

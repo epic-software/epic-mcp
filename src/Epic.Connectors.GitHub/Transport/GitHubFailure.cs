@@ -115,6 +115,8 @@ internal static class GitHubFailure
             PullRequestFailureKind.Permission => "The GitHub token lacks permission for this operation.",
             PullRequestFailureKind.RateLimit => DescribeRateLimit(ProviderThrottling.GitHubWait(response, now)),
             PullRequestFailureKind.Validation => "GitHub rejected the operation's arguments or source location.",
+            _ when response.StatusCode == HttpStatusCode.ServiceUnavailable && ProviderThrottling.RetryAfter(response, now) is { } delay =>
+                "GitHub is temporarily unavailable. Wait " + FormatWait(delay) + " before retrying.",
             _ => "The GitHub resource is unavailable. Check repository access and connectivity."
         };
 
@@ -128,10 +130,14 @@ internal static class GitHubFailure
             return "GitHub rate limited this operation. Wait before retrying.";
         }
 
+        return "GitHub rate limited this operation. Wait " + FormatWait(delay) + " before retrying.";
+    }
+
+    private static string FormatWait(TimeSpan delay)
+    {
         long seconds = Math.Max(1, (long)Math.Ceiling(delay.TotalSeconds));
-        string duration = seconds == 1 ? "1 second"
+        return seconds == 1 ? "1 second"
             : seconds < 120 ? string.Create(CultureInfo.InvariantCulture, $"{seconds} seconds")
             : string.Create(CultureInfo.InvariantCulture, $"{(long)Math.Ceiling(delay.TotalMinutes)} minutes");
-        return "GitHub rate limited this operation. Wait " + duration + " before retrying.";
     }
 }

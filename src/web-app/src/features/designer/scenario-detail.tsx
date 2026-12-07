@@ -5,6 +5,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabListClass } from "@epic/web-ui/components/tabs"
 import { callDesigner } from "./designer-gateway"
 import { ScenarioSteps } from "./scenario-steps"
+import { useOpenStepDraft } from "./step-draft"
 import { ScenarioDiagram } from "./scenario-diagram"
 import { ScenarioRequirements } from "./scenario-requirements"
 import { ScenarioWorkItems, useScenarioWorkItems } from "./scenario-work-items"
@@ -32,8 +33,10 @@ export function ScenarioDetail({ app, scope, scenario, workItemProviders, onSave
   const { narrative } = scenario
   const [flowError, setFlowError] = useState("")
   const [creating, setCreating] = useState(false)
-  const [tab, setTab] = useState("overview")
   const [openedWorkItems, setOpenedWorkItems] = useState(false)
+  // A page that comes back with an open step editor opens the tabs that show it. Behind closed tabs the draft would stay out of sight.
+  const stepsOpen = useOpenStepDraft(scope, scenario.processFlowId ?? undefined)
+  const [tab, setTab] = useState(stepsOpen ? "process" : "overview")
   const workItems = useScenarioWorkItems(app, scope, scenario.id, workItemProviders, openedWorkItems)
   // A refresh can find that the workspace no longer has a provider. The open tab then gives way to the overview.
   const shownTab = tab === "work-items" && !workItems.available ? "overview" : tab
@@ -75,7 +78,7 @@ export function ScenarioDetail({ app, scope, scenario, workItemProviders, onSave
       </TabsContent>
       <TabsContent value="process" className="space-y-4">
         <h2 className="text-lg font-semibold">Process details &amp; visualization</h2>
-        <Tabs defaultValue="visualization">
+        <Tabs defaultValue={stepsOpen ? "steps" : "visualization"}>
           <TabsList aria-label="Process views">
             <TabsTrigger value="visualization">Visualization</TabsTrigger>
             <TabsTrigger value="steps">Steps</TabsTrigger>

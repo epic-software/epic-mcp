@@ -2,10 +2,9 @@ using Epic.Index;
 using Epic.Index.Data.Sql.Projections;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
+using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Index.Data.Sql;
 
@@ -16,64 +15,40 @@ namespace Epic.Index.Data.Sql;
 /// <param name="catalog">Resolves workspaces and publishes the operator's workspace limit.</param>
 internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IIndexSummaryStore
 {
+    private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
+
     /// <inheritdoc/>
-    public byte[] ReadSummarySource(Guid requestId)
-    {
-        try
+    public Task<byte[]> ReadSummarySourceAsync(Guid requestId, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using SqliteTransaction transaction = db.BeginDeferredTransaction();
-            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-            SummaryRequest request = Find(new SummaryRequestStore(db), requestId);
-            byte[] bytes = new DocumentStore(db).Read(request.WorkspaceId, request.IndexKey, request.DocumentId);
-            transaction.Commit();
+            SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
+            byte[] bytes = await new DocumentStore(db).ReadAsync(request.WorkspaceId, request.IndexKey, request.DocumentId, cancellationToken)
+                .ConfigureAwait(false);
             return bytes;
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
-    public void ReserveSummary(Guid workspaceId, string shortKey, DocumentId id, IndexSummaryReservation reservation)
-    {
-        try
+    public void ReserveSummary(Guid workspaceId, string shortKey, DocumentId id, IndexSummaryReservation reservation) =>
+        _work.Write<bool>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             new SummaryRequestStore(db).Reserve(catalog.RequireWorkspace(workspaceId), shortKey, id.Value, reservation);
-            db.SaveChanges();
-            transaction.Commit();
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+
+            return new(true, HasWrite: true);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Check summary request {reservation.RequestId} before making a new reservation."), CancellationToken.None);
 
     /// <inheritdoc/>
-    public IndexSummaryStatus SummaryStatus(Guid requestId)
-    {
-        try
+    public Task<IndexSummaryStatus> SummaryStatusAsync(Guid requestId, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            SummaryRequest request = Find(new SummaryRequestStore(db), requestId);
+            SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
             return new IndexSummaryStatus(request.Completed, request.Title, request.Description);
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
-    public IndexDocumentSummary CompleteSummary(Guid requestId, IndexSummaryUpdate update)
-    {
-        try
+    public IndexDocumentSummary CompleteSummary(Guid requestId, IndexSummaryUpdate update) =>
+        _work.Write<IndexDocumentSummary>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             var requests = new SummaryRequestStore(db);
             SummaryRequest request = Find(requests, requestId);
             var title = request.Title;
@@ -86,21 +61,15 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
                 requests.Complete(requestId);
             }
 
-            transaction.Commit();
-            return new IndexDocumentSummary(title, description);
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+            return new(new IndexDocumentSummary(title, description), HasWrite: !request.Completed);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Check summary request {requestId} before saving it again."), CancellationToken.None);
 
-    private SummaryRequest Find(SummaryRequestStore requests, Guid requestId)
-    {
-        SummaryRequest? request = requests.Find(requestId);
+    private SummaryRequest Find(SummaryRequestStore requests, Guid requestId) => Admit(requests.Find(requestId));
+
+    private SummaryRequest Admit(SummaryRequest? request) =>
         // A request ID names no workspace, so it must not reach a document outside the operator's limit.
-        return request is not null && catalog.Access.Allows(request.WorkspaceId)
+        request is not null && catalog.Access.Allows(request.WorkspaceId)
             ? request
             : throw new ArgumentException("The Index summary request is unavailable or superseded.");
-    }
 }

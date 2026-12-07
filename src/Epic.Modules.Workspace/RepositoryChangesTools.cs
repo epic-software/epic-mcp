@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Epic.Mcp;
 using Epic.Workspace;
 using ModelContextProtocol.Extensions.Apps;
@@ -10,8 +11,14 @@ namespace Epic.Modules.Workspace;
 /// <summary>
 /// Exposes local repository diffs to the Workspace app.
 /// </summary>
+/// <remarks>
+/// The tools are app-only: the Changes page of the Epic view calls them and no model is offered them. A patch is
+/// read in bounded parts like every large text; the page reads on from <c>nextOffset</c> until it has the whole
+/// patch. The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c>
+/// text into the input schema.
+/// </remarks>
 [McpServerToolType]
-internal sealed class RepositoryChangesTools(RepositoryChanges changes, ICapabilityAuthorization authorization)
+internal sealed partial class RepositoryChangesTools(RepositoryChanges changes, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Keeps tool discovery and registration aligned for file lists.
@@ -31,31 +38,80 @@ internal sealed class RepositoryChangesTools(RepositoryChanges changes, ICapabil
     /// <summary>
     /// Returns the files in one comparison without including source lines.
     /// </summary>
-    [McpServerTool(Name = ListName, ReadOnly = true, Destructive = false)]
+    /// <param name="workspaceId">ID of the workspace that registered the repository, from workspace_open.</param>
+    /// <param name="repositoryId">ID of a repository registered in that workspace, from workspace_open.</param>
+    /// <param name="comparison">What to compare: workingTree for uncommitted changes, againstMain for commits since main or master, previousCommit for the last commit, againstCommit for the head against the commit argument.</param>
+    /// <param name="cancellationToken">Cancels the Git read.</param>
+    /// <param name="commit">SHA or reference of a local commit, from repository_commits_list; required for againstCommit and ignored otherwise.</param>
+    /// <returns>The comparison endpoints and the changed files.</returns>
+    [McpServerTool(Name = ListName, Title = "List repository changes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(RepositoryChangeListResult))]
     [Description("Lists files in the selected repository checkout. Comparison is workingTree, againstMain, previousCommit or againstCommit. Pass commit for againstCommit.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
-    public Task<CallToolResult> List(Guid workspaceId, Guid repositoryId, string comparison, CancellationToken cancellationToken, string? commit = null) =>
-        Read(() => changes.ListAsync(workspaceId, repositoryId, comparison, commit, cancellationToken));
+    public partial Task<CallToolResult> List(Guid workspaceId, Guid repositoryId, RepositoryComparison comparison, CancellationToken cancellationToken, string? commit = null) =>
+        Read(async () => RepositoryChangeListResult.From(await changes.ListAsync(workspaceId, repositoryId, ComparisonName(comparison), commit, cancellationToken)));
 
     /// <summary>
-    /// Reads one file from the layer and endpoints selected in the list.
+    /// Reads one part of one file's patch from the layer and endpoints selected in the list.
     /// </summary>
-    [McpServerTool(Name = PatchName, ReadOnly = true, Destructive = false)]
-    [Description("Reads a file patch. Pass the layer, path, comparison, commit, headCommit and baseCommit values from the list.")]
+    /// <param name="workspaceId">ID of the workspace that registered the repository, from workspace_open.</param>
+    /// <param name="repositoryId">ID of a repository registered in that workspace, from workspace_open.</param>
+    /// <param name="layer">Layer of the file, from the layer of a file in repository_changes_list.</param>
+    /// <param name="path">Repository-relative path of the file, from repository_changes_list.</param>
+    /// <param name="headCommit">headCommit of the same repository_changes_list result; null when that result had none.</param>
+    /// <param name="baseCommit">baseCommit of the same repository_changes_list result; null when that result had none.</param>
+    /// <param name="comparison">The comparison the file list was read with.</param>
+    /// <param name="cancellationToken">Cancels the Git reads.</param>
+    /// <param name="commit">The commit the file list was read with for againstCommit; omit it otherwise.</param>
+    /// <param name="offset">Character position in the patch to start at.</param>
+    /// <param name="limit">Most characters of the patch to return.</param>
+    /// <param name="patchDigest">Digest from the first part, required when offset is greater than zero.</param>
+    /// <returns>One part of the patch, or the state of a file without a text patch.</returns>
+    [McpServerTool(Name = PatchName, Title = "Read a file patch", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(RepositoryPatchResult))]
+    [Description("Reads a file patch in parts. Pass the layer, path, comparison, commit, headCommit and baseCommit values from the list. To continue, pass window.nextOffset and the first part's patchDigest.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
-    public Task<CallToolResult> Patch(Guid workspaceId, Guid repositoryId, string layer, string path,
-        string? headCommit, string? baseCommit, string comparison, CancellationToken cancellationToken, string? commit = null) =>
-        Read(() => changes.PatchAsync(workspaceId, repositoryId, layer, path, headCommit, baseCommit, comparison, commit, cancellationToken));
+    public partial Task<CallToolResult> Patch(Guid workspaceId, Guid repositoryId, ChangeLayer layer, string path,
+        string? headCommit, string? baseCommit, RepositoryComparison comparison, CancellationToken cancellationToken, string? commit = null,
+        [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
+        [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
+        string? patchDigest = null) =>
+        Read(async () => RepositoryPatchResult.From(await changes.PatchAsync(workspaceId, repositoryId, LayerName(layer), path, headCommit, baseCommit,
+            ComparisonName(comparison), commit, cancellationToken), offset, limit, patchDigest));
 
     /// <summary>
     /// Suggests commits by message or SHA from locally available history.
     /// </summary>
-    [McpServerTool(Name = CommitsName, ReadOnly = true, Destructive = false)]
+    /// <param name="workspaceId">ID of the workspace that registered the repository, from workspace_open.</param>
+    /// <param name="repositoryId">ID of a repository registered in that workspace, from workspace_open.</param>
+    /// <param name="cancellationToken">Cancels the Git read.</param>
+    /// <param name="query">Text to find in commit messages, or a commit SHA, at most 200 characters. Omit it to list the newest commits.</param>
+    /// <returns>Up to 40 matching local commits.</returns>
+    [McpServerTool(Name = CommitsName, Title = "Find local commits", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(RepositoryCommitsResult))]
     [Description("Lists up to 40 local commits. Query matches commit messages or an available commit SHA.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
-    public Task<CallToolResult> Commits(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, string? query = null) =>
-        Read(() => changes.CommitsAsync(workspaceId, repositoryId, query, cancellationToken));
+    public partial Task<CallToolResult> Commits(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, string? query = null) =>
+        Read(async () => RepositoryCommitsResult.From(await changes.CommitsAsync(workspaceId, repositoryId, query, cancellationToken)));
 
     private Task<CallToolResult> Read<T>(Func<Task<T>> read) =>
         WorkspaceToolEnvelope.Instance.RunAsync(authorization, WorkspaceActions.Read, async () => ToolResults.Ok(await read())).AsTask();
+
+    private static string ComparisonName(RepositoryComparison comparison) => comparison switch
+    {
+        RepositoryComparison.WorkingTree => "workingTree",
+        RepositoryComparison.AgainstMain => "againstMain",
+        RepositoryComparison.PreviousCommit => "previousCommit",
+        RepositoryComparison.AgainstCommit => "againstCommit",
+        _ => throw new RepositoryChangesException("Choose Working tree, Main or master, Previous commit, or Select commit.")
+    };
+
+    private static string LayerName(ChangeLayer layer) => layer switch
+    {
+        ChangeLayer.Committed => "committed",
+        ChangeLayer.Staged => "staged",
+        ChangeLayer.Unstaged => "unstaged",
+        ChangeLayer.Conflict => "conflict",
+        _ => throw new RepositoryChangesException("Choose a valid change layer.")
+    };
 }

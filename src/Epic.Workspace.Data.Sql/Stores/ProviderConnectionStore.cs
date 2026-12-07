@@ -1,4 +1,5 @@
 using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace.Data.Sql.Stores;
 
@@ -17,7 +18,7 @@ internal static class ProviderConnectionStore
     /// </summary>
     /// <returns>The stored endpoint, or a new one that the owning operation still has to save.</returns>
     /// <remarks>The endpoint is linked to no workspace yet. Call <see cref="Link"/> for the workspace that uses it.</remarks>
-    internal static ProviderConnectionRow FindOrAdd(WorkspaceDbContext db, Guid organization, string provider, string serviceUrl) =>
+    internal static ProviderConnectionRow FindOrAdd(WorkspaceDbContext db, Guid organization, RemoteProvider provider, string serviceUrl) =>
         db.ProviderConnections.SingleOrDefault(row =>
             row.OrganizationId == organization && row.Provider == provider && row.ServiceUrl == serviceUrl)
         ?? db.ProviderConnections.Add(new ProviderConnectionRow

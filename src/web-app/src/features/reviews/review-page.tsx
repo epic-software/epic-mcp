@@ -1,4 +1,6 @@
 import { navigateHash } from "@epic/web-ui/router"
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { workspacePageContext } from "./model-context"
 import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "./review-contracts"
 import { useContext, type Dispatch, type SetStateAction } from "react"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
@@ -22,10 +24,10 @@ import type {
   ReviewWorkspaceViewModel,
 } from "./findings"
 
-export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "Flag"; id: string; ids: readonly string[] }) {
+export function ReviewDetailNavigation({ kind, id, ids, fromArchive }: { kind: "Finding" | "Flag"; id: string; ids: readonly string[]; fromArchive: boolean }) {
   const navigate = useContext(PageNavigation) ?? navigateHash
   const label = kind.toLowerCase()
-  const href = kind === "Flag" ? flagHref : findingHref
+  const href = (recordId: string) => kind === "Flag" ? flagHref(recordId) : findingHref(recordId, fromArchive)
   const position = ids.indexOf(id)
   if (position < 0) return null
   return (
@@ -89,6 +91,7 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
   const { model, detailStatus, overviewLoading, loadError, refreshFailedAfterDecision } = feed
   const detailRow = finding ? reviewRows(model, model.archivedFindingIds.includes(finding.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === finding.finding.id) : undefined
   const record = route.record
+  useModelContext("page", workspacePageContext({ pageId: "review", collection, record, finding, flag }))
   return (
     <>
       {(record?.kind === "Flag" || loadError || refreshFailedAfterDecision) && <div className="space-y-2 px-6 pt-4">
@@ -117,7 +120,7 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
         receipts={detailRow.issuePublications ?? []} onReadIssueTarget={feed.readIssueTarget}
         onOpenIssue={feed.openIssue} onReadIssueAttempts={feed.readIssueAttempts} />}
       {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
-        attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} />}
+        attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} fromArchive={collection === "archive"} />}
       {record && !finding && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
     </>
   )
