@@ -1,6 +1,7 @@
 using System.IO.Pipelines;
 using System.Text.Json;
 using Epic.Database.Migrations;
+using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -87,7 +88,7 @@ public sealed class IndexPromptResourceTests : IDisposable
             shortKey = Index,
             folderId = folder,
             fileName = "Notes.md",
-            contentText = "# Notes\n"
+            contentText = "# Notes\n" + new string('n', TextWindow.DefaultLimit)
         }).StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
         string uri = $"epic://index/{s_workspace:D}/{Index}/documents/{document}";
         await using Session session = await Session.StartAsync(app, new CapabilityAuthorization(null), cancellationToken);
@@ -102,7 +103,40 @@ public sealed class IndexPromptResourceTests : IDisposable
             ["epic://index/{workspaceId}/{shortKey}/documents/{documentId}", "epic://index/{workspaceId}/{shortKey}/dossiers/{dossierId}"]);
         TextResourceContents contents = await Assert.That(actual.Contents.OfType<TextResourceContents>()).HasSingleItem();
         JsonElement expected = tools.Call("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document }).StructuredContent!.Value;
-        await Assert.That(JsonElement.DeepEquals(JsonDocument.Parse(contents.Text).RootElement, expected)).IsTrue();
+        using var resourceJson = JsonDocument.Parse(contents.Text);
+        await Assert.That(JsonElement.DeepEquals(resourceJson.RootElement, expected)).IsTrue();
+        await Assert.That(resourceJson.RootElement.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+        await Assert.That(resourceJson.RootElement.GetProperty("window").GetProperty("nextOffset").ValueKind).IsEqualTo(JsonValueKind.Number);
+        await Assert.That(async () => await denied.Client.ReadResourceAsync(uri, cancellationToken: cancellationToken)).Throws<McpException>();
+    }
+
+    /// <summary>
+    /// A dossier resource has the same current revision, leading notice and text window as the tool.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the session when the test run stops.</param>
+    [Test]
+    public async Task DossierTemplate_Read_ReturnsTheReadToolJsonAndDemandsReadAccess(CancellationToken cancellationToken)
+    {
+        IndexTestApplication app = await ArrangeAsync();
+        IndexTestApplication.IndexToolCalls tools = app.Tools(new CapabilityAuthorization(null));
+        var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "", "Summary",
+            new DossierPageDraft(Guid.NewGuid(), "Main", new string('d', TextWindow.DefaultLimit + 1)), [], [], []);
+        CallToolResult saved = tools.Call("index_dossier_save", new { workspaceId = s_workspace, shortKey = Index, draft }, cancellationToken);
+        await Assert.That(saved.IsError == true).IsFalse().Because(string.Join(" ", saved.Content.OfType<TextContentBlock>().Select(block => block.Text)));
+        string uri = $"epic://index/{s_workspace:D}/{Index}/dossiers/{draft.DossierId:D}";
+        await using Session session = await Session.StartAsync(app, new CapabilityAuthorization(null), cancellationToken);
+        await using Session denied = await Session.StartAsync(app, new CapabilityAuthorization("index.write"), cancellationToken);
+
+        ReadResourceResult actual = await session.Client.ReadResourceAsync(uri, cancellationToken: cancellationToken);
+
+        TextResourceContents contents = await Assert.That(actual.Contents.OfType<TextResourceContents>()).HasSingleItem();
+        JsonElement expected = tools.Call("index_dossier_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId }, cancellationToken)
+            .StructuredContent!.Value;
+        using var resourceJson = JsonDocument.Parse(contents.Text);
+        await Assert.That(JsonElement.DeepEquals(resourceJson.RootElement, expected)).IsTrue();
+        await Assert.That(resourceJson.RootElement.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+        await Assert.That(resourceJson.RootElement.GetProperty("mainPage").GetProperty("window").GetProperty("nextOffset").ValueKind)
+            .IsEqualTo(JsonValueKind.Number);
         await Assert.That(async () => await denied.Client.ReadResourceAsync(uri, cancellationToken: cancellationToken)).Throws<McpException>();
     }
 

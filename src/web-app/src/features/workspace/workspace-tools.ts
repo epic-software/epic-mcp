@@ -38,9 +38,11 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string): 
       if (first.state !== "text" || !first.window) return first
       let text = first.text
       let next = first.window.nextOffset
+      const { patchDigest } = first
+      if (next !== null && !patchDigest) throw new Error("Epic returned a patch continuation without a digest.")
       while (next !== null) {
-        const part = await scoped("repository_changes_patch", { ...args, offset: next }, signal)
-        if (part.state !== "text" || part.window?.offset !== next || part.window.totalLength !== first.window.totalLength
+        const part = await scoped("repository_changes_patch", { ...args, offset: next, patchDigest }, signal)
+        if (part.state !== "text" || part.patchDigest !== patchDigest || part.window?.offset !== next || part.window.totalLength !== first.window.totalLength
           || (part.window.nextOffset !== null && part.window.nextOffset <= next))
           throw new Error("The file changed while its patch was read. Select the file again.")
         text += part.text

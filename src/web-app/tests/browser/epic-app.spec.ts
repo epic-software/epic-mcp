@@ -83,17 +83,22 @@ test("Workspace setup retries a cancelled link without creating a second workspa
   expect(JSON.parse(links ?? "null")).toEqual([linkSavedWorkspace, linkSavedWorkspace, { ...linkSavedWorkspace, confirmed: true }])
 })
 
-test("Workspace setup checks the same registration after a failed result read", async ({ page }) => {
-  await page.goto("/epic-app.html?view=workspace&setup&launchReadbackFailure")
-  const app = page.frameLocator("iframe[title=Epic]")
-  const name = app.getByRole("textbox", { name: "Workspace name" })
-  await name.fill("Saved workspace")
-  await app.getByRole("button", { name: "Launch workspace" }).click()
-  await expect(name).toBeDisabled()
-  await app.getByRole("button", { name: "Check workspace registration" }).click()
-  await expect(app.getByRole("dialog")).toBeVisible()
-  await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", JSON.stringify([launchWorkspace, launchWorkspace]))
-})
+for (const [failure, preset] of [["a failed result read", "launchReadbackFailure"], ["an unreadable reply", "launchUnreadableResult"]]) {
+  test(`Workspace setup checks the same registration after ${failure}`, async ({ page }) => {
+    await page.goto(`/epic-app.html?view=workspace&setup&${preset}`)
+    const app = page.frameLocator("iframe[title=Epic]")
+    const name = app.getByRole("textbox", { name: "Workspace name" })
+    await name.fill("Saved workspace")
+    await app.getByRole("button", { name: "Launch workspace" }).click()
+    if (preset === "launchUnreadableResult") await expect(app.getByRole("alert")).toContainText("code must be text")
+    const check = app.getByRole("button", { name: "Check workspace registration" })
+    await expect(check).toBeEnabled()
+    await expect(name).toBeDisabled()
+    await check.click()
+    await expect(app.getByRole("dialog")).toBeVisible()
+    await expect(page.locator("body")).toHaveAttribute("data-workspace-launches", JSON.stringify([launchWorkspace, launchWorkspace]))
+  })
+}
 
 test("Workspace setup opens the saved workspace after a failed link", async ({ page }) => {
   const app = await setupWorkspace(page, true)

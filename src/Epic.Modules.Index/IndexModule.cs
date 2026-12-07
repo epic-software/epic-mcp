@@ -61,6 +61,7 @@ public sealed class IndexModule : IMcpModule
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
+        server.Services.AddTransient<IndexReads>();
         IndexToolSurface.Register(server);
         server.WithResources<IndexResources>().WithPrompts([typeof(IndexPrompts)]).WithMcpApps();
     }

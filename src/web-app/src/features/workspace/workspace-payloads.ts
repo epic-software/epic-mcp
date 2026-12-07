@@ -41,10 +41,11 @@ export const repositoryCommits = shape<{ commits: RepositoryCommit[] }>({
 })
 
 type PatchWindow = { offset: number; totalLength: number; nextOffset: number | null }
-type TextPatch = Extract<RepositoryPatch, { state: "text" }> & { window?: PatchWindow }
+type TextPatch = Extract<RepositoryPatch, { state: "text" }> & { window?: PatchWindow; patchDigest?: string }
 const textPatch = shape<TextPatch>({
   state: oneOf("text"), text,
   window: optional(shape<PatchWindow>({ offset: number, totalLength: number, nextOffset: nullable(number) })),
+  patchDigest: optional(text),
 })
 const emptyPatch = shape<Exclude<RepositoryPatch, { state: "text" }>>({
   state: oneOf("binary", "conflict", "tooLarge", "empty", "directory"),

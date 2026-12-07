@@ -183,11 +183,26 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
     /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
     /// <param name="operation">Operation that builds the successful result.</param>
     /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
-    public async ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<ValueTask<CallToolResult>> operation)
+    public ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<ValueTask<CallToolResult>> operation) =>
+        RunAsync(authorization, actions, operation, (message, error) =>
+            IsBudgetRefusal(error) ? ToolResults.Rejected(message) : ToolResults.Error(message));
+
+    /// <summary>
+    /// Applies the capability and client-fault policy for an operation with its own response format.
+    /// </summary>
+    /// <typeparam name="TResult">Response type for both success and failure.</typeparam>
+    /// <param name="authorization">Caller permission and operation-budget policy.</param>
+    /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
+    /// <param name="operation">Operation that builds the successful response.</param>
+    /// <param name="failure">Formats a known client fault or pre-dispatch refusal.</param>
+    /// <returns>The response in the format chosen by the caller.</returns>
+    public async ValueTask<TResult> RunAsync<TResult>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions,
+        Func<ValueTask<TResult>> operation, Func<string, Exception, TResult> failure)
     {
         ArgumentNullException.ThrowIfNull(authorization);
         ArgumentNullException.ThrowIfNull(actions);
         ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(failure);
         try
         {
             try
@@ -199,22 +214,22 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             }
             catch (McpException error) when (IsBudgetRefusal(error))
             {
-                return ToolResults.Rejected(error.Message);
+                return failure(error.Message, error);
             }
 
             return await operation();
         }
-        catch (CapabilityDeniedException)
+        catch (CapabilityDeniedException error)
         {
-            return ToolResults.Error(deniedMessage);
+            return failure(deniedMessage, error);
         }
         catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
         {
-            return ToolResults.Error(error.Message);
+            return failure(error.Message, error);
         }
     }
 
     // A spent budget refuses the call before anything runs, so the caller is told nothing was written and may retry.
-    private static bool IsBudgetRefusal(McpException error) =>
+    private static bool IsBudgetRefusal(Exception error) =>
         error is OperationBudgetExceededException or PublishBudgetExceededException;
 }

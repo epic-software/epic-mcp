@@ -316,6 +316,8 @@ if (params.has("app")) {
           throw new Error("Unexpected workspace launch destination.")
         workspaceLaunches.push(args)
         document.body.dataset.workspaceLaunches = JSON.stringify(workspaceLaunches)
+        if (params.has("launchUnreadableResult") && workspaceLaunches.length === 1)
+          return malformed({ content: [], structuredContent: { id: savedSetupWorkspace.id } })
         if (params.has("launchReadbackFailure") && workspaceLaunches.length === 1)
           return { isError: true, content: [{ type: "text", text: "Retry the same setup draft to recover it." }],
             _meta: { "epic/writeOutcome": "Unknown" } }

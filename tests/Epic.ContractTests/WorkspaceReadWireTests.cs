@@ -133,17 +133,7 @@ public sealed class WorkspaceReadWireTests
     {
         // Arrange
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
-        var arguments = new Dictionary<string, object?>
-        {
-            ["workspaceId"] = WorkspaceWire.Workspace,
-            ["repositoryId"] = WorkspaceWire.Repository,
-            ["layer"] = "unstaged",
-            ["path"] = "src/api.cs",
-            ["headCommit"] = WorkspaceWire.FixedDiffReader.Head,
-            ["baseCommit"] = null,
-            ["comparison"] = "workingTree",
-            ["limit"] = TextWindow.MaxLimit
-        };
+        Dictionary<string, object?> arguments = PatchArguments();
         var text = new System.Text.StringBuilder();
         int parts = 0;
         int? offset = 0;
@@ -155,6 +145,7 @@ public sealed class WorkspaceReadWireTests
             CallToolResult part = await wire.CallAsync("repository_changes_patch", arguments, cancellationToken);
             await Assert.That(part.IsError == true).IsFalse().Because(WorkspaceWire.Text(part));
             text.Append(part.StructuredContent!.Value.GetProperty("text").GetString());
+            arguments["patchDigest"] = part.StructuredContent.Value.GetProperty("patchDigest").GetString();
             JsonElement next = part.StructuredContent.Value.GetProperty("window").GetProperty("nextOffset");
             offset = next.ValueKind == JsonValueKind.Null ? null : next.GetInt32();
             parts++;
@@ -164,6 +155,44 @@ public sealed class WorkspaceReadWireTests
         await Assert.That(parts).IsEqualTo(2);
         await Assert.That(text.ToString()).IsEqualTo(WorkspaceWire.FixedDiffReader.PatchText);
     }
+
+    /// <summary>
+    /// A continuation cannot return bytes from a different patch, even when both versions have the same length.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task RepositoryChangesPatch_EqualLengthEditBetweenParts_RejectsTheContinuation(CancellationToken cancellationToken)
+    {
+        var reader = new WorkspaceWire.FixedDiffReader();
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken, diffReader: reader);
+        Dictionary<string, object?> arguments = PatchArguments();
+        CallToolResult first = await wire.CallAsync("repository_changes_patch", arguments, cancellationToken);
+        JsonElement part = first.StructuredContent!.Value;
+        arguments["offset"] = part.GetProperty("window").GetProperty("nextOffset").GetInt32();
+
+        CallToolResult withoutDigest = await wire.CallAsync("repository_changes_patch", arguments, cancellationToken);
+        await Assert.That(withoutDigest.IsError).IsTrue();
+        await Assert.That(WorkspaceWire.Text(withoutDigest)).Contains("get its digest");
+
+        arguments["patchDigest"] = part.GetProperty("patchDigest").GetString();
+        // The edited character is in the first part, so the second part alone is identical.
+        reader.Text = "z" + reader.Text[1..];
+        CallToolResult changed = await wire.CallAsync("repository_changes_patch", arguments, cancellationToken);
+        await Assert.That(changed.IsError).IsTrue();
+        await Assert.That(WorkspaceWire.Text(changed)).Contains("The file changed while its patch was read");
+    }
+
+    private static Dictionary<string, object?> PatchArguments() => new()
+    {
+        ["workspaceId"] = WorkspaceWire.Workspace,
+        ["repositoryId"] = WorkspaceWire.Repository,
+        ["layer"] = "unstaged",
+        ["path"] = "src/api.cs",
+        ["headCommit"] = WorkspaceWire.FixedDiffReader.Head,
+        ["baseCommit"] = null,
+        ["comparison"] = "workingTree",
+        ["limit"] = TextWindow.MaxLimit
+    };
 
     // Keeps every report and completes a wait once enough of them arrived.
     private sealed class Recorder : IProgress<ProgressNotificationValue>
