@@ -98,6 +98,13 @@ jobs:
       - name: Prepare packages and test published hosts
         shell: pwsh
         run: ./epic.ps1 test -Suite integration
+      - name: Test release key pins and installer rollout
+        if: github.event_name == 'pull_request'
+        shell: pwsh
+        run: |
+          node --test scripts/tests/release-keys.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ./scripts/tests/Test-Installer.ps1
       - name: Retain integration results and preparation timings
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -134,7 +141,7 @@ jobs:
         if: runner.os == 'Linux' && github.event_name == 'pull_request'
         working-directory: .
         run: |
-          node --test scripts/release/conventional-bump.test.mjs scripts/tests/epic-mcp-verification.test.mjs
+          node --test scripts/release/conventional-bump.test.mjs scripts/tests/epic-mcp-verification.test.mjs scripts/tests/check-sandbox-signer.test.mjs
           bash scripts/release/test-release-policy.sh
       - name: Install frontend workspaces
         # No locked package needs an install script here. Chromium is installed by the explicit steps below.

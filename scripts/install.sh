@@ -3,6 +3,70 @@ set -eu
 # The database holds pull request content. Keep what this installer creates private to the user.
 user_umask=$(umask)
 umask 077
+# Switch both installers to required only after the first signed beta becomes stable.
+manifest_policy=rollout
+
+verify_manifest_signature() {
+  key=$stage/release-key.pem
+  : > "$key"
+  while IFS= read -r line; do
+    case "$line" in '# '*) continue ;; esac
+    printf '%s\n' "$line" >> "$key"
+    if [ "$line" = '-----END PUBLIC KEY-----' ]; then
+      if openssl dgst -sha256 -verify "$key" -signature "$2" "$1" >/dev/null 2>&1; then return 0; fi
+      : > "$key"
+    fi
+  done <<'EPIC_RELEASE_KEYS'
+# BEGIN EPIC RELEASE KEYS
+# END EPIC RELEASE KEYS
+EPIC_RELEASE_KEYS
+  return 1
+}
+
+release_manifest_hash() {
+  manifest=$stage/epic-release.json
+  signature=$manifest.sig
+  for file in "$manifest" "$signature"; do
+    if status=$(curl -fsSL -w '%{http_code}' "$repo/releases/download/$version/${file##*/}" -o "$file"); then
+      continue
+    fi
+    if [ "$status" = 404 ]; then
+      printf 'Release %s carries no signed manifest. Earlier releases install with the installer from their own commit.\n' "$version" >&2
+    else
+      printf 'Could not download %s for %s.\n' "${file##*/}" "$version" >&2
+    fi
+    return 1
+  done
+  if ! verify_manifest_signature "$manifest" "$signature"; then
+    printf 'Signature verification failed: the release manifest of %s is not signed by the Epic release key. Nothing from the download was run.\n' "$version" >&2
+    return 1
+  fi
+  python3 - "$manifest" "$version" "$asset" <<'PYTHON'
+import json
+import re
+import sys
+
+path, tag, asset = sys.argv[1:]
+try:
+    with open(path, encoding="utf-8") as file:
+        manifest = json.load(file)
+except (UnicodeError, ValueError):
+    sys.exit("Invalid signed release manifest.")
+if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest["schema"] != 1:
+    sys.exit("Unsupported signed release manifest schema.")
+version = manifest.get("version")
+if not isinstance(version, str):
+    sys.exit("Invalid signed release manifest version.")
+stable = r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+if version != tag and not (re.fullmatch(stable, tag) and re.fullmatch(re.escape(tag) + r"-beta\.[1-9][0-9]*", version)):
+    sys.exit(f"The signed manifest belongs to {version}, not {tag}. Nothing from the download was run.")
+assets = manifest.get("assets")
+expected = assets.get(asset) if isinstance(assets, dict) else None
+if not isinstance(expected, str) or not re.fullmatch(r"[a-f0-9]{64}", expected):
+    sys.exit(f"The signed manifest has no valid SHA-256 for {asset}.")
+print(expected)
+PYTHON
+}
 
 version=
 beta=0
@@ -26,7 +90,9 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) rid=linux-x64 ;;
   *) echo 'Supported release platform: Linux x64. Windows uses install.ps1.' >&2; exit 1 ;;
 esac
-for tool in curl tar python3; do
+tools='curl tar python3'
+if [ "$manifest_policy" = required ]; then tools="$tools openssl"; fi
+for tool in $tools; do
   command -v "$tool" >/dev/null || { echo "$tool is required." >&2; exit 1; }
 done
 if [ -n "$version" ]; then
@@ -95,9 +161,21 @@ if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$ver
 else
   printf '[2/4] Downloading and verifying %s...\n' "$version"
   asset=epic-$rid.tar.gz
+  if [ "$manifest_policy" = required ]; then
+    expected=$(release_manifest_hash)
+  fi
   curl -fsSL "$repo/releases/download/$version/$asset" -o "$stage/$asset"
-  curl -fsSL "$repo/releases/download/$version/$asset.sha256" -o "$stage/checksum"
-  python3 -c 'import hashlib,re,sys; expected=open(sys.argv[2]).read().strip().split()[0]; h=hashlib.sha256(); f=open(sys.argv[1], "rb"); [h.update(chunk) for chunk in iter(lambda: f.read(1048576), b"")]; actual=h.hexdigest(); sys.exit(0 if re.fullmatch(r"[a-fA-F0-9]{64}", expected) and actual == expected.lower() else "Checksum verification failed.")' "$stage/$asset" "$stage/checksum"
+  if [ "$manifest_policy" = required ]; then
+    actual=$(openssl dgst -sha256 -r "$stage/$asset")
+    if [ "${actual%% *}" != "$expected" ]; then
+      printf 'Checksum verification failed: %s differs from the signed manifest of %s.\n' "$asset" "$version" >&2
+      exit 1
+    fi
+    printf 'Verified release manifest: %s\n' "$version"
+  else
+    curl -fsSL "$repo/releases/download/$version/$asset.sha256" -o "$stage/checksum"
+    python3 -c 'import hashlib,re,sys; expected=open(sys.argv[2]).read().strip().split()[0]; h=hashlib.sha256(); f=open(sys.argv[1], "rb"); [h.update(chunk) for chunk in iter(lambda: f.read(1048576), b"")]; actual=h.hexdigest(); sys.exit(0 if re.fullmatch(r"[a-fA-F0-9]{64}", expected) and actual == expected.lower() else "Checksum verification failed.")' "$stage/$asset" "$stage/checksum"
+  fi
   contents=$stage/contents
   mkdir "$contents"
   tar -xzf "$stage/$asset" -C "$contents"

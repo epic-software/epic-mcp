@@ -8,17 +8,52 @@ Epic runs on Apple Silicon Macs. The archive includes the .NET runtime. For Wind
 
 ## Extract the package
 
-Download `epic-osx-arm64.tar.gz` and its `.sha256` file from the same [GitHub release](https://github.com/epic-software/epic-mcp/releases). Open a native arm64 terminal in the directory containing both files. Run this block, then continue with your chosen setup in the same terminal.
+For a release published before manifest signing, use the [archived package instructions](https://github.com/epic-software/epic-mcp/blob/301a4d794b75f5e561c89dbed9a9664363669bfa/docs/macos-package.md#extract-the-package) during rollout. Use the signed release check below for the first signed beta and later releases.
+
+Download `epic-osx-arm64.tar.gz`, `epic-release.json` and `epic-release.json.sig` from the same [GitHub release](https://github.com/epic-software/epic-mcp/releases). Use this guide from the trusted main branch for its pinned release keys. Open a native arm64 terminal in the download directory with `openssl` and `jq` available. Set `tag` to the release tag you chose.
 
 ```sh
 install_dir=$(
   set -e
+  umask 077
   if [ "$(uname -m)" != arm64 ]; then
     printf '%s\n' 'Open a native arm64 terminal on an Apple Silicon Mac.' >&2
     exit 1
   fi
+  tag='v1.2.3'
   archive=epic-osx-arm64.tar.gz
-  expected=$(awk 'NR == 1 {print $1}' "$archive.sha256")
+  manifest=epic-release.json
+  key=$(mktemp)
+  trap 'rm -f "$key"' EXIT
+  verified=no
+  while IFS= read -r line; do
+    case "$line" in '# '*) continue ;; esac
+    printf '%s\n' "$line" >> "$key"
+    if [ "$line" = '-----END PUBLIC KEY-----' ]; then
+      if openssl dgst -sha256 -verify "$key" -signature "$manifest.sig" "$manifest" >/dev/null 2>&1; then
+        verified=yes
+        break
+      fi
+      : > "$key"
+    fi
+  done <<'EPIC_RELEASE_KEYS'
+# BEGIN EPIC RELEASE KEYS
+# END EPIC RELEASE KEYS
+EPIC_RELEASE_KEYS
+  if [ "$verified" != yes ]; then
+    printf '%s\n' 'Signature verification failed for the release manifest.' >&2
+    exit 1
+  fi
+  if ! jq -e --arg tag "$tag" '
+    .schema == 1 and (.version | type == "string") and
+    (.version == $tag or
+      ($tag | test("^v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$")) and
+      (.version | startswith($tag + "-beta.") and (ltrimstr($tag) | test("^-beta\\.[1-9][0-9]*$"))))
+  ' "$manifest" >/dev/null; then
+    printf '%s\n' "The signed manifest does not describe $tag." >&2
+    exit 1
+  fi
+  expected=$(jq -er --arg asset "$archive" '.assets[$asset] | select(type == "string" and test("^[a-f0-9]{64}$"))' "$manifest")
   printf '%s  %s\n' "$expected" "$archive" | shasum -a 256 -c - >&2
   mkdir -p "$HOME/.local/share/epic-mcp"
   package_dir=$(mktemp -d "$HOME/.local/share/epic-mcp/macos.XXXXXX")
@@ -30,7 +65,7 @@ install_dir=$(
 test -n "$install_dir" && printf 'Extracted Epic to %s\n' "$install_dir"
 ```
 
-The checksum verifies the download. The package is not signed with an Apple Developer ID or notarized.
+The signed archive digest covers every packaged file. Apple Developer ID signing and notarization are separate from this release check. The production key must be pinned in this guide before the first signed beta can pass it.
 
 ## First install
 
@@ -109,7 +144,7 @@ If preparation fails, the existing database stays in place. Retry with a freshly
 
 ## Test an isolated build
 
-For a specific commit, download its `epic-osx-arm64-<commit>-<attempt>` artifact from the **Apple Silicon package check** run and unpack the outer ZIP first. The artifact expires after 14 days. [Extract the inner archive](#extract-the-package), then use a scratch database and the dedicated `epic-macos-test` registration. If that name already exists, substitute an unused test name in the commands and verification below unless you intend to replace your previous test entry:
+For a specific commit, download its `epic-osx-arm64-<commit>-<attempt>` artifact from a trusted **Apple Silicon package check** run and unpack the outer ZIP first. The artifact expires after 14 days. In that directory, require a matching checksum with `shasum -a 256 -c epic-osx-arm64.tar.gz.sha256`, then extract the archive to a fresh directory and set `install_dir` to that directory. Use a scratch database and the dedicated `epic-macos-test` registration. If that name already exists, choose an unused test name or reuse the intended test registration.
 
 ```sh
 (
