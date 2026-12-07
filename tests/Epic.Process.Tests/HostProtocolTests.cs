@@ -24,25 +24,15 @@ public sealed class HostProtocolTests
     [Test, Property("Requirement", "failure-tracing-startup")]
     public async Task PublishedHost_InvalidWorkspaceScope_ReportsTheCauseOnStandardError()
     {
-        const string github = "fixture-secret-github";
-        const string ado = "fixture-secret-ado";
-        const string ui = "fixture-secret-ui";
         (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync("workspace", Sut, new()
         {
-            ["MCP_ALLOWED_WORKSPACES"] = " , ",
-            ["EPIC_GITHUB_TOKEN"] = github,
-            ["EPIC_ADO_PAT"] = ado,
-            ["MCP_UI_TOKEN"] = ui
+            ["MCP_ALLOWED_WORKSPACES"] = " , "
         });
 
         await Assert.That(exitCode).IsEqualTo(1);
         await Assert.That(output).IsEmpty();
         await Assert.That(error).Contains("MOD020: Registration failed for 'workspace'.").And
             .Contains("  caused by ArgumentException: MCP_ALLOWED_WORKSPACES must be a comma-separated list of workspace IDs.");
-        foreach (string secret in new[] { github, ado, ui })
-        {
-            await Assert.That(error).DoesNotContain(secret, StringComparison.Ordinal);
-        }
     }
 
     /// <summary>

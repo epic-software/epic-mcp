@@ -12,9 +12,14 @@ internal static class StartupFailure
     /// <summary>
     /// Keeps the diagnostic code on the first line and gives each inner cause one bounded line.
     /// </summary>
-    internal static string Format(Exception error)
+    internal static string Format(Exception error) => Format(error, Environment.GetEnvironmentVariable);
+
+    /// <summary>
+    /// Masks the configured secrets using the supplied environment reader.
+    /// </summary>
+    internal static string Format(Exception error, Func<string, string?> readEnvironmentVariable)
     {
-        string[] secrets = [.. s_secretVariables.Select(Environment.GetEnvironmentVariable)
+        string[] secrets = [.. s_secretVariables.Select(readEnvironmentVariable)
             .OfType<string>().Where(secret => secret.Length != 0).OrderByDescending(secret => secret.Length)];
         string outer = error is ModuleException
             ? error.Message

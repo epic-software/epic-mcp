@@ -41,4 +41,22 @@ public sealed class StartupFailureTests
         await Assert.That(lines[1]).EndsWith("...");
         await Assert.That(lines[2]).IsEqualTo("  caused by ArgumentException.");
     }
+
+    [Test]
+    public async Task Format_MasksConfiguredTokensInTheOuterMessageAndInnerCause()
+    {
+        var variables = new Dictionary<string, string>
+        {
+            ["EPIC_GITHUB_TOKEN"] = "fixture-secret",
+            ["EPIC_ADO_PAT"] = "fixture-secret-ado",
+            ["MCP_UI_TOKEN"] = "fixture-secret-ui"
+        };
+        var cause = new ArgumentException($"Refused credentials {variables["EPIC_ADO_PAT"]} and {variables["MCP_UI_TOKEN"]}.");
+        var error = new ModuleException("MOD020", $"Rejected credential {variables["EPIC_GITHUB_TOKEN"]}.", cause);
+
+        string[] lines = StartupFailure.Format(error, name => variables.GetValueOrDefault(name)).Split(Environment.NewLine);
+
+        await Assert.That(lines[0]).IsEqualTo("MOD020: Rejected credential ***.");
+        await Assert.That(lines[1]).IsEqualTo("  caused by ArgumentException: Refused credentials *** and ***.");
+    }
 }
