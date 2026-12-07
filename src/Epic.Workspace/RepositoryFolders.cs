@@ -10,6 +10,12 @@ public interface IRepositoryFolders
     /// </summary>
     StringComparer PathComparer { get; }
     /// <summary>
+    /// Resolves host path syntax so an existing registration can be identified without a filesystem read.
+    /// </summary>
+    /// <param name="path">An absolute local folder path.</param>
+    /// <returns>The canonical local path.</returns>
+    string NormalizeFolderPath(string path);
+    /// <summary>
     /// Resolves a selected checkout before registration starts.
     /// </summary>
     /// <param name="path">A fully qualified existing directory path.</param>

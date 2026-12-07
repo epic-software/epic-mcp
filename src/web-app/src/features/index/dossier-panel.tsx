@@ -1,3 +1,5 @@
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { dossierContext } from "./model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { useEffect, useState, type ReactNode } from "react"
 import { FileText, FolderOpen, Plus, Search } from "lucide-react"
@@ -12,7 +14,7 @@ import type { DossierUploadDraft } from "./dossier-upload"
 import { IndexLayout } from "./index-layout"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
-import { indexDocuments, indexKey, type IndexCatalog, type KnowledgeIndex, type Workspace } from "./index-navigation"
+import { indexKey, type KnowledgeIndex, type Workspace } from "./index-navigation"
 
 function message(failure: unknown) {
   return failure instanceof Error ? failure.message : "Could not complete the dossier operation."
@@ -24,12 +26,11 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { index: KnowledgeIndex } & ({ dossiers: DossierEntry[] } | { error: string })
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshCatalog, onEditingChange, onOpenChange }: {
+export function DossierPanel({ sidebar, workspace, activeIndex, indexes, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshCatalog, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
   indexes: KnowledgeIndex[]
-  catalog: IndexCatalog
   gateway: IndexGateway
   uploads: ReadonlyMap<string, DossierUploadDraft>
   onUploadChange: (key: string, draft: DossierUploadDraft | undefined) => void
@@ -47,7 +48,16 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
 
+  const sourceIndex = draft?.index ?? opened?.index
+  const sources = useToolRead(sourceIndex ? ["index_sources", indexKey(sourceIndex)] : null,
+    signal => call("sources", { workspaceId: sourceIndex!.workspaceId, shortKey: sourceIndex!.shortKey }, signal))
   const editing = Boolean(draft)
+  useModelContext("detail", dossierContext(draft ? {
+    index: draft.index, editing: true,
+    dossier: draft.value.expectedRevisionId ? {
+      id: draft.value.dossierId, revisionId: draft.value.expectedRevisionId, title: draft.value.title,
+    } : undefined,
+  } : opened && { index: opened.index, dossier: opened.view.dossier }))
   const hasOpenDossier = Boolean(opened || draft || busy)
   useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
@@ -136,28 +146,38 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, catalog
   async function refreshDossier(index: KnowledgeIndex, dossierId: string) {
     setError("")
     const [read, refreshed] = await Promise.allSettled([
-      call("dossier", scope(index, dossierId)), refreshCatalog(),
+      call("dossier", scope(index, dossierId)), refreshCatalog(), sources.refresh(),
     ])
     if (read.status === "fulfilled") remember(index, read.value)
     else setError(message(read.reason))
     if (refreshed.status === "rejected") setError(message(refreshed.reason))
   }
 
+  const sourceFeedback = sources.status === "failed"
+    ? <Alert variant="destructive" role="alert">
+      <AlertDescription>{sources.error?.message ?? "Could not load Index sources."}</AlertDescription>
+      <Button type="button" size="sm" variant="outline" onClick={sources.reload}>Retry sources</Button>
+    </Alert>
+    : sources.data === undefined && <p role="status" className="text-sm text-muted-foreground">Loading Index sources…</p>
+
   if (draft) return <IndexLayout
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
-    <section className="mx-auto max-w-4xl px-5 py-6">
-      <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(catalog, draft.index).documents}
-        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
+    <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
+      {sourceFeedback}
+      <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={sources.data?.documents ?? []}
+        sourcesAvailable={sources.data !== undefined} onSave={(next) => save(draft.index, next)}
+        onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
     </section>
   </IndexLayout>
 
   if (opened) {
     const { index, view } = opened
-    const { folders, documents } = indexDocuments(catalog, index)
+    const { folders, documents } = sources.data ?? { folders: [], documents: [] }
     const uploadKey = indexKey(index) + "/" + view.dossier.id
     return <DossierReader key={uploadKey} view={view} indexTitle={index.title} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
+      sourceFeedback={sourceFeedback}
       upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)} uploadSignal={uploadSignal}
       onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}

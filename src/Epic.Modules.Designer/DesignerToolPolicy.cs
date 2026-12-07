@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
 using Epic.Workspace.Contracts;
@@ -52,16 +51,8 @@ internal static class DesignerToolPolicy
 
     private static CallToolResult StorageFailure(string message, bool outcomeUnknown, bool write) =>
         Failure((outcomeUnknown ? ModuleErrorCodes.OutcomeUnknown : ModuleErrorCodes.Unavailable) + ": " + message,
-            write, outcomeUnknown ? "Unknown" : "Rejected");
+            write, outcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
 
-    private static CallToolResult Failure(string message, bool write, string outcome = "Rejected")
-    {
-        CallToolResult result = ToolResults.Error(message);
-        if (write)
-        {
-            result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = outcome }, ModuleContract.Json);
-        }
-
-        return result;
-    }
+    private static CallToolResult Failure(string message, bool write, WriteOutcome outcome = WriteOutcome.Rejected) =>
+        write ? ToolResults.Error(message, outcome) : ToolResults.Error(message);
 }

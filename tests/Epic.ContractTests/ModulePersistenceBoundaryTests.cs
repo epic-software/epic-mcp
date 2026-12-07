@@ -122,7 +122,7 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
             "revision", 1, "High", "", repository);
         FindingResponse finding = await findingService.RegisterAsync(request, CancellationToken.None);
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
-        var reviews = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(path), catalog, new(catalog));
+        var reviews = new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(path), catalog, catalog);
         var pull = new PullRequest(new("github", "example", "native-repository"), 42, null, null, "feature", "main",
             "Retained pull request", "open", false, "Author", null, null, null, DateTimeOffset.UtcNow);
         await reviews.SelectForReviewAsync(workspace, repository, pull, CancellationToken.None);
@@ -140,7 +140,7 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         // Assert
         await Assert.That(actual).IsEqualTo(finding);
         await Assert.That(await reviews.ListAsync(workspace, CancellationToken.None)).HasSingleItem();
-        await Assert.That(index.Catalog().Indexes).HasSingleItem();
+        await Assert.That((await index.CatalogAsync(CancellationToken.None)).Indexes).HasSingleItem();
         await using EpicDbContext current = Sut;
         await Assert.That(current.Database.HasPendingModelChanges()).IsFalse();
         await Assert.That(await current.Database.SqlQueryRaw<string>("SELECT RepositoryId AS Value FROM Findings").SingleAsync())

@@ -20,6 +20,7 @@ function createDossierFixture() {
   const entry = () => dossierEntry(draft)
   const gateway = {
     async call(operation: string, args: Record<string, unknown> = {}) {
+      if (operation === "sources") return { folders: catalog.folders, documents: catalog.documents }
       if (operation === "dossiers") return { dossiers: [entry()] }
       if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
       if (operation === "dossierSave") {
@@ -45,7 +46,7 @@ function createDossierFixture() {
 export function Dossier() {
   const [{ gateway, saves }] = useState(createDossierFixture)
   return <><DossierPanel sidebar={null} workspace={workspace}
-    activeIndex={index} indexes={indexes} catalog={catalog} gateway={gateway}
+    activeIndex={index} indexes={indexes} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
     onIndex={() => {}} onSources={() => {}} refreshCatalog={async () => {}} />
     <button type="button" onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>

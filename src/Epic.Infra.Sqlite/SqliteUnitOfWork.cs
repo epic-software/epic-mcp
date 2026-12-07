@@ -39,18 +39,7 @@ public sealed class SqliteUnitOfWork<TContext>(
     public T Read<T>(Func<TContext, T> read, Func<Exception, Exception?> translate, CancellationToken cancellationToken) =>
         Run(lease =>
         {
-            TContext db = lease.Context;
-            db.ChangeTracker.QueryTrackingBehavior = readTracking;
-            if (readOnly)
-            {
-                // A pooled read-only handle can close last and leave WAL sidecars after a file handoff.
-                db.Database.SetConnectionString(new SqliteConnectionStringBuilder(db.Database.GetConnectionString())
-                {
-                    Mode = SqliteOpenMode.ReadOnly,
-                    Pooling = false
-                }.ToString());
-            }
-
+            TContext db = PrepareRead(lease.Context);
             cancellationToken.ThrowIfCancellationRequested();
             db.Database.OpenConnection();
             lease.Snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
@@ -59,6 +48,54 @@ public sealed class SqliteUnitOfWork<TContext>(
             cancellationToken.ThrowIfCancellationRequested();
             return result;
         }, (error, _) => translate(error), cancellationToken);
+
+    /// <summary>
+    /// Materializes a cancellable read in one deferred snapshot.
+    /// </summary>
+    public async Task<T> ReadAsync<T>(Func<TContext, Task<T>> read, Func<Exception, Exception?> translate,
+        CancellationToken cancellationToken)
+    {
+        WriteLease? lease = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lease = new WriteLease(await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false));
+            TContext db = PrepareRead(lease.Context);
+            await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            lease.Snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
+            lease.Transaction = await db.Database.UseTransactionAsync(lease.Snapshot, cancellationToken).ConfigureAwait(false);
+            T result = await read(db).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            lease.Close();
+            return result;
+        }
+        catch (Exception error)
+        {
+            lease?.Close(error);
+            if (translate(error) is { } translated)
+            {
+                throw translated;
+            }
+
+            throw;
+        }
+    }
+
+    private TContext PrepareRead(TContext db)
+    {
+        db.ChangeTracker.QueryTrackingBehavior = readTracking;
+        if (readOnly)
+        {
+            // A pooled read-only handle can close last and leave WAL sidecars after a file handoff.
+            db.Database.SetConnectionString(new SqliteConnectionStringBuilder(db.Database.GetConnectionString())
+            {
+                Mode = SqliteOpenMode.ReadOnly,
+                Pooling = false
+            }.ToString());
+        }
+
+        return db;
+    }
 
     /// <summary>
     /// Takes the writer lock before a decision that depends on retained state.

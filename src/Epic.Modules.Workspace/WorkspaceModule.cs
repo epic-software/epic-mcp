@@ -40,10 +40,12 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     }
 
     private const string ToolSelectionInstructions =
-        "For requests to open Epic, call epic_open. For an explicitly requested view, set module to workspace, index, or designer. For an explicitly new workspace, call create_workspace. " +
+        "For requests to open Epic, call epic_open. For an explicitly requested view, set module to workspace, index, or designer. For an explicitly new workspace, call workspace_create. " +
         "For requests to open, read, show or inspect a work item or workitem, call " + WorkItemTools.ReadName + ". " +
         "Pass known stable thread and project identities through context or epic/context metadata so Epic can resolve project defaults and thread exceptions. Never invent host IDs. " +
-        "When choosing an unlinked workspace, link the thread and initialize its project default through workspace_context_link. If it returns requiresConfirmation, ask before retrying with confirmed=true. Never pin an inherited project selection merely by opening it. " +
+        "When choosing an unlinked workspace, link the thread and initialize its project default through workspace_context_link. " +
+        "If the installation asks before linking, Epic asks the user through the client; a result with requiresConfirmation means the client could not ask, so ask the user and call again with confirmed=true only after they agree. " +
+        "Never pin an inherited project selection merely by opening it. " +
         "Follow the selected tool's prerequisites. Report generation and storage use separate calls. Save reports only when the user requests it.";
 
     /// <summary>
@@ -54,9 +56,9 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     /// <inheritdoc/>
     public string Id => ModuleId;
     /// <summary>
-    /// Keeps the shared shell and its launch payload on the same resource version.
+    /// Names the Epic view by the hash of its built content, so a host drops its cached view exactly when the view changes.
     /// </summary>
-    public const string AppUri = "ui://epic/workspace/v12/app.html";
+    public const string AppUri = "ui://epic/workspace/" + AppContentVersion.Value + "/app.html";
 
     /// <inheritdoc/>
     public string AppResourceUri => AppUri;
@@ -78,8 +80,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     {
         services.AddSingleton(_appModules);
         services.AddWorkspacePersistence(EpicDatabase.ResolvePath(), WorkspaceAccess.FromEnvironment());
-        services.Configure<McpServerOptions>(options => options.ServerInstructions = string.Join("\r\n",
-            new[] { options.ServerInstructions, ToolSelectionInstructions }.Where(instruction => !string.IsNullOrWhiteSpace(instruction))));
+        services.AddServerInstructions(ToolSelectionInstructions);
         services.AddSingleton<ConfigurationCatalog>();
         services.AddSingleton<WorkItemReports>();
         services.AddSingleton<WorkspaceRegistration>();

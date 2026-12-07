@@ -18,13 +18,14 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
     private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
 
     /// <inheritdoc/>
-    public byte[] ReadSummarySource(Guid requestId) =>
-        _work.Read<byte[]>(db =>
+    public Task<byte[]> ReadSummarySourceAsync(Guid requestId, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            SummaryRequest request = Find(new SummaryRequestStore(db), requestId);
-            byte[] bytes = new DocumentStore(db).Read(request.WorkspaceId, request.IndexKey, request.DocumentId);
+            SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
+            byte[] bytes = await new DocumentStore(db).ReadAsync(request.WorkspaceId, request.IndexKey, request.DocumentId, cancellationToken)
+                .ConfigureAwait(false);
             return bytes;
-        }, IndexStorageFailures.Translate, CancellationToken.None);
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
     public void ReserveSummary(Guid workspaceId, string shortKey, DocumentId id, IndexSummaryReservation reservation) =>
@@ -37,12 +38,12 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
             $"The Index commit could not be confirmed. Check summary request {reservation.RequestId} before making a new reservation."), CancellationToken.None);
 
     /// <inheritdoc/>
-    public IndexSummaryStatus SummaryStatus(Guid requestId) =>
-        _work.Read<IndexSummaryStatus>(db =>
+    public Task<IndexSummaryStatus> SummaryStatusAsync(Guid requestId, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            SummaryRequest request = Find(new SummaryRequestStore(db), requestId);
+            SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
             return new IndexSummaryStatus(request.Completed, request.Title, request.Description);
-        }, IndexStorageFailures.Translate, CancellationToken.None);
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
     public IndexDocumentSummary CompleteSummary(Guid requestId, IndexSummaryUpdate update) =>
@@ -64,12 +65,11 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
         }, (error, phase) => IndexStorageFailures.Translate(error, phase,
             $"The Index commit could not be confirmed. Check summary request {requestId} before saving it again."), CancellationToken.None);
 
-    private SummaryRequest Find(SummaryRequestStore requests, Guid requestId)
-    {
-        SummaryRequest? request = requests.Find(requestId);
+    private SummaryRequest Find(SummaryRequestStore requests, Guid requestId) => Admit(requests.Find(requestId));
+
+    private SummaryRequest Admit(SummaryRequest? request) =>
         // A request ID names no workspace, so it must not reach a document outside the operator's limit.
-        return request is not null && catalog.Access.Allows(request.WorkspaceId)
+        request is not null && catalog.Access.Allows(request.WorkspaceId)
             ? request
             : throw new ArgumentException("The Index summary request is unavailable or superseded.");
-    }
 }

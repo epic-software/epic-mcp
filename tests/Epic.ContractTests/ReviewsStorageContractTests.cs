@@ -770,7 +770,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         // Arrange
         Store store = await Sut;
         var catalog = new UnreadableCatalog();
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, new(catalog));
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, catalog);
 
         // Act
         Func<Task> act = () =>
@@ -789,7 +789,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         // Arrange
         Store store = await Sut;
         var catalog = new LimitedEmptyCatalog();
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, new(catalog));
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, catalog);
         // Another writer holds the lock for the whole call. A refusal that asked for the lock would wait for it and fail.
         await using ReviewsDbContext holder = store.CreateContext();
         await holder.Database.OpenConnectionAsync(Token);
@@ -851,16 +851,16 @@ public sealed class ReviewsStorageContractTests : IDisposable
             UnitOfWork = new ReviewsUnitOfWork(_factory);
             var catalog = new SqliteWorkspaceCatalogQueryService(path);
             var clock = new Clock(Now);
-            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog, new(catalog));
+            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog, catalog);
             FlagStorage = new SqliteFlagStorageService(UnitOfWork);
-            DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, new(catalog));
-            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog, new(catalog));
-            Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, new(catalog));
+            DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, catalog);
+            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog, catalog);
+            Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, catalog);
             Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
             Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
-            Query = new SqliteReviewQueryService(UnitOfWork, new(catalog));
+            Query = new SqliteReviewQueryService(UnitOfWork, catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
-            Flags = new FlagRegistrationService(FlagStorage, new(catalog), clock, LocalOnlyHostedCommitVerifier.Instance);
+            Flags = new FlagRegistrationService(FlagStorage, catalog, clock, LocalOnlyHostedCommitVerifier.Instance);
             Decisions = new FlagDecisionService(DecisionStorage, clock);
         }
 

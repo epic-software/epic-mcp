@@ -2,6 +2,7 @@ using Epic.Index;
 using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Domain;
+using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Index.Data.Sql.Stores;
 
@@ -18,8 +19,9 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>One entry per dossier, without page bodies.</returns>
-    internal DossierEntry[] ListHeads(Guid workspace, string shortKey)
+    internal Task<DossierEntry[]> ListHeadsAsync(Guid workspace, string shortKey, CancellationToken cancellationToken)
     {
         IQueryable<DossierRevisionRow> revisions = db.DossierRevisions;
 
@@ -33,7 +35,7 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
                 && head.Sequence == revisions.Where(revision => revision.DossierRowId == dossier.DossierRowId).Max(revision => revision.Sequence)
             orderby head.Title, dossier.DossierId
             select new DossierEntry(dossier.DossierId, head.RevisionId, head.Title, head.Description))
-            .ToArray();
+            .ToArrayAsync(cancellationToken);
     }
 
     /// <summary>
@@ -44,26 +46,22 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     /// <param name="dossierId">The dossier identity.</param>
     /// <param name="revisionId">The saved revision, or null for the current one.</param>
     /// <returns>The revision, or null when the index holds no such dossier revision.</returns>
-    internal SavedDossier? Find(Guid workspace, string shortKey, Guid dossierId, Guid? revisionId)
-    {
-        IQueryable<DossierRevisionRow> revisions = db.DossierRevisions.Where(revision =>
-            revision.WorkspaceId == workspace && revision.Dossier.IndexKey == shortKey && revision.Dossier.DossierId == dossierId);
-        if (revisionId is { } selected)
-        {
-            revisions = revisions.Where(revision => revision.RevisionId == selected);
-        }
+    internal SavedDossier? Find(Guid workspace, string shortKey, Guid dossierId, Guid? revisionId) =>
+        Saved(workspace, shortKey, dossierId, Revisions(workspace, shortKey, dossierId, revisionId).FirstOrDefault());
 
-        var saved = revisions.OrderByDescending(revision => revision.Sequence)
-            .Select(revision => new { Revision = revision, StorageClass = IndexDbContext.TimestampStorageClass(revision.CreatedAtUtc) })
-            .FirstOrDefault();
-        if (saved is null)
-        {
-            return null;
-        }
-
-        IndexDbContext.RequireTimestampStorage(saved.StorageClass, nullable: true);
-        return new(db, documents, workspace, shortKey, dossierId, saved.Revision);
-    }
+    /// <summary>
+    /// Finds a revision of a dossier in the selected index, for a read operation.
+    /// </summary>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="dossierId">The dossier identity.</param>
+    /// <param name="revisionId">The saved revision, or null for the current one.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The revision, or null when the index holds no such dossier revision.</returns>
+    internal async Task<SavedDossier?> FindAsync(Guid workspace, string shortKey, Guid dossierId, Guid? revisionId,
+        CancellationToken cancellationToken) =>
+        Saved(workspace, shortKey, dossierId,
+            await Revisions(workspace, shortKey, dossierId, revisionId).FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Finds the saved result of a request that repeats a revision identity.
@@ -179,9 +177,11 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
     /// <param name="head">The current revision of the dossier.</param>
     /// <param name="beforeSequence">An exclusive upper bound, or null to start at the head.</param>
     /// <param name="limit">The largest number of revisions to return.</param>
+    /// <param name="cancellationToken">Cancels the queries.</param>
     /// <returns>The revisions in descending sequence order; empty when the window lies before the first revision.</returns>
     /// <remarks>Three queries serve the whole window, whatever its size.</remarks>
-    internal DossierActivitySnapshot[] History(Guid workspace, string shortKey, DossierRevisionRow head, int? beforeSequence, int limit)
+    internal async Task<DossierActivitySnapshot[]> HistoryAsync(Guid workspace, string shortKey, DossierRevisionRow head, int? beforeSequence,
+        int limit, CancellationToken cancellationToken)
     {
         var last = beforeSequence is { } before ? Math.Min(head.Sequence, before - 1) : head.Sequence;
         if (last < 1)
@@ -194,7 +194,7 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
         IQueryable<DossierRevisionRow> window = db.DossierRevisions
             .Where(revision => revision.DossierRowId == dossierRowId && revision.Sequence >= first && revision.Sequence <= last);
 
-        var revisions = window
+        var revisions = await window
             .OrderByDescending(revision => revision.Sequence)
             .Select(revision => new
             {
@@ -207,14 +207,14 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
                 revision.Description,
                 revision.ExecutiveSummary,
                 MainPage = new { revision.MainPage.RecordingId, revision.MainPage.RecordingRevisionId, revision.MainPage.Title }
-            }).ToArray();
+            }).ToArrayAsync(cancellationToken).ConfigureAwait(false);
         foreach (var revision in revisions)
         {
             IndexDbContext.RequireTimestampStorage(revision.StorageClass, nullable: true);
         }
 
         // Reuse the window to read its page links without repeating its sequence bounds.
-        ILookup<Guid, DossierLink> subpages = (
+        ILookup<Guid, DossierLink> subpages = (await (
             from revision in window
             join link in db.DossierPageLinks on revision.RevisionRowId equals link.RevisionRowId
             orderby link.Position
@@ -227,18 +227,18 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
                 link.WhenToRead,
                 link.ParentPageId
             })
-            .AsEnumerable()
+            .ToListAsync(cancellationToken).ConfigureAwait(false))
             .ToLookup(row => row.RevisionRowId, row => new DossierLink(row.RecordingId, row.RecordingRevisionId, row.Title,
                 row.WhenToRead, row.ParentPageId));
 
         // Bound the source lookup by the revisions already read. Joining the window lets SQLite enter through
         // the workspace/index index instead and examine attachments outside the requested window.
         Guid[] revisionRowIds = revisions.Select(revision => revision.RevisionRowId).ToArray();
-        ILookup<Guid, DossierActivitySource> sources = db.DossierSources
+        ILookup<Guid, DossierActivitySource> sources = (await db.DossierSources
             .Where(source => revisionRowIds.Contains(source.RevisionRowId) && source.WorkspaceId == workspace && source.IndexKey == shortKey)
             .OrderBy(source => source.Document.OriginalFileName).ThenBy(source => source.DocumentId)
             .Select(source => new { source.RevisionRowId, source.DocumentId, source.Document.OriginalFileName })
-            .AsEnumerable()
+            .ToListAsync(cancellationToken).ConfigureAwait(false))
             .ToLookup(row => row.RevisionRowId, row => new DossierActivitySource(row.DocumentId, row.OriginalFileName));
 
         return revisions.Select(revision => new DossierActivitySnapshot(revision.RevisionId, revision.Sequence,
@@ -246,4 +246,31 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
             new DossierActivityPage(revision.MainPage.RecordingId, revision.MainPage.RecordingRevisionId, revision.MainPage.Title),
             subpages[revision.RevisionRowId].ToArray(), sources[revision.RevisionRowId].ToArray())).ToArray();
     }
+
+    // The newest first, so the first row is the current revision when none is selected.
+    private IQueryable<RevisionRead> Revisions(Guid workspace, string shortKey, Guid dossierId, Guid? revisionId)
+    {
+        IQueryable<DossierRevisionRow> revisions = db.DossierRevisions.Where(revision =>
+            revision.WorkspaceId == workspace && revision.Dossier.IndexKey == shortKey && revision.Dossier.DossierId == dossierId);
+        if (revisionId is { } selected)
+        {
+            revisions = revisions.Where(revision => revision.RevisionId == selected);
+        }
+
+        return revisions.OrderByDescending(revision => revision.Sequence)
+            .Select(revision => new RevisionRead(revision, IndexDbContext.TimestampStorageClass(revision.CreatedAtUtc)));
+    }
+
+    private SavedDossier? Saved(Guid workspace, string shortKey, Guid dossierId, RevisionRead? saved)
+    {
+        if (saved is null)
+        {
+            return null;
+        }
+
+        IndexDbContext.RequireTimestampStorage(saved.StorageClass, nullable: true);
+        return new(db, documents, workspace, shortKey, dossierId, saved.Revision);
+    }
+
+    private sealed record RevisionRead(DossierRevisionRow Revision, string StorageClass);
 }

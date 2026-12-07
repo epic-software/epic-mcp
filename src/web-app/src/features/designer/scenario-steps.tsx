@@ -18,7 +18,7 @@ export function ScenarioSteps({ app, scope, flowId, onEditing }: {
   const [draft, setDraft, held] = useStepDraft(scope, flowId)
   const open = held.dirty()
   const [result, setResult, refreshError, readError] = useDesignerData(app, "designer_flow_read", { ...scope, flowId }, { retainOnUnavailable: open })
-  const denied = readError?.kind === "write-rejected" && !designerReadUnavailable(readError)
+  const denied = readError !== undefined && !designerReadUnavailable(readError)
   const flow = result?.data
   const steps = flow?.steps.filter(step => !step.retiredAtUtc).sort((a, b) => a.position - b.position) ?? []
   function close() {

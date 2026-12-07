@@ -4,6 +4,7 @@ using Epic.Mcp;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Findings;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Epic.Modules.Reviews;
@@ -11,26 +12,30 @@ namespace Epic.Modules.Reviews;
 /// <summary>
 /// Exposes Finding registration and retrieval as MCP tools and one resource.
 /// </summary>
-/// <remarks>An instance serves one call. Every operation demands its capability first.</remarks>
+/// <remarks>
+/// An instance serves one call. Every operation demands its capability first. The class and its tool methods are
+/// <c>partial</c> so the MCP SDK generator copies each <c>param</c> text into the input schema. The Finding text
+/// these tools return is what an agent registered itself, so the results carry no third-party notice.
+/// </remarks>
 /// <param name="findings">The Finding use cases.</param>
 /// <param name="authorization">Caller permission and operation-budget policy.</param>
 [McpServerToolType, McpServerResourceType]
-public sealed class FindingTools(IFindingService findings, ICapabilityAuthorization authorization)
+public sealed partial class FindingTools(IFindingService findings, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// The name of the tool that registers a Finding.
     /// </summary>
-    public const string RegisterName = "findings_register";
+    public const string RegisterName = "reviews_finding_register";
 
     /// <summary>
     /// The name of the tool that reads one Finding.
     /// </summary>
-    public const string GetName = "findings_get";
+    public const string GetName = "reviews_finding_get";
 
     /// <summary>
     /// The name of the tool that lists recent Findings.
     /// </summary>
-    public const string QueryName = "findings_query";
+    public const string QueryName = "reviews_findings_query";
 
     /// <summary>
     /// The name of the resource that lists recent Findings.
@@ -40,35 +45,45 @@ public sealed class FindingTools(IFindingService findings, ICapabilityAuthorizat
     /// <summary>
     /// Registers a Finding once per operation key.
     /// </summary>
-    /// <param name="request">The registration command.</param>
+    /// <param name="request">The Finding to register: its text, the repository and revision it concerns, and its evidence.</param>
     /// <param name="cancellationToken">Cancels admission and persistence; it cannot undo a committed write.</param>
-    /// <returns>The committed Finding, or the original one when the same request is repeated.</returns>
-    /// <exception cref="ModelContextProtocol.McpException">The caller lacks the capability, the request is invalid or conflicts, or storage failed.</exception>
-    [McpServerTool(Name = RegisterName), Description("Persist a Finding with a stable operation key. Reuse that key after response loss.")]
-    public ValueTask<FindingResponse> RegisterAsync(RegisterFindingRequest request, CancellationToken cancellationToken) =>
-        ReviewsToolPolicy.ExecuteAsync(authorization, ReviewsActions.Register, () => findings.RegisterAsync(request, cancellationToken));
+    /// <returns>
+    /// The committed Finding, or the original one when the same request is repeated; an error result that states
+    /// the write outcome when the request is refused, conflicts or storage fails.
+    /// </returns>
+    [McpServerTool(Name = RegisterName, Title = "Register a Finding", ReadOnly = false, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FindingResponse))]
+    [Description("Persist a Finding with a stable operation key. Reuse that key after response loss.")]
+    public partial Task<CallToolResult> RegisterAsync(RegisterFindingRequest request, CancellationToken cancellationToken) =>
+        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Register], () => findings.RegisterAsync(request, cancellationToken).AsTask());
 
     /// <summary>
     /// Reads one Finding with both pinned revisions.
     /// </summary>
-    /// <param name="id">Retained Finding identity or short display ID.</param>
+    /// <param name="id">The Finding's ID or its display ID such as FND-0001, from reviews_finding_register or reviews_findings_query.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The persisted Finding, or null when absent.</returns>
-    /// <exception cref="ModelContextProtocol.McpException">The caller lacks the capability, the identity is blank, or storage failed.</exception>
-    [McpServerTool(Name = GetName), Description("Read a persisted Finding by retained identity or short display ID.")]
-    public ValueTask<FindingResponse?> GetAsync(string id, CancellationToken cancellationToken) =>
-        ReviewsToolPolicy.ExecuteAsync(authorization, ReviewsActions.Read, () => findings.GetAsync(id, cancellationToken));
+    /// <returns>The persisted Finding, or an error result that names the ID when no Finding has it.</returns>
+    [McpServerTool(Name = GetName, Title = "Read a registered Finding", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FindingResponse))]
+    [Description("Read a persisted Finding by retained identity or short display ID.")]
+    public partial Task<CallToolResult> GetAsync(string id, CancellationToken cancellationToken) =>
+        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], async () =>
+            await findings.GetAsync(id, cancellationToken) is { } finding
+                ? ToolResults.Ok(finding)
+                : ToolResults.Error($"Finding '{id}' does not exist."));
 
     /// <summary>
     /// Lists the most recent Findings, optionally filtered by title or description.
     /// </summary>
-    /// <param name="text">Optional search text; null means all recent Findings.</param>
+    /// <param name="text">Text to look for in the title or description, ignoring case; null or omitted lists the most recent Findings.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>At most 100 matches ordered by creation time descending, then retained identity.</returns>
-    /// <exception cref="ModelContextProtocol.McpException">The caller lacks the capability or storage failed.</exception>
-    [McpServerTool(Name = QueryName), Description("Query at most 100 recent Findings by title or description.")]
-    public ValueTask<IReadOnlyList<FindingResponse>> QueryAsync(string? text = null, CancellationToken cancellationToken = default) =>
-        ReviewsToolPolicy.ExecuteAsync(authorization, ReviewsActions.Query, () => findings.QueryAsync(text, cancellationToken));
+    [McpServerTool(Name = QueryName, Title = "Search registered Findings", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FindingQueryResult))]
+    [Description("Query at most 100 recent Findings by title or description.")]
+    public partial Task<CallToolResult> QueryAsync(string? text = null, CancellationToken cancellationToken = default) =>
+        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Query], async () =>
+            new FindingQueryResult(await findings.QueryAsync(text, cancellationToken)));
 
     /// <summary>
     /// Serializes the most recent Findings as a resource.
@@ -76,7 +91,8 @@ public sealed class FindingTools(IFindingService findings, ICapabilityAuthorizat
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>Camel-case JSON for up to 100 recent Findings.</returns>
     /// <exception cref="ModelContextProtocol.McpException">The caller lacks the capability or storage failed.</exception>
-    [McpServerResource(Name = RecentName, UriTemplate = "findings://recent", MimeType = "application/json")]
+    [McpServerResource(Name = RecentName, Title = "Recent Findings", UriTemplate = "findings://recent", MimeType = "application/json")]
+    [Description("The 100 most recently registered Findings as a JSON list, newest first, without evidence detail. The same list reviews_findings_query returns without search text.")]
     public async ValueTask<string> RecentAsync(CancellationToken cancellationToken)
     {
         IReadOnlyList<FindingResponse> recent = await ReviewsToolPolicy.ExecuteAsync(authorization, ReviewsActions.Query, () => findings.QueryAsync(null, cancellationToken));
@@ -143,3 +159,4 @@ internal sealed class FindingActions(IFindingService findings, ICapabilityAuthor
             : throw new ReviewValidationException($"Action input property '{property}' must be text.");
     }
 }
+

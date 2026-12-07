@@ -18,25 +18,38 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
     private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
 
     /// <inheritdoc/>
-    public IndexCatalog Catalog() =>
-        _work.Read<IndexCatalog>(db =>
+    public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            // These rows are not read through the catalog, so the operator's workspace limit is applied here.
-            IReadOnlyCollection<Guid>? permitted = catalog.Access.Workspaces;
-            var result = new IndexCatalog(
-                catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
-                new IndexStore(db).List(permitted),
-                new FolderStore(db).List(permitted),
-                new DocumentStore(db).List(permitted));
+            // Index rows are read directly, so apply the workspace limit to their query as well.
+            IndexWorkspace[] workspaces = catalog.ListWorkspaces(cancellationToken: cancellationToken)
+                .Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray();
+            return new IndexCatalog(workspaces,
+                await new IndexStore(db).ListAsync(catalog.Access.Workspaces, cancellationToken).ConfigureAwait(false));
+        }, IndexStorageFailures.Translate, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
+        {
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
+            if (!await new IndexStore(db).ExistsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false))
+            {
+                throw new ArgumentException("Choose an index in this workspace.");
+            }
+
+            var result = new IndexSources(
+                await new FolderStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false),
+                await new DocumentStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false));
             return result;
-        }, IndexStorageFailures.Translate, CancellationToken.None);
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>The key is looked up under the writer lock, so two writers cannot both find it unused.</remarks>
     public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken) =>
         _work.Write<bool>(db =>
         {
-            Guid workspace = catalog.RequireWorkspace(index.WorkspaceId);
+            Guid workspace = catalog.RequireWorkspace(index.WorkspaceId, cancellationToken);
             var indexes = new IndexStore(db);
             if (indexes.Exists(workspace, index.ShortKey))
             {

@@ -1,3 +1,5 @@
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { workspacePageContext } from "./model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { repositoriesHref } from "./routes"
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock3, GitBranch, GitCommitHorizontal, GitPullRequest, MessageSquare } from "lucide-react"
@@ -184,6 +186,10 @@ export function PullRequestDetailPage({ gateway, repositoryId, identity, selecti
 }) {
   const { data: detail, error, reload } = useToolRead(["reviews_pull_request_detail", repositoryId, identity],
     signal => loadPullRequestDetail(gateway, repositoryId, identity, selection?.summary.isLocal === false, signal))
+  useModelContext("page", workspacePageContext({ pageId: "repositories",
+    pullRequest: { repositoryId, identity, repositoryName: detail?.repositoryName ?? selection?.repositoryName,
+      title: detail?.details.summary.title ?? selection?.summary.title },
+  }))
   if (error) return <div className="m-auto w-full max-w-lg space-y-4 p-6"><Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not open pull request</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert><div className="flex gap-2"><Button variant="outline" onClick={reload}>Try again</Button><Button variant="ghost" asChild><a href={repositoriesHref}>Back to repositories</a></Button></div></div>
   if (!detail) return <PullRequestLoading identity={identity} repositoryName={selection?.repositoryName} title={selection?.summary.title} />
   return <PullRequestDetailContent detail={detail} openLink={gateway.openExternalLink} />

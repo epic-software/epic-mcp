@@ -28,8 +28,8 @@
       ]
     }
   ],
-  "reviewsAvailable": true,
-  "canLinkWorkspaces": true,
   "context": null,
-  "selectionSource": null
+  "selectionSource": null,
+  "reviewsAvailable": true,
+  "canLinkWorkspaces": true
 }

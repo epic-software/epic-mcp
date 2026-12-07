@@ -21,9 +21,9 @@
       "name": "Second workspace"
     }
   ],
-  "reviewsAvailable": true,
   "workspaceId": "10000000-0000-0000-0000-000000000041",
   "selectionSource": "thread",
-  "canLinkWorkspaces": true,
-  "catalogError": null
+  "catalogError": null,
+  "reviewsAvailable": true,
+  "canLinkWorkspaces": true
 }

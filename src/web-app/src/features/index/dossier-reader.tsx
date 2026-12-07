@@ -1,5 +1,5 @@
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { FileText, Pencil } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -16,7 +16,7 @@ import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
 type ContentTarget = { kind: "page"; link: DossierLink } | { kind: "source"; source: DossierSource }
 type Target = ContentTarget | { kind: "activity" | "uploads" }
 
-export function DossierReader({ view, indexTitle, scope, folders, documents, gateway, busy, error, upload, onUploadChange, uploadSignal, onBack, onEdit, onNewPage, onUploaded }: {
+export function DossierReader({ view, indexTitle, scope, folders, documents, gateway, busy, error, sourceFeedback, upload, onUploadChange, uploadSignal, onBack, onEdit, onNewPage, onUploaded }: {
   view: DossierRead
   indexTitle: string
   scope: DossierScope
@@ -25,6 +25,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   gateway: IndexGateway
   busy: boolean
   error: string
+  sourceFeedback?: ReactNode
   upload?: DossierUploadDraft
   onUploadChange: (draft: DossierUploadDraft | undefined) => void
   uploadSignal?: AbortSignal
@@ -55,9 +56,13 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   const sidebar = <DossierNavigation pages={view.subpages} selectedSection={selectedSection} selectedPage={selectedPage}
     disabled={navigationBusy} onSection={(section) => setTarget(section === "overview" ? undefined : { kind: section })}
     onPage={openPage} onNewPage={() => onNewPage(selectedPage ?? null)} />
-  const uploadBox = <DossierUpload scope={scope} folders={folders} gateway={gateway}
-    needsSummary={!view.executiveSummary.trim()} disabled={busy} pending={upload}
-    onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
+  const uploadBox = <div className="space-y-3">
+    {sourceFeedback}
+    <div hidden={Boolean(sourceFeedback && !upload)}>
+      <DossierUpload scope={scope} folders={folders} gateway={gateway} needsSummary={!view.executiveSummary.trim()}
+        disabled={busy} pending={upload} onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
+    </div>
+  </div>
 
   return <IndexLayout sidebar={sidebar}
     crumbs={[{ title: indexTitle, onSelect: onBack, disabled: navigationBusy }, { title: view.dossier.title }]}

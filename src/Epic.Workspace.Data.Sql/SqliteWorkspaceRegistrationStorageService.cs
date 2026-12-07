@@ -59,6 +59,16 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
         return PublishedCheckoutPath.From(stored);
     }
 
+    /// <inheritdoc />
+    public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+        CancellationToken cancellationToken) =>
+        access.Allows(workspace.Id) && unitOfWork.Read(db =>
+        {
+            var workspaces = new WorkspaceStore(db);
+            WorkspaceRow? retained = workspaces.Find(workspace.Id);
+            return retained is not null && IsReplay(workspaces, retained, workspace, checkouts, cancellationToken);
+        }, cancellationToken);
+
     /// <summary>
     /// Commits the aggregate and its checkouts together and recognizes an identical retry.
     /// </summary>

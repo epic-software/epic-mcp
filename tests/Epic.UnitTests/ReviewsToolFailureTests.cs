@@ -35,6 +35,9 @@ public sealed class ReviewsToolFailureTests
         () => (new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, FlagMessage, new IOException("disk")), ModuleFailure.OutcomeUnknown, "MOD102: " + FlagMessage)
     ];
 
+    /// <summary>
+    /// A Flag registration whose commit outcome is unknown tells the caller to retry with the Flag ID and states an unknown outcome.
+    /// </summary>
     [Test]
     public async Task FlagsRegister_UncertainCommit_TellsTheCallerToRetryWithTheFlagIdentity()
     {
@@ -42,31 +45,33 @@ public sealed class ReviewsToolFailureTests
         var failure = new ReviewStorageException(ReviewStorageFailure.OutcomeUnknown, FlagMessage, new IOException("disk"));
 
         // Act
-        Func<Task> act = () => RegisterFlagAsync(failure);
+        CallToolResult result = await RegisterFlagAsync(failure);
 
         // Assert
-        ModuleOperationException error = (await Assert.That(act).ThrowsExactly<ModuleOperationException>())!;
-
-        await Assert.That(error.Failure).IsEqualTo(ModuleFailure.OutcomeUnknown);
-        await Assert.That(error.Message).IsEqualTo("MOD102: " + FlagMessage);
-        await Assert.That(error.Message).DoesNotContain("operation key", StringComparison.OrdinalIgnoreCase);
-        await Assert.That(error.InnerException).IsSameReferenceAs(failure);
+        await Assert.That(result.IsError).IsTrue();
+        string text = ((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text;
+        await Assert.That(text).IsEqualTo("MOD102: " + FlagMessage);
+        await Assert.That(text).DoesNotContain("operation key", StringComparison.OrdinalIgnoreCase);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Unknown);
+        await Assert.That(result.StructuredContent).IsNull();
     }
 
+    /// <summary>
+    /// Flag registration reports each business failure in its own words with the write outcome it settles.
+    /// </summary>
     [Test]
     [MethodDataSource(nameof(BusinessFailures))]
-    public async Task TypedTool_BusinessFailure_IsClassifiedWithItsOwnMessage(Exception failure, ModuleFailure expected, string message)
+    public async Task FlagsRegister_BusinessFailure_ReturnsItsOwnMessage(Exception failure, ModuleFailure expected, string message)
     {
         // Arrange
 
         // Act
-        Func<Task> act = () => RegisterFlagAsync(failure);
+        CallToolResult result = await RegisterFlagAsync(failure);
 
         // Assert
-        ModuleOperationException error = (await Assert.That(act).ThrowsExactly<ModuleOperationException>())!;
-
-        await Assert.That(error.Failure).IsEqualTo(expected);
-        await Assert.That(error.Message).IsEqualTo(message);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(message);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(expected == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
     }
 
     [Test]
@@ -81,7 +86,7 @@ public sealed class ReviewsToolFailureTests
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(message);
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(expected == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(expected == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
     }
 
     [Test]
@@ -98,15 +103,16 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IFindingIssueService>(new Unused());
             services.AddSingleton<IDecisionActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(new Authorization());
-        }, "workspace_findings_list", new { workspaceId = Workspace }, TestContext.Current!.Execution.CancellationToken);
+        }, "reviews_findings_list", new { workspaceId = Workspace }, TestContext.Current!.Execution.CancellationToken);
 
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(result.StructuredContent).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsNull();
         await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo("MOD101: Reviews storage is unavailable.");
     }
 
     [Test]
-    public async Task TypedTool_ProgrammingError_IsNotReportedAsInvalidInput()
+    public async Task FlagsRegister_ProgrammingError_IsNotReportedAsInvalidInput()
     {
         // Arrange
         var bug = new ArgumentNullException("source", "internal detail");
@@ -154,16 +160,58 @@ public sealed class ReviewsToolFailureTests
         var denied = new Authorization { Denied = "reviews.register" };
 
         // Act
-        Func<Task> act = () => RegisterFlagAsync(new InvalidOperationException("must not run"), denied);
+        CallToolResult registered = await RegisterFlagAsync(new InvalidOperationException("must not run"), denied);
 
         // Assert
-        McpException typed = (await Assert.That(act).ThrowsExactly<McpException>())!;
         CallToolResult result = await DecideFlagAsync(new InvalidOperationException("must not run"), denied);
 
-        await Assert.That(typed.Message).IsEqualTo("Reviews access is not authorized.");
+        await Assert.That(((await Assert.That(registered.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Reviews access is not authorized.");
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(typed.Message);
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Reviews access is not authorized.");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That(ToolResults.WriteOutcomeOf(registered)).IsEqualTo(WriteOutcome.Rejected);
+    }
+
+    /// <summary>
+    /// A spent publishing budget refuses a comment before the use case runs and states that nothing was published,
+    /// so the app knows a retry with the same arguments is safe.
+    /// </summary>
+    [Test]
+    public async Task PostComment_PublishingBudgetSpent_IsRejectedWithTheWaitAndNothingIsPosted()
+    {
+        // Arrange
+        var comments = new Unused();
+        var authorization = new Authorization { Exhausted = new PublishBudgetExceededException(TimeSpan.FromSeconds(30)) };
+
+        // Act
+        CallToolResult result = await PostCommentAsync(comments, authorization);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text)
+            .IsEqualTo("Publishing limit reached. Nothing was published. Wait 30 seconds, then repeat the call with the same arguments.");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That(comments.Posts).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// A spent operation budget is a refusal before anything ran, stated as a rejected write with the budget's own text.
+    /// </summary>
+    [Test]
+    public async Task PostComment_OperationBudgetSpent_IsRejectedWithTheBudgetText()
+    {
+        // Arrange
+        var comments = new Unused();
+        var authorization = new Authorization { Exhausted = new OperationBudgetExceededException() };
+
+        // Act
+        CallToolResult result = await PostCommentAsync(comments, authorization);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo(OperationBudgetExceededException.Text);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That(comments.Posts).IsEqualTo(0);
     }
 
     [Test]
@@ -248,7 +296,23 @@ public sealed class ReviewsToolFailureTests
         {
             services.AddSingleton<IFlagRegistrationService>(new Flags(failure));
             services.AddSingleton<ICapabilityAuthorization>(authorization ?? new Authorization());
-        }, "flags_register", new { request }, TestContext.Current!.Execution.CancellationToken);
+        }, "reviews_flag_register", new { request }, TestContext.Current!.Execution.CancellationToken);
+    }
+
+    private Task<CallToolResult> PostCommentAsync(Unused comments, Authorization authorization)
+    {
+        ReviewsModule module = Sut;
+        module.AttachToApp("ui://test/workspace");
+        return RegisteredTools.InvokeAsync(module, services =>
+        {
+            services.AddSingleton<IFlagDecisionService>(new Decisions(null));
+            services.AddSingleton<IReviewQueryService>(comments);
+            services.AddSingleton<IFindingCommentService>(comments);
+            services.AddSingleton<IFindingIssueService>(comments);
+            services.AddSingleton<IDecisionActor>(new Actor());
+            services.AddSingleton<ICapabilityAuthorization>(authorization);
+        }, "reviews_finding_comment_post", new { workspaceId = Workspace, findingId = "finding-1", revisionId = "revision-1", operationKey = Guid.NewGuid(), body = "Comment" },
+            TestContext.Current!.Execution.CancellationToken);
     }
 
     private Task<CallToolResult> DecideFlagAsync(Exception failure, Authorization authorization) =>
@@ -266,7 +330,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IFindingIssueService>(new Unused());
             services.AddSingleton<IDecisionActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
-        }, "workspace_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current!.Execution.CancellationToken);
+        }, "reviews_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current!.Execution.CancellationToken);
     }
 
     private sealed class Flags(Exception failure) : IFlagRegistrationService
@@ -313,13 +377,19 @@ public sealed class ReviewsToolFailureTests
 
     private sealed class Unused(ReviewStorageException? readFailure = null) : IReviewQueryService, IFindingCommentService, IFindingIssueService
     {
+        internal int Posts { get; private set; }
+
         public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken) =>
             Task.FromException<ReviewSnapshot>(readFailure ?? throw new NotSupportedException());
         public Task<FindingDetail?> FindFindingAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<FindingCommentReceipt> PostAsync(PostFindingComment command, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<FindingCommentReceipt> PostAsync(PostFindingComment command, CancellationToken cancellationToken)
+        {
+            Posts++;
+            throw new NotSupportedException();
+        }
     }
 
     private sealed class Actor : IDecisionActor
@@ -331,6 +401,9 @@ public sealed class ReviewsToolFailureTests
     {
         internal string? Denied { get; init; }
 
+        // A publishing budget is drawn only by the publishing action; the operation budget by every action.
+        internal Exception? Exhausted { get; init; }
+
         public bool Allows(string action) => action != Denied;
 
         public void Demand(string action)
@@ -338,6 +411,11 @@ public sealed class ReviewsToolFailureTests
             if (!Allows(action))
             {
                 throw new CapabilityDeniedException(action);
+            }
+
+            if (Exhausted is OperationBudgetExceededException || (Exhausted is not null && action == "reviews.publish"))
+            {
+                throw Exhausted;
             }
         }
     }

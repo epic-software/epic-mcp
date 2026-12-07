@@ -1,7 +1,9 @@
 using System.Data.Common;
 using System.Diagnostics;
 using System.Text.Json;
+using Epic.Configuration;
 using Epic.Database.Migrations;
+using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Workspace;
@@ -457,6 +459,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         CallToolResult result = await RegisteredTools.InvokeAsync(module, registrations =>
         {
             module.ConfigureServices(registrations);
+            registrations.AddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(path));
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceRegistrationStorageService>());
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceContextStorageService>());
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceCatalogQueryService>());
@@ -464,15 +467,15 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         }, tool, arguments, CancellationToken.None);
 
         await Assert.That(result.IsError).IsTrue();
-        JsonElement payload = result.StructuredContent!.Value;
-        JsonElement savedReference = payload.GetProperty("reference");
-        if (phase == "readback")
+        await Assert.That(result.StructuredContent).IsNull();
+        JsonElement savedReference = JsonSerializer.SerializeToElement(result.Meta!["epic/reference"]);
+        if (phase == "readback" && !launch)
         {
-            await Assert.That(payload.TryGetProperty("writeOutcome", out _)).IsFalse();
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsNull();
         }
         else
         {
-            await Assert.That(payload.GetProperty("writeOutcome").GetString()).IsEqualTo(phase == "commit" ? "Unknown" : "Rejected");
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(phase is "commit" or "readback" ? WriteOutcome.Unknown : WriteOutcome.Rejected);
         }
 
         await using ServiceProvider reopened = Sut;

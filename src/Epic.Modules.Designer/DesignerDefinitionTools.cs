@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
 using Epic.Workspace.Contracts;
@@ -11,12 +12,24 @@ namespace Epic.Modules.Designer;
 /// <summary>
 /// Exposes Designer definitions through the MCP capability boundary.
 /// </summary>
+/// <remarks>
+/// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text into
+/// the input schema, where a model reads it. The description attribute on a method stays the text a model reads
+/// for the tool itself.
+/// </remarks>
 [McpServerToolType]
-internal sealed class DesignerDefinitionTools(IDesignerDefinitions service, IWorkspaceCatalogQueryService catalog,
+internal sealed partial class DesignerDefinitionTools(IDesignerDefinitions service, IWorkspaceCatalogQueryService catalog,
     ICapabilityAuthorization authorization)
 {
-    private const string WorkspaceListName = "designer_workspace_list";
-    private const string DomainListName = "designer_domain_list";
+    /// <summary>
+    /// Names the tool that lists workspaces, for the prompts that guide a workflow.
+    /// </summary>
+    internal const string WorkspaceListName = "designer_workspace_list";
+
+    /// <summary>
+    /// Names the tool that lists context definitions, for the prompts that guide a workflow.
+    /// </summary>
+    internal const string DomainListName = "designer_domain_list";
     private const string DomainReadName = "designer_domain_read";
     private const string DomainSaveName = "designer_domain_save";
     private const string ConceptSaveName = "designer_concept_save";
@@ -46,69 +59,107 @@ internal sealed class DesignerDefinitionTools(IDesignerDefinitions service, IWor
     /// <summary>
     /// Offers only the workspaces the operator permits for context definitions.
     /// </summary>
-    [McpServerTool(Name = WorkspaceListName, ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("Lists the Epic workspaces available to Designer.")]
+    /// <param name="cancellationToken">Cancels the catalog read.</param>
+    /// <returns>The workspaces, or an error result when the caller lacks the capability.</returns>
+    [McpServerTool(Name = WorkspaceListName, Title = "List Designer workspaces", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerWorkspaceList))]
+    [Description("Lists the Epic workspaces available to Designer. Start here: every other Designer tool needs a workspaceId from this list.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public Task<CallToolResult> ListWorkspaces(CancellationToken cancellationToken) =>
+    public partial Task<CallToolResult> ListWorkspaces(CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
-            new
-            {
-                workspaces = catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId, cancellationToken)
-                .Select(workspace => new { workspace.Id, workspace.Code, workspace.Name }).ToArray()
-            });
+            new DesignerWorkspaceList([.. catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId, cancellationToken)
+                .Select(workspace => new DesignerWorkspace(workspace.Id, workspace.Code, workspace.Name))]));
 
     /// <summary>
     /// Lists authored context definitions within one Epic workspace.
     /// </summary>
-    [McpServerTool(Name = DomainListName, ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("Lists context definitions owned by the selected Epic workspace.")]
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The context definitions, or an error result.</returns>
+    [McpServerTool(Name = DomainListName, Title = "List context definitions", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DomainList))]
+    [Description("Lists the context definitions (domains) of one workspace, without their concepts. Use an ID from it as domainId.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public Task<CallToolResult> ListDomains(Guid workspaceId, CancellationToken cancellationToken) =>
+    public partial Task<CallToolResult> ListDomains(Guid workspaceId, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
-            new { domains = service.ListDomains(workspaceId, cancellationToken) });
+            new DomainList(service.ListDomains(workspaceId, cancellationToken)));
 
     /// <summary>
     /// Reads a workspace's context definition and its concept graph.
     /// </summary>
-    [McpServerTool(Name = DomainReadName, ReadOnly = true, Destructive = false, OpenWorld = false)]
-    [Description("Reads a workspace's context definition and its concept graph.")]
-    public Task<CallToolResult> ReadDomain(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="domainId">ID of the context, from designer_domain_list.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The context with its concepts, fields and relationships, or an error result.</returns>
+    [McpServerTool(Name = DomainReadName, Title = "Read a context definition", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DomainModel))]
+    [Description("Reads one context definition with all its concepts, fields and relationships, and the version of each for edits.")]
+    public partial Task<CallToolResult> ReadDomain(Guid workspaceId, string domainId, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
             service.ReadDomain(workspaceId, domainId, cancellationToken));
 
     /// <summary>
     /// Creates or edits a workspace's context definition. Supply the current version when editing.
     /// </summary>
-    [McpServerTool(Name = DomainSaveName, ReadOnly = false, Destructive = true, OpenWorld = false)]
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="input">The authored details of the context.</param>
+    /// <param name="domainId">ID of the context to edit, from designer_domain_list. Omit to create a new context.</param>
+    /// <param name="cancellationToken">Cancels the save before it commits.</param>
+    /// <returns>The saved context, or an error result.</returns>
+    [McpServerTool(Name = DomainSaveName, Title = "Save a context definition", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DomainDetail))]
     [Description("Creates or edits a workspace's context definition. Supply the current version when editing.")]
-    public Task<CallToolResult> SaveDomain(Guid workspaceId, DomainInput input, string? domainId = null, CancellationToken cancellationToken = default) =>
+    public partial Task<CallToolResult> SaveDomain(Guid workspaceId, DomainInput input, string? domainId = null, CancellationToken cancellationToken = default) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
             service.SaveDomain(workspaceId, domainId, input, cancellationToken));
 
     /// <summary>
     /// Creates or edits a concept in a domain.
     /// </summary>
-    [McpServerTool(Name = ConceptSaveName, ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("Creates or edits a concept in a domain.")]
-    public Task<CallToolResult> SaveConcept(Guid workspaceId, string domainId, ConceptInput input, string? conceptId = null, CancellationToken cancellationToken = default) =>
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="domainId">ID of the context that owns the concept, from designer_domain_list.</param>
+    /// <param name="input">The authored details of the concept.</param>
+    /// <param name="conceptId">ID of the concept to edit, from designer_domain_read. Omit to create a new concept.</param>
+    /// <param name="cancellationToken">Cancels the save before it commits.</param>
+    /// <returns>The saved concept, or an error result.</returns>
+    [McpServerTool(Name = ConceptSaveName, Title = "Save a concept", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ConceptDetail))]
+    [Description("Creates or edits a concept in a context definition. Supply the concept's current version when editing. To create a concept owned by another, use designer_member_create.")]
+    public partial Task<CallToolResult> SaveConcept(Guid workspaceId, string domainId, ConceptInput input, string? conceptId = null, CancellationToken cancellationToken = default) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
             service.SaveConcept(workspaceId, domainId, conceptId, input, cancellationToken));
 
     /// <summary>
     /// Creates a contained concept and its ownership together.
     /// </summary>
-    [McpServerTool(Name = MemberCreateName, ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Creates a contained concept and its ownership together.")]
-    public Task<CallToolResult> CreateMember(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken) =>
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="domainId">ID of the context, from designer_domain_list.</param>
+    /// <param name="sourceId">ID of the classified concept that will contain the new one, from designer_domain_read.</param>
+    /// <param name="role">Name of the containing role on the source concept, such as lines; at most 120 characters and not yet used on that concept.</param>
+    /// <param name="input">The authored details of the new concept. Its kind must be Entity or ValueObject.</param>
+    /// <param name="cancellationToken">Cancels the save before it commits.</param>
+    /// <returns>The new concept, or an error result.</returns>
+    [McpServerTool(Name = MemberCreateName, Title = "Create a contained concept", ReadOnly = false, Destructive = false, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ConceptDetail))]
+    [Description("Creates a new concept and a Contains relationship from an existing concept to it, in one step.")]
+    public partial Task<CallToolResult> CreateMember(Guid workspaceId, string domainId, string sourceId, string role, ConceptInput input, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
             service.CreateMember(workspaceId, domainId, sourceId, role, input, cancellationToken));
 
     /// <summary>
     /// Creates or edits an owned field.
     /// </summary>
-    [McpServerTool(Name = FieldSaveName, ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("Creates or edits an owned field.")]
-    public Task<CallToolResult> SaveField(Guid workspaceId, string domainId, string conceptId, FieldInput input, string? fieldId = null,
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="domainId">ID of the context, from designer_domain_list.</param>
+    /// <param name="conceptId">ID of the concept that owns the field, from designer_domain_read.</param>
+    /// <param name="input">The authored details of the field.</param>
+    /// <param name="fieldId">ID of the field to edit, from designer_domain_read. Omit to create a new field.</param>
+    /// <param name="cancellationToken">Cancels the save before it commits.</param>
+    /// <returns>The saved field, or an error result.</returns>
+    [McpServerTool(Name = FieldSaveName, Title = "Save a field", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FieldDetail))]
+    [Description("Creates or edits a field of a concept. Supply the field's current version when editing.")]
+    public partial Task<CallToolResult> SaveField(Guid workspaceId, string domainId, string conceptId, FieldInput input, string? fieldId = null,
         CancellationToken cancellationToken = default) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
             service.SaveField(workspaceId, domainId, conceptId, fieldId, input, cancellationToken));
@@ -116,36 +167,62 @@ internal sealed class DesignerDefinitionTools(IDesignerDefinitions service, IWor
     /// <summary>
     /// Removes an owned field.
     /// </summary>
-    [McpServerTool(Name = FieldRemoveName, ReadOnly = false, Destructive = true, OpenWorld = false)]
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="domainId">ID of the context, from designer_domain_list.</param>
+    /// <param name="conceptId">ID of the concept that owns the field, from designer_domain_read.</param>
+    /// <param name="fieldId">ID of the field to remove, from designer_domain_read.</param>
+    /// <param name="expectedVersion">Current version of the field, from designer_domain_read. A different version is refused as a stale edit.</param>
+    /// <param name="cancellationToken">Cancels the removal before it commits.</param>
+    /// <returns>A confirmation, or an error result.</returns>
+    [McpServerTool(Name = FieldRemoveName, Title = "Remove a field", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerRemoved))]
     [Description("Removes an owned field. Supply the field's current version.")]
-    public Task<CallToolResult> RemoveField(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
+    public partial Task<CallToolResult> RemoveField(Guid workspaceId, string domainId, string conceptId, string fieldId, long expectedVersion,
         CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
         {
             service.RemoveField(workspaceId, domainId, conceptId, fieldId, expectedVersion, cancellationToken);
-            return new { removed = true };
+            return DesignerRemoved.Instance;
         });
 
     /// <summary>
     /// Saves the concept relationship at the source role.
     /// </summary>
-    [McpServerTool(Name = RelationshipSaveName, ReadOnly = false, Destructive = true, OpenWorld = false)]
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="domainId">ID of the context that owns both concepts, from designer_domain_list.</param>
+    /// <param name="sourceId">ID of the concept that holds the role, from designer_domain_read.</param>
+    /// <param name="role">Name of the role on the source concept, at most 120 characters. With sourceId it identifies the relationship.</param>
+    /// <param name="targetId">ID of the concept the role points to, from designer_domain_read.</param>
+    /// <param name="kind">Contains when the source owns the target (both classified, target an Entity or ValueObject), References when it only points to it.</param>
+    /// <param name="expectedVersion">Current version of the relationship at this role, from designer_domain_read. Omit when the role is free.</param>
+    /// <param name="cancellationToken">Cancels the save before it commits.</param>
+    /// <returns>The saved relationship, or an error result.</returns>
+    [McpServerTool(Name = RelationshipSaveName, Title = "Save a relationship", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RelationshipDetail))]
     [Description("Saves the concept relationship at the source role. Omit expectedVersion for a free role. Supply the relationship's current version to replace it.")]
-    public Task<CallToolResult> SaveRelationship(Guid workspaceId, string domainId, string sourceId, string role, string targetId, string kind,
-        long? expectedVersion = null, CancellationToken cancellationToken = default) =>
+    public partial Task<CallToolResult> SaveRelationship(Guid workspaceId, string domainId, string sourceId, string role, string targetId,
+        [AllowedValues("Contains", "References")] string kind, long? expectedVersion = null, CancellationToken cancellationToken = default) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
             service.SaveRelationship(workspaceId, domainId, sourceId, role, targetId, kind, expectedVersion, cancellationToken));
 
     /// <summary>
     /// Removes a role from the source concept.
     /// </summary>
-    [McpServerTool(Name = RelationshipRemoveName, ReadOnly = false, Destructive = true, OpenWorld = false)]
-    [Description("Removes a role from the source concept. Supply the relationship's current version.")]
-    public Task<CallToolResult> RemoveRelationship(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
+    /// <param name="workspaceId">ID of the workspace, from designer_workspace_list.</param>
+    /// <param name="domainId">ID of the context, from designer_domain_list.</param>
+    /// <param name="sourceId">ID of the concept that holds the role, from designer_domain_read.</param>
+    /// <param name="role">Name of the role to remove from the source concept.</param>
+    /// <param name="expectedVersion">Current version of the relationship, from designer_domain_read. A different version is refused as a stale edit.</param>
+    /// <param name="cancellationToken">Cancels the removal before it commits.</param>
+    /// <returns>A confirmation, or an error result.</returns>
+    [McpServerTool(Name = RelationshipRemoveName, Title = "Remove a relationship", ReadOnly = false, Destructive = true, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerRemoved))]
+    [Description("Removes a role from the source concept. Both concepts stay. Supply the relationship's current version.")]
+    public partial Task<CallToolResult> RemoveRelationship(Guid workspaceId, string domainId, string sourceId, string role, long expectedVersion,
         CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
         {
             service.RemoveRelationship(workspaceId, domainId, sourceId, role, expectedVersion, cancellationToken);
-            return new { removed = true };
+            return DesignerRemoved.Instance;
         });
 }

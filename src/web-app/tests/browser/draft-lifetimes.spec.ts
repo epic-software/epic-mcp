@@ -394,7 +394,7 @@ test("a Designer step draft stays open when its steps cannot be read again", { t
   await page.evaluate(() => window.dispatchEvent(new Event("fail-flow-read")))
   await forward(app)
 
-  await expect(app.locator("section[aria-labelledby=process-steps] [role=alert]")).toHaveText("The process steps could not be read.")
+  await expect(app.locator("section[aria-labelledby=process-steps] [role=alert]")).toHaveText("MOD101: The process steps could not be read.")
   await designerStep.expectDraft(app)
   // The draft carries the flow it was opened against, so it saves without the read.
   await saveSteps(app).click()

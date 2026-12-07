@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href } from "@epic/web-ui/router"
+import { useModelContext } from "@epic/web-ui/components/model-context"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
 import { createWorkspaceTools } from "./workspace-tools"
@@ -18,6 +19,7 @@ function WorkspacePage({ context, showSettings }: { context: PageContext; showSe
   const { workspace, workspaceEntry, services, workspaceError, workspacePending, workspaces } = context
   const gateway = useMemo(() => createWorkspaceTools(services.bridge, workspace?.id), [services.bridge, workspace?.id])
   const settings = useMemo(() => createSettingsTools(services.bridge), [services.bridge])
+  useModelContext("page", showSettings && workspaceEntry?.mode !== "setup" ? { view: "Settings" } : undefined)
   if (workspaceEntry?.mode === "setup") return <WorkspaceSetup key={workspaceEntry.draftId} entry={workspaceEntry}
     scope={context.scopes.launch} gateway={gateway} holdSelection={context.holdWorkspaceSelection} onOpenWorkspace={context.selectWorkspace}
     onWorkspaceRegistered={context.addWorkspace}

@@ -23,7 +23,7 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
     public UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken) =>
         _work.Write<UploadStoreResult>(db =>
         {
-            Guid workspace = catalog.RequireWorkspace(upload.Destination.WorkspaceId);
+            Guid workspace = catalog.RequireWorkspace(upload.Destination.WorkspaceId, cancellationToken);
             MarkdownDocument document = upload.Document;
             var documents = new DocumentStore(db);
             UploadStoreResult result;
@@ -48,11 +48,9 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
             $"The Index commit could not be confirmed. Retry upload {upload.UploadId} with the same request."), cancellationToken);
 
     /// <inheritdoc/>
-    public byte[] ReadDocument(Guid workspaceId, string shortKey, DocumentId id) =>
-        _work.Read<byte[]>(db =>
-        {
-            return new DocumentStore(db).Read(catalog.RequireWorkspace(workspaceId), shortKey, id.Value);
-        }, IndexStorageFailures.Translate, CancellationToken.None);
+    public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>
+        _work.ReadAsync(db => new DocumentStore(db).ReadAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, id.Value,
+            cancellationToken), IndexStorageFailures.Translate, cancellationToken);
 
     // Within one workspace, a repeated upload ID returns its saved receipt only for the same request.
     private static UploadReceipt Replay(AdmittedUpload upload, IndexUploadReceiptRow retained)

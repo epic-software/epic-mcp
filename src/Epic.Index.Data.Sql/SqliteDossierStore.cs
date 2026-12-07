@@ -24,11 +24,10 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
     private const string UnavailableRevision = "This dossier revision is unavailable in the selected index.";
 
     /// <inheritdoc/>
-    public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey) =>
-        _work.Read<IReadOnlyList<DossierEntry>>(db =>
-        {
-            return new DossierRevisionStore(db, new DocumentStore(db)).ListHeads(catalog.RequireWorkspace(workspaceId), shortKey);
-        }, IndexStorageFailures.Translate, CancellationToken.None);
+    public async Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        await _work.ReadAsync(db => new DossierRevisionStore(db, new DocumentStore(db))
+            .ListHeadsAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, cancellationToken),
+            IndexStorageFailures.Translate, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -40,7 +39,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
         CancellationToken cancellationToken) =>
         _work.Write<DossierEntry>(db =>
         {
-            Guid workspace = catalog.RequireWorkspace(workspaceId);
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
             Dossier subject = revision.Dossier;
             var documents = new DocumentStore(db);
             var revisions = new DossierRevisionStore(db, documents);
@@ -107,38 +106,44 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             $"The Index commit could not be confirmed. Read dossier revision {revision.RevisionId} or retry the same draft."), cancellationToken);
 
     /// <inheritdoc/>
-    public DossierOutline ReadDossier(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId) =>
-        ReadSaved(workspaceId, shortKey, dossierId, revisionId, saved =>
+    public Task<DossierOutline> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId,
+        CancellationToken cancellationToken) =>
+        ReadSavedAsync(workspaceId, shortKey, dossierId, revisionId, async saved =>
         {
-            DossierPageSnapshot main = saved.MainPage();
-            return new DossierOutline(saved.Entry, saved.Revision.ExecutiveSummary, main, saved.Links(), saved.Sources(),
-                saved.Statements([main]));
-        });
+            DossierPageSnapshot main = await saved.MainPageAsync(cancellationToken).ConfigureAwait(false);
+            return new DossierOutline(saved.Entry, saved.Revision.ExecutiveSummary, main,
+                await saved.LinksAsync(cancellationToken).ConfigureAwait(false),
+                await saved.SourcesAsync(cancellationToken).ConfigureAwait(false),
+                await saved.StatementsAsync([main], cancellationToken).ConfigureAwait(false));
+        }, cancellationToken);
 
     /// <inheritdoc/>
-    public DossierActivitySnapshot[] ReadDossierActivity(Guid workspaceId, string shortKey, Guid dossierId,
-        int? beforeSequence, int limit) =>
-        _work.Read<DossierActivitySnapshot[]>(db =>
+    public Task<DossierActivitySnapshot[]> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId,
+        int? beforeSequence, int limit, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            Guid workspace = catalog.RequireWorkspace(workspaceId);
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
             var revisions = new DossierRevisionStore(db, new DocumentStore(db));
-            SavedDossier head = revisions.Find(workspace, shortKey, dossierId, null)
+            SavedDossier head = await revisions.FindAsync(workspace, shortKey, dossierId, null, cancellationToken).ConfigureAwait(false)
                 ?? throw new ArgumentException(UnavailableRevision);
-            DossierActivitySnapshot[] activity = revisions.History(workspace, shortKey, head.Revision, beforeSequence, limit);
+            DossierActivitySnapshot[] activity = await revisions.HistoryAsync(workspace, shortKey, head.Revision, beforeSequence, limit,
+                cancellationToken).ConfigureAwait(false);
             return activity;
-        }, IndexStorageFailures.Translate, CancellationToken.None);
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
-    public (DossierPageSnapshot Page, DossierStatementDraft[] Statements) ReadDossierPage(Guid workspaceId, string shortKey,
-        Guid dossierId, Guid revisionId, Guid pageId) => ReadSaved(workspaceId, shortKey, dossierId, revisionId, saved =>
+    public Task<(DossierPageSnapshot Page, DossierStatementDraft[] Statements)> ReadDossierPageAsync(Guid workspaceId, string shortKey,
+        Guid dossierId, Guid revisionId, Guid pageId, CancellationToken cancellationToken) =>
+        ReadSavedAsync(workspaceId, shortKey, dossierId, revisionId, async saved =>
         {
-            DossierPageSnapshot page = saved.Page(pageId);
-            return (page, saved.Statements([page]));
-        });
+            DossierPageSnapshot page = await saved.PageAsync(pageId, cancellationToken).ConfigureAwait(false);
+            return (page, await saved.StatementsAsync([page], cancellationToken).ConfigureAwait(false));
+        }, cancellationToken);
 
     /// <inheritdoc/>
-    public byte[] ReadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, DocumentId documentId) =>
-        ReadSaved(workspaceId, shortKey, dossierId, revisionId, saved => saved.Source(documentId));
+    public Task<byte[]> ReadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, DocumentId documentId,
+        CancellationToken cancellationToken) =>
+        ReadSavedAsync(workspaceId, shortKey, dossierId, revisionId, saved => saved.SourceAsync(documentId, cancellationToken), cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>Callers must not mutate the request buffer during the operation.</remarks>
@@ -147,7 +152,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
         CancellationToken cancellationToken) =>
         _work.Write<DossierEntry>(db =>
         {
-            Guid workspace = catalog.RequireWorkspace(workspaceId);
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
             var digest = Convert.ToHexString(SHA256.HashData(bytes));
             var requestHash = UploadRequestHash(folderId, document, digest, executiveSummary);
             var documents = new DocumentStore(db);
@@ -187,28 +192,31 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             $"The Index commit could not be confirmed. Retry dossier {dossierId} source upload with revision {uploadRevisionId} and the same request."), cancellationToken);
 
     /// <inheritdoc/>
-    public DossierDraft EditDossier(Guid workspaceId, string shortKey, Guid dossierId) =>
-        ReadSaved(workspaceId, shortKey, dossierId, null, saved =>
+    public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
+        ReadSavedAsync(workspaceId, shortKey, dossierId, null, async saved =>
         {
             DossierEntry entry = saved.Entry;
-            DossierPageSnapshot main = saved.MainPage();
-            (DossierPageSnapshot Page, string WhenToRead, Guid? ParentPageId)[] subpages = saved.Subpages();
+            DossierPageSnapshot main = await saved.MainPageAsync(cancellationToken).ConfigureAwait(false);
+            (DossierPageSnapshot Page, string WhenToRead, Guid? ParentPageId)[] subpages = await saved.SubpagesAsync(cancellationToken).ConfigureAwait(false);
+            DossierSource[] sources = await saved.SourcesAsync(cancellationToken).ConfigureAwait(false);
             return new DossierDraft(dossierId, entry.RevisionId, entry.RevisionId, entry.Title, entry.Description,
                 saved.Revision.ExecutiveSummary, Draft(main),
                 subpages.Select(subpage => new DossierLinkDraft(Draft(subpage.Page), subpage.WhenToRead, subpage.ParentPageId)).ToArray(),
-                saved.Sources().Select(source => source.Id).ToArray(),
-                saved.Statements([main, .. subpages.Select(subpage => subpage.Page)]));
-        });
+                sources.Select(source => source.Id).ToArray(),
+                await saved.StatementsAsync([main, .. subpages.Select(subpage => subpage.Page)], cancellationToken).ConfigureAwait(false));
+        }, cancellationToken);
 
-    private T ReadSaved<T>(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId, Func<SavedDossier, T> read) =>
-        _work.Read<T>(db =>
+    private Task<T> ReadSavedAsync<T>(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId, Func<SavedDossier, Task<T>> read,
+        CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
             var revisions = new DossierRevisionStore(db, new DocumentStore(db));
-            SavedDossier saved = revisions.Find(catalog.RequireWorkspace(workspaceId), shortKey, dossierId, revisionId)
+            SavedDossier saved = await revisions.FindAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, dossierId, revisionId,
+                    cancellationToken).ConfigureAwait(false)
                 ?? throw new ArgumentException(UnavailableRevision);
-            T result = read(saved);
+            T result = await read(saved).ConfigureAwait(false);
             return result;
-        }, IndexStorageFailures.Translate, CancellationToken.None);
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     // The citations of uploaded documents, one group per cited document.
     private static IEnumerable<IGrouping<DocumentId, SourceReference>> CitationsByDocument(IEnumerable<StatementRevision> statements) =>

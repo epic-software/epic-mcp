@@ -32,7 +32,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         await Git(checkout, "add", "--", ".");
 
 
-        Guid draft = Data(await Sut.Client.CallToolAsync("create_workspace")).GetProperty("draftId").GetGuid();
+        Guid draft = Data(await Sut.Client.CallToolAsync("workspace_create")).GetProperty("draftId").GetGuid();
         JsonElement workspace = Data(await Sut.Client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
             ["draftId"] = draft,
@@ -63,7 +63,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         {
             ["workspaceId"] = draft,
             ["repositoryId"] = repositories["Other repository"]
-        })).EnumerateArray()).IsEmpty();
+        })).GetProperty("commits").EnumerateArray()).IsEmpty();
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         Dictionary<string, object?> scope = new() { ["workspaceId"] = draft, ["repositoryId"] = repositoryId };
         JsonElement unborn = await WebPayload.CaptureAsync(Sut.Client, "repository_changes_list", "unborn",
@@ -89,11 +89,11 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
             value => WebPayload.Normalize(value, new Dictionary<string, string>
             {
                 [baseSha] = "1111111111111111111111111111111111111111",
-                [value[0].GetProperty("shortSha").GetString()!] = "1111111",
+                [value.GetProperty("commits")[0].GetProperty("shortSha").GetString()!] = "1111111",
                 // Git writes the commit time with the runner's time zone offset.
-                [value[0].GetProperty("committedAt").GetString()!] = "2026-01-01T00:00:00+00:00"
+                [value.GetProperty("commits")[0].GetProperty("committedAt").GetString()!] = "2026-01-01T00:00:00+00:00"
             }));
-        string shortSha = commitPage[0].GetProperty("shortSha").GetString()!;
+        string shortSha = commitPage.GetProperty("commits")[0].GetProperty("shortSha").GetString()!;
         await Assert.That(shortSha.Length).IsGreaterThan(0);
         await Assert.That(baseSha.StartsWith(shortSha, StringComparison.Ordinal)).IsTrue();
         await Assert.That((await ReadList("previousCommit")).IsError).IsTrue();
@@ -203,7 +203,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
             new Dictionary<string, object?> { ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["comparison"] = comparison, ["commit"] = commit });
         async Task<JsonElement> List(string comparison, string? commit = null) => Data(await ReadList(comparison, commit));
         async Task<JsonElement> Commits(string? query) => Data(await Sut.Client.CallToolAsync("repository_commits_list",
-            new Dictionary<string, object?> { ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["query"] = query }));
+            new Dictionary<string, object?> { ["workspaceId"] = draft, ["repositoryId"] = repositoryId, ["query"] = query })).GetProperty("commits");
 
         async Task<JsonElement> Patch(JsonElement list, string layer, string path) => Data(await ReadPatch(list, layer, path));
 

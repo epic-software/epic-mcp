@@ -16,7 +16,8 @@ const index = { workspaceId: "workspace", shortKey: "KB", title: "Knowledge", de
 const folder = { id: "folder", workspaceId: "workspace", indexKey: "KB", name: "Sources" }
 
 const valid: Record<string, unknown> = {
-  index_catalog: { workspaces: [{ id: "workspace", code: "WS", name: "Workspace" }], indexes: [index], folders: [folder],
+  index_catalog: { workspaces: [{ id: "workspace", code: "WS", name: "Workspace" }], indexes: [index] },
+  index_sources: { folders: [folder],
     documents: [{ id: "abcdefgh", folderId: "folder", title: "Evidence", description: "", size: 8, originalFileName: "Evidence.md" }] },
   index_document_read: { markdown: "# Evidence" },
   index_dossier_list: { dossiers: [entry] },
@@ -29,7 +30,7 @@ const valid: Record<string, unknown> = {
   index_dossier_page_read: page,
   index_dossier_source_read: { markdown: "Source" },
   // A top-level page has no parentPageId member at all.
-  index_dossier_edit: { dossierId: "dossier", revisionId: "revision", expectedRevisionId: "revision", title: "Design", description: "",
+  index_dossier_draft_read: { dossierId: "dossier", revisionId: "revision", expectedRevisionId: "revision", title: "Design", description: "",
     executiveSummary: "Summary", mainPage: pageDraft,
     subpages: [{ page: { ...pageDraft, id: "subpage" }, whenToRead: "" },
       { page: { ...pageDraft, id: "detail", embeds: [] }, whenToRead: "For detail.", parentPageId: "subpage" }],
@@ -47,13 +48,14 @@ const valid: Record<string, unknown> = {
 type Gateway = ReturnType<typeof createIndexGateway>
 const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   index_catalog: gateway => gateway.call("catalog"),
+  index_sources: gateway => gateway.call("sources"),
   index_document_read: gateway => gateway.call("read"),
   index_dossier_list: gateway => gateway.call("dossiers"),
   index_dossier_read: gateway => gateway.call("dossier"),
   index_dossier_activity: gateway => gateway.call("dossierActivity"),
   index_dossier_page_read: gateway => gateway.call("dossierPage"),
   index_dossier_source_read: gateway => gateway.call("dossierSource"),
-  index_dossier_edit: gateway => gateway.call("dossierEdit"),
+  index_dossier_draft_read: gateway => gateway.call("dossierEdit"),
   index_dossier_save: gateway => gateway.call("dossierSave"),
   index_dossier_upload: gateway => gateway.call("dossierUpload", { dossierId: entry.id, uploadRevisionId: entry.revisionId }),
   index_create: gateway => gateway.call("create"),
@@ -98,7 +100,7 @@ test("every Index result the server sends today is accepted unchanged, including
 const mismatches: [tool: string, path: string, value: unknown, message: RegExp][] = [
   ["index_catalog", "indexes", undefined, /index_catalog: indexes must be a list, received nothing/],
   ["index_catalog", "workspaces.0.code", null, /index_catalog: workspaces\[0\]\.code must be text, received null/],
-  ["index_catalog", "documents.0.folderId", 7, /documents\[0\]\.folderId must be text, received 7/],
+  ["index_sources", "documents.0.folderId", 7, /documents\[0\]\.folderId must be text, received 7/],
   ["index_document_read", "markdown", null, /index_document_read: markdown must be text, received null/],
   ["index_dossier_list", "dossiers.0.revisionId", undefined, /index_dossier_list: dossiers\[0\]\.revisionId must be text, received nothing/],
   ["index_dossier_read", "dossier", "dossier", /index_dossier_read: dossier must be an object, received "dossier"/],
@@ -112,10 +114,10 @@ const mismatches: [tool: string, path: string, value: unknown, message: RegExp][
   ["index_dossier_activity", "nextBeforeSequence", "2", /nextBeforeSequence must be a number, received "2"/],
   ["index_dossier_page_read", "statements", null, /index_dossier_page_read: statements must be a list, received null/],
   ["index_dossier_source_read", "markdown", undefined, /index_dossier_source_read: markdown must be text, received nothing/],
-  ["index_dossier_edit", "mainPage.embeds", undefined, /index_dossier_edit: mainPage\.embeds must be a list, received nothing/],
-  ["index_dossier_edit", "subpages.1.page.embeds", {}, /subpages\[1\]\.page\.embeds must be a list, received an object/],
-  ["index_dossier_edit", "subpages.0.whenToRead", undefined, /subpages\[0\]\.whenToRead must be text, received nothing/],
-  ["index_dossier_edit", "sourceIds.0", 12, /sourceIds\[0\] must be text, received 12/],
+  ["index_dossier_draft_read", "mainPage.embeds", undefined, /index_dossier_draft_read: mainPage\.embeds must be a list, received nothing/],
+  ["index_dossier_draft_read", "subpages.1.page.embeds", {}, /subpages\[1\]\.page\.embeds must be a list, received an object/],
+  ["index_dossier_draft_read", "subpages.0.whenToRead", undefined, /subpages\[0\]\.whenToRead must be text, received nothing/],
+  ["index_dossier_draft_read", "sourceIds.0", 12, /sourceIds\[0\] must be text, received 12/],
   ["index_dossier_save", "id", undefined, /index_dossier_save: id must be text, received nothing/],
   ["index_dossier_upload", "revisionId", null, /index_dossier_upload: revisionId must be text, received null/],
   ["index_create", "shortKey", undefined, /index_create: shortKey must be text, received nothing/],

@@ -3,6 +3,7 @@ using Epic.Designer.Contracts;
 using Epic.Designer.Data.Sql;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Designer.SchemaText;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -31,12 +32,24 @@ public sealed class DesignerModule : IMcpModule
         .. DesignerSourceTools.Features,
         .. DesignerEvidenceTools.Features,
         .. DesignerTraceTools.Features,
-        .. DesignerWorkItemTools.Features
+        .. DesignerWorkItemTools.Features,
+        .. DesignerPrompts.Features
     ];
 
     /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
         [new(DesignerActions.Read, DesignerTraceTools.ScenarioTraceName), new(DesignerActions.Write, DesignerProcessTools.FlowSaveName)];
+
+    /// <summary>
+    /// Tells a model where Designer IDs come from and the two rules its edits and evidence depend on.
+    /// </summary>
+    internal const string Instructions =
+        "Designer tools model business processes in an Epic workspace: context definitions with concepts, scenarios with process flows and steps, " +
+        "shared requirements linked to steps, and implementation evidence read from hosted Git repositories. Start with " + DesignerDefinitionTools.WorkspaceListName +
+        " and " + DesignerDefinitionTools.DomainListName + "; never invent an ID. Every edit carries the version or wording version of the latest read; " +
+        "when a save reports that the model changed, read it again instead of guessing the version. To record evidence for a scenario, read " +
+        DesignerTraceTools.ScenarioTraceName + ", take the branch head from " + DesignerSourceTools.GitSourceInspectName + ", preview the code with " +
+        DesignerEvidenceTools.GitCodeInspectName + " and pass its previewId to " + DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
 
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services) => ConfigureServices(services, EpicDatabase.ResolvePath());
@@ -46,6 +59,7 @@ public sealed class DesignerModule : IMcpModule
     /// </summary>
     internal static void ConfigureServices(IServiceCollection services, string databasePath)
     {
+        services.AddServerInstructions(Instructions);
         services.AddDesignerPersistence(databasePath);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<InspectionPreviews>();
@@ -67,13 +81,14 @@ public sealed class DesignerModule : IMcpModule
     /// <inheritdoc />
     public void ConfigureMcp(IMcpServerBuilder server) =>
         server
-            .WithTools<DesignerDefinitionTools>()
-            .WithTools<DesignerProcessTools>()
-            .WithTools<DesignerRequirementTools>()
-            .WithTools<DesignerSourceTools>()
-            .WithTools<DesignerEvidenceTools>()
-            .WithTools<DesignerTraceTools>()
-            .WithTools<DesignerWorkItemTools>();
+            .WithDescribedTools<DesignerDefinitionTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerProcessTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerRequirementTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerSourceTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerEvidenceTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerTraceTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerWorkItemTools>(DesignerSchemaText.Descriptions)
+            .WithPrompts<DesignerPrompts>();
 
     /// <inheritdoc />
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

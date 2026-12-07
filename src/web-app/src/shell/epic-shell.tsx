@@ -6,6 +6,8 @@ import { Drafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } 
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { WorkspaceUnavailable } from "../lib/workspace-unavailable"
 import { Page } from "@epic/web-ui/chrome/page"
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { epicModuleContext } from "../model-context"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 
 import type { EpicLaunch } from "./launch"
@@ -66,6 +68,10 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   })
   const { transition } = selection
   const { workspace, workspaces: available } = entryContext
+  useModelContext("module", epicModuleContext({
+    module: routes.active.id, workspace: viewPicker?.navigation?.current ?? workspace,
+    setup: routes.active.usesWorkspaceEntry && entryContext.workspaceEntry?.mode === "setup",
+  }))
   const [leaving, setLeaving] = useState<{ view: ViewId; hash?: string; apply: () => void; labels: readonly string[] }>()
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const viewContext: Omit<PageContext, "active" | "leavePage"> = {

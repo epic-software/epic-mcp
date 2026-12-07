@@ -1,3 +1,5 @@
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { indexPageContext } from "./model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { DraftMarker, useDraftSignal, usePageHome, useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react"
@@ -61,10 +63,9 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
 }) {
   const { call: callIndex } = gateway
   const catalogRead = useToolRead(["index_catalog"], signal => callIndex("catalog", {}, signal), { keepLastOn: () => true })
-  const { data: catalog, error: catalogError, update: updateRead, refresh: refreshRead } = catalogRead
-  const loadError = catalogError?.message
-  useEffect(() => { if (catalog) onWorkspaces(catalog.workspaces) }, [catalog, onWorkspaces])
-  function updateCatalog(update: (current: IndexCatalog) => IndexCatalog) {
+  const { data: catalogMeta, error: catalogError, update: updateRead, refresh: refreshRead } = catalogRead
+  useEffect(() => { if (catalogMeta) onWorkspaces(catalogMeta.workspaces) }, [catalogMeta, onWorkspaces])
+  function updateCatalog(update: (current: NonNullable<typeof catalogMeta>) => NonNullable<typeof catalogMeta>) {
     updateRead(current => current ? update(current) : undefined)
   }
   // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
@@ -109,9 +110,17 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
     return snapshot?.data
   }
 
+  const sourceScope = location.view === "home" || location.workspaceId !== shownWorkspaceId
+    ? undefined : { workspaceId: location.workspaceId, shortKey: location.shortKey }
+  const sourcesRead = useToolRead(sourceScope ? ["index_sources", sourceScope.workspaceId, sourceScope.shortKey] : null,
+    signal => callIndex("sources", sourceScope!, signal))
+  const catalog = useMemo(() => catalogMeta && { ...catalogMeta, folders: sourcesRead.data?.folders ?? [],
+    documents: sourcesRead.data?.documents ?? [] }, [catalogMeta, sourcesRead.data])
+  const loadError = catalogError?.message ?? sourcesRead.error?.message
   const { indexes, dossierIndexes, index, missing, workspace, folders, documents, activeDocument, trail } = useMemo(
     () => indexView(catalog, location, shownWorkspaceId), [catalog, location, shownWorkspaceId],
   )
+  useModelContext("page", indexPageContext({ location, workspace, index, document: activeDocument }))
   const uploadRetry = index && uploadRetries.get(indexKey(index))
 
   function openAction(next: Action, file?: File) {
@@ -140,11 +149,13 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
       for (let attempt = 0; attempt < 40; attempt++) {
         const status = await callIndex("summaryStatus", { requestId })
         if (status.completed) {
-          updateCatalog(current => ({
-            ...current,
-            documents: current.documents.map((item) => item.id === document.id && item.folderId === document.folderId
-              ? { ...item, description: status.description, title: status.title } : item),
-          }))
+          if (sourceScope && indexKey(sourceScope) === indexKey(targetIndex)) {
+            sourcesRead.update(current => current && ({
+              ...current,
+              documents: current.documents.map((item) => item.id === document.id && item.folderId === document.folderId
+                ? { ...item, description: status.description, title: status.title } : item),
+            }))
+          }
           setUploadNotice("Summary saved.")
           return
         }
@@ -160,8 +171,11 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
 
   async function refreshUpload(pending: { index: KnowledgeIndex; result: UploadResult; suggestTitle: boolean }) {
     try {
-      const refreshed = await readCatalog()
-      if (!refreshed) return
+      const { shortKey, workspaceId } = pending.index
+      const sameIndex = sourceScope && indexKey(sourceScope) === indexKey(pending.index)
+      const snapshot = sameIndex ? await sourcesRead.refresh() : undefined
+      if (snapshot?.error) throw snapshot.error
+      const refreshed = snapshot?.data ?? await callIndex("sources", { workspaceId, shortKey })
       const { receipt, created } = pending.result
       const saved = refreshed.documents.find(document => document.id === receipt.documentId && document.folderId === receipt.folderId)
       if (!saved) return
@@ -207,7 +221,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
         const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
         })
-        updateCatalog(current => ({ ...current, folders: [...current.folders, saved] }))
+        sourcesRead.update(current => current && ({ ...current, folders: [...current.folders, saved] }))
       } else if (index) {
         const key = indexKey(index)
         const attempt = await attemptUpload(uploadRetry, async () => {
@@ -279,7 +293,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
     <DraftMarker label="Index" dirty={hasDraft} />
     {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit + reopened}
       sidebar={indexRail} workspace={workspace}
-      activeIndex={index} indexes={dossierIndexes} catalog={catalog} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
+      activeIndex={index} indexes={dossierIndexes} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
       uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={uploadSignal}
       onIndex={(item) => navigate(indexDestination("index", item))}
       refreshCatalog={async () => { await readCatalog() }}
