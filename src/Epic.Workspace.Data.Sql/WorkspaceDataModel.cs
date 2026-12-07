@@ -37,6 +37,7 @@ public static class WorkspaceDataModel
         model.ApplyConfiguration(new WorkspaceContextBindingConfiguration());
         model.ApplyConfiguration(new WorkspaceRepositoryConfiguration());
         model.ApplyConfiguration(new ProviderConnectionConfiguration());
+        model.ApplyConfiguration(new WorkspaceProviderConnectionConfiguration());
         model.ApplyConfiguration(new RepositoryRemoteConfiguration());
         model.ApplyConfiguration(new RepositoryConfiguration());
         SqliteGuidConverter.ConfigureIdentities(model, typeof(WorkspaceDataModel).Assembly);

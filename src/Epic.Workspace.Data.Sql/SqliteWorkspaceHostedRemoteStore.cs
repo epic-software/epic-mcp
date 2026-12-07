@@ -62,7 +62,8 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
             return HostedBindOutcome.Changed;
         }
 
-        ProviderConnectionRow? endpoint = db.ProviderConnections.SingleOrDefault(row =>
+        // Only an endpoint of this workspace can host its checkout, so another workspace's endpoint is no endpoint here.
+        ProviderConnectionRow? endpoint = ProviderConnectionStore.LinkedTo(db, workspaceId).SingleOrDefault(row =>
             row.ConnectionId == connectionId && row.OrganizationId == organization);
         // A hosted remote whose provider identity was never resolved cannot be compared with the observed one.
         if (endpoint is null || retained.Any(row => row.ConnectionId.HasValue && row.ProviderIdentity is null))

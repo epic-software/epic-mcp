@@ -37,6 +37,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<ProviderConnectionRow> ProviderConnections => Set<ProviderConnectionRow>();
 
     /// <summary>
+    /// The links that say which workspace uses which provider endpoint.
+    /// </summary>
+    internal DbSet<WorkspaceProviderConnectionRow> WorkspaceProviderConnections => Set<WorkspaceProviderConnectionRow>();
+
+    /// <summary>
     /// The remotes retained for registered repositories.
     /// </summary>
     internal DbSet<RepositoryRemoteRow> RepositoryRemotes => Set<RepositoryRemoteRow>();

@@ -42,10 +42,10 @@ internal sealed class DesignerSourceTools(IDesignerSources service, ICapabilityA
             service.ListProviders(workspaceId, cancellationToken));
 
     /// <summary>
-    /// Registers a hosted Git provider endpoint for the workspace organization.
+    /// Registers a provider endpoint for the workspace. Other workspaces do not get it.
     /// </summary>
     [McpServerTool(Name = ProviderRegisterName, ReadOnly = false, Destructive = false, OpenWorld = false)]
-    [Description("Registers a hosted Git provider endpoint for the workspace organization.")]
+    [Description("Registers a provider endpoint for this workspace only. Another workspace that uses the same endpoint registers it itself.")]
     public Task<CallToolResult> RegisterProvider(RegisterDesignerProvider request, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
             service.RegisterProvider(request, cancellationToken));

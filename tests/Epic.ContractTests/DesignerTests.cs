@@ -231,7 +231,7 @@ public sealed class DesignerTests
     {
         // Arrange
         await using Fixture app = await Fixture.CreateAsync(beforeWorkspaceIdentities: true);
-        RecordImplementationUpdate request = await PrepareAssessmentAsync(app);
+        RecordImplementationUpdate request = await PrepareAssessmentAsync(app, storedBeforeUpgrade: true);
         CodeLocationInput location = request.Locations.Single();
         const string actor = "reviewer";
         const string excerpt = "The original reviewed code.";
@@ -1200,6 +1200,40 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Offers a workspace only its own provider connections, so nothing in it can be linked through the
+    /// connection of another workspace.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-work-item-references")]
+    public async Task WorkItemProviders_BelongToTheWorkspaceThatRegisteredThem()
+    {
+        // Arrange
+        await using Fixture app = await Fixture.CreateAsync(restrictWorkspace: false);
+        Guid other = await app.RegisterWorkspace();
+        string domain = app.Definitions.SaveDomain(other, null, DomainInput(), Cancellation).Id;
+        app.Processes.SaveScenario(new(other, domain, "acquire", "Acquire order", Narrative()), Cancellation);
+        var registration = new RegisterDesignerProvider(s_workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
+        DesignerProvider provider = app.Sources.RegisterProvider(registration, Cancellation);
+
+        // Act
+        WorkItemProviderConnection[] actual = app.WorkItems.ListProviders(other, Cancellation);
+
+        // Assert
+        await Assert.That(actual).IsEmpty();
+        await Assert.That(app.Sources.ListProviders(other, Cancellation)).IsEmpty();
+        await Assert.That(() =>
+            app.WorkItems.LinkScenarioAsync(other, domain, "acquire", provider.Id, "42", Cancellation)).ThrowsExactly<DesignerNotFoundException>();
+        await Assert.That((app.WorkItems.ListProviders(s_workspace, Cancellation).Single()).Id).IsEqualTo(provider.Id);
+
+        // The other workspace gets the connection by registering the same organization itself.
+        DesignerProvider own = app.Sources.RegisterProvider(registration with { WorkspaceId = other }, Cancellation);
+        await Assert.That(own.Id).IsEqualTo(provider.Id);
+        await Assert.That((app.WorkItems.ListProviders(other, Cancellation).Single()).Id).IsEqualTo(provider.Id);
+        WorkItemLinkDetail linked = await app.WorkItems.LinkScenarioAsync(other, domain, "acquire", provider.Id, "42", Cancellation);
+        await Assert.That(linked.Item?.Organization).IsEqualTo("approved");
+    }
+
+    /// <summary>
     /// Verifies the placement upgrade preserves existing scenario rows and gives unnamed sections the order used by authoring.
     /// </summary>
     [Test]
@@ -1602,7 +1636,7 @@ public sealed class DesignerTests
         return (string)command.ExecuteScalar()!;
     }
 
-    private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app, Guid? workspaceId = null)
+    private static async Task<RecordImplementationUpdate> PrepareAssessmentAsync(Fixture app, Guid? workspaceId = null, bool storedBeforeUpgrade = false)
     {
         Guid workspace = workspaceId ?? s_workspace;
         string domain = app.Definitions.SaveDomain(workspace, null, DomainInput(), Cancellation).Id;
@@ -1610,11 +1644,31 @@ public sealed class DesignerTests
         ProcessFlowResult flow = app.Processes.SaveFlow(new(workspace, domain, Guid.NewGuid(), "Review", null, null,
             Steps: [new(step, "Quote", "Build quote", 0)]), Cancellation);
         StepRequirementLinkReceipt linked = app.Requirements.LinkRequirement(new(workspace, step, "req-01", "Record the price."), Cancellation);
-        DesignerProvider provider = app.Sources.RegisterProvider(new(workspace, "github", new("https://github.com")), Cancellation);
-        GitSourceDetail source = await app.Sources.RegisterSourceAsync(new(workspace, provider.Id, "energy/pricing"), Cancellation);
-        return new(workspace, step, linked.Requirement.Id, source.Id, Main, Head, linked.Requirement.DescriptionVersion,
+        Guid source = storedBeforeUpgrade
+            ? await StoreSourceBeforeUpgradeAsync(app, workspace)
+            : (await app.Sources.RegisterSourceAsync(new(workspace,
+                app.Sources.RegisterProvider(new(workspace, "github", new("https://github.com")), Cancellation).Id, "energy/pricing"), Cancellation)).Id;
+        return new(workspace, step, linked.Requirement.Id, source, Main, Head, linked.Requirement.DescriptionVersion,
             (await Assert.That(flow.Steps).HasSingleItem()).DescriptionVersion, null, Guid.NewGuid(), ImplementationAssessment.Implemented, "Stores a quote.", null,
             [new("src/Pricing.cs", 1, 2, "Saves it.")]);
+    }
+
+    // A database from before the upgrade does not record which workspace uses an endpoint, so the current
+    // adapter cannot register one in it. The endpoint and the source are stored the way that version stored
+    // them, and the upgrade has to give the workspace the endpoint its source uses.
+    private static async Task<Guid> StoreSourceBeforeUpgradeAsync(Fixture app, Guid workspace)
+    {
+        var source = Guid.NewGuid();
+        string connection = Guid.NewGuid().ToString("D");
+        await using EpicDbContext previous = EpicDbContextFactory.Create(app.DatabasePath);
+        previous.InsertProvider(connection, WorkspaceCatalogScope.OrganizationId.ToString("D"), "GitHub", "https://github.com");
+        await previous.Database.ExecuteSqlAsync($"""
+            INSERT INTO DesignerGitRepositorySources
+                (Id, WorkspaceId, ProviderConnectionId, Provider, ProviderOrganization, NativeRepositoryId, RepositoryLocator, RepositoryName)
+                VALUES ({source.ToString("D")}, {workspace.ToString("D")}, {connection}, 'github', 'https://github.com/energy', '42',
+                        'energy/pricing', 'pricing');
+            """, Cancellation);
+        return source;
     }
 
     private static DomainInput DomainInput() => new("Order acquisition", "Acquire customer orders.", null, null, null, "Draft");

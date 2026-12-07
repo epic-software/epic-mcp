@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { openExternalLink } from "@epic/web-ui/tools"
 import { callDesigner, useDesignerData } from "./designer-gateway"
 import type { WorkItem, WorkItemReference } from "./designer-payloads"
-import type { ScenarioScope } from "./scenario-model"
+import { showsWorkItems, type ScenarioScope, type WorkItemProviderRead } from "./scenario-model"
 
 function WorkItemLink({ app, item }: { app: App; item: WorkItem }) {
   const url = externalHttpUrl(item.url)
@@ -32,10 +32,11 @@ export function ReferencedWorkItems({ app, references }: { app: App; references?
   </div>
 }
 
-export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId: string, enabled: boolean) {
+export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId: string, providers: WorkItemProviderRead, opened: boolean) {
   const args = { ...scope, scenarioId }
-  const [result, setResult] = useDesignerData(app, "designer_scenario_work_item_list", args, { enabled })
-  const [providers] = useDesignerData(app, "designer_work_item_provider_list", { workspaceId: scope.workspaceId }, { enabled })
+  // A workspace without a work-item provider has no work items to show, so nothing is read for it.
+  const available = showsWorkItems(providers)
+  const [result, setResult] = useDesignerData(app, "designer_scenario_work_item_list", args, { enabled: opened && available })
   const connections = providers?.data?.connections ?? []
   const [selectedConnection, setSelectedConnection] = useState("")
   const providerConnectionId = selectedConnection || (connections.length === 1 ? connections[0].id : "")
@@ -90,7 +91,7 @@ export function useScenarioWorkItems(app: App, scope: ScenarioScope, scenarioId:
     }, "Could not remove the work-item link.")
   }
 
-  return { result, providers, connections, providerConnectionId, setSelectedConnection, locator, setLocator, saving, error, link, unlink }
+  return { available, result, providers, connections, providerConnectionId, setSelectedConnection, locator, setLocator, saving, error, link, unlink }
 }
 
 export function ScenarioWorkItems({ app, workItems }: { app: App; workItems: ReturnType<typeof useScenarioWorkItems> }) {
@@ -116,7 +117,6 @@ export function ScenarioWorkItems({ app, workItems }: { app: App; workItems: Ret
       </li>)}
     </ul> : <p className="text-sm text-muted-foreground">No work items linked to this scenario.</p>}
     {providers?.error && <p role="alert" className="text-sm text-destructive">{providers.error}</p>}
-    {providers?.data && connections.length === 0 && <p className="text-sm text-muted-foreground">Connect an Azure DevOps organization to this workspace to link work items.</p>}
     {connections.length > 0 && <form onSubmit={link} className="flex flex-wrap items-end gap-3">
       <div className="min-w-0 max-w-full basis-60 space-y-2">
         <Label htmlFor={`${inputId}-provider`}>Provider connection</Label>
