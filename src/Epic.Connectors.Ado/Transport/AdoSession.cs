@@ -21,6 +21,11 @@ namespace Epic.Connectors.Ado.Transport;
 /// locations, leaves no doubt either. A substituted connection reports no requests and keeps the wider rule.
 /// </para>
 /// <para>
+/// A caller that cancels gets its own token back for as long as nothing may have changed at Azure DevOps. A
+/// write that left cannot be recalled, so a cancellation after that moment is reported like a lost answer: as a
+/// failure that says the write may have completed.
+/// </para>
+/// <para>
 /// A session holds no mutable state and is safe to use from any thread.
 /// </para>
 /// </remarks>
@@ -112,13 +117,18 @@ internal sealed class AdoSession
     /// <param name="prepare">
     /// Reads what the write needs and returns the write. It must not change anything at Azure DevOps itself.
     /// </param>
-    /// <param name="cancellationToken">Cancels the operation on behalf of the caller.</param>
+    /// <param name="cancellationToken">
+    /// Cancels the operation on behalf of the caller until the write is sent. A sent write is never recalled.
+    /// </param>
     /// <returns>The result of the write.</returns>
     /// <exception cref="PullRequestAccessException">
     /// As for a read. A failure sets <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> only when
-    /// the write was started and no usable answer says whether it was applied.
+    /// the write was started and no usable answer says whether it was applied. That includes a caller that
+    /// cancels after the write was sent.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The caller cancelled.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The caller cancelled before the write was sent. The exception carries the caller's token.
+    /// </exception>
     internal Task<TResult> WriteAsync<TTarget, TResult>(
         string operation,
         Func<CancellationToken, ValueTask<TTarget>> admit,
@@ -153,8 +163,10 @@ internal sealed class AdoSession
                 writeStarted = operation.IsWrite;
                 return await lastStep().ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !(writeStarted && scope.WriteMayBeSent))
             {
+                // A cancelled read, and a write that was cancelled before it left, give the caller its own
+                // token back. A write that left cannot be recalled, so its cancellation is a failure below.
                 throw new OperationCanceledException(cancellationToken);
             }
             catch (PullRequestAccessException failure)
@@ -165,7 +177,8 @@ internal sealed class AdoSession
             catch (Exception error) when (AdoFailure.IsExpected(error))
             {
                 PullRequestAccessException failure = AdoFailure.Translate(error, writeStarted && scope.WriteMayBeSent);
-                AdoDiagnostics.RecordFailure(activity, failure.Kind, error, AdoFailure.ReadStatus(error));
+                AdoDiagnostics.RecordFailure(activity, failure.Kind, error, AdoFailure.ReadStatus(error),
+                    cancellationToken.IsCancellationRequested);
                 throw failure;
             }
         }, cancellationToken);

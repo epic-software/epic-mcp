@@ -11,6 +11,9 @@ namespace Epic.Reviews.Contracts.Comments;
 /// <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> and its message says that the write may have
 /// completed. A refusal of the write leaves it unset, whatever its kind. An implementation that cannot tell
 /// whether a failure came before or after the write sets it.
+/// A dispatched write is never recalled. A caller that cancels before dispatch gets its own token back in an
+/// <see cref="OperationCanceledException"/>. A caller that cancels after dispatch gets the failure of a write
+/// whose outcome is unknown, like the caller whose answer was lost.
 /// Input is checked before credentials are read, and a failure never carries the provider's own text in its
 /// message.
 /// </remarks>
@@ -34,7 +37,10 @@ public interface IPullRequestCommentService
     /// provider refuses or cannot be reached. A write acknowledgement for another identity is
     /// <see cref="PullRequestFailureKind.InvalidResponse"/> with <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> set.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The caller cancelled before dispatch. The exception carries the caller's token. Cancellation after dispatch
+    /// reports a <see cref="PullRequestAccessException"/> whose <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> is set.
+    /// </exception>
     Task<CommentReferenceDto> PostAsync(string origin, PullRequestLocatorDto identity, string content,
         CommentAnchorDto? anchor, CancellationToken cancellationToken);
 
@@ -50,7 +56,10 @@ public interface IPullRequestCommentService
     /// (<see cref="PullRequestFailureKind.UnsupportedOperation"/>), the preflight read locates the comment in another
     /// pull request or thread (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The caller cancelled before dispatch. The exception carries the caller's token. Cancellation after dispatch
+    /// reports a <see cref="PullRequestAccessException"/> whose <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> is set.
+    /// </exception>
     Task<CommentReferenceDto> ReplyAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken);
 
     /// <summary>
@@ -64,7 +73,10 @@ public interface IPullRequestCommentService
     /// The preflight read locates the comment in another pull request or thread
     /// (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The caller cancelled before dispatch. The exception carries the caller's token. Cancellation after dispatch
+    /// reports a <see cref="PullRequestAccessException"/> whose <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> is set.
+    /// </exception>
     Task EditAsync(string origin, CommentReferenceDto target, string content, CancellationToken cancellationToken);
 
     /// <summary>
@@ -75,6 +87,9 @@ public interface IPullRequestCommentService
     /// The comment belongs to another pull request or thread
     /// (<see cref="PullRequestFailureKind.IdentityMismatch"/>), or any failure of <see cref="PostAsync"/>.
     /// </exception>
-    /// <exception cref="OperationCanceledException">The caller cancelled. The exception carries the caller's token.</exception>
+    /// <exception cref="OperationCanceledException">
+    /// The caller cancelled before dispatch. The exception carries the caller's token. Cancellation after dispatch
+    /// reports a <see cref="PullRequestAccessException"/> whose <see cref="PullRequestAccessException.WriteMayHaveCompleted"/> is set.
+    /// </exception>
     Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken);
 }

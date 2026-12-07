@@ -5,11 +5,12 @@ namespace Epic.Connectors.GitHub.Transport;
 /// <summary>
 /// Describes one request and whether repeating it can change provider state.
 /// </summary>
+/// <remarks>
+/// A write is sent once and cannot be recalled. From the moment it is sent, every failure without a usable
+/// answer says that it may have completed, also when the caller cancelled.
+/// </remarks>
 internal sealed record GitHubRequest(HttpMethod Method, GitHubRoute Route, bool IsWrite, Func<HttpContent>? CreateContent = null)
 {
-    // Some callers must persist whether a cancellation happened before or after a write was sent.
-    internal bool TrackWriteOutcome { get; init; }
-
     internal static GitHubRequest Read(GitHubRoute route) => new(HttpMethod.Get, route, IsWrite: false);
 }
 

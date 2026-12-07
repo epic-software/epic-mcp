@@ -77,7 +77,8 @@ internal sealed class AdoPullRequestAccess
     /// </summary>
     /// <remarks>
     /// A failure of the first step leaves no doubt, because nothing was sent yet. From the moment the returned
-    /// write starts, a failure without a usable answer may hide a completed write.
+    /// write starts, a failure without a usable answer may hide a completed write. A caller that cancels after
+    /// that moment gets such a failure and no cancellation, because a sent write is never recalled.
     /// </remarks>
     /// <typeparam name="T">What the write returns.</typeparam>
     /// <param name="operation">The name diagnostics report.</param>

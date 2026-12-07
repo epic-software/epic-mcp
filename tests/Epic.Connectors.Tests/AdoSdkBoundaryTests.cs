@@ -78,8 +78,11 @@ public sealed class AdoSdkBoundaryTests
     }
 
     [Test]
-    public async Task CallerCancellation_StopsAnSdkRequestInFlight()
+    public async Task CallerCancellation_AfterTheWriteLeft_StopsTheRequestAndLeavesTheWriteInDoubt()
     {
+        var reported = new ConcurrentQueue<Activity>();
+        using ActivityListener listener = Listen(reported);
+        using Activity trace = new Activity("test").Start();
         var stalled = new StalledSend();
         var api = new AdoWriteDispatchTests.ThreadApi { Write = stalled.SendAsync };
         using ProviderResilienceTests.ScriptedEndpoint endpoint = api.Endpoint();
@@ -90,11 +93,39 @@ public sealed class AdoSdkBoundaryTests
         await stalled.Sent.WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
         caller.Cancel();
 
+        PullRequestAccessException failure = (await Assert.That(() => pending.WaitAsync(TimeSpan.FromSeconds(5), Cancellation))
+            .ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Unavailable);
+        await Assert.That(failure.WriteMayHaveCompleted).IsTrue();
+        await stalled.Stopped.WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
+        await Assert.That(api.Writes).IsEqualTo(1);
+        Activity operation = (await Assert.That(reported.Where(activity => activity.TraceId == trace.TraceId
+            && activity.DisplayName == "PostThread")).HasSingleItem())!;
+        await Assert.That(operation.GetTagItem("epic.failure.cause")).IsEqualTo("CallerCancelled");
+    }
+
+    [Test]
+    public async Task CallerCancellation_BeforeTheWriteLeaves_ReturnsTheCallersTokenAndSendsNoWrite()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        var api = new AdoWriteDispatchTests.ThreadApi
+        {
+            Discover = _ =>
+            {
+                caller.Cancel();
+                return ProviderResilienceTests.Response(HttpStatusCode.OK, json: AdoWriteDispatchTests.Locations);
+            }
+        };
+        using ProviderResilienceTests.ScriptedEndpoint endpoint = api.Endpoint();
+        using ServiceProvider services = ProviderResilienceTests.Sut(false, TimeProvider.System, endpoint);
+
+        Task<bool> pending = AdoWriteDispatchTests.PostThreadAsync(services.GetRequiredService<AdoTransport>(), caller: caller.Token);
+
         OperationCanceledException cancelled = (await Assert.That(() => pending.WaitAsync(TimeSpan.FromSeconds(5), Cancellation))
             .ThrowsExactly<OperationCanceledException>())!;
         await Assert.That(cancelled.CancellationToken).IsEqualTo(caller.Token);
-        await stalled.Stopped.WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
-        await Assert.That(api.Writes).IsEqualTo(1);
+        await Assert.That(api.Discoveries).IsEqualTo(1);
+        await Assert.That(api.Writes).IsEqualTo(0);
     }
 
     [Test]

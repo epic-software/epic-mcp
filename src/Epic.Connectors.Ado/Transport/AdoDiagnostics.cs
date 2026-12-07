@@ -44,11 +44,15 @@ internal static class AdoDiagnostics
     /// The provider exception. Only its type is reported and, for a request that got no answer, what stopped it.
     /// </param>
     /// <param name="status">The status code the provider answered with, when it answered.</param>
+    /// <param name="callerCancelled">
+    /// Whether the caller cancelled. A cancelled operation is a failure only when its write was already sent.
+    /// </param>
     internal static void RecordFailure(
         Activity? activity,
         PullRequestFailureKind kind,
         Exception? cause = null,
-        HttpStatusCode? status = null)
+        HttpStatusCode? status = null,
+        bool callerCancelled = false)
     {
         if (activity is null)
         {
@@ -63,7 +67,7 @@ internal static class AdoDiagnostics
             activity.SetTag("error.type", cause.GetType().FullName);
         }
 
-        if (ReadTransportCause(cause) is { } stopped)
+        if (ReadTransportCause(cause, callerCancelled) is { } stopped)
         {
             activity.SetTag("epic.failure.cause", stopped.ToString());
         }
@@ -75,10 +79,11 @@ internal static class AdoDiagnostics
     }
 
     // A request without an answer ends an operation in one of three shapes: the failure of the transport, a
-    // transport exception of a substituted client, or a cancellation when its time ran out. The cancellation of
-    // a caller never arrives here. An answered request has no such cause.
-    private static ProviderFailureCause? ReadTransportCause(Exception? cause) =>
+    // transport exception of a substituted client, or a cancellation. The cancellation is the caller's when the
+    // caller gave up after a write was sent, and the end of the operation's time otherwise. An answered request
+    // has no such cause.
+    private static ProviderFailureCause? ReadTransportCause(Exception? cause, bool callerCancelled) =>
         cause is ProviderUnreachableException or OperationCanceledException or IOException or HttpRequestException { StatusCode: null }
-            ? ProviderUnreachableException.From(cause, requestDispatched: true).Cause
+            ? ProviderUnreachableException.From(cause, requestDispatched: true, callerCancelled).Cause
             : null;
 }

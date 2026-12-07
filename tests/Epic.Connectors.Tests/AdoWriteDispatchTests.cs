@@ -18,7 +18,7 @@ namespace Epic.Connectors.Tests;
 [Property("Requirement", "provider-replay-and-deadlines")]
 public sealed class AdoWriteDispatchTests
 {
-    private const string Locations = """
+    internal const string Locations = """
         {"count":2,"value":[
           {"id":"c4c5a7e6-e9f3-4730-a92b-84baacff694b","area":"git","resourceName":"fileDiffs",
            "routeTemplate":"{project}/_apis/git/repositories/{repositoryId}/diffs/files","resourceVersion":1,

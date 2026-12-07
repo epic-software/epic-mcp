@@ -115,8 +115,10 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
                 return read(response, token);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !(request.TrackWriteOutcome && dispatched))
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested && !(request.IsWrite && dispatched))
         {
+            // A cancelled read, and a write that was cancelled before it left, give the caller its own token
+            // back. A write that left cannot be recalled, so its cancellation is reported as a failure below.
             throw new OperationCanceledException(cancellationToken);
         }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException or ProviderUnreachableException)
