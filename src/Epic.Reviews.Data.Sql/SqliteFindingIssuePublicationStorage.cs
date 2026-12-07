@@ -21,28 +21,27 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
 
     /// <inheritdoc />
     public Task<FindingIssueReceipt?> FindReplayAsync(OpenFindingIssue command, ProviderRepositoryDto repository, CancellationToken cancellationToken) =>
-        unitOfWork.ReadAsync(
-            async db =>
+        unitOfWork.ReadAsync<FindingIssueReceipt?>(
+            db =>
             {
-                FindingIssuePublicationRow? row = await db.IssuePublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
+                FindingIssuePublicationRow? row = db.IssuePublicationStore.Find(command.OperationKey, cancellationToken);
                 return FindReplay(row, command, repository);
             },
             cancellationToken);
 
     /// <inheritdoc />
-    public async Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ProviderRepositoryDto repository, CancellationToken cancellationToken, Uri? repositoryUrl = null)
+    public Task<FindingIssueClaim> ClaimAsync(OpenFindingIssue command, ProviderRepositoryDto repository, CancellationToken cancellationToken, Uri? repositoryUrl = null)
     {
         ArgumentNullException.ThrowIfNull(command);
-        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
-        try
+        return unitOfWork.WriteAsync<FindingIssueClaim>(db =>
         {
-            FindingIssuePublicationRow? row = await db.IssuePublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
+            FindingIssuePublicationRow? row = db.IssuePublicationStore.Find(command.OperationKey, cancellationToken);
             if (FindReplay(row, command, repository) is { } retained)
             {
-                return new FindingIssueClaim(false, retained);
+                return new(new FindingIssueClaim(false, retained), HasWrite: false);
             }
 
-            if (await db.IssuePublicationStore.HasActiveClaimAsync(command.FindingId, cancellationToken).ConfigureAwait(false))
+            if (db.IssuePublicationStore.HasActiveClaim(command.FindingId, cancellationToken))
             {
                 throw new ReviewConflictException("This Finding already has an issue or an unresolved publication attempt. Check the Finding and repository.");
             }
@@ -70,38 +69,27 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
                 IssuePublicationRowMapper.Apply(receipt, row);
             }
 
-            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainClaim, cancellationToken).ConfigureAwait(false);
-            return new FindingIssueClaim(true, receipt);
-        }
-        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
+            return new(new FindingIssueClaim(true, receipt), HasWrite: true);
+        }, UncertainClaim, cancellationToken);
     }
 
     /// <inheritdoc />
-    public async Task<FindingIssueReceipt> CompleteAsync(FindingIssueReceipt receipt, CancellationToken cancellationToken)
+    public Task<FindingIssueReceipt> CompleteAsync(FindingIssueReceipt receipt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(receipt);
-        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
-        try
+        return unitOfWork.WriteAsync<FindingIssueReceipt>(db =>
         {
-            FindingIssuePublicationRow row = await db.IssuePublicationStore.FindAsync(receipt.OperationKey, cancellationToken).ConfigureAwait(false)
+            FindingIssuePublicationRow row = db.IssuePublicationStore.Find(receipt.OperationKey, cancellationToken)
                 ?? throw new InvalidDataException("The issue publication claim is missing.");
             if (row.Status == FindingIssueStatus.Opened)
             {
                 // An opened receipt is final. A late or repeated completion must not replace it.
-                return IssuePublicationRowMapper.ToReceipt(row);
+                return new(IssuePublicationRowMapper.ToReceipt(row), HasWrite: false);
             }
 
             IssuePublicationRowMapper.Apply(receipt, row);
-            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainCompletion, cancellationToken).ConfigureAwait(false);
-            return receipt;
-        }
-        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
+            return new(receipt, HasWrite: true);
+        }, UncertainCompletion, cancellationToken);
     }
 
     private static FindingIssueReceipt? FindReplay(FindingIssuePublicationRow? row, OpenFindingIssue command, ProviderRepositoryDto repository)

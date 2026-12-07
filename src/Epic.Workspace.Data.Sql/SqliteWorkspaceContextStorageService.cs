@@ -27,7 +27,7 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
             return [];
         }
 
-        return unitOfWork.ReadWithStorageOutcome(
+        return unitOfWork.Read(
             db => new ContextBindingStore(db).List(organizationId, references)
                 .Where(row => access.Allows(row.WorkspaceId))
                 .Select(ContextBindingRowMapper.ToBinding)
@@ -55,15 +55,17 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
             throw new ArgumentException("The workspace is not available to this Epic host.", nameof(binding));
         }
 
-        using WorkspaceDbContext db = unitOfWork.BeginWrite(cancellationToken);
-        var bindings = new ContextBindingStore(db);
-        Stage(bindings, binding, replace: true);
-        if (projectDefault is not null)
+        unitOfWork.Write(db =>
         {
-            Stage(bindings, projectDefault, replace: false);
-        }
+            var bindings = new ContextBindingStore(db);
+            Stage(bindings, binding, replace: true);
+            if (projectDefault is not null)
+            {
+                Stage(bindings, projectDefault, replace: false);
+            }
 
-        WorkspaceUnitOfWork.SaveAndCommit(db, cancellationToken);
+            return true;
+        }, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -71,18 +73,20 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
     public void Unlink(Guid organizationId, WorkspaceContextReference reference, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using WorkspaceDbContext db = unitOfWork.BeginWrite(cancellationToken);
-        var bindings = new ContextBindingStore(db);
-        WorkspaceContextBindingRow? retained = bindings.Find(organizationId, reference);
-        if (retained is null)
+        unitOfWork.Write(db =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            return;
-        }
+            var bindings = new ContextBindingStore(db);
+            WorkspaceContextBindingRow? retained = bindings.Find(organizationId, reference);
+            if (retained is null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return false;
+            }
 
-        RequireAccess(retained);
-        bindings.Remove(retained);
-        WorkspaceUnitOfWork.SaveAndCommit(db, cancellationToken);
+            RequireAccess(retained);
+            bindings.Remove(retained);
+            return true;
+        }, cancellationToken);
     }
 
     // Adds the binding of a context that has none. A retained binding is replaced only when the caller asked for this context itself.

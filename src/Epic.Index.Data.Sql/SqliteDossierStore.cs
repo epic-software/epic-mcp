@@ -5,10 +5,9 @@ using Epic.Index;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
+using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Index.Data.Sql;
 
@@ -19,22 +18,17 @@ namespace Epic.Index.Data.Sql;
 /// <param name="catalog">Resolves the workspaces this host may serve.</param>
 internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IDossierStore
 {
+    private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
+
     private const string DefaultSourceFolder = "Dossier sources";
     private const string UnavailableRevision = "This dossier revision is unavailable in the selected index.";
 
     /// <inheritdoc/>
-    public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey)
-    {
-        try
+    public IReadOnlyList<DossierEntry> ListDossiers(Guid workspaceId, string shortKey) =>
+        _work.Read<IReadOnlyList<DossierEntry>>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
             return new DossierRevisionStore(db, new DocumentStore(db)).ListHeads(catalog.RequireWorkspace(workspaceId), shortKey);
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, CancellationToken.None);
 
     /// <inheritdoc/>
     /// <remarks>
@@ -43,13 +37,9 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
     /// writer lock. An identical replay returns before anything is staged, so no revision time is rewritten.
     /// </remarks>
     public DossierEntry SaveDossier(Guid workspaceId, string shortKey, DossierRevision revision, string requestHash,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
+        CancellationToken cancellationToken) =>
+        _work.Write<DossierEntry>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             Guid workspace = catalog.RequireWorkspace(workspaceId);
             Dossier subject = revision.Dossier;
             var documents = new DocumentStore(db);
@@ -58,8 +48,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                     static () => new IndexConflictException("This dossier revision ID was already used for a different draft.")) is { } replay)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                transaction.Commit();
-                return replay;
+                return new(replay, HasWrite: false);
             }
 
             SavedDossier? head = revisions.Find(workspace, shortKey, subject.Id, null);
@@ -113,15 +102,9 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
 
             revisions.AddSources(revisionRowId, workspace, shortKey, sourceIds);
             cancellationToken.ThrowIfCancellationRequested();
-            db.SaveChanges();
-            transaction.Commit();
-            return new DossierEntry(subject.Id, revision.RevisionId, subject.Title, subject.Description);
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+            return new(new DossierEntry(subject.Id, revision.RevisionId, subject.Title, subject.Description), HasWrite: true);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Read dossier revision {revision.RevisionId} or retry the same draft."), cancellationToken);
 
     /// <inheritdoc/>
     public DossierOutline ReadDossier(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId) =>
@@ -134,26 +117,16 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
 
     /// <inheritdoc/>
     public DossierActivitySnapshot[] ReadDossierActivity(Guid workspaceId, string shortKey, Guid dossierId,
-        int? beforeSequence, int limit)
-    {
-        try
+        int? beforeSequence, int limit) =>
+        _work.Read<DossierActivitySnapshot[]>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using SqliteTransaction transaction = db.BeginDeferredTransaction();
-            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
             Guid workspace = catalog.RequireWorkspace(workspaceId);
             var revisions = new DossierRevisionStore(db, new DocumentStore(db));
             SavedDossier head = revisions.Find(workspace, shortKey, dossierId, null)
                 ?? throw new ArgumentException(UnavailableRevision);
             DossierActivitySnapshot[] activity = revisions.History(workspace, shortKey, head.Revision, beforeSequence, limit);
-            transaction.Commit();
             return activity;
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, CancellationToken.None);
 
     /// <inheritdoc/>
     public (DossierPageSnapshot Page, DossierStatementDraft[] Statements) ReadDossierPage(Guid workspaceId, string shortKey,
@@ -171,13 +144,9 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
     /// <remarks>Callers must not mutate the request buffer during the operation.</remarks>
     public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, MarkdownDocument document, byte[] bytes, string? executiveSummary,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
+        CancellationToken cancellationToken) =>
+        _work.Write<DossierEntry>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             Guid workspace = catalog.RequireWorkspace(workspaceId);
             var digest = Convert.ToHexString(SHA256.HashData(bytes));
             var requestHash = UploadRequestHash(folderId, document, digest, executiveSummary);
@@ -187,8 +156,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                     static () => new UploadConflictException("This dossier revision ID was already used for a different request.")) is { } replay)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                transaction.Commit();
-                return replay;
+                return new(replay, HasWrite: false);
             }
 
             SavedDossier head = revisions.Find(workspace, shortKey, dossierId, null)
@@ -214,15 +182,9 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             Guid revisionRowId = revisions.AddSuccessor(previous, uploadRevisionId, summary, requestHash, DateTimeOffset.UtcNow);
             revisions.AddSources(revisionRowId, workspace, shortKey, [document.Id.Value]);
             cancellationToken.ThrowIfCancellationRequested();
-            db.SaveChanges();
-            transaction.Commit();
-            return head.Entry with { RevisionId = uploadRevisionId };
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+            return new(head.Entry with { RevisionId = uploadRevisionId }, HasWrite: true);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Retry dossier {dossierId} source upload with revision {uploadRevisionId} and the same request."), cancellationToken);
 
     /// <inheritdoc/>
     public DossierDraft EditDossier(Guid workspaceId, string shortKey, Guid dossierId) =>
@@ -238,25 +200,15 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 saved.Statements([main, .. subpages.Select(subpage => subpage.Page)]));
         });
 
-    private T ReadSaved<T>(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId, Func<SavedDossier, T> read)
-    {
-        try
+    private T ReadSaved<T>(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId, Func<SavedDossier, T> read) =>
+        _work.Read<T>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using SqliteTransaction transaction = db.BeginDeferredTransaction();
-            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
             var revisions = new DossierRevisionStore(db, new DocumentStore(db));
             SavedDossier saved = revisions.Find(catalog.RequireWorkspace(workspaceId), shortKey, dossierId, revisionId)
                 ?? throw new ArgumentException(UnavailableRevision);
             T result = read(saved);
-            transaction.Commit();
             return result;
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, CancellationToken.None);
 
     // The citations of uploaded documents, one group per cited document.
     private static IEnumerable<IGrouping<DocumentId, SourceReference>> CitationsByDocument(IEnumerable<StatementRevision> statements) =>

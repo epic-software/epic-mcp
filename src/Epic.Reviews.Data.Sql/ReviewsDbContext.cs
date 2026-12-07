@@ -96,6 +96,9 @@ public sealed class ReviewsDbContext(DbContextOptions<ReviewsDbContext> options)
     internal DbSet<WorkspacePullRequestReviewRow> WorkspacePullRequestReviews => Set<WorkspacePullRequestReviewRow>();
 
     /// <inheritdoc/>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
+
+    /// <inheritdoc/>
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => ReviewsDataModel.ConfigureRuntime(optionsBuilder);
 
     /// <inheritdoc/>

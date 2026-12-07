@@ -61,7 +61,7 @@ internal sealed class SavedDossier
     /// </summary>
     /// <returns>The page with its unexpanded Markdown and statement placements.</returns>
     internal DossierPageSnapshot MainPage() =>
-        Snapshot(Pages().SingleOrDefault(page => page.RecordingRevisionId == _mainPage));
+        Snapshot(PageRows(Pages().Where(page => page.RecordingRevisionId == _mainPage)).SingleOrDefault());
 
     /// <summary>
     /// Reads one page at the revision this dossier revision pins, whether it is the entry page or a subpage.
@@ -70,9 +70,9 @@ internal sealed class SavedDossier
     /// <returns>The page with its unexpanded Markdown and statement placements.</returns>
     /// <exception cref="ArgumentException">This revision does not pin the page.</exception>
     internal DossierPageSnapshot Page(Guid pageId) =>
-        Snapshot(Pages().SingleOrDefault(page => page.RecordingId == pageId
+        Snapshot(PageRows(Pages().Where(page => page.RecordingId == pageId
             && (page.RecordingRevisionId == _mainPage || _db.DossierPageLinks.Any(link =>
-                link.RevisionRowId == _revisionRowId && link.RecordingRevisionId == page.RecordingRevisionId))));
+                link.RevisionRowId == _revisionRowId && link.RecordingRevisionId == page.RecordingRevisionId)))).SingleOrDefault());
 
     /// <summary>
     /// Lists the navigation map in saved order without loading page bodies.
@@ -104,9 +104,19 @@ internal sealed class SavedDossier
     internal (DossierPageSnapshot Page, string WhenToRead, Guid? ParentPageId)[] Subpages() => _db.DossierPageLinks
         .Where(link => link.RevisionRowId == _revisionRowId)
         .OrderBy(link => link.Position)
-        .Select(link => new { link.Page, link.WhenToRead, link.ParentPageId })
+        .Select(link => new
+        {
+            link.Page,
+            link.WhenToRead,
+            link.ParentPageId,
+            StorageClass = IndexDbContext.TimestampStorageClass(link.Page.CreatedAtUtc)
+        })
         .AsEnumerable()
-        .Select(row => (PageRowMapper.ToSnapshot(row.Page), row.WhenToRead, row.ParentPageId))
+        .Select(row =>
+        {
+            IndexDbContext.RequireTimestampStorage(row.StorageClass);
+            return (PageRowMapper.ToSnapshot(row.Page), row.WhenToRead, row.ParentPageId);
+        })
         .ToArray();
 
     /// <summary>
@@ -150,7 +160,13 @@ internal sealed class SavedDossier
 
         var statements = _db.DossierStatementRevisions
             .Where(statement => statement.DossierRowId == _dossierRowId && revisionIds.Contains(statement.StatementRevisionId))
-            .ToDictionary(statement => statement.StatementRevisionId);
+            .Select(statement => new { Statement = statement, StorageClass = IndexDbContext.TimestampStorageClass(statement.CreatedAtUtc) })
+            .AsEnumerable()
+            .ToDictionary(row => row.Statement.StatementRevisionId, row =>
+            {
+                IndexDbContext.RequireTimestampStorage(row.StorageClass);
+                return row.Statement;
+            });
         return revisionIds.Select(id => statements.TryGetValue(id, out DossierStatementRevisionRow? statement)
             ? StatementRowMapper.ToDraft(statement)
             : throw new IndexStorageException("The saved dossier refers to a missing statement revision.")).ToArray();
@@ -161,6 +177,16 @@ internal sealed class SavedDossier
 
     private IQueryable<DossierRecordingRevisionRow> Pages() =>
         _db.DossierRecordingRevisions.Where(page => page.DossierRowId == _dossierRowId);
+
+    private static IEnumerable<DossierRecordingRevisionRow> PageRows(IQueryable<DossierRecordingRevisionRow> pages) =>
+        pages.Select(page => new { Page = page, StorageClass = IndexDbContext.TimestampStorageClass(page.CreatedAtUtc) })
+            .Take(2)
+            .AsEnumerable()
+            .Select(row =>
+            {
+                IndexDbContext.RequireTimestampStorage(row.StorageClass);
+                return row.Page;
+            });
 
     private IQueryable<DossierSourceRow> AttachedSources() => _db.DossierSources
         .Where(source => source.RevisionRowId == _revisionRowId && source.WorkspaceId == _workspace && source.IndexKey == _shortKey);

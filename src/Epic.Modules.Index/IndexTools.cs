@@ -159,16 +159,20 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
         Run(IndexActions.Write, () => summaries.SaveSummary(requestId, sentences, suggestedTitle));
 
     private CallToolResult Run<T>(string action, Func<T> operation, string? summary = null) =>
-        IndexToolEnvelope.Instance.Run(authorization, action, () => ToolResults.Ok(operation(), summary));
+        IndexToolEnvelope.Instance.Run(authorization, action, () => ToolResults.Ok(operation(), summary), StorageFailure);
 
     private CallToolResult RunUpload<T>(Func<T> operation) =>
         IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write, () => ToolResults.Ok(operation()), UploadFailure);
+
+    private static CallToolResult StorageFailure(string message, Exception error) =>
+        error is IndexCommitUnknownException ? UploadFailure(message, error) : ToolResults.Error(message);
 
     private static CallToolResult UploadFailure(string message, Exception error)
     {
         // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
         var outcome = error switch
         {
+            IndexCommitUnknownException => "Unknown",
             UploadConflictException => "NotCommitted",
             CapabilityDeniedException or ArgumentException or FormatException or IndexConflictException => "Rejected",
             _ => null

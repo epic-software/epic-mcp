@@ -58,9 +58,20 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         if (pinWriter is not null)
         {
             observed = await issues.ResolveTargetAsync(origin, cancellationToken);
-            if (!pinWriter.TryPin(workspaceId, checkout.RepositoryId, observed.Repository, observed.WebUrl, cancellationToken))
+            try
             {
-                throw new ReviewValidationException("The workspace repository changed. Reload before opening an issue.");
+                if (!pinWriter.TryPin(workspaceId, checkout.RepositoryId, observed.Repository, observed.WebUrl, cancellationToken))
+                {
+                    throw new ReviewValidationException("The workspace repository changed. Reload before opening an issue.");
+                }
+            }
+            catch (WorkspaceStorageException error)
+            {
+                throw new ReviewStorageException(
+                    error.OutcomeUnknown ? ReviewStorageFailure.OutcomeUnknown : ReviewStorageFailure.Unavailable,
+                    error.OutcomeUnknown
+                        ? $"The hosted identity pin for workspace {workspaceId} and repository {checkout.RepositoryId} could not be confirmed. Reload the issue target before opening an issue."
+                        : error.Message, error);
             }
         }
         else

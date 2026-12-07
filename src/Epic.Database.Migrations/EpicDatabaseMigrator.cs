@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.EntityFrameworkCore.Migrations.Operations;
 using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Database.Migrations;
@@ -70,11 +71,20 @@ public static class EpicDatabaseMigrator
     /// </summary>
     internal static async ValueTask ApplyAsync(EpicDbContext db, CancellationToken cancellationToken)
     {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        await ApplyAsync(db, cancellationToken, timeout.Token);
+    }
+
+    /// <summary>
+    /// Keeps the preparation deadline separate from caller cancellation so an admitted Index rebuild can finish.
+    /// </summary>
+    internal static async ValueTask ApplyAsync(EpicDbContext db, CancellationToken cancellationToken, CancellationToken preparationTimeout)
+    {
         cancellationToken.ThrowIfCancellationRequested();
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         EpicDatabase.CreatePrivateFile(connection.DataSource);
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(45));
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, preparationTimeout);
+        CancellationToken preparationToken = deadline.Token;
         try
         {
             await db.Database.OpenConnectionAsync(deadline.Token);
@@ -111,25 +121,34 @@ public static class EpicDatabaseMigrator
                 applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, deadline.Token);
             }
 
-            if (applied.Length < migrations.Length)
+            int indexUtcUpgradeIndex = Array.IndexOf(migrations, _20261207024823_StoreIndexTimesInUtc.Id);
+            if (applied.Length <= indexUtcUpgradeIndex)
             {
-                await db.Database.MigrateAsync(deadline.Token);
+                await ApplyIndexUtcUpgradeAsync(db, migrations, indexUtcUpgradeIndex, preparationToken, cancellationToken);
+                // A slow rebuild can commit successfully after the admission deadline.
+                preparationToken = cancellationToken;
+                applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, preparationToken);
             }
 
-            await VerifyCurrentAsync(db, deadline.Token);
+            if (applied.Length < migrations.Length)
+            {
+                await db.Database.MigrateAsync(preparationToken);
+            }
+
+            await VerifyCurrentAsync(db, preparationToken);
 
             await using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA journal_mode;";
-            if (!Equals(await command.ExecuteScalarAsync(deadline.Token), "wal"))
+            if (!Equals(await command.ExecuteScalarAsync(preparationToken), "wal"))
             {
                 command.CommandText = "PRAGMA journal_mode=WAL;";
-                if (!Equals(await command.ExecuteScalarAsync(deadline.Token), "wal"))
+                if (!Equals(await command.ExecuteScalarAsync(preparationToken), "wal"))
                 {
                     throw new InvalidOperationException("Epic could not enable SQLite WAL mode.");
                 }
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (preparationTimeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException("Epic database preparation timed out. Check for active writers or an abandoned EF migration lock.");
         }
@@ -148,7 +167,7 @@ public static class EpicDatabaseMigrator
             _20261119120319_StoreReviewTimesInUtc.BuildAtomicUpgrade(builder);
         });
 
-        return InRebuildTransactionAsync(db, ApplyAsync, cancellationToken);
+        return InRebuildTransactionAsync(db, ApplyAsync, cancellationToken, cancellationToken);
 
         async Task<bool> ApplyAsync(SqliteTransaction writer)
         {
@@ -201,7 +220,7 @@ public static class EpicDatabaseMigrator
         const string migrationName = "workspace identity";
         string id = migrations[upgradeIndex];
         IReadOnlyList<MigrationCommand> commands = BuildRebuildCommands(db, id, migrationName, ScopeCallerIdentitiesToWorkspaces.BuildAtomicUpgrade);
-        await InRebuildTransactionAsync(db, ApplyAsync, cancellationToken);
+        await InRebuildTransactionAsync(db, ApplyAsync, cancellationToken, cancellationToken);
 
         async Task<bool> ApplyAsync(SqliteTransaction writer)
         {
@@ -222,6 +241,44 @@ public static class EpicDatabaseMigrator
             await SqliteSchemaValidationService.VerifyProjectionAsync(
                 connection, ReadSchemaAfter(db, migrations[upgradeIndex - 1]), cancellationToken, writer, s_workspaceIdentityRebuiltTables);
             await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            await VerifyAndRecordRebuildAsync(db, writer, id, migrationName, cancellationToken);
+            return true;
+        }
+    }
+
+    private static Task ApplyIndexUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex,
+        CancellationToken admissionToken, CancellationToken cancellationToken)
+    {
+        const string migrationName = "Index UTC";
+        string id = migrations[upgradeIndex];
+        IReadOnlyList<MigrationCommand> commands = BuildRebuildCommands(db, id, migrationName, _20261207024823_StoreIndexTimesInUtc.BuildAtomicUpgrade);
+        return InRebuildTransactionAsync(db, ApplyAsync, admissionToken, cancellationToken);
+
+        async Task<bool> ApplyAsync(SqliteTransaction writer)
+        {
+            string[] applied = await SqliteSchemaValidationService.ReadHistoryAsync(writer, cancellationToken);
+            if (!NeedsRebuild(applied, migrations, upgradeIndex))
+            {
+                return false;
+            }
+
+            string previous = migrations[upgradeIndex - 1];
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            await SqliteSchemaValidationService.VerifyProjectionAsync(connection, ReadSchemaAfter(db, previous), cancellationToken, writer,
+                IndexTimestampUpgrade.RebuiltTables);
+            IRelationalModel source = ReadModelAfter(db, previous);
+            IReadOnlyList<MigrationOperation> expected = db.GetService<IMigrationsModelDiffer>().GetDifferences(null, source);
+            IReadOnlyList<MigrationCommand> sourceCommands = db.GetService<IMigrationsSqlGenerator>().Generate(expected, source.Model);
+            IndexTimestampUpgrade.VerifySourceObjects(writer, sourceCommands, cancellationToken);
+
+            long[] before = IndexTimestampUpgrade.ReadCounts(writer, cancellationToken);
+            IndexTimestampUpgrade.ConvertTimestamps(writer, cancellationToken);
+            await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            if (!before.SequenceEqual(IndexTimestampUpgrade.ReadCounts(writer, cancellationToken)))
+            {
+                throw new SqliteSchemaException("The Index UTC migration changed the number of retained revisions.");
+            }
+
             await VerifyAndRecordRebuildAsync(db, writer, id, migrationName, cancellationToken);
             return true;
         }
@@ -264,26 +321,28 @@ public static class EpicDatabaseMigrator
         return commands;
     }
 
-    private static async Task InRebuildTransactionAsync(EpicDbContext db, Func<SqliteTransaction, Task<bool>> apply, CancellationToken cancellationToken)
+    private static async Task InRebuildTransactionAsync(EpicDbContext db, Func<SqliteTransaction, Task<bool>> apply,
+        CancellationToken admissionToken, CancellationToken cancellationToken)
     {
         // PRAGMA foreign_keys cannot be changed inside a transaction. This connection belongs to schema preparation.
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         await using SqliteCommand foreignKeys = connection.CreateCommand();
         foreignKeys.CommandText = "PRAGMA foreign_keys;";
-        if (!Equals(await foreignKeys.ExecuteScalarAsync(cancellationToken), 1L))
+        if (!Equals(await foreignKeys.ExecuteScalarAsync(admissionToken), 1L))
         {
             throw new InvalidOperationException("The schema preparation connection must start with foreign keys enabled.");
         }
 
         try
         {
-            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = 0;", cancellationToken);
-            if (!Equals(await foreignKeys.ExecuteScalarAsync(cancellationToken), 0L))
+            await db.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = 0;", admissionToken);
+            if (!Equals(await foreignKeys.ExecuteScalarAsync(admissionToken), 0L))
             {
                 throw new InvalidOperationException("Could not suspend foreign keys on the schema preparation connection.");
             }
 
-            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(admissionToken);
+            admissionToken.ThrowIfCancellationRequested();
             if (await apply((SqliteTransaction)transaction.GetDbTransaction()))
             {
                 await transaction.CommitAsync(cancellationToken);

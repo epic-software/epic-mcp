@@ -51,7 +51,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
 
     /// <inheritdoc/>
     public IReadOnlyList<WorkspaceSummary> ListWorkspaces(Guid? organizationId = null, CancellationToken cancellationToken = default) =>
-        _unitOfWork.ReadWithStorageOutcome(
+        _unitOfWork.Read(
             db => new WorkspaceStore(db).List(organizationId, _permitted, cancellationToken).Select(CatalogRowMapper.ToSummary).ToArray(),
             cancellationToken);
 
@@ -64,7 +64,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
             return null;
         }
 
-        return _unitOfWork.ReadWithStorageOutcome(
+        return _unitOfWork.Read(
             db => new WorkspaceStore(db).Find(workspaceId) is { } row ? CatalogRowMapper.ToSummary(row) : null,
             cancellationToken);
     }
@@ -79,14 +79,14 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
             return [];
         }
 
-        return _unitOfWork.ReadWithStorageOutcome(
+        return _unitOfWork.Read(
             db => new RepositoryStore(db).ListCheckouts(workspaceId, organizationId, cancellationToken),
             cancellationToken);
     }
 
     /// <inheritdoc/>
     public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) =>
-        _unitOfWork.ReadWithStorageOutcome(
+        _unitOfWork.Read(
             db =>
             {
                 var repositories = new RepositoryStore(db);
@@ -106,7 +106,7 @@ public sealed class SqliteWorkspaceCatalogQueryService : IWorkspaceCatalogQueryS
         ArgumentNullException.ThrowIfNull(checkout);
         cancellationToken.ThrowIfCancellationRequested();
         return _access.Allows(checkout.WorkspaceId)
-            ? _unitOfWork.ReadWithStorageOutcome(db => new RepositoryStore(db)
+            ? _unitOfWork.Read(db => new RepositoryStore(db)
                 .FindWithHostedRemotes(checkout.RepositoryId, cancellationToken), cancellationToken)
             : null;
     }
