@@ -41,10 +41,14 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
     /// <param name="organizationId">The required installation organization.</param>
     /// <param name="workspaceId">The required workspace membership.</param>
     /// <param name="repositoryId">The registered repository identity.</param>
-    /// <returns>The retained path, or null when membership or a path is absent or the path names a remote or device location.</returns>
+    /// <returns>
+    /// The retained path, or the managed path below the workspace folder when none is retained. Null when
+    /// membership is absent, when neither a path nor a folder is stored, or when the stored value names a
+    /// remote or device location.
+    /// </returns>
     /// <remarks>
-    /// The caller runs Git in the returned path. A stored path is judged again here, without touching
-    /// the filesystem, so a database file cannot direct Git to a UNC, WebDAV or device location.
+    /// The caller runs Git in the returned path. A stored path and a stored folder are judged again here,
+    /// without touching the filesystem, so a database file cannot direct Git to a UNC, WebDAV or device location.
     /// </remarks>
     public string? CheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId)
     {
@@ -53,8 +57,8 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
             return null;
         }
 
-        string? stored = unitOfWork.Read(
-            db => new RepositoryStore(db).FindCheckoutPath(organizationId, workspaceId, repositoryId),
+        StoredCheckout? stored = unitOfWork.Read(
+            db => new RepositoryStore(db).FindCheckout(organizationId, workspaceId, repositoryId),
             CancellationToken.None);
         return PublishedCheckoutPath.From(stored);
     }

@@ -85,6 +85,9 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<WorkspaceLinkSettings>();
         services.AddSingleton<IConfigurationOwner>(provider => provider.GetRequiredService<WorkspaceLinkSettings>());
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
+        services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
+        services.AddSingleton<WorkspaceFolders>();
+        services.AddSingleton<IWorkspaceConfigurationOwner, WorkspaceFolderSettings>();
         services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         services.AddSingleton<RepositoryChanges>();
         // Workspace owns the checkout binding and the provider adapters that verify an origin for it.

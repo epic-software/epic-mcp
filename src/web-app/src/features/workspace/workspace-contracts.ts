@@ -40,14 +40,17 @@ export type SettingsValues = Record<string, unknown>
 export interface SettingsFieldDefinition {
   id: string
   label: string
-  editor: "url" | "multiline" | "status" | "toggle"
+  editor: "url" | "multiline" | "status" | "toggle" | "folder"
   readOnly: boolean
   maximumLength?: number | null
 }
+/** What the values of a settings page belong to: this Epic installation, or one workspace. */
+type SettingsScope = "installation" | "workspace"
 export interface SettingsPageDefinition {
   id: string
   title: string
   fields: SettingsFieldDefinition[]
+  scope: SettingsScope
 }
 
 export interface WorkspaceChangesGateway {
@@ -56,8 +59,9 @@ export interface WorkspaceChangesGateway {
   readRepositoryPatch(repositoryId: string, file: ChangedFile, changes: RepositoryChangeList, signal?: AbortSignal): Promise<RepositoryPatch>
 }
 
+/** A page of the workspace scope names its workspace: Epic refuses the call without one. A page of the installation leaves it out. */
 export interface WorkspaceSettingsGateway {
   listSettingsPages(signal?: AbortSignal): Promise<SettingsPageDefinition[]>
-  getSettingsPage(pageId: string, signal?: AbortSignal): Promise<SettingsValues>
-  saveSettingsPage(pageId: string, values: SettingsValues, signal?: AbortSignal): Promise<SettingsValues>
+  getSettingsPage(pageId: string, workspaceId?: string, signal?: AbortSignal): Promise<SettingsValues>
+  saveSettingsPage(pageId: string, values: SettingsValues, workspaceId?: string, signal?: AbortSignal): Promise<SettingsValues>
 }

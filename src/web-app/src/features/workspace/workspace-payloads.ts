@@ -57,12 +57,14 @@ export const repositoryPatch: Parser<TextPatch | Exclude<RepositoryPatch, { stat
 const settingsField = shape<SettingsFieldDefinition>({
   id: text,
   label: text,
-  editor: oneOf("url", "multiline", "status", "toggle"),
+  editor: oneOf("url", "multiline", "status", "toggle", "folder"),
   readOnly: flag,
   maximumLength: optional(nullable(number)),
 })
 export const settingsPages = shape<{ pages: SettingsPageDefinition[] }>({
-  pages: list(shape<SettingsPageDefinition>({ id: text, title: text, fields: list(settingsField) })),
+  pages: list(shape<SettingsPageDefinition>({
+    id: text, title: text, fields: list(settingsField), scope: oneOf("installation", "workspace"),
+  })),
 })
 // The server passes the values of a settings page through as its owner wrote them, so only the object is checked.
 export const settingsValues: Parser<SettingsValues> = dictionary(value => value)

@@ -36,7 +36,7 @@ test("workspace setup sends the selected folders with editable repository names 
 test("settings discovery and edits use owner-scoped tools and preserve cancellation", async () => {
   const requests: unknown[] = []
   const controller = new AbortController()
-  const page = { id: "connector.ado", title: "Azure DevOps", fields: [] }
+  const page = { id: "connector.ado", title: "Azure DevOps", fields: [], scope: "installation" }
   const settings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/contoso", azureDevOpsCommentWritingStyle: "Use short sentences.", azureDevOpsPatConfigured: true }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
@@ -47,13 +47,35 @@ test("settings discovery and edits use owner-scoped tools and preserve cancellat
     },
   })
   assert.deepEqual(await gateway.listSettingsPages(controller.signal), [page])
-  assert.deepEqual(await gateway.getSettingsPage(page.id, controller.signal), settings)
+  assert.deepEqual(await gateway.getSettingsPage(page.id, undefined, controller.signal), settings)
   const values = { azureDevOpsOrganizationUrl: settings.azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle: settings.azureDevOpsCommentWritingStyle }
-  assert.deepEqual(await gateway.saveSettingsPage(page.id, values, controller.signal), settings)
+  assert.deepEqual(await gateway.saveSettingsPage(page.id, values, undefined, controller.signal), settings)
   assert.deepEqual(requests, [
     { name: "settings_pages_list", arguments: {} },
     { name: "settings_page_get", arguments: { pageId: page.id } },
     { name: "settings_page_save", arguments: { pageId: page.id, values } },
+  ])
+})
+
+test("a settings page of a workspace names its workspace on the read and on the save", async () => {
+  const requests: unknown[] = []
+  const controller = new AbortController()
+  const saved = { folder: "C:\\Epic\\second", state: "Ready" }
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected external link.") },
+    async callServerTool(request, options) {
+      requests.push(request)
+      assert.equal(options?.signal, controller.signal)
+      return { content: [], structuredContent: request.name === "settings_page_get" ? { folder: null, state: "Not set" } : saved }
+    },
+  })
+
+  assert.deepEqual(await gateway.getSettingsPage("workspace.folder", "workspace-2", controller.signal), { folder: null, state: "Not set" })
+  assert.deepEqual(await gateway.saveSettingsPage("workspace.folder", { folder: saved.folder }, "workspace-2", controller.signal), saved)
+
+  assert.deepEqual(requests, [
+    { name: "settings_page_get", arguments: { pageId: "workspace.folder", workspaceId: "workspace-2" } },
+    { name: "settings_page_save", arguments: { pageId: "workspace.folder", values: { folder: saved.folder }, workspaceId: "workspace-2" } },
   ])
 })
 

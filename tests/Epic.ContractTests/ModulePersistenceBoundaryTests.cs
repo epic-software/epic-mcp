@@ -114,6 +114,8 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path);
+        // Reviews and Index data is retained before the upgrade, where the Workspace adapter cannot read the catalog yet.
+        services.AddSingleton<IWorkspaceCatalogQueryService>(new PreUpgradeWorkspaceCatalog(path));
         services.AddReviewsPersistence(path);
         services.AddIndexDataSql(path);
         await using ServiceProvider provider = services.BuildServiceProvider();

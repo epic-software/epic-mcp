@@ -19,6 +19,19 @@ Register only folders you trust. Epic reads a checkout with Git and applies thes
 
 [Checkout hardening](../tests/Epic.ContractTests/GitCheckoutHardeningTests.cs)
 
+## Workspace folder
+
+A workspace can have one folder in which Epic keeps its repositories. The folder is a setting of that workspace: the settings page `workspace.folder`. Reading it needs `workspace.read` and saving it needs `workspace.write`.
+
+- The folder is the full path of a local folder below a drive or filesystem root, of at most 150 characters. A network path, a device path and a root itself are refused. A drive letter that you mapped to a network share is accepted.
+- The folder of one workspace is never the same as, inside or around the folder of another workspace. Epic compares the path text only, so a link or a mapped drive that leads two paths to one folder is not seen. The check counts every workspace in the database, and the refusal does not name the other workspace.
+- Saving creates `repos` and `worktrees` in the folder. Epic creates the folder itself only when its parent exists. Saving, replacing or clearing the folder moves nothing and deletes nothing on disk.
+- A repository without a registered path is read at `repos/<checkout name>` in the folder. A registered path always wins. The folder cannot be cleared while the workspace has such a repository.
+- A folder or a checkout name that fails these rules gives no path, even when it is already in the database. A changed database row therefore cannot point Epic at a network share.
+- A workspace outside `MCP_ALLOWED_WORKSPACES` is answered like an unknown workspace, for reading and for saving.
+
+[Folder rule](../tests/Epic.Domain.Tests/WorkspaceLayoutTests.cs), [folder setting](../tests/Epic.ContractTests/WorkspaceFolderTests.cs), [checkout paths](../tests/Epic.ContractTests/CheckoutPathReadBackTests.cs), [workspace access tests](../tests/Epic.ContractTests/WorkspaceAccessTests.cs)
+
 ## What a client is offered
 
 - A tool made only for the app view is hidden from a client that did not declare MCP Apps support, and a call to it from such a client is refused. This keeps the tools that post a review comment or open an issue behind a button a person clicks. Do not rely on it as a permission check: restrict the actions with `MCP_ALLOWED_ACTIONS`.

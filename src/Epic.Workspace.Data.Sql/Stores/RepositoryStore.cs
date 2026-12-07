@@ -62,26 +62,27 @@ internal sealed class RepositoryStore(WorkspaceDbContext db)
                 row.RepositoryId,
                 row.CheckoutName,
                 row.Repository!.ShortName,
-                row.CheckoutPath
+                row.CheckoutPath,
+                WorkspaceFolder = row.Workspace!.Folder
             });
         return CancellableRows.Read(query, cancellationToken)
             .Select(row => new RepositoryCheckout(row.WorkspaceId, row.WorkspaceName, row.RepositoryId, row.CheckoutName,
-                row.ShortName, PublishedCheckoutPath.From(row.CheckoutPath)))
+                row.ShortName, PublishedCheckoutPath.From(row.CheckoutPath, row.WorkspaceFolder, row.CheckoutName)))
             .ToArray();
     }
 
     /// <summary>
-    /// Finds the stored path of the checkout of one repository in one workspace of one organization.
+    /// Finds the checkout of one repository in one workspace of one organization, with the values its path is published from.
     /// </summary>
     /// <param name="organizationId">The organization that must own the workspace.</param>
     /// <param name="workspaceId">The workspace the repository must be checked out in.</param>
     /// <param name="repositoryId">The repository identity.</param>
-    /// <returns>The path as stored, or null when there is no such checkout or it has no path.</returns>
-    /// <remarks>The path is not judged here. Publish it through <see cref="RowMappers.PublishedCheckoutPath"/>.</remarks>
-    internal string? FindCheckoutPath(Guid organizationId, Guid workspaceId, Guid repositoryId) => db.WorkspaceRepositories
+    /// <returns>The stored path, workspace folder and checkout name, or null when there is no such checkout.</returns>
+    /// <remarks>Nothing is judged here. Publish the path through <see cref="RowMappers.PublishedCheckoutPath"/>.</remarks>
+    internal StoredCheckout? FindCheckout(Guid organizationId, Guid workspaceId, Guid repositoryId) => db.WorkspaceRepositories
         .Where(row => row.RepositoryId == repositoryId
             && row.Workspace!.WorkspaceId == workspaceId
             && row.Workspace.OrganizationId == organizationId)
-        .Select(row => row.CheckoutPath)
+        .Select(row => new StoredCheckout(row.CheckoutPath, row.Workspace!.Folder, row.CheckoutName))
         .SingleOrDefault();
 }

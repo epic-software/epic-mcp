@@ -4,12 +4,14 @@ using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Verifies that a checkout path stored in the database is judged again before Git can run in it.
+/// Verifies that a checkout path is judged again before Git can run in it, whether the database stores
+/// the path or the path is derived from the stored workspace folder.
 /// </summary>
 /// <remarks>
 /// Rows are written with SQL, the way a database from another source would arrive, and read through
@@ -68,7 +70,132 @@ public sealed class CheckoutPathReadBackTests
             .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo(stored);
     }
 
-    private static async Task<(ServiceProvider Provider, Guid Workspace, Guid Repository)> ArrangeAsync(TemporaryDirectory directory, string stored)
+    [Test]
+    public async Task ManagedCheckout_IsPublishedBelowTheWorkspaceFolderAtEveryReadSite()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        string folder = Path.Combine(directory.Path, "lab");
+        string expected = Path.Combine(folder, "repos", "Repository");
+        (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, null, folder);
+        await using ServiceProvider services = provider;
+
+        // Act
+        var actual = (services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace).Single()).CheckoutPath;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
+        await Assert.That(services.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo(expected);
+        await Assert.That(services.GetRequiredService<IWorkspaceHostedCheckoutReader>()
+            .ReadCheckout(workspace, repository, CancellationToken.None)!.Path).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task StoredCheckoutPath_WinsOverTheWorkspaceFolder()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        string stored = Path.Combine(directory.Path, "elsewhere", "repository");
+        (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, stored, Path.Combine(directory.Path, "lab"));
+        await using ServiceProvider services = provider;
+
+        // Act
+        var actual = (services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace).Single()).CheckoutPath;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(stored);
+        await Assert.That(services.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo(stored);
+        await Assert.That(services.GetRequiredService<IWorkspaceHostedCheckoutReader>()
+            .ReadCheckout(workspace, repository, CancellationToken.None)!.Path).IsEqualTo(stored);
+    }
+
+    [Test]
+    public async Task StoredRemoteCheckoutPath_DoesNotFallBackToTheWorkspaceFolder()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        (ServiceProvider provider, Guid workspace, Guid repository) =
+            await ArrangeAsync(directory, @"\\attacker\share\repository", Path.Combine(directory.Path, "lab"));
+        await using ServiceProvider services = provider;
+
+        // Act
+        var actual = (services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace).Single()).CheckoutPath;
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(services.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsNull();
+        await Assert.That(services.GetRequiredService<IWorkspaceHostedCheckoutReader>()
+            .ReadCheckout(workspace, repository, CancellationToken.None)).IsNull();
+    }
+
+    [Test]
+    [Arguments(@"\\attacker\share\lab")]
+    [Arguments("//attacker/share/lab")]
+    [Arguments(@"\\attacker@SSL\DavWWWRoot\lab")]
+    [Arguments(@"\\?\C:\lab")]
+    [Arguments("lab")]
+    [Arguments("")]
+    public async Task StoredWorkspaceFolderThatIsNoLocalFolder_PublishesNoManagedPath(string folder)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, null, folder);
+        await using ServiceProvider services = provider;
+
+        // Act
+        var actual = (services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace).Single()).CheckoutPath;
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(services.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsNull();
+        await Assert.That(services.GetRequiredService<IWorkspaceHostedCheckoutReader>()
+            .ReadCheckout(workspace, repository, CancellationToken.None)).IsNull();
+    }
+
+    [Test]
+    [Arguments("..")]
+    [Arguments(@"..\..\outside")]
+    [Arguments("nested/outside")]
+    public async Task StoredCheckoutNameThatIsNoDirectoryName_PublishesNoManagedPath(string checkoutName)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        (ServiceProvider provider, Guid workspace, Guid repository) =
+            await ArrangeAsync(directory, null, Path.Combine(directory.Path, "lab"), checkoutName);
+        await using ServiceProvider services = provider;
+
+        // Act
+        var actual = (services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace).Single()).CheckoutPath;
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(services.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsNull();
+    }
+
+    [Test]
+    public async Task CheckoutWithoutAPathOrAWorkspaceFolder_PublishesNothing()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, null);
+        await using ServiceProvider services = provider;
+
+        // Act
+        var actual = (services.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(workspace).Single()).CheckoutPath;
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(services.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsNull();
+    }
+
+    private static async Task<(ServiceProvider Provider, Guid Workspace, Guid Repository)> ArrangeAsync(
+        TemporaryDirectory directory, string? stored, string? folder = null, string checkoutName = "Repository")
     {
         string path = Path.Combine(directory.Path, "epic.db");
         await Epic.Testing.TestDatabase.CreateAsync(path);
@@ -79,7 +206,9 @@ public sealed class CheckoutPathReadBackTests
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, "workspace", "Workspace");
             db.InsertRepository(repository.ToString("D"), organization, "Local");
-            db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPOSITORY", stored);
+            db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, checkoutName, checkoutName.ToUpperInvariant(), stored);
+            // The folder is written the way a database from another source would arrive: no rule has seen it.
+            await db.Database.ExecuteSqlAsync($"UPDATE Workspaces SET Folder = {folder} WHERE WorkspaceId = {workspace.ToString("D")}");
         }
 
         var services = new ServiceCollection();

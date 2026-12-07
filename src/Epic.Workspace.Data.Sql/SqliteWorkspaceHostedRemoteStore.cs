@@ -136,7 +136,7 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
             rows.Select(row => new { row.Ordinal, row.ConnectionId, row.CloneUrl, row.RepositoryLocator, row.ProviderIdentity }))));
 
     private static string? FindCheckoutPath(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId) =>
-        PublishedCheckoutPath.From(new RepositoryStore(db).FindCheckoutPath(WorkspaceCatalogScope.OrganizationId, workspaceId, repositoryId));
+        PublishedCheckoutPath.From(new RepositoryStore(db).FindCheckout(WorkspaceCatalogScope.OrganizationId, workspaceId, repositoryId));
 
     private static RepositoryIdentity? ToIdentity(ProviderRepositoryDto? identity) => identity is null
         ? null

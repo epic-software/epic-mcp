@@ -282,7 +282,7 @@ public sealed class WorkspaceAppTests
 
         CallToolResult settings = await server.Client.CallToolAsync("settings_pages_list");
         await Assert.That(settings.IsError == true).IsFalse();
-        await Assert.That(settings.StructuredContent!.Value.GetProperty("pages").EnumerateArray().Select(page => page.GetProperty("id").GetString()!)).IsEquivalentTo(new[] { "connector.ado", "workspace.context" }, CollectionOrdering.Matching);
+        await Assert.That(settings.StructuredContent!.Value.GetProperty("pages").EnumerateArray().Select(page => page.GetProperty("id").GetString()!)).IsEquivalentTo(new[] { "connector.ado", "workspace.folder", "workspace.context" }, CollectionOrdering.Matching);
         JsonElement initialized = (await server.ProbeAsync()).GetProperty("initializationCounts");
         await Assert.That(initialized.GetProperty("workspace").GetInt32()).IsEqualTo(1);
         await Assert.That(initialized.TryGetProperty("reviews", out _)).IsEqualTo(selection != "workspace");

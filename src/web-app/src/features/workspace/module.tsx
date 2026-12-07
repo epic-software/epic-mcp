@@ -25,7 +25,11 @@ function WorkspacePage({ context, showSettings }: { context: PageContext; showSe
       onWorkspaceRegistered={context.addWorkspace}
       onOpenWithoutLinking={context.openWithoutLinking} />
   </Page>
-  if (showSettings) return <Page title="Settings"><SettingsPage scope={context.scopes.launch} href={settingsHref} gateway={settings} /></Page>
+  // Settings show without a workspace too. A page that belongs to a workspace then says why it has no form.
+  if (showSettings) return <Page title="Settings"><SettingsPage scopes={context.scopes} workspace={workspace}
+    withoutWorkspace={workspaceError ?? (workspacePending ? "Opening Epic workspace..."
+      : workspaces?.length ? "Select a workspace to see these settings. They belong to one workspace." : "No workspace is available to this Epic host.")}
+    href={settingsHref} gateway={settings} browseFolders={gateway.browseFolders} /></Page>
   if (workspaceError) return <Page title="Workspace"><div className="space-y-3 p-6">
     <p role="alert">{workspaceError}</p>
     {context.retryWorkspace && <Button variant="outline" onClick={context.retryWorkspace}>Try again</Button>}

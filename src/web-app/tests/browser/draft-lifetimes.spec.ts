@@ -102,6 +102,8 @@ const askBeforeLinking = (app: FrameLocator) => app.getByRole("checkbox", { name
 // The breadcrumb names the current page too, so a page link is taken from the page navigation.
 const pageLink = (app: FrameLocator, name: string) => app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name, exact: true })
 const settingsLink = (app: FrameLocator) => app.getByRole("banner").getByRole("link", { name: "Settings", exact: true })
+const settingsPage = (app: FrameLocator) => app.getByRole("combobox", { name: "Settings page" })
+const saveSettings = (app: FrameLocator) => app.getByRole("button", { name: "Save settings", exact: true })
 const settings: Driver = {
   kind: "Settings",
   draft: "settings",
@@ -115,7 +117,7 @@ const settings: Driver = {
   },
   fill: app => askBeforeLinking(app).check(),
   expectDraft: app => expect(askBeforeLinking(app)).toBeChecked(),
-  // Settings belong to no workspace, so the page shows the same saved value after a workspace change.
+  // Workspace linking is a page of the installation. It belongs to no workspace, so it shows the same saved value after a workspace change.
   async expectNoDraft(app) {
     await expect(askBeforeLinking(app)).toBeVisible()
     await expect(askBeforeLinking(app)).not.toBeChecked()
@@ -129,6 +131,47 @@ const settings: Driver = {
     await expect.poll(() => hash(app)).toBe("#/workspace/settings")
   },
   asks: { "a page link": "Leaving this page discards the open draft in Workspace linking." },
+}
+
+const workspaceFolder = (app: FrameLocator) => app.getByRole("textbox", { name: "Folder for the repositories and worktrees of this workspace", exact: true })
+/** Settings opens on its first page, or on the page that holds a draft. So the folder page is selected by its id. */
+async function showWorkspaceFolder(app: FrameLocator) {
+  await settingsPage(app).selectOption("workspace.folder")
+  await expect(workspaceFolder(app)).toBeVisible()
+}
+// A settings page that belongs to one workspace. Its draft is in the workspace scope, so it takes the exits of a Settings draft
+// and one more: a workspace switch asks about it.
+const workspaceSettings: Driver = {
+  kind: "Workspace settings",
+  draft: "settings.workspace",
+  requirement: "@requirement:epic-shell-browser-draft-retention",
+  url: "/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&initial=zulu&allSettings",
+  view: "workspace",
+  away: "index",
+  async open(app) {
+    await settingsLink(app).click()
+    await showWorkspaceFolder(app)
+  },
+  fill: app => workspaceFolder(app).fill("/projects/zulu"),
+  // Settings opens again on the page that holds the draft, so the folder shows without a selection.
+  expectDraft: app => expect(workspaceFolder(app)).toHaveValue("/projects/zulu"),
+  // Zulu has no saved folder, before and after a change to Alpha and back.
+  async expectNoDraft(app) {
+    await showWorkspaceFolder(app)
+    await expect(workspaceFolder(app)).toHaveValue("")
+    await expect(saveSettings(app)).toBeDisabled()
+  },
+  // Settings has no Cancel. A value set back to what Epic saved is no draft.
+  discard: app => workspaceFolder(app).fill(""),
+  followLink: app => pageLink(app, "Changes").click(),
+  async returnByLink(app) {
+    await settingsLink(app).click()
+    await expect.poll(() => hash(app)).toBe("#/workspace/settings")
+  },
+  asks: {
+    "a page link": "Leaving this page discards the open draft in Workspace folder.",
+    "a workspace switch": "Switching workspaces discards the open draft in Workspace folder.",
+  },
 }
 
 const scenarios = (app: FrameLocator) => app.getByRole("navigation", { name: "Scenarios" })
@@ -252,7 +295,7 @@ async function switchBack(app: FrameLocator, driver: Driver) {
   await driver.returnByLink(app)
 }
 
-for (const driver of [workspaceSetup, settings, designerStep]) {
+for (const driver of [workspaceSetup, settings, workspaceSettings, designerStep]) {
   for (const exit of exits) {
     if (exit === "a page link" && !driver.followLink) continue
     const asked = driver.asks[exit]
@@ -409,8 +452,6 @@ test("a Designer step draft stays open when its steps cannot be read again", { t
   await expect(stepList(app)).toHaveText(["Unsaved step text", "Validate the connection"])
 })
 
-const settingsPage = (app: FrameLocator) => app.getByRole("combobox", { name: "Settings page" })
-const saveSettings = (app: FrameLocator) => app.getByRole("button", { name: "Save settings", exact: true })
 const hostFlag = (page: Page, name: string) => page.evaluate(flag => document.documentElement.dataset[flag], name)
 
 /** Leaves Settings with Back and returns with Forward, so the page mounts again and reads again. */

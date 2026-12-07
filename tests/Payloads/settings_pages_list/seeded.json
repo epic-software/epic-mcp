@@ -27,7 +27,31 @@
           "readOnly": true,
           "maximumLength": null
         }
-      ]
+      ],
+      "scope": "installation"
+    },
+    {
+      "id": "workspace.folder",
+      "title": "Workspace folder",
+      "readAction": "workspace.read",
+      "saveAction": "workspace.write",
+      "fields": [
+        {
+          "id": "folder",
+          "label": "Folder for the repositories and worktrees of this workspace",
+          "editor": "folder",
+          "readOnly": false,
+          "maximumLength": 150
+        },
+        {
+          "id": "state",
+          "label": "Folder state",
+          "editor": "status",
+          "readOnly": true,
+          "maximumLength": null
+        }
+      ],
+      "scope": "workspace"
     },
     {
       "id": "workspace.context",
@@ -42,7 +66,8 @@
           "readOnly": false,
           "maximumLength": null
         }
-      ]
+      ],
+      "scope": "installation"
     }
   ]
 }

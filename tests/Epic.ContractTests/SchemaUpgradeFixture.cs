@@ -27,6 +27,11 @@ internal static class SchemaUpgradeFixture
     internal const string BeforeWorkspaceProviderConnections = _20261207024823_StoreIndexTimesInUtc.Id;
 
     /// <summary>
+    /// Identifies the last schema whose workspaces had no folder.
+    /// </summary>
+    internal const string BeforeWorkspaceFolders = "20261207073539_ScopeProviderConnectionsToWorkspaces";
+
+    /// <summary>
     /// Prepares the recorded legacy schema for an upgrade through the production path.
     /// </summary>
     internal static async Task PrepareAsync(string path, string target, CancellationToken cancellationToken)
@@ -38,14 +43,20 @@ internal static class SchemaUpgradeFixture
         await db.Database.OpenConnectionAsync(cancellationToken);
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(
             db, migrations, Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id), cancellationToken);
-        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections)
+        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections or BeforeWorkspaceFolders)
         {
             await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(
                 db, migrations, Array.IndexOf(migrations, BeforeIndexTimestamps), cancellationToken);
-            if (target == BeforeWorkspaceProviderConnections)
+            if (target is BeforeWorkspaceProviderConnections or BeforeWorkspaceFolders)
             {
                 await EpicDatabaseMigrator.ApplyIndexUtcUpgradeAsync(
                     db, migrations, Array.IndexOf(migrations, BeforeWorkspaceProviderConnections), cancellationToken, cancellationToken);
+            }
+
+            if (target == BeforeWorkspaceFolders)
+            {
+                // No migration between the Index time upgrade and this schema needs a path of its own.
+                await migrator.MigrateAsync(target, cancellationToken);
             }
         }
         else

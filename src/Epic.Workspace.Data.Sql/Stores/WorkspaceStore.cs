@@ -17,6 +17,33 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     internal WorkspaceRow? Find(Guid workspaceId) => db.Workspaces.SingleOrDefault(row => row.WorkspaceId == workspaceId);
 
     /// <summary>
+    /// Finds one workspace of one organization.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identity.</param>
+    /// <param name="organizationId">The organization that must own the workspace.</param>
+    /// <returns>The row, or null when the organization has no workspace with this identity.</returns>
+    internal WorkspaceRow? FindInOrganization(Guid workspaceId, Guid organizationId) =>
+        db.Workspaces.SingleOrDefault(row => row.WorkspaceId == workspaceId && row.OrganizationId == organizationId);
+
+    /// <summary>
+    /// Reads the folders of every workspace but one, in every organization, because all of them share the host's disk.
+    /// </summary>
+    /// <param name="workspaceId">The workspace to leave out.</param>
+    /// <param name="cancellationToken">Cancels enumeration of the folders.</param>
+    /// <returns>The folders as stored, in workspace identity order. They are not judged here.</returns>
+    internal string[] OtherFolders(Guid workspaceId, CancellationToken cancellationToken) =>
+        CancellableRows.Read(db.Workspaces.Where(row => row.WorkspaceId != workspaceId && row.Folder != null)
+            .OrderBy(row => row.WorkspaceId).Select(row => row.Folder!), cancellationToken).ToArray();
+
+    /// <summary>
+    /// Tells whether a checkout of the workspace has no path of its own, so its path derives from the workspace folder.
+    /// </summary>
+    /// <param name="workspaceId">The workspace identity.</param>
+    /// <returns>True when at least one checkout of the workspace stores no path.</returns>
+    internal bool HasManagedCheckout(Guid workspaceId) =>
+        db.WorkspaceRepositories.Any(row => row.WorkspaceId == workspaceId && row.CheckoutPath == null);
+
+    /// <summary>
     /// Reads the retained checkout fields used to recognize a registration retry.
     /// </summary>
     internal HashSet<(string? Path, string Name, string? ShortName)> RegistrationCheckouts(

@@ -1,7 +1,7 @@
 namespace Epic.Workspace.Data.Sql.Rows;
 
 /// <summary>
-/// Stores one workspace: its identity, the organization that owns it, its code and its display name.
+/// Stores one workspace: its identity, the organization that owns it, its code, its display name and its folder.
 /// </summary>
 internal sealed class WorkspaceRow
 {
@@ -24,6 +24,12 @@ internal sealed class WorkspaceRow
     /// The display name.
     /// </summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The folder that holds the workspace's managed repositories and worktrees, or null while none is chosen.
+    /// It is judged again before a path below it leaves the adapter.
+    /// </summary>
+    public string? Folder { get; set; }
 
     /// <summary>
     /// The checkouts assigned to the workspace.

@@ -56,7 +56,7 @@ public sealed class CompositionTests
         CallToolResult settings = await server.Client.CallToolAsync("settings_pages_list");
         await Assert.That(settings.IsError == true).IsFalse();
         JsonElement[] pages = settings.StructuredContent!.Value.GetProperty("pages").EnumerateArray().ToArray();
-        await Assert.That(pages.Select(page => page.GetProperty("id").GetString()!)).IsEquivalentTo(new[] { "connector.ado", "workspace.context" }, CollectionOrdering.Matching);
+        await Assert.That(pages.Select(page => page.GetProperty("id").GetString()!)).IsEquivalentTo(new[] { "connector.ado", "workspace.folder", "workspace.context" }, CollectionOrdering.Matching);
         JsonElement page = await Assert.That(pages.Where(page => page.GetProperty("id").GetString() == "connector.ado")).HasSingleItem();
         await Assert.That(page.GetProperty("readAction").GetString()).IsEqualTo("connector.ado.settings.read");
         await Assert.That(page.GetProperty("saveAction").GetString()).IsEqualTo("connector.ado.settings.write");

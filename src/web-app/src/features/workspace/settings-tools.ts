@@ -12,9 +12,11 @@ export const settingsParsers = {
 
 export function createSettingsTools(bridge: ToolBridge): WorkspaceSettingsGateway {
   const { call } = workspaceToolClient(bridge, settingsParsers)
+  // Only a page of the workspace scope names a workspace, so the argument is absent for every other page.
+  const owner = (workspaceId?: string) => workspaceId === undefined ? {} : { workspaceId }
   return {
     listSettingsPages: async (signal) => (await call("settings_pages_list", {}, signal)).pages,
-    getSettingsPage: (pageId, signal) => call("settings_page_get", { pageId }, signal),
-    saveSettingsPage: (pageId, values, signal) => call("settings_page_save", { pageId, values }, signal),
+    getSettingsPage: (pageId, workspaceId, signal) => call("settings_page_get", { pageId, ...owner(workspaceId) }, signal),
+    saveSettingsPage: (pageId, values, workspaceId, signal) => call("settings_page_save", { pageId, values, ...owner(workspaceId) }, signal),
   }
 }

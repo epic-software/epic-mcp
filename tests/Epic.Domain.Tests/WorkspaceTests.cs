@@ -122,6 +122,47 @@ public sealed class WorkspaceTests
         await Assert.That(repository.PrimaryRemote).IsSameReferenceAs(remote);
     }
 
+    [Test]
+    public async Task Folder_ChosenFolder_IsNormalizedAndComposesTheManagedPaths()
+    {
+        // Arrange
+        WorkspaceAggregate workspace = Sut;
+        string folder = Path.Combine(Root, "work", "lab");
+
+        // Act
+        workspace.ChooseFolder(folder + Path.DirectorySeparatorChar);
+
+        // Assert
+        await Assert.That(workspace.Folder).IsEqualTo(folder);
+        await Assert.That(workspace.Layout!.MainCheckoutPath("Billing")).IsEqualTo(Path.Combine(folder, "repos", "Billing"));
+    }
+
+    [Test]
+    public async Task Folder_RejectedFolder_KeepsTheChosenOneUntilItIsCleared()
+    {
+        // Arrange
+        WorkspaceAggregate workspace = Sut;
+        string folder = Path.Combine(Root, "work", "lab");
+        await Assert.That(workspace.Folder).IsNull();
+        workspace.ChooseFolder(folder);
+
+        // Act
+        Action act = () => workspace.ChooseFolder(@"\\server\share\lab");
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => workspace.ChooseFolder(Root)).ThrowsExactly<ArgumentException>();
+        await Assert.That(workspace.Folder).IsEqualTo(folder);
+
+        workspace.ClearFolder();
+
+        await Assert.That(workspace.Folder).IsNull();
+        await Assert.That(workspace.Layout).IsNull();
+    }
+
+    // The folder rule reads only the text, so the drive does not have to exist.
+    private static string Root => OperatingSystem.IsWindows() ? @"C:\" : "/";
+
     private WorkspaceAggregate NewWorkspace(string code = "lab", string name = "Lab") =>
         new(Guid.NewGuid(), _organizationId, code, name);
 }

@@ -300,6 +300,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
 
     [Test]
     [Arguments("Workspaces", "Name")]
+    [Arguments("Workspaces", "Folder")]
     [Arguments("WorkspaceRepositories", "CheckoutPath")]
     [Arguments("Repositories", "ShortName")]
     [Arguments("RepositoryRemotes", "Ordinal")]
@@ -316,6 +317,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
             await db.Database.ExecuteSqlRawAsync((table, column) switch
             {
                 ("Workspaces", "Name") => "ALTER TABLE Workspaces RENAME COLUMN Name TO MissingColumn",
+                ("Workspaces", "Folder") => "ALTER TABLE Workspaces RENAME COLUMN Folder TO MissingColumn",
                 ("WorkspaceRepositories", "CheckoutPath") => "ALTER TABLE WorkspaceRepositories RENAME COLUMN CheckoutPath TO MissingColumn",
                 ("Repositories", "ShortName") => "ALTER TABLE Repositories RENAME COLUMN ShortName TO MissingColumn",
                 ("RepositoryRemotes", "Ordinal") => "ALTER TABLE RepositoryRemotes RENAME COLUMN Ordinal TO MissingColumn",
@@ -332,6 +334,44 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         // Assert
         SqliteSchemaException error = (await Assert.That(act).ThrowsExactly<SqliteSchemaException>())!;
         await Assert.That(error.Message).StartsWith($"Missing database column {table}.{column}.", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// A database of the release before workspace folders is refused until deployment migrates it. The
+    /// migration keeps every workspace and every checkout path, and no workspace has a folder afterwards.
+    /// </summary>
+    [Test]
+    public async Task Upgrade_DatabaseFromBeforeWorkspaceFolders_IsRefusedUntilMigratedAndKeepsItsRows()
+    {
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeWorkspaceFolders, CancellationToken.None);
+        var workspace = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(workspace.ToString("D"), organization, "first", "First");
+            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
+        }
+
+        // Act
+        Func<Task> act = () => WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None).AsTask();
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<SqliteSchemaException>();
+
+        await EpicDatabaseMigrator.ApplyAsync(path, CancellationToken.None);
+
+        await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
+        await using ServiceProvider provider = Sut;
+        await Assert.That(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces().Single().Id).IsEqualTo(workspace);
+        await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo("C:/repo");
+        await using EpicDbContext migrated = EpicDbContextFactory.Create(path);
+        await Assert.That(await migrated.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Workspaces WHERE Folder IS NULL").SingleAsync())
+            .IsEqualTo(1);
     }
 
     private static ServiceProvider Services(string path)

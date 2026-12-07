@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207073539_ScopeProviderConnectionsToWorkspaces";
+    public override string LastMigrationId => "20261207215159_AddWorkspaceFolder";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1759,6 +1759,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Code")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Name")

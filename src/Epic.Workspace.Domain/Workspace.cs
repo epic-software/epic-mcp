@@ -33,6 +33,16 @@ public sealed class Workspace
     public string Name { get; private set; }
 
     /// <summary>
+    /// Names the folder that holds the repositories and worktrees Epic manages, or is null while none is chosen.
+    /// </summary>
+    public string? Folder => Layout?.Folder;
+
+    /// <summary>
+    /// Composes the managed paths below the folder, or is null while none is chosen.
+    /// </summary>
+    public WorkspaceLayout? Layout { get; private set; }
+
+    /// <summary>
     /// Exposes the checkout layout without allowing callers to change membership.
     /// </summary>
     public IReadOnlyCollection<WorkspaceRepository> Repositories => _repositories.Values;
@@ -65,6 +75,27 @@ public sealed class Workspace
     /// <param name="name">A nonblank single-line name, trimmed and limited to 200 UTF-16 characters.</param>
     /// <exception cref="ArgumentException">The name is null, blank, too long or contains a control or line-separator character.</exception>
     public void Rename(string name) => Name = ValidateName(name);
+
+    /// <summary>
+    /// Chooses or replaces the folder that holds this workspace's managed repositories and worktrees.
+    /// </summary>
+    /// <param name="folder">A fully qualified local folder below a filesystem root, of at most 150 characters after normalization.</param>
+    /// <exception cref="ArgumentException">The text is not a workspace folder by <see cref="WorkspaceLayout.TryCreate"/>. The folder that was chosen before stays.</exception>
+    /// <remarks>
+    /// Replacing the folder moves nothing. A managed checkout is derived from the folder and its
+    /// checkout name, so it resolves below the new folder from then on. Whether another workspace
+    /// uses an overlapping folder is decided by the use case, which knows the other workspaces.
+    /// </remarks>
+    public void ChooseFolder(string folder) => Layout = WorkspaceLayout.Create(folder);
+
+    /// <summary>
+    /// Returns the workspace to having no folder.
+    /// </summary>
+    /// <remarks>
+    /// The use case refuses this while a managed checkout exists. The aggregate cannot, because it
+    /// does not know which checkouts carry a path of their own.
+    /// </remarks>
+    public void ClearFolder() => Layout = null;
 
     /// <summary>
     /// Creates an Epic repository registration in this workspace.

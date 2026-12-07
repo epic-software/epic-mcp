@@ -620,7 +620,8 @@ public sealed class SupersededHistoryTests
         await db.GetService<IMigrator>().MigrateAsync(migration, cancellationToken);
         await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(migration);
         await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
-        var catalog = new SqliteWorkspaceCatalogQueryService(path);
+        // The database stops at a historical migration, which the Workspace adapter cannot read.
+        var catalog = new PreUpgradeWorkspaceCatalog(path);
         RepositoryCheckout checkout = await Assert.That(catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: cancellationToken)).HasSingleItem();
         Flag flag = s_legacyFlag.Raise(checkout.ShortName ?? checkout.RepositoryName, s_legacyRaisedAt);
         await SeedFlagRowAsync(db, ReviewAdapters.UnitOfWork(path), catalog, flag, cancellationToken);
@@ -648,7 +649,7 @@ public sealed class SupersededHistoryTests
         public override DateTimeOffset GetUtcNow() => s_legacyRaisedAt.AddHours(1);
     }
 
-    private static async Task SeedFlagRowAsync(EpicDbContext db, ReviewsUnitOfWork reviews, SqliteWorkspaceCatalogQueryService catalog,
+    private static async Task SeedFlagRowAsync(EpicDbContext db, ReviewsUnitOfWork reviews, IWorkspaceCatalogQueryService catalog,
         Flag flag, CancellationToken cancellationToken)
     {
         // Use the stable revision writer, then insert the Flag with columns shared by the historical schemas.

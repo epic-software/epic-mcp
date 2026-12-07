@@ -26,6 +26,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+using WorkspaceLayout = Epic.Workspace.Domain.WorkspaceLayout;
 
 namespace Epic.ContractTests;
 
@@ -559,6 +560,36 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(own).IsEqualTo(retained with { WorkspaceId = arranged.Permitted });
         await Assert.That(subject.List(arranged.Permitted, default).Single()).IsEqualTo(own);
         await Assert.That(subject.Find(arranged.Permitted, retained.Id, default)).IsEqualTo(own);
+    }
+
+    [Test]
+    public async Task WorkspaceFolders_LimitedHost_ReadsAndSavesOnlyForPermittedWorkspacesAndStillCountsEveryTakenFolder()
+    {
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
+        IWorkspaceFolderStorage all = open.GetRequiredService<IWorkspaceFolderStorage>();
+        string taken = Path.Combine(_directory.Path, "hidden-folder");
+        await Assert.That(all.Save(arranged.Hidden, WorkspaceLayout.Create(taken), default)).IsTrue();
+        IWorkspaceFolderStorage subject = limited.GetRequiredService<IWorkspaceFolderStorage>();
+
+        // Act
+        StoredWorkspaceFolder? actual = subject.Find(arranged.Hidden, default);
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(subject.Save(arranged.Hidden, WorkspaceLayout.Create(Path.Combine(_directory.Path, "other")), default)).IsFalse();
+        await Assert.That(subject.Save(arranged.Hidden, null, default)).IsFalse();
+        await Assert.That(subject.OtherFolders(arranged.Hidden, default)).IsEmpty();
+        await Assert.That(all.Find(arranged.Hidden, default)).IsEqualTo(new StoredWorkspaceFolder(taken, false));
+
+        // The hidden workspace's folder still counts for the permitted one, because both share the host's disk.
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(Path.Combine(taken, "inner")), default)).IsFalse();
+        await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(null, false));
+        string own = Path.Combine(_directory.Path, "permitted-folder");
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(own), default)).IsTrue();
+        await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(own, false));
     }
 
     [Test]
