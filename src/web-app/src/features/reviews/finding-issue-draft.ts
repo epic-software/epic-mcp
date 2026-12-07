@@ -3,7 +3,7 @@ import type { ConcernContentRevisionViewModel } from "./findings.ts"
 import { findingIssueTitle, findingIssueBody, findingIssueTitleError, findingIssueBodyError } from "./finding-issue.ts"
 import type { FindingIssueTarget, FindingIssueReceipt, OpenFindingIssue } from "./review-contracts.ts"
 
-type Phase = "closed" | "loading" | "unavailable" | "draft" | "sending" | "uncertain" | "opened"
+type Phase = "closed" | "loading" | "unavailable" | "history-checked" | "draft" | "sending" | "uncertain" | "opened"
 export interface IssueDraftSource {
   findingId: string
   content: ConcernContentRevisionViewModel
@@ -92,10 +92,13 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   }
   async function reloadIssueHistory() {
     const current = ++generation
-    set({ phase: "loading", message: "" })
+    set({ phase: "loading", message: "", target: null })
     try {
       const receipts = await readHistory()
-      if (current === generation) await start(receipts)
+      if (current !== generation) return
+      const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.status === "Uncertain")
+      if (receipt) await apply(receipt, false)
+      else set({ phase: "history-checked" })
     } catch {
       if (current === generation) set({ phase: "unavailable", message: "Issue history is unavailable. Try again before opening an issue." })
     }

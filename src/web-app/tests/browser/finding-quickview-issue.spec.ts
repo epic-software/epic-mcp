@@ -57,8 +57,8 @@ test("an uncertain attempt can be checked when hosted metadata is unavailable", 
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
 })
 
-test("missing issue history keeps the Finding visible and retries before offering the issue form", async ({ page }) => {
-  await page.goto("/finding-quickview.html?missingIssueHistory#/workspace/review/findings/FND-001")
+test("recovering issue history stays read-only until repository verification is requested", async ({ page }) => {
+  await page.goto("/finding-quickview.html?missingIssueHistory&noGithubProvider#/workspace/review/findings/FND-001")
   await expect(page.getByRole("article")).toBeVisible()
   await expect(page.getByRole("button", { name: "Open reviewed code" })).toBeEnabled()
   await page.getByRole("button", { name: "Check issue history", exact: true }).click()
@@ -67,7 +67,13 @@ test("missing issue history keeps the Finding visible and retries before offerin
   await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
   await expect(page.getByLabel("Issue target reads")).toHaveText("0")
   await dialog.getByRole("button", { name: "Retry issue history" }).click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue history checked.")
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await dialog.getByRole("button", { name: "Close", exact: true }).click()
+  await page.getByRole("button", { name: "Verify repository link", exact: true }).click()
   await expect(dialog.getByRole("button", { name: "Publish issue" })).toBeEnabled()
+  await expect(page.getByLabel("Issue target reads")).toHaveText("1")
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
 })
 

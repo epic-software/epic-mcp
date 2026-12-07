@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, ListPlus, 
 import { Markdown } from "@epic/web-ui/components/markdown"
 
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
-import { ChainDetails, CitationDetails, ReproductionDetails } from "./review-evidence"
+import { EvidenceSections, EvidenceVersionPicker } from "./review-evidence"
 import { CodeExcerpt } from "./review-primitives"
 import { Button } from "@epic/web-ui/components/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-ui/components/collapsible"
@@ -42,18 +42,8 @@ export function FindingQuickviewComment({ row, initialContent, openLink, onPostC
   const retiredRevision = revisionId !== undefined && revisionId !== row.content.id && revisionId !== initialContent?.id
   const versionLabel = isInitial ? "Initial version" : "Current version"
   if (!row.owner.hasPullRequest) return <section aria-label="Finding evidence" className="space-y-5">
-    <nav aria-label="Evidence versions" className="flex items-center gap-2">
-      <Button type="button" variant="outline" size="icon-sm" aria-label="Previous evidence version"
-        disabled={isInitial || !hasPreviousVersion} onClick={() => setShowInitial(true)}><ChevronLeft aria-hidden="true" /></Button>
-      <span role="status" className="text-xs text-muted-foreground">{versionLabel}</span>
-      <Button type="button" variant="outline" size="icon-sm" aria-label="Next evidence version"
-        disabled={!isInitial} onClick={() => setShowInitial(false)}><ChevronRight aria-hidden="true" /></Button>
-    </nav>
-    {content.codeExcerpts?.map((excerpt, index) => <CodeExcerpt key={index} excerpt={excerpt} />)}
-    <section className="space-y-3 border-t pt-4">
-      <h4 className="text-sm font-semibold">Sources</h4>
-      <CitationDetails content={content} openLink={openLink} />
-    </section>
+    <EvidenceVersionPicker isInitial={isInitial} hasPrevious={hasPreviousVersion} onChange={setShowInitial} />
+    <EvidenceSections content={content} openLink={openLink} />
   </section>
   return <FindingCommentVersion key={content.id} row={row} content={content} retiredRevision={retiredRevision} openLink={openLink}
     onPostComment={onPostComment} onCheckComment={onCheckComment} onDirtyChange={onDirtyChange} attempt={attempt} setAttempt={setAttempt}
@@ -234,9 +224,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="space-y-5 rounded-lg border bg-muted/20 p-4">
-        <section className="space-y-3"><h4 className="text-sm font-semibold">Chain of events</h4><ChainDetails content={content} /></section>
-        <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Reproduction and verification</h4><ReproductionDetails content={content} /></section>
-        <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Sources</h4><CitationDetails content={content} openLink={openLink} /></section>
+        <EvidenceSections content={content} openLink={openLink} />
       </CollapsibleContent>
       <div aria-label="Suggested comment preview" className="min-w-0 space-y-2 rounded-xl border bg-card p-4 text-sm leading-7 sm:p-5">
         {editing && !locked ? <Textarea aria-label="Comment text" value={commentText} onChange={event => setCommentText(event.target.value)}

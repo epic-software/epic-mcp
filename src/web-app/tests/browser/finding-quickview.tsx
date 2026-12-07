@@ -12,9 +12,21 @@ import { reviewFindings } from "../review-fixtures"
 import "./finding-quickview.css"
 
 const params = new URLSearchParams(location.search)
-const initial = { ...reviewFindings.contentRevisions[0], codeExcerpts: reviewFindings.contentRevisions[0].codeExcerpts!.map(excerpt => ({ ...excerpt, commit: "4f8a2c1" })),
+const original = reviewFindings.contentRevisions[0]
+const initial = { ...original, codeExcerpts: original.codeExcerpts!.map(excerpt => ({ ...excerpt, commit: "4f8a2c1" })),
   citations: reviewFindings.contentRevisions[0].citations?.map(citation => ({ ...citation, url: params.get("citationUrl") })) ?? null }
-const current = { ...initial, id: "current-revision" }
+function evidenceFor(version: string, revisionId: string) {
+  return {
+    chainOfEvents: [{ description: `${version} chain step`, codeExcerptId: initial.codeExcerpts[0].id }],
+    reproductionReport: {
+      plan: `${version} reproduction plan`, runs: [],
+      verification: [{ id: `${version} observation`, revisionRepositoryKey: "REPO", revisionId, sourceRepositoryKey: "REPO",
+        sourceCommit: "4f8a2c1", outcome: "Verified", location: null, recordedAt: null, reproductionDate: null,
+        suppliedAuthority: null, preconditions: null, scope: null }],
+    },
+  }
+}
+const current = { ...initial, id: "current-revision", ...(params.has("noPR") ? evidenceFor("Current", "current-revision") : {}) }
 const refreshed = { ...current, id: "refreshed-revision", title: "Refreshed Finding evidence" }
 const withoutPullRequest = (id: string) => params.has("noPR") || (params.has("mixedPullRequests") && id !== "FND-001")
 const model: ReviewWorkspaceViewModel = {
@@ -27,7 +39,8 @@ const model: ReviewWorkspaceViewModel = {
     currentContentRevisionId: finding.id === "FND-001" ? current.id : finding.currentContentRevisionId,
   })),
   contentRevisions: [
-    { ...initial, claimRationale: "Initial assessment before the comment was revised." },
+    { ...initial, claimRationale: "Initial assessment before the comment was revised.",
+      ...(params.has("noPR") ? evidenceFor("Initial", initial.id) : {}) },
     ...reviewFindings.contentRevisions.slice(1), current,
   ].map(content => ({ ...content, evidenceLoaded: !params.has("loading") && !params.has("error") })),
   remarks: params.has("live") ? [] : reviewFindings.remarks,

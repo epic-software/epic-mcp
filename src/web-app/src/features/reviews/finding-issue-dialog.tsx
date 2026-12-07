@@ -65,7 +65,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   }, [state.phase])
   return <><DraftGuard label="Reviews issue" dirty={dirty} />
   <Dialog open={state.phase !== "closed"} onOpenChange={open => {
-    if (open) { link.clear(); void draft.start(receipts, historyUnavailable, !pending || canVerifyAttemptTarget) }
+    if (open) { link.clear(); void draft.start(receipts, historyUnavailable, !historyUnavailable && (!pending || canVerifyAttemptTarget)) }
     else draft.close()
   }}>
     <DialogTrigger asChild><Button size="sm" variant={triggerLabel === "Verify repository link" ? "outline" : "default"}>{triggerLabel}</Button></DialogTrigger>
@@ -75,6 +75,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
       <DialogDescription>{state.target ? state.target.repositoryName : "Issue publication for this Finding"}</DialogDescription>
       {state.target && <p>{state.target.visibility} repository. {audience[state.target.visibility]} can read the issue.</p>}
       {state.phase === "loading" && <p role="status">Loading...</p>}
+      {state.phase === "history-checked" && <p role="status">Issue history checked.</p>}
       {state.message && <p role="alert">{state.message}</p>}
       {form && <>
         <label>Issue title<Input ref={title} value={state.title} disabled={sending} onChange={e => draft.edit({ title: e.target.value })} /></label>
