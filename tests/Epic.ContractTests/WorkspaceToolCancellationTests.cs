@@ -147,6 +147,9 @@ public sealed class WorkspaceToolCancellationTests
 
         public bool CanCreateWorkspace => true;
 
+        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
             CancellationToken cancellationToken) => throw new NotSupportedException();
     }
@@ -158,6 +161,9 @@ public sealed class WorkspaceToolCancellationTests
         internal List<Guid> Drafts { get; } = [];
         internal int Commits { get; private set; }
         public bool CanCreateWorkspace => true;
+
+        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+            CancellationToken cancellationToken) => _registered?.Id == workspace.Id;
 
         public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
         {

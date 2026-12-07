@@ -149,6 +149,24 @@ The installer’s printed registration enables `reviews,index,workspace-catalog`
 | `index_dossier_edit` | `index_dossier_draft_read` |
 | `index_open` | `epic_open` with `module` set to `index` |
 
+## Updated read responses
+
+Use the workspace ID and index short key from `index_catalog` to call `index_sources`. The catalog supplies navigation metadata. Read folders and documents from the scoped response's `structuredContent`.
+
+```json
+{"name":"index_sources","arguments":{"workspaceId":"10000000-0000-0000-0000-000000000010","shortKey":"wire"}}
+```
+
+```json
+{"structuredContent":{"folders":[{"id":"10000000-0000-0000-0000-000000000026","workspaceId":"10000000-0000-0000-0000-000000000010","indexKey":"wire","name":"Sources"}],"documents":[{"id":"doc-0001","folderId":"10000000-0000-0000-0000-000000000026","title":"Evidence","description":"","size":10,"originalFileName":"evidence.md"}]}}
+```
+
+In the Epic app, read suggestions from `repository_commits_list` under `structuredContent.commits`. The app passes a selected entry's full `sha` as `commit` with the `againstCommit` comparison.
+
+```json
+{"structuredContent":{"commits":[{"sha":"0123456789abcdef0123456789abcdef01234567","shortSha":"0123456","subject":"Update the API","author":"Alex Morgan","committedAt":"2026-12-01T10:00:00+01:00"}]}}
+```
+
 ## Open the interface in a browser
 
 After `./epic.ps1 setup` creates the named launcher, open the workspace in PowerShell:
