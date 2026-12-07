@@ -6,19 +6,21 @@ umask 077
 
 version=
 beta=0
+verify_attestation=0
 client=
 database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
     --beta) beta=1; shift ;;
+    --verify-attestation) verify_attestation=1; shift ;;
     --database) [ "$#" -ge 2 ] || { echo '--database needs an absolute path.' >&2; exit 2; }; database=$2; shift 2 ;;
     --client)
       case "${2:-}" in
         codex|claude|junie|skip) client=$2; shift 2 ;;
         *) echo '--client needs codex, claude, junie, or skip.' >&2; exit 2 ;;
       esac ;;
-    *) echo 'Usage: install.sh [--beta | --version TAG] [--database /absolute/epic.db] [--client codex|claude|junie|skip]' >&2; exit 2 ;;
+    *) echo 'Usage: install.sh [--beta | --version TAG] [--verify-attestation] [--database /absolute/epic.db] [--client codex|claude|junie|skip]' >&2; exit 2 ;;
   esac
 done
 case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
@@ -33,8 +35,27 @@ if [ -n "$version" ]; then
   [ "$beta" -eq 0 ] || { echo '--beta and --version are mutually exclusive.' >&2; exit 2; }
   python3 -c 'import re,sys; sys.exit(0 if re.fullmatch(r"(?:main-[0-9]+-[0-9]+|v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-beta\.[1-9][0-9]*)?)", sys.argv[1]) else 1)' "$version" || { echo 'Version must be a stable, beta, or legacy main release tag.' >&2; exit 1; }
 fi
-repo=https://github.com/epic-software/epic-mcp
-api=https://api.github.com/repos/epic-software/epic-mcp/releases
+origin=epic-software/epic-mcp
+repo=https://github.com/$origin
+api=https://api.github.com/repos/$origin/releases
+if [ "$verify_attestation" -eq 1 ]; then
+  command -v gh >/dev/null || { echo '--verify-attestation requires an up-to-date GitHub CLI (gh).' >&2; exit 1; }
+fi
+
+verify_provenance() {
+  archive=$1
+  commit=$(gh api --hostname github.com "repos/$origin/commits/tags/$version" --jq .sha) ||
+    { echo "Could not resolve $version to an Epic source commit." >&2; return 1; }
+  case "$commit" in
+    ''|*[!0-9a-f]*) echo 'GitHub did not return a valid Epic source commit.' >&2; return 1 ;;
+  esac
+  [ "${#commit}" -eq 40 ] || { echo 'GitHub did not return a valid Epic source commit.' >&2; return 1; }
+  GH_HOST=github.com gh attestation verify "$archive" --repo "$origin" \
+    --signer-workflow "$origin/.github/workflows/beta-release.yml" \
+    --source-ref refs/heads/main --source-digest "$commit" --deny-self-hosted-runners ||
+    { echo "Build provenance verification failed for $version. No package was activated." >&2; return 1; }
+  printf 'Verified build provenance for %s (%s).\n' "$version" "$commit"
+}
 base=${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp
 case "$database" in "$base"|"$base"/*) echo 'Keep EPIC_DATABASE outside the epic-mcp installation directory so updates can replace binaries safely.' >&2; exit 1 ;; esac
 current=$base/current
@@ -89,15 +110,22 @@ elif [ -z "$version" ]; then
   version=$(python3 -c 'import re,sys; tags=open(sys.argv[1]).read().splitlines(); print(max(tags,key=lambda t: tuple(map(int,re.findall(r"\d+",t))),default=""))' "$stage/tags")
   [ -n "$version" ] || { echo 'No beta release is available.' >&2; exit 1; }
 fi
+up_to_date=0
 if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$version" ] &&
    [ -f "$current/DATABASE" ] && [ "$(tr -d '\r\n' < "$current/DATABASE")" = "$database" ] && [ -f "$database" ]; then
-  printf 'Already installed: %s\n' "$version"
-else
+  up_to_date=1
+fi
+if [ "$up_to_date" -eq 0 ] || [ "$verify_attestation" -eq 1 ]; then
   printf '[2/4] Downloading and verifying %s...\n' "$version"
   asset=epic-$rid.tar.gz
   curl -fsSL "$repo/releases/download/$version/$asset" -o "$stage/$asset"
   curl -fsSL "$repo/releases/download/$version/$asset.sha256" -o "$stage/checksum"
   python3 -c 'import hashlib,re,sys; expected=open(sys.argv[2]).read().strip().split()[0]; h=hashlib.sha256(); f=open(sys.argv[1], "rb"); [h.update(chunk) for chunk in iter(lambda: f.read(1048576), b"")]; actual=h.hexdigest(); sys.exit(0 if re.fullmatch(r"[a-fA-F0-9]{64}", expected) and actual == expected.lower() else "Checksum verification failed.")' "$stage/$asset" "$stage/checksum"
+  if [ "$verify_attestation" -eq 1 ]; then verify_provenance "$stage/$asset"; fi
+fi
+if [ "$up_to_date" -eq 1 ]; then
+  printf 'Already installed: %s\n' "$version"
+else
   contents=$stage/contents
   mkdir "$contents"
   tar -xzf "$stage/$asset" -C "$contents"

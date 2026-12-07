@@ -14,6 +14,24 @@ This page is for maintainers. To install Epic, start with the [quick start](../R
 - The [beta publisher](../scripts/release/publish-beta.sh) adds `install.ps1` and `install.sh` with checksums in the same format, copied from the released commit, to each beta. Promotion copies them when the beta has them. Older releases have none.
 - Smoke-test startup and module discovery with a temporary database. Keep package checks separate from client acceptance and record the exact build tested.
 
+## Verify build provenance
+
+The beta workflow publishes [GitHub build attestations](https://docs.github.com/en/actions/concepts/security/artifact-attestations) for the final three packages and the two installer scripts. It attests Windows after Authenticode signing and repacking. Stable promotion reuses the same package bytes and commit, so the existing build attestation also applies to the promoted package.
+
+For an attested release, download the installer and opt in with an up-to-date [GitHub CLI](https://cli.github.com/) signed in to GitHub.com:
+
+```powershell
+.\install.ps1 -Beta -VerifyAttestation
+```
+
+```sh
+sh install.sh --beta --verify-attestation
+```
+
+Omit `-Beta` / `--beta` to verify the latest stable once an attested stable is available. The installer checks the downloaded archive against the Epic MCP beta workflow on `main` and the selected tag's source commit, before extraction or activation. An unavailable or invalid attestation stops an opted-in install; existing releases without attestations still work in ordinary mode. An already installed version downloads and verifies the archive without reinstalling. This proves provenance for the downloaded archive, not files that are already installed or whether a beta was approved for stable. Windows still checks Authenticode on install or update.
+
+To verify a downloaded asset manually, see [GitHub CLI attestation verification](https://cli.github.com/manual/gh_attestation_verify).
+
 ## Configure Windows signing
 
 1. Configure Microsoft Artifact Signing with a validated identity and a Public Trust certificate profile. Grant the Microsoft Entra service principal the Artifact Signing Certificate Profile Signer role at the narrowest applicable scope.

@@ -2,16 +2,21 @@
 param(
   [string]$Version,
   [switch]$Beta,
+  [switch]$VerifyAttestation,
   [string]$Database = $env:EPIC_DATABASE,
   [ValidateSet('', 'codex', 'claude', 'junie', 'skip', IgnoreCase = $false)]
   [string]$Client
 )
 $ErrorActionPreference = 'Stop'
-$repo = 'https://github.com/epic-software/epic-mcp'
-$api = 'https://api.github.com/repos/epic-software/epic-mcp/releases'
+$origin = 'epic-software/epic-mcp'
+$repo = "https://github.com/$origin"
+$api = "https://api.github.com/repos/$origin/releases"
 if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) { throw 'Use scripts/install.sh on Linux.' }
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 if ($arch -ne 'X64') { throw "Unsupported Windows architecture: $arch" }
+if ($VerifyAttestation -and -not (Get-Command gh -ErrorAction SilentlyContinue)) {
+  throw '-VerifyAttestation requires an up-to-date GitHub CLI (gh).'
+}
 if (-not $Database) { $Database = Join-Path $env:LOCALAPPDATA 'Epic/epic.db' }
 if ($Database -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])') { throw 'EPIC_DATABASE must be an absolute path.' }
 $Database = [IO.Path]::GetFullPath($Database)
@@ -167,8 +172,7 @@ try {
   $upToDate = (Test-Path -LiteralPath $versionFile) -and (Get-Content -LiteralPath $versionFile -Raw).Trim() -eq $Version -and
     (Test-Path -LiteralPath $databaseFile) -and (Get-Content -LiteralPath $databaseFile -Raw).Trim() -eq $Database -and
     (Test-Path -LiteralPath $Database -PathType Leaf)
-  if ($upToDate) { Write-Host "Already installed: $Version" }
-  else {
+  if (-not $upToDate -or $VerifyAttestation) {
     Write-Host "[2/4] Downloading and verifying $Version..."
     New-Item -ItemType Directory -Path $stage | Out-Null
     $asset = 'epic-win-x64.zip'
@@ -178,6 +182,24 @@ try {
     Invoke-WebRequest "$repo/releases/download/$Version/$asset.sha256" -OutFile $checksum
     $expected = (Get-Content -LiteralPath $checksum -Raw).Trim().Split(' ')[0]
     if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum verification failed.' }
+    if ($VerifyAttestation) {
+      [string]$commit = gh api --hostname github.com "repos/$origin/commits/tags/$Version" --jq .sha
+      if ($LASTEXITCODE -ne 0 -or $commit -cnotmatch '^[0-9a-f]{40}$') { throw "Could not resolve $Version to an Epic source commit." }
+      $previousGhHost = $env:GH_HOST
+      try {
+        $env:GH_HOST = 'github.com'
+        $verifyArgs = @('attestation', 'verify', $archive, '--repo', $origin,
+          '--signer-workflow', "$origin/.github/workflows/beta-release.yml",
+          '--source-ref', 'refs/heads/main', '--source-digest', $commit, '--deny-self-hosted-runners')
+        gh @verifyArgs
+        if ($LASTEXITCODE -ne 0) { throw "Build provenance verification failed for $Version. No package was activated." }
+      }
+      finally { $env:GH_HOST = $previousGhHost }
+      Write-Host "Verified build provenance for $Version ($commit)."
+    }
+  }
+  if ($upToDate) { Write-Host "Already installed: $Version" }
+  else {
     $contents = Join-Path $stage 'contents'
     Expand-Archive -LiteralPath $archive -DestinationPath $contents
     $required = @('Epic.Mcp.Host.exe', 'Epic.Database.Migrations.exe', 'Epic.Workspace.Contracts.dll', 'Epic.Reviews.Contracts.dll', 'e_sqlite3.dll')

@@ -8,6 +8,26 @@ import { DatabaseSync } from "node:sqlite"
 
 const writeText = (path, text) => writeFileSync(path, text.replace(/\r\n|\r|\n/g, "\r\n"))
 const hash = path => createHash("sha256").update(readFileSync(path)).digest("hex")
+const sourceCommit = "a".repeat(40)
+if (process.argv[2] === "--gh") {
+  const state = JSON.parse(readFileSync(join(process.env.EPIC_FIXTURE_ROOT, "state.json"), "utf8"))
+  const args = process.argv.slice(3)
+  const origin = "epic-software/epic-mcp"
+  assert.equal(process.env.FIXTURE_VERIFY_PROVENANCE, "1", "An ordinary install must not call gh")
+  if (args[0] === "api") {
+    assert.deepEqual(args, ["api", "--hostname", "github.com", `repos/${origin}/commits/tags/${state.version}`, "--jq", ".sha"])
+    console.log(process.env.INVALID_TAG_COMMIT === "1" ? "not-a-commit" : sourceCommit)
+  } else {
+    assert.equal(process.env.GH_HOST, "github.com")
+    assert.equal(hash(args[2]), state.hash)
+    assert.deepEqual(args, ["attestation", "verify", args[2], "--repo", origin,
+      "--signer-workflow", `${origin}/.github/workflows/beta-release.yml`, "--source-ref", "refs/heads/main",
+      "--source-digest", sourceCommit, "--deny-self-hosted-runners"])
+    process.exit(process.env.FAIL_PROVENANCE === "1" ? 1 : 0)
+  }
+  process.exit(0)
+}
+
 if (process.argv[2] === "--curl") {
   const state = JSON.parse(readFileSync(join(process.env.EPIC_FIXTURE_ROOT, "state.json"), "utf8"))
   const args = process.argv.slice(3)
@@ -55,6 +75,7 @@ function run(extra = {}, expected, args = []) {
   const command = `
     ${process.env.EPIC_TEST_PYTHON ? `python3() { ${quote(posix(process.env.EPIC_TEST_PYTHON))} "$@"; }` : ""}
     curl() { ${quote(posix(process.execPath))} ${quote(posix(import.meta.filename))} --curl "$@"; }
+    gh() { ${quote(posix(process.execPath))} ${quote(posix(import.meta.filename))} --gh "$@"; }
     uname() { if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi; }
     codex() { echo 'Unexpected Codex invocation' >&2; exit 1; }
     claude() { echo 'Unexpected Claude Code invocation' >&2; exit 1; }
@@ -266,6 +287,12 @@ try {
   writeText(join(current, "marker"), "previous\n")
   const previousHash = hash(database)
   state.version = "v0.0.2"
+  const verify = ["--verify-attestation", "--client", "skip"]
+  const verifyEnv = { FIXTURE_VERIFY_PROVENANCE: "1" }
+  run({ ...verifyEnv, INVALID_TAG_COMMIT: "1" }, /did not return a valid Epic source commit/, verify)
+  preserved(previousHash)
+  run({ ...verifyEnv, FAIL_PROVENANCE: "1" }, /Build provenance verification failed/, verify)
+  preserved(previousHash)
   const validHash = state.hash
   state.hash = "incorrect"
   run({}, /Checksum verification failed/)
@@ -301,8 +328,12 @@ try {
     chmodSync(base, 0o755)
     chmodSync(database, 0o644)
   }
-  run()
+  assert.match(run(verifyEnv, undefined, verify), /Verified build provenance/)
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
+  const updatedHash = hash(database)
+  assert.match(run(verifyEnv, undefined, verify), /Already installed/)
+  run({ ...verifyEnv, FAIL_PROVENANCE: "1" }, /Build provenance verification failed/, verify)
+  assert.equal(hash(database), updatedHash)
   const backups = readdirSync(dirname(database)).filter(file => file.startsWith("epic.db.previous-"))
   assert.equal(backups.length, 1)
   assert.equal(hash(join(dirname(database), backups[0])), previousHash)
