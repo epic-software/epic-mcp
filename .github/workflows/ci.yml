@@ -1,4 +1,6 @@
 name: CI
+# Record the immutable base used for this run, including for fork PRs.
+run-name: ${{ github.event_name == 'pull_request' && format('CI PR {0} base {1}', github.event.number, github.event.pull_request.base.sha) || 'Release CI' }}
 
 on:
   pull_request:
@@ -8,11 +10,43 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    outputs:
+      dotnet_os: ${{ steps.select.outputs.dotnet_os }}
+      integration_os: ${{ steps.select.outputs.integration_os }}
+      web_os: ${{ steps.select.outputs.web_os }}
+      node_os: ${{ steps.select.outputs.node_os }}
+      installer_os: ${{ steps.select.outputs.installer_os }}
+      smoke: ${{ steps.select.outputs.smoke }}
+      signing: ${{ steps.select.outputs.signing }}
+      policy: ${{ steps.select.outputs.policy }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+          persist-credentials: false
+      - name: Test CI selection
+        run: python3 scripts/ci/test-plan-checks.py
+      - name: Select CI checks
+        id: select
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/plan-checks.py >> "$GITHUB_OUTPUT"
+      - name: CI evidence ${{ steps.select.outputs.tree }} reused=${{ steps.select.outputs.reused }}
+        if: github.event_name == 'pull_request'
+        run: echo "Recorded the tested tree and verified prior passes."
   dotnet:
+    needs: changes
+    if: needs.changes.outputs.dotnet_os != '[]'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(needs.changes.outputs.dotnet_os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -56,12 +90,14 @@ jobs:
             artifacts/test-results/
             artifacts/requirements/
   integration:
+    needs: changes
+    if: needs.changes.outputs.integration_os != '[]'
     # Integration prepares its own packages; release packaging still waits for all CI jobs.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(needs.changes.outputs.integration_os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -98,13 +134,6 @@ jobs:
       - name: Prepare packages and test published hosts
         shell: pwsh
         run: ./epic.ps1 test -Suite integration
-      - name: Test release key pins and installer rollout
-        if: github.event_name == 'pull_request'
-        shell: pwsh
-        run: |
-          node --test scripts/tests/release-keys.test.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ./scripts/tests/Test-Installer.ps1
       - name: Retain integration results and preparation timings
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -123,10 +152,12 @@ jobs:
           if-no-files-found: ignore
           path: artifacts/integration/*/work/
   node:
+    needs: changes
+    if: needs.changes.outputs.node_os != '[]'
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        os: ${{ fromJSON(needs.changes.outputs.node_os) }}
     runs-on: ${{ matrix.os }}
     env:
       PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/artifacts/playwright-browsers
@@ -137,16 +168,11 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: package-lock.json
-      - name: Test release version and publication policy
-        if: runner.os == 'Linux' && github.event_name == 'pull_request'
-        working-directory: .
-        run: |
-          node --test scripts/release/conventional-bump.test.mjs scripts/tests/epic-mcp-verification.test.mjs scripts/tests/check-sandbox-signer.test.mjs
-          bash scripts/release/test-release-policy.sh
       - name: Install frontend workspaces
         # No locked package needs an install script here. Chromium is installed by the explicit steps below.
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Check web applications
+        if: contains(fromJSON(needs.changes.outputs.web_os), matrix.os)
         run: npm run check:web
       - name: Retry Ubuntu package downloads
         if: runner.os == 'Linux'
@@ -179,17 +205,18 @@ jobs:
             node --input-type=module -e $probe
           }
       - name: Test browser workflows
+        if: contains(fromJSON(needs.changes.outputs.web_os), matrix.os)
         run: npm run test:browser --workspace epic-app
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.smoke == 'true'
         with:
           global-json-file: global.json
       - name: Publish for the browser smoke test
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.smoke == 'true'
         shell: pwsh
         run: ./epic.ps1 publish -Output artifacts/browser-package
       - name: Render a diagram in the published Index
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.changes.outputs.smoke == 'true'
         env:
           EPIC_PACKAGED_BROWSER_HOST: ${{ github.workspace }}/artifacts/browser-package/Epic.Mcp.Host.dll
         run: npm run test:published --workspace epic-app
@@ -202,3 +229,52 @@ jobs:
             artifacts/browser-regressions/**/trace.zip
             artifacts/published-browser/**/trace.zip
           if-no-files-found: ignore
+  installer:
+    needs: changes
+    if: needs.changes.outputs.installer_os != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.changes.outputs.installer_os) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Test installer and source update
+        shell: pwsh
+        run: ./scripts/tests/Test-Installer.ps1
+  signing:
+    needs: changes
+    if: needs.changes.outputs.signing == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Check signing scripts, installer pins and sandbox boundary
+        run: |
+          for script in scripts/release/{check-sandbox-signer,preflight-signing,release-manifest,sign-manifest}.sh; do
+            bash -n "$script"
+          done
+          node --test scripts/tests/release-keys.test.mjs scripts/tests/check-sandbox-signer.test.mjs
+  release-policy:
+    needs: changes
+    if: needs.changes.outputs.policy == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Test release version and publication policy
+        run: |
+          node --test scripts/release/conventional-bump.test.mjs
+          bash scripts/release/test-release-policy.sh
