@@ -135,14 +135,17 @@ export interface FindingCommentReceipt extends PostFindingComment {
 }
 
 export type RepositoryVisibility = "Private" | "Internal" | "Public"
-export interface OpenFindingIssue {
+export interface FindingIssueConfirmation {
+  confirmedVisibility: RepositoryVisibility
+  confirmedRepositoryId: string
+}
+
+export interface OpenFindingIssue extends FindingIssueConfirmation {
   findingId: string
   revisionId: string
   operationKey: string
   title: string
   body: string
-  confirmedVisibility: RepositoryVisibility
-  confirmedRepositoryId: string
 }
 export interface FindingIssueReference {
   repository: { provider: string; organization: string; nativeRepositoryId: string }

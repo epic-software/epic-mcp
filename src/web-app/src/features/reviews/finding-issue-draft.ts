@@ -1,13 +1,13 @@
 import { ReviewWriteRejected } from "./review-gateway.ts"
 import type { ConcernContentRevisionViewModel } from "./findings.ts"
 import { findingIssueTitle, findingIssueBody, findingIssueTitleError, findingIssueBodyError } from "./finding-issue.ts"
-import type { FindingIssueTarget, FindingIssueReceipt, OpenFindingIssue } from "./review-contracts.ts"
+import type { FindingIssueConfirmation, FindingIssueTarget, FindingIssueReceipt, OpenFindingIssue } from "./review-contracts.ts"
 
 type Phase = "closed" | "loading" | "unavailable" | "history-checked" | "draft" | "sending" | "uncertain" | "opened"
 export interface IssueDraftSource {
   findingId: string
   content: ConcernContentRevisionViewModel
-  readTarget(id: string): Promise<FindingIssueTarget>
+  readTarget(id: string, confirmation?: FindingIssueConfirmation): Promise<FindingIssueTarget>
   readAttempts(id: string, signal?: AbortSignal): Promise<readonly FindingIssueReceipt[]>
   publish(command: OpenFindingIssue): Promise<FindingIssueReceipt>
   remember(command: OpenFindingIssue | null): void
@@ -46,19 +46,19 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     remember(null)
     set({ phase: "opened", issue: receipt.issue, title: suggested.title, body: suggested.body, confirmed: false, message: "" })
   }
-  function targetRefusal(target: FindingIssueTarget, confirmed?: OpenFindingIssue | null) {
+  function targetRefusal(target: FindingIssueTarget, confirmed?: FindingIssueConfirmation) {
     if (confirmed && target.nativeRepositoryId !== confirmed.confirmedRepositoryId) return "Repository changed since this attempt."
     if (!target.acceptsIssues) return "This repository does not accept issues."
     return confirmed && target.visibility !== confirmed.confirmedVisibility ? "Repository visibility changed since this attempt." : null
   }
-  async function loadTarget(message = "") {
-    const recovering = state.phase === "uncertain"
+  async function loadTarget(message = "", confirmation?: FindingIssueConfirmation) {
+    const recovering = confirmation !== undefined
     const current = ++generation
     set({ phase: "loading", target: null, confirmed: false, message })
     try {
-      const target = await source.readTarget(source.findingId)
+      const target = await source.readTarget(source.findingId, confirmation)
       if (current !== generation) return
-      const refusal = targetRefusal(target, recovering ? attempt : null)
+      const refusal = targetRefusal(target, confirmation)
       set({ target: refusal ? null : target, phase: recovering ? "uncertain" : refusal ? "unavailable" : "draft",
         message: refusal ?? message })
     } catch (error) {
@@ -164,10 +164,11 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     return state.phase === "uncertain" && Boolean(attempt?.confirmedRepositoryId) && !canRetry()
   }
   async function verifyRetryTarget() {
-    if (canVerifyRetryTarget()) await loadTarget()
+    if (canVerifyRetryTarget() && attempt) await loadTarget("", attempt)
   }
   async function publish(command: OpenFindingIssue, retrying = false) {
-    set({ phase: "sending", message: "" })
+    set({ phase: "sending", target: retrying ? null : state.target,
+      repositoryUrl: state.target?.webUrl ?? state.repositoryUrl, message: "" })
     try {
       await apply(await source.publish(command), true)
     } catch (error) {

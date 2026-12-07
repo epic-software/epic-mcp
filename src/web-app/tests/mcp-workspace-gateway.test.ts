@@ -333,9 +333,11 @@ test("opening an issue reads its target and forwards exact title text key confir
     },
   }, "workspace")
   assert.deepEqual(await gateway.readFindingIssueTarget("finding", signal), target)
+  assert.deepEqual(await gateway.readFindingIssueTarget("finding", signal, command), target)
   assert.deepEqual(await gateway.openFindingIssue(command, signal), receipt)
   assert.deepEqual(requests, [
     { name: "reviews_finding_issue_target", arguments: { workspaceId: "workspace", findingId: "finding" } },
+    { name: "reviews_finding_issue_target", arguments: { workspaceId: "workspace", findingId: "finding", expectedRepositoryId: "42", expectedVisibility: "Internal" } },
     { name: "reviews_finding_issue_open", arguments: { workspaceId: "workspace", ...command } },
   ])
 })

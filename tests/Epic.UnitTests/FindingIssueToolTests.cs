@@ -70,10 +70,12 @@ public sealed class FindingIssueToolTests
     }
 
     /// <summary>
-    /// Reading where the issue goes needs read capabilities only and answers with the repository and its readers.
+    /// Verification can save a link, so it requires publish permission and forwards the retry's saved destination when supplied.
     /// </summary>
     [Test]
-    public async Task IssueTarget_RegisteredTool_RequiresPublishPermissionsAndReportsTheAudience(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IssueTarget_RegisteredTool_RequiresPublishPermissionsAndReportsTheAudience(bool retry, CancellationToken cancellationToken)
     {
         // Arrange
         var probe = new Probe();
@@ -81,12 +83,16 @@ public sealed class FindingIssueToolTests
         var workspace = Guid.NewGuid();
 
         // Act
-        CallToolResult result = await InvokeAsync("reviews_finding_issue_target", new { workspaceId = workspace, findingId = "finding" },
-            probe, authorization, cancellationToken);
+        object arguments = retry
+            ? new { workspaceId = workspace, findingId = "finding", expectedRepositoryId = "1442702952", expectedVisibility = "Public" }
+            : new { workspaceId = workspace, findingId = "finding" };
+        CallToolResult result = await InvokeAsync("reviews_finding_issue_target", arguments, probe, authorization, cancellationToken);
 
         // Assert
         await WebPayload.MatchAsync("reviews_finding_issue_target", "available", result, cancellationToken);
         await Assert.That(probe.TargetRead).IsEqualTo((workspace, "finding"));
+        (string? RepositoryId, RepositoryVisibility? Visibility) expected = retry ? ("1442702952", RepositoryVisibility.Public) : (null, null);
+        await Assert.That(probe.RetryTarget).IsEqualTo(expected);
         await Assert.That(authorization.Actions).IsEquivalentTo(new[] { "workspace.write", "reviews.publish" }, CollectionOrdering.Matching);
         await Assert.That(result.StructuredContent!.Value.GetProperty("repositoryName").GetString()).IsEqualTo("Repository");
         await Assert.That(result.StructuredContent.Value.GetProperty("visibility").GetString()).IsEqualTo("Public");
@@ -171,12 +177,15 @@ public sealed class FindingIssueToolTests
 
         internal OpenFindingIssue? Command { get; private set; }
         internal (Guid Workspace, string Finding)? TargetRead { get; private set; }
+        internal (string? RepositoryId, RepositoryVisibility? Visibility) RetryTarget { get; private set; }
         internal CancellationToken Token { get; private set; }
         internal Exception? Failure { get; set; }
 
-        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken)
+        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+            string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null)
         {
             TargetRead = (workspaceId, findingId);
+            RetryTarget = (expectedRepositoryId, expectedVisibility);
             return Failure is { } failure
                 ? Task.FromException<FindingIssueTarget>(failure)
                 : Task.FromResult(new FindingIssueTarget("Repository", new Uri("https://github.com/acme/repo"), RepositoryVisibility.Public, true, "1442702952"));

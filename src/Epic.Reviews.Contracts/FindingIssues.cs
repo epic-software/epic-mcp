@@ -90,17 +90,20 @@ public interface IFindingIssueService
     /// <param name="workspaceId">The workspace whose registered repositories define the scope.</param>
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels admission and the provider read.</param>
+    /// <param name="expectedRepositoryId">The saved GitHub identity when verifying a retry.</param>
+    /// <param name="expectedVisibility">The saved audience when verifying a retry.</param>
     /// <returns>The repository as its provider describes it at this moment.</returns>
     /// <exception cref="ReviewValidationException">
     /// A required field is absent, the repository is not registered in the workspace, or it has no single
-    /// resolved provider identity.
+    /// resolved provider identity. A retry also fails if its repository or audience changed or issues are disabled.
     /// </exception>
     /// <exception cref="ReviewNotFoundException">The Finding does not exist in the selected workspace.</exception>
     /// <exception cref="ReviewStorageException">The Finding cannot be read.</exception>
     /// <exception cref="PullRequests.PullRequestAccessException">
     /// The provider cannot open issues, refuses the read, cannot be reached, or names another repository.
     /// </exception>
-    Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken);
+    Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+        string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null);
 
     /// <summary>
     /// Opens one issue per operation key and never redispatches an uncertain operation.

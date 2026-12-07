@@ -163,8 +163,21 @@ public sealed class IssuePublicationAcceptanceTests
             Task.FromResult(catalog.FindRepository(repository.Id, token))))!.HostedRepositories).IsEmpty();
 
         await Assert.That(() => OpenAsync(scenario, Command(id))).ThrowsExactly<ReviewValidationException>();
+        foreach ((string expectedId, RepositoryVisibility visibility, string message) in new[]
+        {
+            ("24", RepositoryVisibility.Internal, "Repository changed since this attempt."),
+            (s_identity.NativeRepositoryId, RepositoryVisibility.Public, "Repository visibility changed since this attempt.")
+        })
+        {
+            ReviewValidationException? rejection = await Assert.That(() =>
+                scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
+                    service.GetTargetAsync(workspace.Id, id, token, expectedId, visibility))).ThrowsExactly<ReviewValidationException>();
+            await Assert.That(rejection!.Message).IsEqualTo(message);
+            await Assert.That((await scenario.FindingAsync(id))!.HasLinkedGitHubRepository).IsFalse();
+        }
+
         FindingIssueTarget target = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
-            service.GetTargetAsync(workspace.Id, id, token));
+            service.GetTargetAsync(workspace.Id, id, token, s_identity.NativeRepositoryId, RepositoryVisibility.Internal));
         await Assert.That(target.Visibility).IsEqualTo(RepositoryVisibility.Internal);
         await Assert.That(_probe.Created).IsEmpty();
         await scenario.RestartAsync();

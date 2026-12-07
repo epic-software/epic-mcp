@@ -89,6 +89,7 @@ async function retainLostIssue(page: Page) {
 }
 
 test("a retained attempt can verify an unlinked repository and retry the original request", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
   const command = await retainLostIssue(page)
   const dialog = page.getByRole("dialog")
   await page.goto("/finding-quickview.html?noGithubProvider" + finding)
@@ -98,9 +99,10 @@ test("a retained attempt can verify an unlinked repository and retry the origina
   await expect(page.getByLabel("Issue target reads")).toHaveText("0")
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
 
-  await dialog.getByRole("button", { name: "Verify repository link", exact: true }).click()
+  await dialog.getByRole("button", { name: "Verify repository link", exact: true }).focus()
+  await page.keyboard.press("Enter")
   const retry = dialog.getByRole("button", { name: "Retry same attempt" })
-  await expect(retry).toBeVisible()
+  await expect(retry).toBeFocused()
   await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
   await expect(page.getByLabel("Issue target reads")).toHaveText("1")
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
@@ -111,7 +113,7 @@ test("a retained attempt can verify an unlinked repository and retry the origina
   expect(JSON.parse(await page.getByLabel("Issue requests").innerText())).toEqual([command])
 })
 
-test("a newly verified link cannot enable retry to a changed audience", async ({ page }) => {
+test("a changed audience cannot save a link or enable retry", async ({ page }) => {
   const dialog = page.getByRole("dialog")
   const original = await retainLostIssue(page)
   expect(original.confirmedVisibility).toBe("Private")
@@ -120,7 +122,7 @@ test("a newly verified link cannot enable retry to a changed audience", async ({
   await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
   await dialog.getByRole("button", { name: "Verify repository link" }).click()
   await expect(dialog.getByRole("alert")).toHaveText("Repository visibility changed since this attempt.")
-  await expect(page.getByLabel("Issue repository link")).toHaveText("Linked")
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Unlinked")
   await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
 
   await dialog.getByRole("button", { name: "Check attempt", exact: true }).click()
@@ -132,12 +134,14 @@ test("a newly verified link cannot enable retry to a changed audience", async ({
 
 test("the same URL and audience cannot authorize retry to a different repository", async ({ page }) => {
   const original = await retainLostIssue(page)
-  await page.goto("/finding-quickview.html?issueRepositoryId=99" + finding)
+  await page.goto("/finding-quickview.html?noGithubProvider&issueRepositoryId=99" + finding)
   await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
   const dialog = page.getByRole("dialog")
   await expect(page.getByLabel("Issue target reads")).toHaveText("0")
   await dialog.getByRole("button", { name: "Verify repository link" }).click()
   await expect(dialog.getByRole("alert")).toHaveText("Repository changed since this attempt.")
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Unlinked")
+  await expect(dialog.getByRole("button", { name: "Verify repository link" })).toBeFocused()
   await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("epic:issue-attempt:FND-001")!))).toEqual(original)

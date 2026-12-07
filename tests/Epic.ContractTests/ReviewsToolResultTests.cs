@@ -269,7 +269,8 @@ public sealed class ReviewsToolResultTests
 
         public Task<FindingCommentReceipt> PostAsync(PostFindingComment command, CancellationToken cancellationToken) => Task.FromResult(CommentReceipt());
 
-        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) =>
+        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+            string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null) =>
             Task.FromResult(new FindingIssueTarget("Repository", new Uri("https://github.com/octo/repo"), RepositoryVisibility.Internal, true, "42"));
 
         public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => Task.FromResult(IssueReceipt());

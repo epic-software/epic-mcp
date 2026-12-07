@@ -92,13 +92,16 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     /// <param name="workspaceId">ID of the workspace whose registered repositories hold the Finding, from workspace_catalog.</param>
     /// <param name="findingId">Retained ID of the Finding (not its display ID), from reviews_findings_list.</param>
     /// <param name="cancellationToken">Cancels admission and the provider read.</param>
+    /// <param name="expectedRepositoryId">The saved native GitHub ID for a retry. Supply with expectedVisibility.</param>
+    /// <param name="expectedVisibility">The saved audience for a retry. Supply with expectedRepositoryId.</param>
     /// <returns>The repository, its visibility and whether it takes issues, or an error result.</returns>
     [McpServerTool(Name = IssueTargetName, Title = "Check a Finding issue target", ReadOnly = false, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(FindingIssueTarget))]
-    [Description("Verifies the repository and audience for a Finding's issue and retains a verified repository identity locally. Does not open an issue.")]
-    public partial Task<CallToolResult> ReadIssueTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) =>
+    [Description("Verifies the repository and audience for a Finding's issue. For a retry, pass its saved repository ID and visibility so only a matching identity can be retained locally.")]
+    public partial Task<CallToolResult> ReadIssueTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+        string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null) =>
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
-            issues.GetTargetAsync(workspaceId, findingId, cancellationToken));
+            issues.GetTargetAsync(workspaceId, findingId, cancellationToken, expectedRepositoryId, expectedVisibility));
 
     /// <summary>
     /// Opens one issue with the exact title and text in the repository the Finding belongs to.

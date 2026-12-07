@@ -34,12 +34,19 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
     private static readonly TimeSpan s_completionBudget = TimeSpan.FromSeconds(10);
 
     /// <inheritdoc />
-    public async Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken)
+    public async Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+        string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (workspaceId == Guid.Empty || string.IsNullOrWhiteSpace(findingId))
         {
             throw new ReviewValidationException("A workspace and a Finding are required.");
+        }
+
+        if ((expectedRepositoryId is not null || expectedVisibility is not null)
+            && (string.IsNullOrWhiteSpace(expectedRepositoryId) || expectedVisibility is not { } audience || !Enum.IsDefined(audience)))
+        {
+            throw new ReviewValidationException("Verify a retry with its saved repository ID and visibility.");
         }
 
         FindingPublicationTarget target = await targets.FindTargetAsync(workspaceId, new FindingId(findingId), cancellationToken)
@@ -54,10 +61,17 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         }
 
         string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
-        IssueTargetDto observed;
+        IssueTargetDto observed = pinWriter is not null
+            ? await issues.ResolveTargetAsync(origin, cancellationToken)
+            : await issues.GetTargetAsync(origin, RequirePinnedIdentity(registration), cancellationToken);
+        if (expectedRepositoryId is not null && expectedVisibility is { } retryVisibility)
+        {
+            // A retry can restore its own pin. A changed origin or audience must leave the checkout unlinked.
+            VerifyRetryTarget(observed, expectedRepositoryId, retryVisibility);
+        }
+
         if (pinWriter is not null)
         {
-            observed = await issues.ResolveTargetAsync(origin, cancellationToken);
             try
             {
                 if (!pinWriter.TryPin(workspaceId, checkout.RepositoryId, observed.Repository, observed.WebUrl, cancellationToken))
@@ -74,13 +88,27 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
                         : error.Message, error);
             }
         }
-        else
-        {
-            observed = await issues.GetTargetAsync(origin, RequirePinnedIdentity(registration), cancellationToken);
-        }
 
         return new FindingIssueTarget(observed.WebUrl.AbsolutePath.Trim('/'), observed.WebUrl, observed.Visibility, observed.AcceptsIssues,
             observed.Repository.NativeRepositoryId);
+    }
+
+    private static void VerifyRetryTarget(IssueTargetDto observed, string expectedRepositoryId, RepositoryVisibility expectedVisibility)
+    {
+        if (!string.Equals(observed.Repository.NativeRepositoryId, expectedRepositoryId, StringComparison.Ordinal))
+        {
+            throw new ReviewValidationException("Repository changed since this attempt.");
+        }
+
+        if (!observed.AcceptsIssues)
+        {
+            throw new ReviewValidationException("This repository does not accept issues.");
+        }
+
+        if (observed.Visibility != expectedVisibility)
+        {
+            throw new ReviewValidationException("Repository visibility changed since this attempt.");
+        }
     }
 
     /// <inheritdoc />

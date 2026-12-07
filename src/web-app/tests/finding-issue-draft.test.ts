@@ -148,6 +148,8 @@ test("a refused exact resend keeps an earlier uncertain issue attempt", async ()
   assert.deepEqual(commands, [commands[0], commands[0]])
   assert.deepEqual(saved(), commands[0])
   assert.equal(draft.snapshot().phase, "uncertain")
+  assert.equal(draft.canRetry(), false)
+  assert.equal(draft.canVerifyRetryTarget(), true)
 
   setReceipts([opened(commands[0])])
   await draft.check()

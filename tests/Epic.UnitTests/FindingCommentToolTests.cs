@@ -2,6 +2,7 @@ using Epic.Mcp;
 using Epic.Modules.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -119,7 +120,8 @@ public sealed class FindingCommentToolTests
 
     private sealed class Probe : IFindingCommentService, IFindingIssueService, IReviewQueryService, IFlagDecisionService
     {
-        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+            string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null) => throw new NotSupportedException();
         public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => throw new NotSupportedException();
         internal PostFindingComment? Command { get; private set; }
         internal CancellationToken Token { get; private set; }

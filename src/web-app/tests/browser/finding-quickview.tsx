@@ -5,7 +5,7 @@ import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import type { CommentAttempt } from "../../src/features/reviews/comment-attempt"
 import { ReviewPage, type ReviewPageFeed } from "../../src/features/reviews/review-page"
 import { emptyReviewFilters, findingDetail } from "../../src/features/reviews/finding-navigation"
-import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "../../src/features/reviews/review-contracts"
+import type { FindingCommentReceipt, FindingIssueConfirmation, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "../../src/features/reviews/review-contracts"
 import { ReviewWriteRejected } from "../../src/features/reviews/review-gateway"
 import type { ReviewWorkspaceViewModel } from "../../src/features/reviews/findings"
 import { reviewFindings } from "../review-fixtures"
@@ -198,16 +198,22 @@ function Quickview() {
   // The issue flow is scripted by query parameters, one per state of the draft:
   // issueVisibility=Private|Internal|Public, issueDisabled, issueTargetFails, issueUnsupported, issueDelayed,
   // issueReject, issueUncertain, issueStale, issueExists and issueEarlierUncertain.
-  async function readIssueTarget(): Promise<FindingIssueTarget> {
+  async function readIssueTarget(_id: string, confirmation?: FindingIssueConfirmation): Promise<FindingIssueTarget> {
     issueTargetReads.current++
     setIssueTargetReadCount(issueTargetReads.current)
     if (params.has("issueDelayed")) await new Promise(resolve => setTimeout(resolve, 1000))
     if (params.has("issueTargetFails")) throw new Error("The GitHub token lacks permission for this operation.")
     if (params.has("issueUnsupported")) throw new Error("Opening issues is not available for the provider of this checkout.")
     const visibility = params.has("issueStale") && issueTargetReads.current > 1 ? "Public" : (params.get("issueVisibility") ?? "Private") as RepositoryVisibility
+    const nativeRepositoryId = params.get("issueRepositoryId") ?? issueReference.repository.nativeRepositoryId
+    const acceptsIssues = !params.has("issueDisabled")
+    if (confirmation) {
+      if (confirmation.confirmedRepositoryId !== nativeRepositoryId) throw new Error("Repository changed since this attempt.")
+      if (!acceptsIssues) throw new Error("This repository does not accept issues.")
+      if (confirmation.confirmedVisibility !== visibility) throw new Error("Repository visibility changed since this attempt.")
+    }
     setGithubRepositoryLinked(true)
-    return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility,
-      acceptsIssues: !params.has("issueDisabled"), nativeRepositoryId: params.get("issueRepositoryId") ?? issueReference.repository.nativeRepositoryId }
+    return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility, acceptsIssues, nativeRepositoryId }
   }
   async function openIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt> {
     const first = issueWrites.current++ === 0
