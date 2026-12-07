@@ -135,10 +135,13 @@ jobs:
     concurrency:
       group: epic-release-publish
       queue: max
-    runs-on: ubuntu-latest
-    environment: production
+    runs-on:
+      group: epic-release-signing-prd
+    environment: production-signing
     permissions:
       contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -156,7 +159,30 @@ jobs:
         with:
           name: signed-win-x64
           path: release/signed
+      - name: Azure login with federated identity
+        uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2.3.1
+        with:
+          client-id: ${{ vars.AZURE_MANIFEST_SIGN_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Prepare and verify the signed manifest
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BETA_BASE: ${{ vars.EPIC_BETA_BASE }}
+          RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
+        run: |
+          node --test scripts/tests/release-keys.test.mjs
+          bash scripts/release/prepare-beta.sh
+      - name: Attest the final release assets
+        if: steps.prepare.outputs.tag != ''
+        uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: ${{ steps.prepare.outputs.assets }}
       - name: Mint repository-scoped release token
+        if: steps.prepare.outputs.tag != ''
         id: release-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
@@ -167,9 +193,10 @@ jobs:
           permission-contents: write
           permission-workflows: write
       - name: Publish commit-associated prerelease
+        if: steps.prepare.outputs.tag != ''
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          BETA_BASE: ${{ vars.EPIC_BETA_BASE }}
+          BETA_TAG: ${{ steps.prepare.outputs.tag }}
         run: bash scripts/release/publish-beta.sh

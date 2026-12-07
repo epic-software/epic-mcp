@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       beta_tag:
-        description: Published beta tag to promote (for example v0.0.1-beta.1)
+        description: Signed, immutable beta tag to promote (for example v1.2.3-beta.1)
         required: true
         type: string
 permissions:

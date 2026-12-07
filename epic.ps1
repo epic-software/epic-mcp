@@ -119,7 +119,11 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
         Invoke-Checked npm @('exec', '--workspace', 'epic-app', '--', 'playwright', 'install', 'chromium')
         Invoke-Checked npm @('run', 'test:browser', '--workspace', 'epic-app')
       }
-      if ($Suite -in 'all', 'scripts') { & (Join-Path $repository 'scripts/tests/Test-Installer.ps1') }
+      if ($Suite -in 'all', 'scripts') {
+        Invoke-Checked node @('--test', 'scripts/release/conventional-bump.test.mjs', 'scripts/tests/epic-mcp-verification.test.mjs', 'scripts/tests/release-keys.test.mjs')
+        if ($IsLinux) { Invoke-Checked bash @('scripts/release/test-release-policy.sh') }
+        & (Join-Path $repository 'scripts/tests/Test-Installer.ps1')
+      }
     }
   }
 }

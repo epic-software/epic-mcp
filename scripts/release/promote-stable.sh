@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 source "$(dirname "$0")/github-release-policy.sh"
+source "$(dirname "$0")/release-manifest.sh"
 
-if [[ ! "$BETA_TAG" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}-beta\.[1-9][0-9]*$ ]]; then
+if [[ ! "$BETA_TAG" =~ $beta_tag_pattern ]]; then
   echo 'Expected a tag such as v0.0.1-beta.1.' >&2; exit 1
 fi
 stable_tag=${BETA_TAG%-beta.*}
@@ -20,46 +21,31 @@ if [[ -z "$published" && -n "$latest" && "$(printf '%s\n' "$latest" "$stable_tag
   echo "Cannot make $stable_tag the latest stable release after $latest." >&2; exit 1
 fi
 
-# Prints the hash a checksum file records for the archive $1. Releases before #101 hold only the hash.
-checksum_hash() {
-  local file=$1.sha256 content hash
-  content=$(<"$file") || return 1
-  hash=${content:0:64}
-  if [[ "$hash" =~ ^[0-9a-f]{64}$ ]] && [[ "$content" == "$hash" || "$content" == "$hash  ${1##*/}" ]]; then
-    printf '%s\n' "$hash"
-  else
-    echo "Unexpected checksum file format: $file" >&2
-    return 1
-  fi
-}
+# Reject a foreign or incomplete manifest before downloading the packages.
+if ! gh release download "$BETA_TAG" --pattern "$manifest_name" --pattern "$signature_name" ||
+   [[ ! -s "$manifest_name" || ! -s "$signature_name" ]]; then
+  echo "Beta $BETA_TAG carries no signed manifest." >&2
+  exit 1
+fi
+verify_manifest_signature "$manifest_name" "$signature_name"
+check_manifest_identity "$manifest_name" "$BETA_TAG" "$sha"
 
-archives=(epic-win-x64.zip epic-linux-x64.tar.gz)
-# Older immutable betas have no macOS assets. If either is listed, require the pair.
-if jq -e 'any(.assets[]; .name == "epic-osx-arm64.tar.gz" or .name == "epic-osx-arm64.tar.gz.sha256")' <<<"$beta_release" >/dev/null; then
-  archives+=(epic-osx-arm64.tar.gz)
-fi
-# Older immutable betas have no installer assets either. If any is listed, require both installers and their checksums.
-if jq -e 'any(.assets[]; .name == "install.ps1" or .name == "install.ps1.sha256" or .name == "install.sh" or .name == "install.sh.sha256")' <<<"$beta_release" >/dev/null; then
-  archives+=(install.ps1 install.sh)
-fi
-assets=()
-for asset in "${archives[@]}"; do
-  gh release download "$BETA_TAG" --pattern "$asset" --pattern "$asset.sha256"
-  expected=$(checksum_hash "$asset")
-  # Publish the line sha256sum -c reads, also when the beta predates it.
-  printf '%s  %s\n' "$expected" "$asset" > "$asset.sha256"
-  sha256sum --check --strict "$asset.sha256"
-  assets+=("$asset" "$asset.sha256")
-done
+mapfile -t assets < <(release_assets "${release_payload[@]}")
+patterns=()
+for asset in "${assets[@]}"; do patterns+=(--pattern "$asset"); done
+gh release download "$BETA_TAG" "${patterns[@]}"
+check_manifest_assets "$manifest_name" "${release_payload[@]}"
+check_sidecars "${release_payload[@]}"
+assets+=("$manifest_name" "$signature_name")
+patterns+=(--pattern "$manifest_name" --pattern "$signature_name")
+
 if [[ -n "$published" ]]; then
   [[ "$(tag_commit "$stable_tag")" == "$sha" ]] || { echo 'Existing stable release points to another commit.' >&2; exit 1; }
   gh api "repos/$GH_REPO/releases/tags/$stable_tag" | jq -e '(.draft or .prerelease | not) and .immutable' >/dev/null
   mkdir existing-stable
-  for asset in "${archives[@]}"; do
-    gh release download "$stable_tag" --dir existing-stable --pattern "$asset" --pattern "$asset.sha256"
-    cmp -s "$asset" "existing-stable/$asset" &&
-      [[ "$(checksum_hash "existing-stable/$asset")" == "$(checksum_hash "$asset")" ]] ||
-      { echo "Existing stable release differs: $asset." >&2; exit 1; }
+  gh release download "$stable_tag" --dir existing-stable "${patterns[@]}"
+  for asset in "${assets[@]}"; do
+    cmp -s "$asset" "existing-stable/$asset" || { echo "Existing stable release differs: $asset." >&2; exit 1; }
   done
   echo "Stable release $stable_tag already matches $BETA_TAG."
   exit 0

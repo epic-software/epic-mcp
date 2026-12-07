@@ -38,7 +38,7 @@
 - Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both installers use self-contained packages. For macOS ARM64, [install the release archive manually](../docs/macos-package.md).
 - Run the same installer again to update. An unchanged version and the same recorded database skip the download.
 - Beta numbering starts at `.1` for each `major.minor.patch` series and increments the highest published beta in that series. Before the first stable release the default series is `0.0.1`. After that, the largest Conventional Commit change since the latest stable tag chooses the series: `fix:` is patch, `feat:` is minor, and a breaking `!` header or `BREAKING CHANGE:` footer is major. If no commit indicates a bump, use the next patch. Set the GitHub Actions repository variable `EPIC_BETA_BASE` (for example `2.0.0`) to start a new minor or major series. Clear it or choose a newer series after promoting that version to stable.
-- The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.
+- The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, pass its exact tag with `-Version` or `--version`. Set the database path with `-Database` or `--database`.
 - Keep the beta opt-in when updating a beta installation. Moving to a version that predates your database may require restoring the matching database backup.
 - The default database is the host's existing per-user `Epic/epic.db`. `EPIC_DATABASE` overrides it. The printed registration command includes its absolute path.
 - Run the downloaded script in a terminal to choose a client and set it up. `-Client` (Windows) or `--client` (Linux) with `codex`, `claude`, or `junie` prints manual setup, and `skip` installs only Epic. CI and redirected input/output default to printing the Codex command. See the [client setup guide](../docs/client-setup.md).
@@ -49,8 +49,10 @@
 
 ## Update guarantees and recovery
 
-- Download, checksum and bundle validation finish before activation.
-- The Windows installer checks the Authenticode signature of every Epic binary before it runs the packaged database tool. Each needs a valid, timestamped signature from the publisher the installer names. Third-party files in the bundle are covered by the checksum only. Linux and macOS archives carry no publisher signature.
+- Signed releases carry `epic-release.json` and `epic-release.json.sig`. Once [manifest enforcement is enabled](../docs/release-maintenance.md#roll-out-manifest-enforcement), the installers verify the publisher key and release tag before downloading the archive. They verify the entire archive against the signed SHA-256 before extraction, including third-party files and the runtime.
+- The Linux installer requires `openssl` when enforcing signed manifests. Use the [Apple Silicon package instructions](../docs/macos-package.md#extract-the-package) for the manual equivalent.
+- The Windows installer also checks every Epic binary for a valid, timestamped Authenticode signature from the pinned publisher before it runs the packaged database tool.
+- After enforcement, the current installers refuse historical releases that lack a signed manifest. For an explicit historical install, use the installer from that release's own commit and keep the matching database backup.
 - Database preparation runs against a SQLite backup in a temporary directory beside the database. A migration failure leaves the active database unchanged.
 - Source updates also initialize MCP and check Workspace, Reviews and Index against that candidate database.
 - Activation replaces the database and then the binary directory or development pointer. A caught activation failure restores the previous files.
