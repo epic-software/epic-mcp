@@ -33,6 +33,10 @@ Publishing to a provider (posting a review comment, opening an issue) draws on i
 
 ## Telemetry
 
+- The host writes JSON logs to standard error. Tool failures carry the tool name, JSON-RPC request ID, and caller-facing message. Failed writes also carry the outcome when available. When Epic classifies an exception, the local tool log keeps its cause. Early startup failures report up to eight inner causes and mask the configured GitHub, Azure DevOps, and HTTP UI tokens.
+- Provider warnings use the operation or route template, duration, HTTP status, failure kind, exception type chain, request and socket errors, and a JSON path with unrecognized keys masked. They omit provider messages, bodies, request URLs, headers, and credentials.
+- Git warnings report the command verb, duration, exit code, and reason. Set `Logging__LogLevel__Epic.Operations=Debug` to include up to 2,048 characters of Git standard error. That local text can include paths and remote names. Epic masks URL user information and keeps Git standard error out of exported traces.
+
 Trace export is off by default. The host exports traces over OTLP only when the standard OpenTelemetry environment asks for it: `OTEL_TRACES_EXPORTER=otlp`, or an `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` while no other exporter is named. `OTEL_SDK_DISABLED=true` keeps it off. Spans carry tool names, provider operation names and route templates, status codes and timings; send them only to a collector you trust, and prefer one on the same machine. Logs keep going to standard error and are not exported.
 
 ## Limit host access

@@ -10,6 +10,12 @@ namespace Epic.Designer.Data.Sql;
 /// <summary>
 /// Keeps Designer diagnostics and reconciliation messages at the storage boundary.
 /// </summary>
+/// <remarks>
+/// The tool reports a write conflict without the rejected key or index, so the duplicate is logged here.
+/// Other storage failures retain their cause for the caller's diagnostic boundary.
+/// </remarks>
+/// <param name="factory">Creates one context per operation.</param>
+/// <param name="logger">Receives duplicate constraint failures, or null to log nothing.</param>
 internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> factory, ILogger<DesignerUnitOfWork>? logger = null)
 {
     private readonly SqliteUnitOfWork<DesignerDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking, readOnly: true);
@@ -40,7 +46,6 @@ internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> fa
                 return null;
             }
 
-            DesignerStorageLog.CommitUnknown(_logger, error);
             return new DesignerStorageException("The Designer commit could not be confirmed. Read the stored state before retrying.", true, error);
         }
 
@@ -60,7 +65,6 @@ internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> fa
             return null;
         }
 
-        DesignerStorageLog.Unavailable(_logger, error);
         return new DesignerStorageException("Designer storage is temporarily unavailable.", false, error);
     }
 }
@@ -75,16 +79,4 @@ internal static partial class DesignerStorageLog
     /// </summary>
     [LoggerMessage(Level = LogLevel.Information, Message = "A Designer write was rejected as a duplicate of retained data.")]
     internal static partial void Duplicate(ILogger logger, Exception error);
-
-    /// <summary>
-    /// Logs a failure that came after the commit was attempted, so its outcome is unknown.
-    /// </summary>
-    [LoggerMessage(Level = LogLevel.Error, Message = "A Designer commit could not be confirmed.")]
-    internal static partial void CommitUnknown(ILogger logger, Exception error);
-
-    /// <summary>
-    /// Logs a failure that came before the commit, so nothing was written.
-    /// </summary>
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A Designer storage operation failed before its commit.")]
-    internal static partial void Unavailable(ILogger logger, Exception error);
 }

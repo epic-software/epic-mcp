@@ -1,5 +1,8 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.RegularExpressions;
+using Epic.Testing;
+using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -14,6 +17,79 @@ public sealed class HostProtocolTests
     private const string RendererUri = "epic://workspace/mermaid.js";
 
     private static string Sut => ServerProcess.PublishRoot;
+
+    /// <summary>
+    /// Shows the configuration cause on standard error before the MCP host can initialize its logger.
+    /// </summary>
+    [Test, Property("Requirement", "failure-tracing-startup")]
+    public async Task PublishedHost_InvalidWorkspaceScope_ReportsTheCauseOnStandardError()
+    {
+        (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync("workspace", Sut, new()
+        {
+            ["MCP_ALLOWED_WORKSPACES"] = " , "
+        });
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(output).IsEmpty();
+        await Assert.That(error).Contains("MOD020: Registration failed for 'workspace'.").And
+            .Contains("  caused by ArgumentException: MCP_ALLOWED_WORKSPACES must be a comma-separated list of workspace IDs.");
+    }
+
+    /// <summary>
+    /// Verifies that a storage failure classified by a module reaches the scoped tool log with its SQLite cause.
+    /// </summary>
+    [Test, Property("Requirement", "failure-tracing-tools")]
+    [Arguments("DesignerDomains", "designer_domain_list", "DesignerStorageException", "Warning", null)]
+    [Arguments("Indexes", "index_create", "IndexStorageException", "Warning", "Rejected")]
+    [Arguments("Findings", "reviews_findings_list", "ReviewStorageException", "Warning", null)]
+    [Arguments("WorkspaceContextBindings", "workspace_context_resolve", "WorkspaceStorageException", "Warning", null)]
+    public async Task PublishedHost_ClassifiedStorageFailure_LogsTheCause(string table, string tool, string cause,
+        string level, string? outcome, CancellationToken cancellationToken)
+    {
+        await using ServerProcess server = await ServerProcess.StartAsync("designer,index,reviews,workspace-catalog", Sut,
+            seedCatalog: true, capabilities: ServerProcess.AppsClient);
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = Path.ChangeExtension(server.ShutdownPath, ".db") };
+        await using (var connection = new SqliteConnection(connectionString.ToString()))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = $"ALTER TABLE {table} RENAME TO Unavailable{table}";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        Dictionary<string, object?> args = tool == "workspace_context_resolve"
+            ? new() { ["context"] = new { authority = "test/account", threadId = "thread" } }
+            : new() { ["workspaceId"] = CatalogSeed.Workspace };
+        if (tool == "index_create")
+        {
+            args["shortKey"] = "fault";
+            args["title"] = "Fault";
+        }
+
+        CallToolResult result = await server.Client.CallToolAsync(tool, args, cancellationToken: cancellationToken);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?["epic/writeOutcome"]?.GetValue<string>()).IsEqualTo(outcome);
+
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        string[] logs;
+        while ((logs = server.Errors.Where(line => line.Contains("\"EventId\":3101", StringComparison.Ordinal)).ToArray()).Length == 0)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), deadline.Token);
+        }
+
+        string line = await Assert.That(logs).HasSingleItem();
+        using var parsed = JsonDocument.Parse(line);
+        JsonElement entry = parsed.RootElement;
+        await Assert.That(entry.GetProperty("Category").GetString()).IsEqualTo("Epic.Tools");
+        await Assert.That(entry.GetProperty("LogLevel").GetString()).IsEqualTo(level);
+        await Assert.That(entry.GetProperty("State").GetProperty("Outcome").GetString()).IsEqualTo(outcome);
+        await Assert.That(entry.GetProperty("Exception").GetString()!).Contains(cause).And.Contains("SqliteException");
+        JsonElement scope = await Assert.That(entry.GetProperty("Scopes").EnumerateArray().Where(item => item.TryGetProperty("Tool", out _)))
+            .HasSingleItem();
+        await Assert.That(scope.GetProperty("Tool").GetString()).IsEqualTo(tool);
+        await Assert.That(scope.GetProperty("RequestId").GetString()).IsNotNull();
+    }
 
     /// <summary>
     /// The published host names itself Epic with a real version, advertises fixed lists and lets a client keep them.

@@ -37,11 +37,11 @@ internal static class DesignerToolPolicy
         }
         catch (DesignerStorageException error)
         {
-            return StorageFailure(error.Message, error.OutcomeUnknown, write);
+            return StorageFailure(error, error.OutcomeUnknown, write);
         }
         catch (WorkspaceStorageException error)
         {
-            return StorageFailure(error.Message, error.OutcomeUnknown, write);
+            return StorageFailure(error, error.OutcomeUnknown, write);
         }
         catch (Exception error) when (error is DesignerValidationException or DesignerConflictException or DesignerNotFoundException or DesignerSourceException)
         {
@@ -49,10 +49,13 @@ internal static class DesignerToolPolicy
         }
     }
 
-    private static CallToolResult StorageFailure(string message, bool outcomeUnknown, bool write) =>
-        Failure((outcomeUnknown ? ModuleErrorCodes.OutcomeUnknown : ModuleErrorCodes.Unavailable) + ": " + message,
-            write, outcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
+    private static CallToolResult StorageFailure(Exception error, bool outcomeUnknown, bool write)
+    {
+        string code = outcomeUnknown ? ModuleErrorCodes.OutcomeUnknown : ModuleErrorCodes.Unavailable;
+        WriteOutcome? outcome = write ? (outcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected) : null;
+        return ToolResults.Error(code + ": " + error.Message, outcome, error);
+    }
 
-    private static CallToolResult Failure(string message, bool write, WriteOutcome outcome = WriteOutcome.Rejected) =>
-        write ? ToolResults.Error(message, outcome) : ToolResults.Error(message);
+    private static CallToolResult Failure(string message, bool write) =>
+        write ? ToolResults.Rejected(message) : ToolResults.Error(message);
 }

@@ -5,6 +5,7 @@
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/OperationFailure.cs" Link="Diagnostics/OperationFailure.cs" />
     <ProjectReference Include="../Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../Epic.Modules.Index/Epic.Modules.Index.csproj" />
     <ProjectReference Include="../Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />

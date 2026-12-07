@@ -11,6 +11,8 @@ namespace Epic.Infra.Git;
 /// </remarks>
 public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
 {
+    private static readonly HashSet<int> s_noMatchExitCodes = [0, 1];
+    private static readonly HashSet<int> s_untrackedPatchExitCodes = [1];
     private const int FileListLimit = 2 * 1024 * 1024;
     private const int PatchLimit = 256 * 1024;
     private const int PatchLineLimit = 4_000;
@@ -52,7 +54,8 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
             ? ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", file.Path]
             : ["diff", .. DiffOptions, "--patch", "--unified=3", .. endpoints, "--", .. paths];
         GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
-        GitDiffResult result = await GitDiffCommand.RunAsync(repository, arguments, PatchLimit, cancellationToken);
+        GitDiffResult result = await GitDiffCommand.RunAsync(repository, arguments, PatchLimit,
+            untracked ? s_untrackedPatchExitCodes : null, cancellationToken, allowTruncation: true);
         if (result.Truncated)
         {
             return new("tooLarge");
@@ -199,11 +202,11 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
             var exact = await CommitAsync(repository, query, cancellationToken);
             if (exact is not null)
             {
-                AddCommits(await ListOutputAsync(repository, ["show", "--no-patch", "--format=" + format, exact, "--"], cancellationToken), commits);
+                AddCommits(await ListOutputAsync(repository, ["show", "--no-patch", "--format=" + format, exact, "--"], cancellationToken, s_noMatchExitCodes), commits);
             }
         }
         string[] search = string.IsNullOrEmpty(query) ? [] : ["--fixed-strings", "--regexp-ignore-case", "--grep=" + query];
-        var output = await ListOutputAsync(repository, ["log", "--all", "--max-count=40", "--format=" + format, .. search, head, "--"], cancellationToken);
+        var output = await ListOutputAsync(repository, ["log", "--all", "--max-count=40", "--format=" + format, .. search, head, "--"], cancellationToken, s_noMatchExitCodes);
         AddCommits(output, commits);
         return commits.DistinctBy(commit => commit.Sha).Take(40).ToArray();
     }
@@ -222,7 +225,7 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
 
     private static async Task<string?> ResolveAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken)
     {
-        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, 4096, cancellationToken);
+        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, 4096, s_noMatchExitCodes, cancellationToken);
         if (result.ExitCode == 1 && !result.Truncated)
         {
             return null;
@@ -236,9 +239,10 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         return result.Output.TrimEnd('\r', '\n');
     }
 
-    private static async Task<string> ListOutputAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken)
+    private static async Task<string> ListOutputAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken,
+        IReadOnlySet<int>? acceptedExitCodes = null)
     {
-        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, FileListLimit, cancellationToken);
+        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, FileListLimit, acceptedExitCodes, cancellationToken);
         if (result.Truncated)
         {
             throw new RepositoryChangesException("This comparison contains too many changes to list.");

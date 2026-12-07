@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace;
 
 namespace Epic.Infra.Git;
@@ -42,7 +43,7 @@ internal static class GitDiffCommand
     internal static async Task<GitCheckout> OpenAsync(string checkout, CancellationToken cancellationToken)
     {
         GitDiffResult listing = await ExecuteAsync(checkout, ["config", "--list", "--show-scope", "--includes", "-z"], [],
-            ConfigurationLimit, cancellationToken);
+            ConfigurationLimit, null, ChangesFailure, cancellationToken).ConfigureAwait(false);
         if (listing.ExitCode != 0 || listing.Truncated)
         {
             throw new RepositoryChangesException("Git could not read the configuration of this checkout. Check that the registered checkout is accessible.");
@@ -57,54 +58,150 @@ internal static class GitDiffCommand
     /// <param name="checkout">The registered checkout as <see cref="OpenAsync"/> returned it.</param>
     /// <param name="arguments">Already separated Git command arguments; no shell interpolation is performed.</param>
     /// <param name="limit">The maximum standard-output byte count.</param>
+    /// <param name="acceptedExitCodes">Exit codes that the caller expects, or null to accept only zero.</param>
     /// <param name="cancellationToken">Cancels the process and its output reads; the process tree is stopped on exit.</param>
-    /// <returns>The Git exit code and UTF-8 output. Exceeding the byte cap discards all output and marks it truncated.</returns>
+    /// <param name="allowTruncation">True when reaching the byte limit is an expected result for the caller.</param>
+    /// <returns>The exit code, bounded output and classified failure if Git returned an unexpected exit code.</returns>
     /// <exception cref="RepositoryChangesException">The marker is absent, Git cannot start or read, or the command exceeds ten seconds.</exception>
     /// <exception cref="OperationCanceledException">The caller requests cancellation.</exception>
-    /// <remarks>The ten-second timeout applies per command. Standard error is discarded rather than exposed to callers.</remarks>
-    internal static Task<GitDiffResult> RunAsync(GitCheckout checkout, IReadOnlyList<string> arguments, int limit, CancellationToken cancellationToken) =>
-        ExecuteAsync(checkout.Path, arguments, checkout.Overrides, limit, cancellationToken);
+    internal static Task<GitDiffResult> RunAsync(GitCheckout checkout, IReadOnlyList<string> arguments, int limit,
+        IReadOnlySet<int>? acceptedExitCodes, CancellationToken cancellationToken, bool allowTruncation = false) =>
+        ExecuteAsync(checkout.Path, arguments, checkout.Overrides, limit, acceptedExitCodes, ChangesFailure, cancellationToken, allowTruncation);
+
+    /// <summary>
+    /// Resolves an origin with the same bounded pipes and process settings used for checkout reads.
+    /// </summary>
+    internal static async Task<string> ReadOriginAsync(string checkout, CancellationToken cancellationToken)
+    {
+        const int originLimit = 8192;
+        GitDiffResult result = await ExecuteAsync(checkout, ["remote", "get-url", "origin"], [],
+            originLimit, null, OriginFailure, cancellationToken).ConfigureAwait(false);
+        if (result.ExitCode != 0 || result.Truncated || result.Reason != GitFailureReason.None)
+        {
+            throw OriginFailure(result.Reason);
+        }
+
+        return result.Output.Trim();
+    }
 
     private static async Task<GitDiffResult> ExecuteAsync(string checkout, IReadOnlyList<string> arguments,
-        IReadOnlyList<KeyValuePair<string, string>> overrides, int limit, CancellationToken cancellationToken)
+        IReadOnlyList<KeyValuePair<string, string>> overrides, int limit, IReadOnlySet<int>? acceptedExitCodes,
+        Func<GitFailureReason, Exception> failure, CancellationToken cancellationToken, bool allowTruncation = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        using Activity? activity = GitDiagnostics.Start(arguments[0]);
         var marker = Path.Combine(checkout, ".git");
         if (!Directory.Exists(marker) && !File.Exists(marker))
         {
-            throw new RepositoryChangesException("The registered folder is not a Git checkout root.");
+            GitDiagnostics.RecordFailure(activity, GitFailureReason.NotRepository);
+            throw failure(GitFailureReason.NotRepository);
         }
 
         ProcessStartInfo start = Prepare(checkout, arguments, overrides);
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        Process process;
         try
         {
-            using Process process = Process.Start(start)!;
+            process = Process.Start(start) ?? throw new InvalidOperationException("Git did not start.");
+        }
+        catch (Exception error) when (error is Win32Exception or IOException or InvalidOperationException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            GitDiagnostics.RecordFailure(activity, GitFailureReason.NotStarted, cause: error);
+            throw failure(GitFailureReason.NotStarted);
+        }
+
+        using (process)
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
             try
             {
                 process.StandardInput.Close();
-                Task error = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                (string? output, bool truncated) = await ReadAsync(process.StandardOutput.BaseStream, limit, timeout.Token);
+                Task<string> error = ReadErrorAsync(process.StandardError, timeout.Token);
+                Task<(string Output, bool Truncated)> output = ReadOutputAsync(process, limit, timeout.Token);
+                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), output, error).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                (string text, bool truncated) = await output.ConfigureAwait(false);
+                int exitCode = process.ExitCode;
                 if (truncated)
                 {
-                    Stop(process);
+                    // The output reader stopped Git. Its exit code cannot explain why the caller could not use the output.
+                    GitFailureReason truncation = allowTruncation ? GitFailureReason.None : GitFailureReason.OutputLimit;
+                    if (!allowTruncation)
+                    {
+                        GitDiagnostics.RecordFailure(activity, truncation);
+                    }
+
+                    return new(exitCode, text, true, truncation);
                 }
 
-                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), error);
-                return new(process.ExitCode, output, truncated);
+                string standardError = await error.ConfigureAwait(false);
+                bool accepted = acceptedExitCodes?.Contains(exitCode) ?? exitCode == 0;
+                GitFailureReason reason = accepted ? GitFailureReason.None : GitDiagnostics.Classify(standardError);
+                if (arguments[0] == "remote" && accepted && string.IsNullOrWhiteSpace(text))
+                {
+                    reason = GitFailureReason.NoOrigin;
+                }
+
+                if (reason != GitFailureReason.None)
+                {
+                    GitDiagnostics.RecordFailure(activity, reason, exitCode, standardError);
+                }
+
+                return new(exitCode, text, truncated, reason);
             }
-            finally { Stop(process); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                GitDiagnostics.RecordFailure(activity, GitFailureReason.Timeout);
+                throw failure(GitFailureReason.Timeout);
+            }
+            catch (IOException error)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                GitDiagnostics.RecordFailure(activity, GitFailureReason.Other, cause: error);
+                throw failure(GitFailureReason.Other);
+            }
+            finally
+            {
+                Stop(process);
+            }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+    }
+
+    private static RepositoryChangesException ChangesFailure(GitFailureReason reason) => new(reason switch
+    {
+        GitFailureReason.NotRepository => "The registered folder is not a Git checkout root.",
+        GitFailureReason.Timeout => "Reading changes from Git timed out. Try refreshing the file list.",
+        _ => "Could not run Git. Check that Git is installed and the checkout is accessible."
+    });
+
+    private static PullRequestAccessException OriginFailure(GitFailureReason reason) => new(reason switch
+    {
+        GitFailureReason.NoOrigin => "This checkout needs a Git origin remote to list pull requests.",
+        GitFailureReason.NotRepository => "This folder is not a Git repository root.",
+        GitFailureReason.Timeout => "Reading this checkout's Git origin timed out. Try again after checking Git.",
+        _ => "Could not read this checkout's Git origin. Check that Git and the checkout folder are available."
+    });
+
+    private static async Task<(string Output, bool Truncated)> ReadOutputAsync(Process process, int limit, CancellationToken cancellationToken)
+    {
+        (string output, bool truncated) = await ReadAsync(process.StandardOutput.BaseStream, limit, cancellationToken).ConfigureAwait(false);
+        if (truncated)
         {
-            throw new RepositoryChangesException("Reading changes from Git timed out. Try refreshing the file list.");
+            Stop(process);
         }
-        catch (Exception error) when (error is Win32Exception or IOException)
-        {
-            throw new RepositoryChangesException("Could not run Git. Check that Git is installed and the checkout is accessible.");
-        }
+
+        return (output, truncated);
+    }
+
+    private static async Task<string> ReadErrorAsync(StreamReader stream, CancellationToken cancellationToken)
+    {
+        var prefix = new char[GitDiagnostics.StandardErrorLimit];
+        int length = await stream.ReadBlockAsync(prefix.AsMemory(), cancellationToken).ConfigureAwait(false);
+        // ReadBlock may already have buffered extra bytes. Discard those and drain anything still in the pipe.
+        await stream.BaseStream.CopyToAsync(Stream.Null, cancellationToken).ConfigureAwait(false);
+        return new string(prefix, 0, length);
     }
 
     /// <summary>
@@ -241,7 +338,7 @@ internal static class GitDiffCommand
 /// <summary>
 /// Distinguishes capped output from a Git exit code.
 /// </summary>
-internal sealed record GitDiffResult(int ExitCode, string Output, bool Truncated);
+internal sealed record GitDiffResult(int ExitCode, string Output, bool Truncated, GitFailureReason Reason);
 
 /// <summary>
 /// Pairs a registered checkout with the configuration that keeps its own filter drivers from running.

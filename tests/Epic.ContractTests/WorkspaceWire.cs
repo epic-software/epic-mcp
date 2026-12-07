@@ -92,9 +92,11 @@ internal sealed class WorkspaceWire : IAsyncDisposable
     /// <param name="askBeforeLinking">The installation's linking preference.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="diffReader">Overrides the reader for a test that changes the patch between calls.</param>
+    /// <param name="authorization">Overrides the caller and budget policy.</param>
     /// <returns>A started fixture the caller disposes.</returns>
     internal static async Task<WorkspaceWire> StartAsync(string protocolVersion = PerRequest, string? answer = null, bool apps = false,
-        bool askBeforeLinking = false, CancellationToken cancellationToken = default, FixedDiffReader? diffReader = null)
+        bool askBeforeLinking = false, CancellationToken cancellationToken = default, FixedDiffReader? diffReader = null,
+        ICapabilityAuthorization? authorization = null)
     {
         var storage = new TemporaryDirectory();
         string path = Path.Combine(storage.Path, "workspace.db");
@@ -106,7 +108,7 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         builder.Logging.ClearProviders();
         IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
             .WithToolBoundary().WithAppResourceBoundary();
-        builder.Services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(null));
+        builder.Services.AddSingleton(authorization ?? new Epic.Mcp.Host.CapabilityAuthorization(null));
         builder.Services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
         builder.Services.AddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(path));
         builder.Services.AddSingleton<WorkspaceLinkSettings>();
