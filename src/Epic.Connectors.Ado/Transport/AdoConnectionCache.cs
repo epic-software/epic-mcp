@@ -56,8 +56,7 @@ internal sealed class AdoConnectionCache(Func<AdoOrganizationUrl, ProviderCreden
 
             entry.Retired = false;
             entry.Leases++;
-            foreach (Key previous in _connections.Keys
-                .Where(previous => previous.Organization == key.Organization && previous.Fingerprint != key.Fingerprint).ToArray())
+            foreach (Key previous in _connections.Keys.Where(previous => previous.Fingerprint != key.Fingerprint).ToArray())
             {
                 Retire(previous, _connections[previous]);
             }

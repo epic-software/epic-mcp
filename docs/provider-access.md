@@ -40,6 +40,15 @@ The endpoint is `https://github.com` or an Azure DevOps Services organization. G
 
 Workspace reads use public access when approval or a token is absent. A private repository then looks the same as one that does not exist, and a Flag can retain its SHA and branch without a hosted identity. A configured token containing a control or non-ASCII character fails validation under either grant. A 401 or 403 that refuses an approved token is reported as unavailable evidence. [Credential scope checks](../tests/Epic.ContractTests/DesignerProviderTests.cs)
 
+The connector factories now take a provider transport and an `IProviderCredentials` policy. A custom .NET host that previously passed a token delegate can register the Workspace policy with its own lookup. The policy still checks each workspace approval and issues credentials for the correct grant.
+
+```csharp
+services.AddSingleton<IProviderCredentials>(_ =>
+    new ProviderCredentials(approvedWorkspaceEndpoints, variable => credentialStore.Read(variable)));
+```
+
+`ProviderCredentials` lives in `Epic.Workspace.Data.Providers`. The lookup receives `EPIC_GITHUB_TOKEN` or `EPIC_ADO_PAT` by setting name. Compose Workspace to register the transports and connector services.
+
 ## Deadlines and retries
 
 Both providers use the same limits so a transient outage has a bounded cost. Each provider has one pipeline shared by Reviews, work-item access and hosted reads.
@@ -54,8 +63,8 @@ Both providers use the same limits so a transient outage has a bounded cost. Eac
 - A retry stops if its wait would exhaust the budget. The caller can cancel earlier. Flag verification retains its five-second budget.
 - Comment and issue writes go out once. Azure DevOps SDK POST reads, including diff batches, also go out once. A failed write can have completed at the provider. Inspect the provider or reconcile the receipt before trying again.
 - Provider activities record the HTTP method, route template, status, retry count when applicable and failure type. Workspace logs failed reads by provider, route template and status when available. Diagnostics exclude credentials, concrete URLs, query strings and provider response text.
-- The Azure DevOps transport leases SDK connections by admitted organization URL and credential fingerprint. It reads the current PAT while admitting the lease. A PAT or URL change retires the previous connection, which stays open until its in-flight operations finish.
-- The attempt and operation deadlines both cover body consumption. A replay-safe response that stalls after headers can retry within its remaining operation budget.
+- The Azure DevOps transport leases SDK connections by admitted organization URL and credential fingerprint. It reads the current PAT while admitting the lease. A PAT rotation retires every connection using the old PAT across all organizations. An in-flight operation keeps its connection until it finishes.
+- Each deadline covers body consumption, including Azure DevOps SDK buffering. A replay-safe read can retry an interrupted or stalled body within the same operation budget. Malformed JSON is an invalid response. Each GitHub Reviews operation shares one budget across pages and related requests.
 - Workspace owns and disposes both HTTP pipelines. Provider requests use explicit grants and a keyed primary handler factory (`ProviderEndpoint`). Host-wide HTTP client defaults apply only to other clients. This keeps credentials and replay policy at the provider boundary.
 
 ## Hosted commit verification
@@ -79,3 +88,4 @@ Both providers use the same limits so a transient outage has a bounded cost. Eac
 - [Provider pipeline behavior](../tests/Epic.Connectors.Tests/ProviderResilienceTests.cs)
 - [Azure DevOps connection lifetime](../tests/Epic.Connectors.Tests/AdoTransportTests.cs)
 - [Credential grants](../tests/Epic.UnitTests/ProviderCredentialsTests.cs)
+- [GitHub transport grant and origin checks](../tests/Epic.Connectors.Tests/GitHubConnectorTests.cs)

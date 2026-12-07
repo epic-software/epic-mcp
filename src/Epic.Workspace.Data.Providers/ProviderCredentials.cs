@@ -31,10 +31,13 @@ public sealed class ProviderCredentials : IProviderCredentials
     }
 
     /// <summary>
-    /// Allows approval and token states to be exercised without changing the host environment.
+    /// Reads tokens from the host's credential store while applying the same workspace approvals.
     /// </summary>
-    internal ProviderCredentials(string? configuredScopes, Func<string, string?> read)
+    /// <param name="configuredScopes">The operator's workspace and endpoint approvals, or null for public workspace reads.</param>
+    /// <param name="read">A thread-safe lookup of the current credential by its Epic setting name.</param>
+    public ProviderCredentials(string? configuredScopes, Func<string, string?> read)
     {
+        ArgumentNullException.ThrowIfNull(read);
         _approved = Parse(configuredScopes);
         _read = read;
     }

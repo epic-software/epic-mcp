@@ -12,6 +12,34 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
     string? missingTokenMessage, TimeProvider clock)
 {
     private static readonly TimeSpan s_operationBudget = TimeSpan.FromSeconds(100);
+    private readonly AsyncLocal<ProviderOperation?> _current = new();
+
+    /// <summary>
+    /// Gives all requests of one connector operation the same budget, including parallel reads and pagination.
+    /// </summary>
+    internal async Task<TResult> RunAsync<TResult>(Func<Task<TResult>> run, CancellationToken cancellationToken)
+    {
+        using var operation = new ProviderOperation(clock, s_operationBudget, cancellationToken);
+        ProviderOperation? previous = _current.Value;
+        _current.Value = operation;
+        try
+        {
+            return await run().ConfigureAwait(false);
+        }
+        finally
+        {
+            _current.Value = previous;
+        }
+    }
+
+    /// <summary>
+    /// Gives a connector write and its admission reads one budget.
+    /// </summary>
+    internal Task RunAsync(Func<Task> run, CancellationToken cancellationToken) => RunAsync(async () =>
+    {
+        await run().ConfigureAwait(false);
+        return true;
+    }, cancellationToken);
 
     /// <summary>
     /// Runs one Reviews call and classifies its final response.
@@ -24,6 +52,8 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
     {
         cancellationToken.ThrowIfCancellationRequested();
         using Activity? activity = GitHubDiagnostics.Start(request);
+        using ProviderOperation? owned = _current.Value is null ? new ProviderOperation(clock, s_operationBudget, cancellationToken) : null;
+        ProviderOperation operation = _current.Value ?? owned!;
         try
         {
             ProviderCredential credential = credentials.ForHost(GitHubTransport.CredentialProvider);
@@ -38,7 +68,7 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
                     : "No GitHub token is configured."));
             }
 
-            return await transport.SendAsync(request, credential, ProviderGrant.Host, s_operationBudget, activity, async (response, token) =>
+            return await transport.SendAsync(request, credential, ProviderGrant.Host, operation, activity, async (response, token) =>
             {
                 if (response.IsSuccessStatusCode)
                 {

@@ -27,18 +27,20 @@ public static class ProviderRequest
     /// Reads the response. It runs for every attempt, also one that is sent again. An exception it throws for
     /// an unsuccessful answer is kept and rethrown only when that answer is the final one.
     /// </param>
+    /// <param name="cancellationToken">Cancels this request independently of others in the same operation.</param>
     /// <returns>The result of <paramref name="read"/> for the final response. The response is disposed.</returns>
     /// <exception cref="ProviderUnreachableException">An attempt ran out of time.</exception>
     /// <exception cref="HttpRequestException">The last attempt failed in transit.</exception>
     /// <exception cref="OperationCanceledException">The budget of the operation ran out, or its caller cancelled.</exception>
     public static async Task<TResult> ReadAsync<TResult>(HttpMessageInvoker sender, HttpRequestMessage request,
         ProviderOperation operation, bool replaySafe, Activity? activity,
-        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read)
+        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken = default)
     {
         var reader = new ResponseReader<TResult>(read);
         request.Options.Set(Options, new(operation, replaySafe, activity, reader.ConsumeAsync));
-        using HttpResponseMessage response = await sender.SendAsync(request, operation.Token).ConfigureAwait(false);
-        return reader.Consumed ? reader.Result() : await read(response, operation.Token).ConfigureAwait(false);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(operation.Token, cancellationToken);
+        using HttpResponseMessage response = await sender.SendAsync(request, deadline.Token).ConfigureAwait(false);
+        return reader.Consumed ? reader.Result() : await read(response, deadline.Token).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -69,7 +71,8 @@ public static class ProviderRequest
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(responseLimit);
         var buffer = new ResponseBuffer(responseLimit);
         request.Options.Set(Options, new(operation, replaySafe, activity, buffer.ConsumeAsync));
-        HttpResponseMessage response = await sender.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(operation.Token, cancellationToken);
+        HttpResponseMessage response = await sender.SendAsync(request, deadline.Token).ConfigureAwait(false);
         if (buffer.Consumed)
         {
             return response;
@@ -78,7 +81,7 @@ public static class ProviderRequest
         // A sender without the provider pipeline hands back a response nobody read. The cap holds there too.
         try
         {
-            await buffer.ConsumeAsync(response, cancellationToken).ConfigureAwait(false);
+            await buffer.ConsumeAsync(response, deadline.Token).ConfigureAwait(false);
             return response;
         }
         catch

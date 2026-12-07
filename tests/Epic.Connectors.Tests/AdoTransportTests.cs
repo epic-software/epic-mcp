@@ -21,6 +21,36 @@ public sealed class AdoTransportTests
     private static readonly Uri s_endpoint = new("https://dev.azure.com/northwind");
     private static readonly Uri s_probe = new("https://dev.azure.com/northwind/_apis/probe");
 
+    [Test, Property("Requirement", "provider-credential-grants")]
+    public async Task WorkspaceRead_RefusesAHostCredentialBeforeSending()
+    {
+        using var endpoint = new ProviderResilienceTests.ScriptedEndpoint((_, _, _) =>
+            Task.FromResult(ProviderResilienceTests.Response(HttpStatusCode.OK)));
+        using var transport = new AdoTransport(endpoint, TimeProvider.System);
+        var credential = new ProviderCredential("AzureDevOps", ProviderGrant.Host, "synthetic-token");
+
+        await Assert.That(() => transport.ReadAsync(s_endpoint, s_probe, "/probe", "application/json", credential, TimeSpan.FromSeconds(10),
+            (response, _) => Task.FromResult(response.StatusCode), Cancellation)).ThrowsExactly<InvalidOperationException>();
+
+        await Assert.That(endpoint.Attempts).IsEqualTo(0);
+    }
+
+    [Test, Property("Requirement", "provider-credential-grants")]
+    [Arguments("https://dev.azure.com/contoso/_apis/probe")]
+    [Arguments("https://example.test/northwind/_apis/probe")]
+    public async Task WorkspaceRead_RefusesAnAddressOutsideTheOrganizationBeforeSending(string address)
+    {
+        using var endpoint = new ProviderResilienceTests.ScriptedEndpoint((_, _, _) =>
+            Task.FromResult(ProviderResilienceTests.Response(HttpStatusCode.OK)));
+        using var transport = new AdoTransport(endpoint, TimeProvider.System);
+        var credential = new ProviderCredential("AzureDevOps", ProviderGrant.Workspace, "synthetic-token");
+
+        await Assert.That(() => transport.ReadAsync(s_endpoint, new Uri(address), "/probe", "application/json", credential, TimeSpan.FromSeconds(10),
+            (response, _) => Task.FromResult(response.StatusCode), Cancellation)).ThrowsExactly<InvalidOperationException>();
+
+        await Assert.That(endpoint.Attempts).IsEqualTo(0);
+    }
+
     [Test]
     public async Task Cache_SharesParallelFirstUseAndRotatesOnlyTheOldConnection()
     {
@@ -119,7 +149,7 @@ public sealed class AdoTransportTests
     }
 
     [Test]
-    public async Task Cache_RetiresEveryHostFormOfAnOrganizationWhenTheCredentialRotates()
+    public async Task Cache_RetiresEveryConnectionThatUsesThePreviousHostCredential()
     {
         using var endpoint = new ProviderResilienceTests.ScriptedEndpoint((_, _, _) =>
             Task.FromResult(ProviderResilienceTests.Response(HttpStatusCode.OK)));
@@ -143,8 +173,9 @@ public sealed class AdoTransportTests
 
         await Assert.That(() => before.Legacy.ConnectAsync(Cancellation)).ThrowsExactly<ObjectDisposedException>();
         await Assert.That(() => before.Modern.ConnectAsync(Cancellation)).ThrowsExactly<ObjectDisposedException>();
-        VssConnection kept = await sut.RunAsync(scope => Task.FromResult(Lease(neighbour!, original, scope)), Cancellation);
-        await Assert.That(kept).IsSameReferenceAs(before.Neighbour);
+        await Assert.That(() => before.Neighbour.ConnectAsync(Cancellation)).ThrowsExactly<ObjectDisposedException>();
+        VssConnection replacement = await sut.RunAsync(scope => Task.FromResult(Lease(neighbour!, rotated, scope)), Cancellation);
+        await Assert.That(replacement).IsNotSameReferenceAs(before.Neighbour);
     }
 
     [Test]

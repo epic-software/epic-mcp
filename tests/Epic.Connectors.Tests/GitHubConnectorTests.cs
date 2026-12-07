@@ -7,6 +7,7 @@ using Epic.Connectors.GitHub;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.Tests;
 
@@ -21,6 +22,33 @@ public sealed class GitHubConnectorTests : IDisposable
     private GitHubTestConnection Sut => _api.Connect();
 
     public void Dispose() => _api.Dispose();
+
+    [Test, Property("Requirement", "provider-credential-grants")]
+    public async Task WorkspaceRead_RefusesAHostCredentialBeforeSending(CancellationToken cancellationToken)
+    {
+        using var transport = new GitHubTransport(_api, TimeProvider.System);
+        var credential = new ProviderCredential("GitHub", ProviderGrant.Host, "synthetic-token");
+
+        await Assert.That(() => transport.ReadAsync(new Uri("https://api.github.com/probe"), "/probe", "application/json",
+            credential, TimeSpan.FromSeconds(10), (response, _) => Task.FromResult(response.StatusCode), cancellationToken))
+            .ThrowsExactly<InvalidOperationException>();
+
+        await Assert.That(_api.Requests).IsEmpty();
+    }
+
+    [Test, Property("Requirement", "provider-credential-grants")]
+    public async Task WorkspaceRead_RefusesAnAddressOutsideTheApiOriginBeforeSending(CancellationToken cancellationToken)
+    {
+        using var transport = new GitHubTransport(_api, TimeProvider.System);
+        var credential = new ProviderCredential("GitHub", ProviderGrant.Workspace, "synthetic-token");
+
+        PullRequestAccessException failure = (await Assert.That(() => transport.ReadAsync(new Uri("https://example.test/probe"),
+            "/probe", "application/json", credential, TimeSpan.FromSeconds(10),
+            (response, _) => Task.FromResult(response.StatusCode), cancellationToken)).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(_api.Requests).IsEmpty();
+    }
 
     /// <summary>
     /// Keeps the connector surface limited to its composition entry point and shared route and transport types.

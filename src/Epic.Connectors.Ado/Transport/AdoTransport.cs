@@ -174,7 +174,7 @@ public sealed class AdoTransport : IDisposable
         {
             operation.Token.ThrowIfCancellationRequested();
             dispatched = true;
-            return await ProviderRequest.ReadAsync(_pipeline, request, operation, replaySafe: true, activity, ReadResponseAsync)
+            return await ProviderRequest.ReadAsync(_pipeline, request, operation, replaySafe: true, activity, ReadResponseAsync, cancellationToken)
                 .ConfigureAwait(false);
 
             Task<TResult> ReadResponseAsync(HttpResponseMessage response, CancellationToken token)

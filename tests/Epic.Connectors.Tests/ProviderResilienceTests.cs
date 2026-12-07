@@ -27,6 +27,110 @@ public sealed class ProviderResilienceTests
     private static readonly Uri s_gitHubApi = new("https://api.github.com/probe");
 
     [Test]
+    public async Task GitHub_RepositoryPagesShareTheOperationDeadline()
+    {
+        const string page = """{"data":{"repositoryOwner":{"repositories":{"nodes":[],"pageInfo":{"hasNextPage":true,"endCursor":"two"}}}}}""";
+        var clock = new FakeTimeProvider();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var endpoint = new ScriptedEndpoint(async (attempt, _, token) =>
+        {
+            if (attempt == 1)
+            {
+                await first.Task.WaitAsync(token);
+                return Response(HttpStatusCode.OK, json: page);
+            }
+
+            second.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return Response(HttpStatusCode.OK);
+        });
+        using var transport = new GitHubTransport(endpoint, clock);
+        var connector = GitHubConnector.Create(transport, new FixedProviderCredentials(() => "synthetic-token"), clock: clock);
+
+        Task<IReadOnlyList<RepositoryInfoDto>> request = connector.Repositories.ListAsync("team", Cancellation);
+        clock.Advance(TimeSpan.FromSeconds(90));
+        first.SetResult();
+        await second.Task.WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
+        clock.Advance(TimeSpan.FromSeconds(10));
+
+        PullRequestAccessException failure = (await Assert.That(() => request.WaitAsync(TimeSpan.FromSeconds(5), Cancellation))
+            .ThrowsExactly<PullRequestAccessException>())!;
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Unavailable);
+        await Assert.That(endpoint.Attempts).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task GitHub_ReadRetriesInterruptedBody()
+    {
+        var clock = new RetryTestClock();
+        using var endpoint = new ScriptedEndpoint((attempt, _, _) => Task.FromResult(attempt == 1
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ControlledBody(interrupt: true) }
+            : Response(HttpStatusCode.OK, json: "[]")));
+        using ServiceProvider services = Sut(true, clock, endpoint);
+        Task<IReadOnlyList<PullRequestPreviewDto>> request = services.GetRequiredService<GitHubConnector>()
+            .PullRequests.ListActiveAsync("https://github.com/team/repo", Cancellation);
+
+        TimeSpan delay = await clock.RetryScheduled.WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
+        clock.Advance(delay);
+
+        await Assert.That(await request.WaitAsync(TimeSpan.FromSeconds(5), Cancellation)).IsEmpty();
+        await Assert.That(endpoint.Attempts).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Ado_BufferedRequest_UsesTheOperationTokenForSendAndBody(bool stallBody)
+    {
+        var clock = new FakeTimeProvider();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var endpoint = new ScriptedEndpoint(async (_, _, token) =>
+        {
+            if (stallBody)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ControlledBody(false, started) };
+            }
+
+            started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return Response(HttpStatusCode.OK);
+        });
+        using var sender = new HttpMessageInvoker(endpoint, false);
+        using var message = new HttpRequestMessage(HttpMethod.Get, s_adoApi);
+        using var operation = new ProviderOperation(clock, TimeSpan.FromSeconds(1), Cancellation);
+        Task<HttpResponseMessage> pending = ProviderRequest.SendBufferedAsync(sender, message, operation, true, null, 1024, Cancellation);
+
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        await Assert.That(() => pending.WaitAsync(TimeSpan.FromSeconds(5), Cancellation)).Throws<OperationCanceledException>();
+    }
+
+    private sealed class ControlledBody(bool interrupt, TaskCompletionSource? started = null) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            if (interrupt)
+            {
+                throw new IOException("Synthetic interrupted body");
+            }
+
+            started!.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Test]
     [Arguments(true, 2)]
     [Arguments(false, 3)]
     public async Task Read_RetriesAThrottleAtTheAdvertisedTime(bool gitHub, int seconds)

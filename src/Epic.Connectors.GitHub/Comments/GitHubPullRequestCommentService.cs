@@ -31,12 +31,12 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
     }
 
     /// <inheritdoc />
-    public async Task<CommentReferenceDto> PostAsync(
+    public Task<CommentReferenceDto> PostAsync(
         string origin,
         PullRequestLocatorDto identity,
         string content,
         CommentAnchorDto? anchor,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
         cancellationToken.ThrowIfCancellationRequested();
@@ -47,17 +47,17 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         return anchor is null
             ? await PostGeneralAsync(address, identity, pullRequest, content, cancellationToken).ConfigureAwait(false)
             : await PostFileAsync(address, identity, pullRequest, content, anchor, cancellationToken).ConfigureAwait(false);
-    }
+    }, cancellationToken);
 
     /// <summary>
     /// Posts a native reply and returns its identity only after GitHub confirms the requested pull request and thread.
     /// </summary>
     /// <inheritdoc />
-    public async Task<CommentReferenceDto> ReplyAsync(
+    public Task<CommentReferenceDto> ReplyAsync(
         string origin,
         CommentReferenceDto target,
         string content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
@@ -86,17 +86,17 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         }
 
         return target with { CommentId = id };
-    }
+    }, cancellationToken);
 
     /// <summary>
     /// Replaces the comment text and accepts the acknowledgement only for the same comment, thread and pull request.
     /// </summary>
     /// <inheritdoc />
-    public async Task EditAsync(
+    public Task EditAsync(
         string origin,
         CommentReferenceDto target,
         string content,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(content);
 
@@ -114,14 +114,14 @@ internal sealed class GitHubPullRequestCommentService : IPullRequestCommentServi
         {
             throw GitHubFailure.InvalidResponse(isWrite: true);
         }
-    }
+    }, cancellationToken);
 
     /// <inheritdoc />
-    public async Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken)
+    public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         ValidatedComment comment = await ValidateAsync(origin, target, cancellationToken).ConfigureAwait(false);
         await _rest.DeleteAsync(comment.Route, cancellationToken).ConfigureAwait(false);
-    }
+    }, cancellationToken);
 
     private async Task<CommentReferenceDto> PostGeneralAsync(
         GitHubRepositoryAddress address,

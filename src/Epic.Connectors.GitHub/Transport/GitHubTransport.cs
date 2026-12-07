@@ -61,19 +61,19 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
         TimeSpan budget, Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken)
     {
         using Activity? activity = GitHubDiagnostics.Start(request);
-        return await SendAsync(request, credential, ProviderGrant.Workspace, budget, activity, read, cancellationToken, mediaType)
+        using var operation = new ProviderOperation(clock, budget, cancellationToken);
+        return await SendAsync(request, credential, ProviderGrant.Workspace, operation, activity, read, cancellationToken, mediaType)
             .ConfigureAwait(false);
     }
 
     /// <summary>
     /// Keeps the deadline and activity alive until the caller has classified and read the response.
     /// </summary>
-    internal async Task<TResult> SendAsync<TResult>(GitHubRequest request, ProviderCredential credential, ProviderGrant grant, TimeSpan budget, Activity? activity,
+    internal async Task<TResult> SendAsync<TResult>(GitHubRequest request, ProviderCredential credential, ProviderGrant grant, ProviderOperation operation, Activity? activity,
         Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken,
         string mediaType = "application/vnd.github+json")
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var operation = new ProviderOperation(clock, budget, cancellationToken);
         bool dispatched = false;
         try
         {
@@ -102,7 +102,7 @@ public sealed class GitHubTransport(HttpMessageHandler pipeline, TimeProvider cl
 
             operation.Token.ThrowIfCancellationRequested();
             dispatched = true;
-            return await ProviderRequest.ReadAsync(_sender, message, operation, !request.IsWrite, activity, ReadResponseAsync)
+            return await ProviderRequest.ReadAsync(_sender, message, operation, !request.IsWrite, activity, ReadResponseAsync, cancellationToken)
                 .ConfigureAwait(false);
 
             Task<TResult> ReadResponseAsync(HttpResponseMessage response, CancellationToken token)
