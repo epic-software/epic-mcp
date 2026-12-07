@@ -82,6 +82,13 @@ gh() {
     release/create)
       shift 2
       printf '%s\n' "$@" > publish-call ;;
+    attestation/verify)
+      [[ $# == 12 && "$4" == --repo && "$5" == "$GH_REPO" &&
+        "$6" == --signer-workflow && "$7" == "$GH_REPO/.github/workflows/beta-release.yml" &&
+        "$8" == --source-ref && "$9" == refs/heads/main &&
+        "${10}" == --source-digest && "${11}" == "$SHA" && "${12}" == --deny-self-hosted-runners ]] || return 90
+      printf '%s\n' "$3" >> verified-build-assets
+      [[ "$3" != "${REJECTED_ASSET:-}" ]] ;;
     *) echo "Unexpected gh fixture call: $*" >&2; return 90 ;;
   esac
 }
@@ -171,4 +178,19 @@ run_case partial-installers promote-stable.sh failed 'no assets match the file p
 run_case repeat-stable promote-stable.sh passed 'already matches'
 run_case repeat-bare-stable promote-stable.sh passed 'already matches'
 run_case different-assets promote-stable.sh failed 'Existing stable release differs'
+
+(
+  cd "$scratch/fresh-beta"
+  export GITHUB_REPOSITORY=$GH_REPO GITHUB_SHA=$SHA
+  subjects=(release/signed/epic-win-x64.zip release/unsigned/epic-{linux-x64,osx-arm64}.tar.gz scripts/install.{ps1,sh})
+  bash "$scripts/verify-build-attestations.sh" "${subjects[@]}"
+  diff -u <(printf '%s\n' "${subjects[@]}") verified-build-assets
+
+  : > verified-build-assets
+  if REJECTED_ASSET=${subjects[1]} bash "$scripts/verify-build-attestations.sh" "${subjects[@]}"; then
+    echo 'Verification accepted a file without a matching attestation.' >&2
+    exit 1
+  fi
+  diff -u <(printf '%s\n' "${subjects[@]:0:2}") verified-build-assets
+)
 echo 'Release policy checks passed.'
