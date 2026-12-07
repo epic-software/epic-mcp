@@ -321,7 +321,15 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             WorkspaceRepositoryInput[] inputs = repositories is null
                 ? throw new WorkspaceSetupException("Provide repositories as a list. An empty list registers a workspace without repositories.")
                 : [.. repositories.Select(repository => repository?.ToInput() ?? throw new WorkspaceSetupException("Each repository needs a path, a name and a short key."))];
-            return ToolResults.Ok(EntryWorkspace.From(registration.Launch(draftId, name, inputs, cancellationToken)));
+            try
+            {
+                return ToolResults.Ok(EntryWorkspace.From(registration.Launch(draftId, name, inputs, cancellationToken)));
+            }
+            catch (WorkspaceStorageException error) when (error.OutcomeUnknown)
+            {
+                return ToolResults.Error("Epic could not confirm the workspace registration result. Retry the same setup draft to recover it.",
+                    WriteOutcome.Unknown);
+            }
         }));
 
     // A client that cannot display the view gets the state and where the view is available, never a prompt to look at it.

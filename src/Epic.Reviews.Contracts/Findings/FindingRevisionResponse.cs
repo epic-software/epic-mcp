@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Epic.Reviews.Contracts.Evidence;
 
 namespace Epic.Reviews.Contracts.Findings;
@@ -6,14 +5,24 @@ namespace Epic.Reviews.Contracts.Findings;
 /// <summary>
 /// Returns the scoped artifact identity with the authored evidence and exact report bytes.
 /// </summary>
+/// <param name="RepositoryKey">Short key of the repository that scopes the revision ID.</param>
+/// <param name="RevisionId">ID of the evidence revision.</param>
+/// <param name="EvidenceSchemaVersion">Version of the evidence layout.</param>
+/// <param name="Digest">SHA-256 of the revision as lowercase hex, for integrity checks; not an identity.</param>
+/// <param name="Title">Short title of the concern.</param>
+/// <param name="ShortDescription">The concern and its consequence.</param>
+/// <param name="Severity">Critical, High, Medium or Low.</param>
+/// <param name="OptionalEvidence">The evidence as it was registered.</param>
+/// <param name="ReportBytes">The review report as base64 of UTF-8 text.</param>
+/// <param name="BlockMetadata">Opaque layout metadata of the report, or null.</param>
 public sealed record FindingRevisionResponse(
-    [property: Description("Short key of the repository that scopes the revision ID.")] string RepositoryKey,
-    [property: Description("ID of the evidence revision.")] string RevisionId,
-    [property: Description("Version of the evidence layout.")] int EvidenceSchemaVersion,
-    [property: Description("SHA-256 of the revision as lowercase hex, for integrity checks; not an identity.")] string Digest,
-    [property: Description("Short title of the concern.")] string Title,
-    [property: Description("The concern and its consequence.")] string ShortDescription,
-    [property: Description("Critical, High, Medium or Low.")] string Severity,
-    [property: Description("The evidence as it was registered.")] EvidencePayload OptionalEvidence,
-    [property: Description("The review report as base64 of UTF-8 text.")] byte[] ReportBytes,
-    [property: Description("Opaque layout metadata of the report, or null.")] string? BlockMetadata);
+    string RepositoryKey,
+    string RevisionId,
+    int EvidenceSchemaVersion,
+    string Digest,
+    string Title,
+    string ShortDescription,
+    string Severity,
+    EvidencePayload OptionalEvidence,
+    byte[] ReportBytes,
+    string? BlockMetadata);

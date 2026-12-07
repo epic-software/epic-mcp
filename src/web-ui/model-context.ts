@@ -84,8 +84,10 @@ export function createModelContextReporter(host: ModelContextHost, options: { de
   const parts = new Map<ModelContextSlot, ModelContextPart>()
   let cancelPending: (() => void) | undefined
   let lastSent = ""
+  let lastRetried = ""
   let sending = false
   let changedWhileSending = false
+  let generation = 0
 
   function changed() {
     cancelPending?.()
@@ -105,12 +107,20 @@ export function createModelContextReporter(host: ModelContextHost, options: { de
     if (!update) return
     const serialized = JSON.stringify(update)
     if (serialized === lastSent) return
-    lastSent = serialized
+    const currentGeneration = generation
     sending = true
     try {
       await host.updateModelContext(update)
+      if (currentGeneration === generation) {
+        lastSent = serialized
+        lastRetried = ""
+      }
     } catch {
-      // The context is a convenience. A host that refuses it leaves the view working as before.
+      // One retry lets a transient failure recover without repeating requests to a host that always refuses.
+      if (currentGeneration === generation && serialized !== lastRetried) {
+        lastRetried = serialized
+        changedWhileSending = true
+      }
     } finally {
       sending = false
       if (changedWhileSending) {
@@ -133,6 +143,8 @@ export function createModelContextReporter(host: ModelContextHost, options: { de
       }
     },
     cancel() {
+      generation++
+      changedWhileSending = false
       cancelPending?.()
       cancelPending = undefined
     },

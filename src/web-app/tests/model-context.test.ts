@@ -46,6 +46,7 @@ function recordingHost(capability: object | null = everything) {
     reporter, sent, runTimers, answer,
     pendingTimers: () => timers.filter(timer => !timer.cancelled).length,
     refuse() { reject = true },
+    accept() { reject = false },
     // Lets the delay pass, then lets the host answer.
     async settle() {
       runTimers()
@@ -239,7 +240,21 @@ test("a host that takes no context or refuses an update leaves the view working"
   await refusing.settle()
   refusing.reporter.set("module", { view: "Workspace" })
   await refusing.settle()
-  assert.equal(refusing.sent.length, 1)
+  await refusing.settle()
+  assert.equal(refusing.sent.length, 2)
+})
+
+test("the context is sent again after a transient failure and remembered after acknowledgement", async () => {
+  const { reporter, sent, settle, refuse, accept, pendingTimers } = recordingHost()
+  refuse()
+  reporter.set("module", { view: "Index" })
+  await settle()
+  assert.equal(pendingTimers(), 1)
+  accept()
+  await settle()
+  reporter.set("module", { view: "Index" })
+  await settle()
+  assert.deepEqual(sent.map(update => update.structuredContent!.view), ["Index", "Index"])
 })
 
 test("cancel drops an update that was not sent yet", async () => {

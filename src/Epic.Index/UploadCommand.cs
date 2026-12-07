@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Epic.Index.Domain;
@@ -8,9 +7,9 @@ namespace Epic.Index;
 /// <summary>
 /// Names an index without relying on an ambient workspace.
 /// </summary>
-public sealed record IndexDestination(
-    [property: Description("ID of the workspace that owns the index.")] Guid WorkspaceId,
-    [property: Description("Key of the index within its workspace.")] string ShortKey);
+/// <param name="WorkspaceId">ID of the workspace that owns the index.</param>
+/// <param name="ShortKey">Key of the index within its workspace.</param>
+public sealed record IndexDestination(Guid WorkspaceId, string ShortKey);
 
 /// <summary>
 /// Retains one operation identity for all retries of the same upload intent.
@@ -102,20 +101,26 @@ public sealed record AdmittedUpload
 /// <summary>
 /// Acknowledges the original committed destination without presenting old metadata as current.
 /// </summary>
+/// <param name="UploadId">The upload ID the caller sent.</param>
+/// <param name="Destination">The index the document was stored in.</param>
+/// <param name="DocumentId">Document ID of the stored document.</param>
+/// <param name="FolderId">ID of the folder that holds the document.</param>
+/// <param name="OriginalFileName">Filename the document was stored under.</param>
+/// <param name="Size">Size of the stored file in bytes.</param>
 public sealed record UploadReceipt(
-    [property: Description("The upload ID the caller sent.")] Guid UploadId,
-    [property: Description("The index the document was stored in.")] IndexDestination Destination,
-    [property: Description("Document ID of the stored document. Pass it as documentId to index_document_read.")] string DocumentId,
-    [property: Description("ID of the folder that holds the document.")] Guid FolderId,
-    [property: Description("Filename the document was stored under.")] string OriginalFileName,
-    [property: Description("Size of the stored file in bytes.")] long Size);
+    Guid UploadId,
+    IndexDestination Destination,
+    string DocumentId,
+    Guid FolderId,
+    string OriginalFileName,
+    long Size);
 
 /// <summary>
 /// Separates a durable acknowledgement from new-document follow-up work.
 /// </summary>
-public sealed record UploadResult(
-    [property: Description("Receipt of the stored upload. It is an acknowledgement; read index_sources for the current title and description.")] UploadReceipt Receipt,
-    [property: Description("True when this call stored the document; false when an earlier call with the same upload ID already did.")] bool Created);
+/// <param name="Receipt">Receipt of the stored upload. It is an acknowledgement; the index sources hold the current title and description.</param>
+/// <param name="Created">True when this call stored the document; false when an earlier call with the same upload ID already did.</param>
+public sealed record UploadResult(UploadReceipt Receipt, bool Created);
 
 /// <summary>
 /// Makes a generated identity collision distinct from a committed or replayed upload.

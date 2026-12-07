@@ -3,6 +3,7 @@ using Epic.Designer.Contracts;
 using Epic.Designer.Data.Sql;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Designer.SchemaText;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -80,13 +81,13 @@ public sealed class DesignerModule : IMcpModule
     /// <inheritdoc />
     public void ConfigureMcp(IMcpServerBuilder server) =>
         server
-            .WithTools<DesignerDefinitionTools>()
-            .WithTools<DesignerProcessTools>()
-            .WithTools<DesignerRequirementTools>()
-            .WithTools<DesignerSourceTools>()
-            .WithTools<DesignerEvidenceTools>()
-            .WithTools<DesignerTraceTools>()
-            .WithTools<DesignerWorkItemTools>()
+            .WithDescribedTools<DesignerDefinitionTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerProcessTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerRequirementTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerSourceTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerEvidenceTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerTraceTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerWorkItemTools>(DesignerSchemaText.Descriptions)
             .WithPrompts<DesignerPrompts>();
 
     /// <inheritdoc />

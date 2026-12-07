@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Epic.Workspace.Contracts;
 
 namespace Epic.Reviews.Contracts.Issues;
@@ -13,8 +12,4 @@ namespace Epic.Reviews.Contracts.Issues;
 /// another repository.
 /// </param>
 /// <param name="WebUrl">The page of the issue on the provider's own host.</param>
-public sealed record IssueReferenceDto(
-    [property: Description("The repository the issue was opened in.")] ProviderRepositoryDto Repository,
-    [property: Description("Number of the issue in its repository.")] long Number,
-    [property: Description("The provider's own ID of the issue.")] string IssueId,
-    [property: Description("Address of the issue page at its provider.")] Uri WebUrl);
+public sealed record IssueReferenceDto(ProviderRepositoryDto Repository, long Number, string IssueId, Uri WebUrl);

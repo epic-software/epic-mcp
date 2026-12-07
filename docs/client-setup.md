@@ -1,5 +1,18 @@
 # Client setup
 
+## Update tool callers
+
+- Discover the current module-prefixed names with `tools/list`. Use each tool's declared output schema for successful `structuredContent`. An error carries its message in the text content.
+- Treat `_meta["epic/writeOutcome"]` as the write outcome. `Rejected` means the current attempt was refused. `NotCommitted` means this exact write was ruled out. `Unknown` means to retain the original identifiers and inputs and reconcile the same attempt.
+
+```json
+{
+  "isError": true,
+  "content": [{"type": "text", "text": "The upload may have completed. Check the same upload."}],
+  "_meta": {"epic/writeOutcome": "Unknown"}
+}
+```
+
 ## Connect a client
 
 The release installer can register Epic with Codex, Claude Code, or Junie CLI after you choose the client from its menu. It also offers manual setup. When using an extracted package, [prepare a fresh database](#prepare-a-fresh-database) before registering the packaged host over stdio.

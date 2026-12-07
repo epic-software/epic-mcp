@@ -1,67 +1,79 @@
-using System.ComponentModel;
-
 namespace Epic.Designer.Contracts;
 
 /// <summary>
 /// Reuses a workspace requirement or creates its wording atomically with the first link.
 /// </summary>
-/// <remarks>
-/// The member descriptions are what a model reads in the input and output schemas of the tools that carry this record.
-/// </remarks>
+/// <param name="WorkspaceId">ID of the workspace.</param>
+/// <param name="StepId">ID of an active step.</param>
+/// <param name="RequirementId">Requirement ID, such as REQ-01, at most 200 characters; letter case is ignored. An ID reuses that requirement.</param>
+/// <param name="Description">Wording of a new requirement. Required when the ID is new; for an existing ID omit it or repeat its exact wording.</param>
 public sealed record LinkStepRequirement(
-    [property: Description("ID of the workspace, from designer_workspace_list.")] Guid WorkspaceId,
-    [property: Description("ID of an active step, from designer_flow_read or designer_scenario_trace.")] Guid StepId,
-    [property: Description("Requirement ID, such as REQ-01, at most 200 characters; letter case is ignored. An ID from designer_requirement_list reuses that requirement.")]
+    Guid WorkspaceId,
+    Guid StepId,
     string RequirementId,
-    [property: Description("Wording of a new requirement. Required when the ID is new; for an existing ID omit it or repeat its exact wording.")]
     string? Description = null);
 
 /// <summary>
 /// Changes the shared wording only when the caller has the current wording version.
 /// </summary>
+/// <param name="WorkspaceId">ID of the workspace.</param>
+/// <param name="RequirementId">Requirement ID.</param>
+/// <param name="Description">The new wording. Every step that uses the requirement shares it.</param>
+/// <param name="ExpectedVersion">Wording version as last read.</param>
 public sealed record EditRequirement(
-    [property: Description("ID of the workspace, from designer_workspace_list.")] Guid WorkspaceId,
-    [property: Description("Requirement ID, from designer_requirement_list.")] string RequirementId,
-    [property: Description("The new wording. Every step that uses the requirement shares it.")] string Description,
-    [property: Description("Wording version as last read, the descriptionVersion from designer_requirement_list.")] string ExpectedVersion);
+    Guid WorkspaceId,
+    string RequirementId,
+    string Description,
+    string ExpectedVersion);
 
 /// <summary>
 /// Supplies the current requirement wording and its edit precondition.
 /// </summary>
-public sealed record RequirementDetail(
-    [property: Description("Requirement ID, in upper case.")] string Id,
-    [property: Description("Current wording of the requirement.")] string Description,
-    [property: Description("Hash of the current wording. Pass it as expectedVersion or expectedRequirementVersion.")] string DescriptionVersion);
+/// <param name="Id">Requirement ID, in upper case.</param>
+/// <param name="Description">Current wording of the requirement.</param>
+/// <param name="DescriptionVersion">Hash of the current wording.</param>
+public sealed record RequirementDetail(string Id, string Description, string DescriptionVersion);
 
 /// <summary>
 /// Confirms the effective association and current requirement wording after linking a step.
 /// </summary>
-public sealed record StepRequirementLinkReceipt(
-    [property: Description("ID of the linked step.")] Guid StepId,
-    [property: Description("The requirement with its current wording.")] RequirementDetail Requirement);
+/// <param name="StepId">ID of the linked step.</param>
+/// <param name="Requirement">The requirement with its current wording.</param>
+public sealed record StepRequirementLinkReceipt(Guid StepId, RequirementDetail Requirement);
 
 /// <summary>
 /// Exposes a retained association and the latest authorized assessment for each Git source and ref.
 /// </summary>
+/// <param name="StepId">ID of the step.</param>
+/// <param name="Requirement">The requirement with its current wording.</param>
+/// <param name="UnlinkedAtUtc">When the requirement was unlinked from the step, in UTC; null while it is linked.</param>
+/// <param name="LatestUpdates">The latest assessment per Git source and branch that the caller can currently read.</param>
 public sealed record StepRequirementDetail(
-    [property: Description("ID of the step.")] Guid StepId,
-    [property: Description("The requirement with its current wording.")] RequirementDetail Requirement,
-    [property: Description("When the requirement was unlinked from the step, in UTC; null while it is linked.")] DateTimeOffset? UnlinkedAtUtc,
-    [property: Description("The latest assessment per Git source and branch that the caller can currently read.")] ImplementationUpdateSummary[] LatestUpdates);
+    Guid StepId,
+    RequirementDetail Requirement,
+    DateTimeOffset? UnlinkedAtUtc,
+    ImplementationUpdateSummary[] LatestUpdates);
 
 /// <summary>
 /// Identifies one active place where the workspace requirement applies.
 /// </summary>
+/// <param name="DomainId">ID of the context that owns the step.</param>
+/// <param name="Step">The step that uses the requirement.</param>
+/// <param name="LatestUpdates">The latest assessment per Git source and branch that the caller can currently read.</param>
 public sealed record RequirementApplicability(
-    [property: Description("ID of the context that owns the step.")] string DomainId,
-    [property: Description("The step that uses the requirement.")] ProcessStepDetail Step,
-    [property: Description("The latest assessment per Git source and branch that the caller can currently read.")] ImplementationUpdateSummary[] LatestUpdates);
+    string DomainId,
+    ProcessStepDetail Step,
+    ImplementationUpdateSummary[] LatestUpdates);
 
 /// <summary>
 /// Keeps the shared wording and the steps that currently adopt it together.
 /// </summary>
+/// <param name="Requirement">The requirement with its current wording.</param>
+/// <param name="Steps">Every active step that uses the requirement.</param>
+/// <param name="EvidenceUnavailable">True when a provider could not be checked, so evidence or work items from it are left out.</param>
+/// <param name="WorkItems">Work items linked to the requirement.</param>
 public sealed record RequirementTrace(
-    [property: Description("The requirement with its current wording.")] RequirementDetail Requirement,
-    [property: Description("Every active step that uses the requirement.")] RequirementApplicability[] Steps,
-    [property: Description("True when a provider could not be checked, so evidence or work items from it are left out.")] bool EvidenceUnavailable,
-    [property: Description("Work items linked to the requirement.")] WorkItemLinkDetail[] WorkItems);
+    RequirementDetail Requirement,
+    RequirementApplicability[] Steps,
+    bool EvidenceUnavailable,
+    WorkItemLinkDetail[] WorkItems);

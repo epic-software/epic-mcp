@@ -1,6 +1,7 @@
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Reviews.SchemaText;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
@@ -91,7 +92,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc />
     public void ConfigureMcp(IMcpServerBuilder server)
     {
-        server.WithTools<FindingTools>().WithTools<FlagTools>().WithResources<FindingTools>().WithResources<PullRequestReviewResources>()
+        server.WithDescribedTools<FindingTools>(ReviewsSchemaText.Descriptions).WithDescribedTools<FlagTools>(ReviewsSchemaText.Descriptions).WithResources<FindingTools>().WithResources<PullRequestReviewResources>()
             .WithPrompts<ReviewsPrompts>();
         PullRequestReviewTools.Register(server, _appResourceUri);
         if (_appResourceUri is not null)

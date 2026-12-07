@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.ComponentModel;
 using System.Text.Json.Serialization;
 
 namespace Epic.Reviews.Contracts;
@@ -17,18 +16,18 @@ public sealed record ReviewQuery(Guid WorkspaceId, int PageSize = 50, long? Find
 /// <summary>
 /// Bounds each collection; a null cursor means that its inventory is exhausted.
 /// </summary>
+/// <param name="Items">The items of this page, newest first.</param>
+/// <param name="NextCursor">Pass this as the cursor of the same collection to read the next page; null when no older items remain.</param>
 /// <typeparam name="T">The summary contract returned by this collection.</typeparam>
 /// <remarks>Exhaustion applies to the current snapshot. New records may appear in later requests.</remarks>
-public sealed record ReviewPage<T>(
-    [property: Description("The items of this page, newest first.")] ImmutableArray<T> Items,
-    [property: Description("Pass this as the cursor of the same collection to read the next page; null when no older items remain.")] long? NextCursor);
+public sealed record ReviewPage<T>(ImmutableArray<T> Items, long? NextCursor);
 
 /// <summary>
 /// Reads both pages from one committed state; later requests obtain their own snapshot.
 /// </summary>
-public sealed record ReviewSnapshot(
-    [property: Description("One page of Findings: concerns a person accepted.")] ReviewPage<FindingSummary> Findings,
-    [property: Description("One page of Flags: concerns raised for a person to accept or dismiss.")] ReviewPage<FlagSummary> Flags);
+/// <param name="Findings">One page of Findings: concerns a person accepted.</param>
+/// <param name="Flags">One page of Flags: concerns raised for a person to accept or dismiss.</param>
+public sealed record ReviewSnapshot(ReviewPage<FindingSummary> Findings, ReviewPage<FlagSummary> Flags);
 
 /// <summary>
 /// Separates bounded navigation from validated evidence detail reads.
@@ -75,63 +74,79 @@ public interface IReviewQueryService
 /// <summary>
 /// Preserves catalog identity independently of authored repository keys.
 /// </summary>
-public sealed record ReviewScope(
-    [property: Description("ID of the registered repository the concern belongs to.")] Guid RepositoryId,
-    [property: Description("Display name of that repository, or null when it is no longer registered.")] string? RepositoryName,
-    [property: Description("The pull request the concern was found in, or null when there is none.")] PullRequestScope? PullRequest);
+/// <param name="RepositoryId">ID of the registered repository the concern belongs to.</param>
+/// <param name="RepositoryName">Display name of that repository, or null when it is no longer registered.</param>
+/// <param name="PullRequest">The pull request the concern was found in, or null when there is none.</param>
+public sealed record ReviewScope(Guid RepositoryId, string? RepositoryName, PullRequestScope? PullRequest);
 
 /// <summary>
 /// Keeps an observed pull request together when provider fields are unavailable.
 /// </summary>
+/// <param name="Number">Number of the pull request at its provider, or null when it has none.</param>
+/// <param name="Url">Address of the pull request page, or null when unknown.</param>
+/// <param name="Branch">Source branch of the pull request as last observed, or null when unknown.</param>
 public sealed record PullRequestScope(
-    [property: Description("Number of the pull request at its provider, or null when it has none.")] long? Number,
-    [property: Description("Address of the pull request page, or null when unknown.")] string? Url,
-    [property: Description("Source branch of the pull request as last observed, or null when unknown.")] string? Branch)
+    long? Number,
+    string? Url,
+    string? Branch)
 {
     /// <summary>
     /// Records when the provider supplied these values so a saved branch can be distinguished from live state.
     /// </summary>
-    [Description("When the provider reported these values, as an ISO 8601 time; null when unknown.")]
     public DateTimeOffset? ObservedAtUtc { get; init; }
 }
 
 /// <summary>
 /// Provides list content without materializing a full evidence artifact.
 /// </summary>
+/// <param name="Id">ID of the evidence revision.</param>
+/// <param name="RepositoryKey">Short key of the repository that scopes the revision ID.</param>
+/// <param name="Title">Short title of the concern.</param>
+/// <param name="Description">The concern and its consequence.</param>
+/// <param name="Severity">How severe the concern is.</param>
+/// <param name="Reporter">Who reported the concern, or null when not supplied.</param>
 public sealed record RevisionSummary(
-    [property: Description("ID of the evidence revision.")] string Id,
-    [property: Description("Short key of the repository that scopes the revision ID.")] string RepositoryKey,
-    [property: Description("Short title of the concern.")] string Title,
-    [property: Description("The concern and its consequence.")] string Description,
-    [property: Description("How severe the concern is.")] ReviewSeverity Severity,
-    [property: Description("Who reported the concern, or null when not supplied.")] Reporter? Reporter);
+    string Id,
+    string RepositoryKey,
+    string Title,
+    string Description,
+    ReviewSeverity Severity,
+    Reporter? Reporter);
 
 /// <summary>
 /// Preserves source raising provenance independently of evidence authorship.
 /// </summary>
-public sealed record FlagAttribution(
-    [property: Description("Who raised the Flag.")] string Name,
-    [property: Description("When the Flag was raised, as an ISO 8601 time.")] DateTimeOffset RaisedAt,
-    [property: Description("Display ID of the Flag, such as FLG-0001.")] string FlagDisplayId);
+/// <param name="Name">Who raised the Flag.</param>
+/// <param name="RaisedAt">When the Flag was raised, as an ISO 8601 time.</param>
+/// <param name="FlagDisplayId">Display ID of the Flag, such as FLG-0001.</param>
+public sealed record FlagAttribution(string Name, DateTimeOffset RaisedAt, string FlagDisplayId);
 
 /// <summary>
 /// Supports Finding navigation without retrieving evidence bodies.
 /// </summary>
+/// <param name="Id">Retained ID of the Finding.</param>
+/// <param name="DisplayId">Display ID people use, such as FND-0001.</param>
+/// <param name="Scope">The repository and pull request the Finding belongs to.</param>
+/// <param name="Revision">Summary of the latest evidence revision.</param>
+/// <param name="InitialRevisionId">ID of the evidence revision the Finding was established with.</param>
+/// <param name="SourceFlagId">ID of the Flag the Finding was accepted from, or null when it was registered directly.</param>
+/// <param name="RaisedBy">Who raised the source Flag and when, or null when there is none.</param>
+/// <param name="CreatedAt">When the Finding was established, as an ISO 8601 time.</param>
+/// <param name="UpdatedAt">When the Finding last changed, as an ISO 8601 time.</param>
 public sealed record FindingSummary(
-    [property: Description("Retained ID of the Finding. Pass it as findingId.")] string Id,
-    [property: Description("Display ID people use, such as FND-0001.")] string DisplayId,
-    [property: Description("The repository and pull request the Finding belongs to.")] ReviewScope Scope,
-    [property: Description("Summary of the latest evidence revision.")] RevisionSummary Revision,
-    [property: Description("ID of the evidence revision the Finding was established with.")] string InitialRevisionId,
-    [property: Description("ID of the Flag the Finding was accepted from, or null when it was registered directly.")] string? SourceFlagId,
-    [property: Description("Who raised the source Flag and when, or null when there is none.")] FlagAttribution? RaisedBy,
-    [property: Description("When the Finding was established, as an ISO 8601 time.")] DateTimeOffset CreatedAt,
-    [property: Description("When the Finding last changed, as an ISO 8601 time.")] DateTimeOffset UpdatedAt)
+    string Id,
+    string DisplayId,
+    ReviewScope Scope,
+    RevisionSummary Revision,
+    string InitialRevisionId,
+    string? SourceFlagId,
+    FlagAttribution? RaisedBy,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt)
 {
     /// <summary>
     /// Records that the provider acknowledged a post. Subsequent provider edits, deletion or resolution do not change the Finding.
     /// </summary>
-    [Description("True once a comment for the Finding was posted on its pull request.")]
     public bool HasPostedComment { get; init; }
 
 }
@@ -142,23 +157,28 @@ public sealed record FindingSummary(
 /// <param name="Branch">The branch under review, or null when unknown.</param>
 /// <param name="Commit">The full SHA of the reviewed commit.</param>
 /// <param name="CommitUrl">The retained browser URL, or null when unavailable.</param>
-public sealed record FlagReviewSource(
-    [property: Description("Branch that was reviewed, or null when unknown.")] string? Branch,
-    [property: Description("Full Git commit SHA that was reviewed.")] string Commit,
-    [property: Description("Address of the commit at its provider, or null when Epic could not verify it.")] Uri? CommitUrl);
+public sealed record FlagReviewSource(string? Branch, string Commit, Uri? CommitUrl);
 
 /// <summary>
 /// Keeps observation, authorship and decision roles distinct in list responses.
 /// </summary>
+/// <param name="Id">Retained ID of the Flag.</param>
+/// <param name="DisplayId">Display ID people use, such as FLG-0001.</param>
+/// <param name="Scope">The repository and pull request the Flag belongs to.</param>
+/// <param name="Revision">Summary of the evidence the Flag was raised with.</param>
+/// <param name="Status">Raised while undecided, then Accepted or Dismissed.</param>
+/// <param name="RaisedBy">Who raised the Flag and when.</param>
+/// <param name="Decision">The decision on the Flag, or null while it is undecided.</param>
+/// <param name="Source">The branch and commit that were reviewed, or null for older Flags that did not record them.</param>
 public sealed record FlagSummary(
-    [property: Description("Retained ID of the Flag. Pass it as flagId.")] string Id,
-    [property: Description("Display ID people use, such as FLG-0001.")] string DisplayId,
-    [property: Description("The repository and pull request the Flag belongs to.")] ReviewScope Scope,
-    [property: Description("Summary of the evidence the Flag was raised with.")] RevisionSummary Revision,
-    [property: Description("Raised while undecided, then Accepted or Dismissed.")] FlagStatus Status,
-    [property: Description("Who raised the Flag and when.")] FlagAttribution RaisedBy,
-    [property: Description("The decision on the Flag, or null while it is undecided.")] FlagDecisionReceipt? Decision,
-    [property: Description("The branch and commit that were reviewed, or null for older Flags that did not record them.")] FlagReviewSource? Source);
+    string Id,
+    string DisplayId,
+    ReviewScope Scope,
+    RevisionSummary Revision,
+    FlagStatus Status,
+    FlagAttribution RaisedBy,
+    FlagDecisionReceipt? Decision,
+    FlagReviewSource? Source);
 
 /// <summary>
 /// Returns the exact evidence needed by the Finding detail view.
