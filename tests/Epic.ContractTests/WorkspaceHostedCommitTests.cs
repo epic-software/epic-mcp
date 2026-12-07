@@ -9,8 +9,10 @@ using Epic.Mcp.Host;
 using Epic.Modules.Designer;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
+using Epic.Providers.Http;
 using Epic.Reviews;
 using Epic.Reviews.Composition;
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Git;
@@ -91,7 +93,8 @@ public sealed class WorkspaceHostedCommitTests
                 "https://api.github.com/repos/current/billing" => Task.FromResult(GitHubRepository(42, "current", "billing")),
                 "https://api.github.com/repositories/42/git/commits/" + Commit => ReadCommitAsync(token),
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
-            });
+            }, credentials: new ProviderCredentials($"{CatalogSeed.Workspace:D}=https://github.com", _ => "fixture-token"),
+            expectedAuthorization: "Bearer fixture-token", useProviderPipeline: true);
 
         Task<HostedCommitVerification> verification = arranged.VerifyAsync(Commit.ToUpperInvariant());
         try
@@ -273,8 +276,9 @@ public sealed class WorkspaceHostedCommitTests
             provider, new Uri(endpoint));
         var transport = new ProviderTransport((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)),
             expectedAuthorization: null);
-        using var reader = new HostedRepositoryReader(new HttpClient(transport), new ProviderCredentialScopes(null, _ => null),
+        using var providers = new HostedTestServices(transport, new ProviderCredentials(null, _ => null),
             new UnexpectedProviderFailureLog());
+        HostedRepositoryReader reader = providers.Reader;
         GitObjectId commit = CommitId();
 
         HostedCommitMatch? match = await reader.VerifyCommitAsync(connection, repositoryId, commit, TestContext.Current!.Execution.CancellationToken);
@@ -300,7 +304,8 @@ public sealed class WorkspaceHostedCommitTests
         {
             Content = new StringContent(response, Encoding.UTF8, "application/json")
         }), expectedAuthorization: null);
-        using var reader = new HostedRepositoryReader(new HttpClient(transport), new ProviderCredentialScopes(null, _ => null));
+        using var providers = new HostedTestServices(transport, new ProviderCredentials(null, _ => null));
+        HostedRepositoryReader reader = providers.Reader;
         GitObjectId commit = CommitId();
 
         WorkspaceProviderException error = (await Assert.That(() =>
@@ -321,14 +326,16 @@ public sealed class WorkspaceHostedCommitTests
         WorkspaceProviderConnection connection = GitHubConnection();
         var fault = new HttpRequestException("Controlled transport failure.");
         var transport = new ProviderTransport((_, _) => Task.FromException<HttpResponseMessage>(fault), expectedAuthorization: null);
-        using var reader = new HostedRepositoryReader(new HttpClient(transport), new ProviderCredentialScopes(null, _ => null));
+        using var providers = new HostedTestServices(transport, new ProviderCredentials(null, _ => null));
+        HostedRepositoryReader reader = providers.Reader;
         GitObjectId commit = CommitId();
 
         WorkspaceProviderException error = (await Assert.That(() =>
             reader.VerifyCommitAsync(connection, "42", commit, TestContext.Current!.Execution.CancellationToken)).ThrowsExactly<WorkspaceProviderException>())!;
 
         await Assert.That(error.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
-        await Assert.That(error.InnerException).IsSameReferenceAs(fault);
+        await Assert.That(error.InnerException).IsNull();
+        await Assert.That(error.ToString()).DoesNotContain(fault.Message, StringComparison.Ordinal);
         await Assert.That((await Assert.That(transport.Requests).HasSingleItem())!.AbsoluteUri).IsEqualTo(GitHubCommitApiUrl);
     }
 
@@ -414,7 +421,7 @@ public sealed class WorkspaceHostedCommitTests
     public async Task InvokeAsync_PrivateHostedOriginWithScopedPat_PersistsVerifiedFlagSource(string endpoint, string? browserUrl)
     {
         using var directory = new TemporaryDirectory();
-        var credentials = new ProviderCredentialScopes($"{CatalogSeed.Workspace:D}=https://dev.azure.com/northwind",
+        var credentials = new ProviderCredentials($"{CatalogSeed.Workspace:D}=https://dev.azure.com/northwind",
             name => name == "EPIC_ADO_PAT" ? "synthetic-flag-pat" : null);
         const string metadataUrl = "https://dev.azure.com/northwind/Sales/_apis/git/repositories/Billing?api-version=7.1&";
         const string commitUrl = "https://dev.azure.com/northwind/_apis/git/repositories/" + AdoRepositoryId + "/commits/" + Commit + "?api-version=7.1&";
@@ -425,7 +432,7 @@ public sealed class WorkspaceHostedCommitTests
                 metadataUrl => JsonResponse(new { id = AdoRepositoryId, name = "Billing", project = new { name = "Sales" } }),
                 commitUrl => JsonResponse(new { commitId = Commit, remoteUrl = browserUrl }),
                 _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
-            }, originReader: origin, credentials: credentials, expectedAuthorization: "Basic OnN5bnRoZXRpYy1mbGFnLXBhdA==");
+            }, originReader: origin, credentials: credentials, expectedAuthorization: "Basic OnN5bnRoZXRpYy1mbGFnLXBhdA==", useProviderPipeline: true);
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         string database = Path.Combine(directory.Path, "epic.db");
         const string flagId = "scoped-flag";
@@ -970,13 +977,15 @@ public sealed class WorkspaceHostedCommitTests
 
     private static Task<Arrangement> ArrangeAsync(TemporaryDirectory directory, string origin, ProviderRepositoryDto? pinned, Uri endpoint,
         Func<Uri, HttpResponseMessage> respond, WorkspaceAccess? access = null, CheckoutOrigin? originReader = null,
-        ProviderCredentialScopes? credentials = null, string? expectedAuthorization = null, IWorkspaceHostedCommitReader? commitReader = null) =>
+        ProviderCredentials? credentials = null, string? expectedAuthorization = null, IWorkspaceHostedCommitReader? commitReader = null,
+        bool useProviderPipeline = false) =>
         ArrangeAsync(directory, origin, pinned, endpoint, (request, _) => Task.FromResult(respond(request)), access, originReader,
-            credentials, expectedAuthorization, commitReader);
+            credentials, expectedAuthorization, commitReader, useProviderPipeline);
 
     private static async Task<Arrangement> ArrangeAsync(TemporaryDirectory directory, string origin, ProviderRepositoryDto? pinned, Uri endpoint,
         Func<Uri, CancellationToken, Task<HttpResponseMessage>> respond, WorkspaceAccess? access = null, CheckoutOrigin? originReader = null,
-        ProviderCredentialScopes? credentials = null, string? expectedAuthorization = null, IWorkspaceHostedCommitReader? commitReader = null)
+        ProviderCredentials? credentials = null, string? expectedAuthorization = null, IWorkspaceHostedCommitReader? commitReader = null,
+        bool useProviderPipeline = false)
     {
         CancellationToken token = TestContext.Current!.Execution.CancellationToken;
         string database = Path.Combine(directory.Path, "epic.db");
@@ -1011,7 +1020,18 @@ public sealed class WorkspaceHostedCommitTests
         checkoutOrigin.ExpectedPath = checkoutPath;
         registrations.AddSingleton<IWorkspaceCheckoutOriginReader>(checkoutOrigin);
         var transport = new ProviderTransport(respond, expectedAuthorization);
-        registrations.AddSingleton(_ => new HostedRepositoryReader(new HttpClient(transport), credentials ?? new ProviderCredentialScopes(null, _ => null)));
+        ProviderCredentials policy = credentials ?? new ProviderCredentials(null, _ => null);
+        if (useProviderPipeline)
+        {
+            registrations.AddSingleton<IProviderCredentials>(policy);
+            registrations.UseScriptedProvider(endpoint.Host == "github.com"
+                ? ProviderEndpoint.GitHub : ProviderEndpoint.AzureDevOps, () => transport);
+        }
+        else
+        {
+            registrations.AddSingleton(_ => new HostedTestServices(transport, policy));
+            registrations.AddSingleton(provider => provider.GetRequiredService<HostedTestServices>().Reader);
+        }
         return new Arrangement(database, storage, registrations.BuildServiceProvider(), checkoutOrigin, transport.Requests);
     }
 

@@ -5,12 +5,12 @@ namespace Epic.Connectors.GitHub.Transport;
 /// <summary>
 /// Pairs the address of one request with the template that names it in diagnostics.
 /// </summary>
-internal readonly record struct GitHubRoute(string Path, string Template);
+public readonly record struct GitHubRoute(string Path, string Template);
 
 /// <summary>
 /// Builds every GitHub API address the connector requests, in one place and with invariant formatting.
 /// </summary>
-internal static class GitHubRoutes
+public static class GitHubRoutes
 {
     private const string Repository = "repos/{owner}/{repo}";
 
@@ -24,7 +24,7 @@ internal static class GitHubRoutes
     /// <summary>
     /// Addresses the repository itself: its identity, its visibility and whether it takes issues.
     /// </summary>
-    internal static GitHubRoute RepositoryRoot(GitHubRepositoryAddress address) => new(RepositoryPath(address), Repository);
+    public static GitHubRoute RepositoryRoot(GitHubRepositoryAddress address) => new(RepositoryPath(address), Repository);
 
     /// <summary>
     /// Addresses the issues of a repository, where a new issue is opened.
@@ -97,7 +97,7 @@ internal static class GitHubRoutes
     /// <summary>
     /// Gives the absolute address that GitHub itself reports for a resource.
     /// </summary>
-    internal static string Absolute(GitHubRoute route) => new Uri(Endpoint, route.Path).AbsoluteUri;
+    public static string Absolute(GitHubRoute route) => new Uri(Endpoint, route.Path).AbsoluteUri;
 
     private static string RepositoryPath(GitHubRepositoryAddress address) =>
         $"repos/{Uri.EscapeDataString(address.Owner)}/{Uri.EscapeDataString(address.Repository)}";

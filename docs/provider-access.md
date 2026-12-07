@@ -30,7 +30,7 @@ Reviews selects the provider from each repository's Git origin. The connector su
 
 ## Provider credential scopes
 
-Workspace owns the provider connections used for Designer's hosted reads and Reviews' hosted Flag verification. The host sends a token for these reads only to the provider endpoint you approve for that workspace. Set `EPIC_PROVIDER_CREDENTIAL_SCOPES` to a comma-separated list of `workspace-id=endpoint` entries.
+Workspace owns provider access for the host. Pull requests, repositories, comments, issues and Azure DevOps work item reports use the host grant. Designer's hosted reads and hosted Flag verification use the workspace grant. A workspace grant sends a token only to an endpoint you approve for that workspace. Set `EPIC_PROVIDER_CREDENTIAL_SCOPES` to a comma-separated list of `workspace-id=endpoint` entries.
 
 ```powershell
 $env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<workspace-id>=https://dev.azure.com/<organization>'
@@ -38,7 +38,25 @@ $env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<works
 
 The endpoint is `https://github.com` or an Azure DevOps Services organization. Get the workspace ID from `workspace_catalog` in Reviews or `designer_workspace_list` in Designer. An approved GitHub endpoint gets `EPIC_GITHUB_TOKEN` and an approved Azure DevOps endpoint gets `EPIC_ADO_PAT`, so an approval covers every repository that token can read. The host does not start with an entry in another form, whichever modules are selected. The host log then names the variable and the position of the entry, never its value.
 
-Reads without an approval are anonymous. A private repository then looks the same as one that does not exist, and a Flag can retain its SHA and branch without a hosted identity. A provider that refuses an approved token, with 401 or 403, is reported as unavailable evidence. Every failed provider read is written to the host log with the provider host, the route and the status. See [credential scope checks](../tests/Epic.ContractTests/DesignerProviderTests.cs).
+Workspace reads use public access when approval or a token is absent. A private repository then looks the same as one that does not exist, and a Flag can retain its SHA and branch without a hosted identity. A configured token containing a control or non-ASCII character fails validation under either grant. A 401 or 403 that refuses an approved token is reported as unavailable evidence. [Credential scope checks](../tests/Epic.ContractTests/DesignerProviderTests.cs)
+
+## Deadlines and retries
+
+Both providers use the same limits so a transient outage has a bounded cost. Each provider has one pipeline shared by Reviews, work-item access and hosted reads.
+
+| Rule | GitHub | Azure DevOps |
+| --- | --- | --- |
+| Requests eligible for retry | GET and GraphQL queries | Raw REST and SDK GET |
+| Transient failures | Network faults, attempt timeouts, HTTP 408, 429, 502, 503, 504, and 403 with a throttling header | Network faults, attempt timeouts, HTTP 408, 429, 502, 503, 504 |
+| Attempts and delay | Up to 3 attempts. Respect `Retry-After`, the primary quota reset, or GitHub’s one-minute minimum for secondary throttles without a wait header. Return waits over 5 seconds immediately. Other transient faults use 250 ms and 500 ms with jitter. | Up to 3 attempts. Honor `Retry-After` up to 5 seconds and report longer waits with the failed response. Other transient faults use 250 ms and 500 ms with jitter. |
+| Budget | 30 seconds per attempt. Reviews calls have 100 seconds and hosted reads have 10 seconds, including response bodies. | Same. Work item reports also have 100 seconds. |
+
+- A retry stops if its wait would exhaust the budget. The caller can cancel earlier. Flag verification retains its five-second budget.
+- Comment and issue writes go out once. Azure DevOps SDK POST reads, including diff batches, also go out once. A failed write can have completed at the provider. Inspect the provider or reconcile the receipt before trying again.
+- Provider activities record the HTTP method, route template, status, retry count when applicable and failure type. Workspace logs failed reads by provider, route template and status when available. Diagnostics exclude credentials, concrete URLs, query strings and provider response text.
+- The Azure DevOps transport leases SDK connections by admitted organization URL and credential fingerprint. It reads the current PAT while admitting the lease. A PAT or URL change retires the previous connection, which stays open until its in-flight operations finish.
+- The attempt and operation deadlines both cover body consumption. A replay-safe response that stalls after headers can retry within its remaining operation budget.
+- Workspace owns and disposes both HTTP pipelines. Provider requests use explicit grants and a keyed primary handler factory (`ProviderEndpoint`). Host-wide HTTP client defaults apply only to other clients. This keeps credentials and replay policy at the provider boundary.
 
 ## Hosted commit verification
 
@@ -51,5 +69,13 @@ Reads without an approval are anonymous. A private repository then looks the sam
 - Link a registered local checkout through `designer_checkout_bind` after registering its provider and hosted source. Designer checks current code access, then verifies that the checkout origin matches that source before storing the binding. Flag verification resolves only identity first, so a failed ref lookup cannot hide a mismatch. Raise a Flag in that checkout with the full reviewed SHA.
 - Flag details use the URL retained at registration and open it through the host. The overview and detail keep the local branch and SHA when the optional hosted document cannot be read. The warning identifies the Flag and failure type so a damaged record can be traced. A Flag without a usable URL shows its existing repository label and plain-text SHA when recorded.
 
-- Contract tests use controlled HTTP responses and synthetic credentials to pin request destinations, commit failure classifications and the original transport exception. The malformed URL case exercises decoding on a live JSON element. Disposal misuse stays outside the wire tests because the reader owns JSON lifetime. Live provider availability and credential issuance stay outside this suite. [Hosted commit contract tests](../tests/Epic.ContractTests/WorkspaceHostedCommitTests.cs)
+- Contract tests use controlled HTTP responses and synthetic credentials to pin request destinations, commit failure classifications and sanitized transport failures. The malformed URL case exercises decoding on a live JSON element. Disposal misuse stays outside the wire tests because the reader owns JSON lifetime. Live provider availability and credential issuance stay outside this suite. [Hosted commit contract tests](../tests/Epic.ContractTests/WorkspaceHostedCommitTests.cs)
 - Unit tests exercise ambiguous bindings and unavailable inputs through owned ports, and pin the accepted SHA shapes, native identity and result invariants independently of provider support. [Checkout policy](../tests/Epic.UnitTests/WorkspaceHostedCommitVerifierTests.cs), [object IDs](../tests/Epic.UnitTests/GitObjectIdTests.cs), [native repository identity](../tests/Epic.Domain.Tests/RepositoryIdentityTests.cs), [verification results](../tests/Epic.UnitTests/HostedCommitVerificationTests.cs)
+
+
+## Sources
+
+- [Provider architecture checks](../tests/Epic.Architecture.Tests/LayeringTests.cs)
+- [Provider pipeline behavior](../tests/Epic.Connectors.Tests/ProviderResilienceTests.cs)
+- [Azure DevOps connection lifetime](../tests/Epic.Connectors.Tests/AdoTransportTests.cs)
+- [Credential grants](../tests/Epic.UnitTests/ProviderCredentialsTests.cs)

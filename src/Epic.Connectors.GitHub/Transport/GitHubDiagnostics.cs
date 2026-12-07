@@ -29,14 +29,6 @@ internal static class GitHubDiagnostics
         return activity;
     }
 
-    internal static void RecordRepeat(Activity? activity, int attempt)
-    {
-        if (attempt > 0)
-        {
-            activity?.SetTag("http.request.resend_count", attempt);
-        }
-    }
-
     internal static void RecordResponse(Activity? activity, HttpStatusCode status) =>
         activity?.SetTag("http.response.status_code", (int)status);
 

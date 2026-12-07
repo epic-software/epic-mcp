@@ -3,7 +3,7 @@
 ## C# conventions
 
 - Follow [Microsoft's C# conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/coding-conventions), with repository `.editorconfig` settings as the local policy. Apply formatting to changed files so unrelated code stays reviewable.
-- Production assemblies may grant friend access only to repository test projects under `tests/` that declare `<IsTestProject>true</IsTestProject>`. Use documented public contracts for collaboration between production assemblies. Test public behavior through owned ports, registered composition, controlled transports and SQL contracts. Keep implementation helpers and storage rows private. [The compiled assembly check](../tests/Epic.Architecture.Tests/LayeringTests.cs) enforces this for every production project.
+- Production assemblies may grant friend access to repository test projects under `tests/` that declare `<IsTestProject>true</IsTestProject>`. The provider access assemblies have a narrowly scoped exception for internal credentials. Use documented public contracts for collaboration between production assemblies. Test public behavior through owned ports, registered composition, controlled transports and SQL contracts. Keep implementation helpers and storage rows private. [The compiled assembly check](../tests/Epic.Architecture.Tests/LayeringTests.cs) enforces this for every production project.
 - Build the shared Epic Mermaid resource from Mermaid’s core modules and the locked DOMPurify dependency. The build checks the sanitizer version in the resulting single-file renderer before embedding it.
 - Keep dependency direction and test requirements aligned with [module dependency checks](../tests/Epic.Architecture.Tests/LayeringTests.cs). Use behavioral tests for workflows and dependency checks for architecture.
 - New fields follow [Microsoft's naming conventions](https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/coding-style/identifier-names): `_camelCase` for private instance fields and `s_camelCase` for static fields. Keep the existing behavior-oriented test method names.
@@ -25,11 +25,14 @@
 - Add method-level `EpicRequirement` metadata to every Reviews acceptance case and synchronize [versioned acceptance catalog](../tests/Epic.Reviews.Tests/Requirements/reviews-business-acceptance.json). The compiled coverage case rejects missing rules and unknown IDs. Keep business assertions in the case; share resource setup, concise command defaults, published outbound fakes and fault coordination.
 - Set `EPIC_TEST_EVIDENCE_ROOT` to an absolute artifact directory to retain compiled requirement metadata. Run with `--report-trx --results-directory <directory> --results-directory-layout per-module` to preserve each test executable's results.
 - Compatible MCP and HTTP workflows share one host. Use a separate process for scenarios that depend on startup settings, restart, shutdown or competing writers. [Suite conventions](../tests/README.md)
+- Workspace composes both provider pipelines and supplies the Reviews provider registrations. New provider calls go through the owned transports so the grant, deadline and replay policy apply at the send. [Provider access](provider-access.md)
 
 ## Compatibility notes
 
 - The `epic_open` result carries host capabilities at the top level and returns the selected workspace as `workspaceId` with `selectionSource`. The catalog can report a distinct `catalogError` when storage is unavailable.
 
+- Connector factories require a Workspace-owned transport and `IProviderCredentials`. Reviews provider registrations live in `Epic.Reviews.Contracts`. The module requires Workspace’s provider-access marker and resolves PR and issue registrations independently. A registration activates its connector only after origin selection.
+- Override provider primary handlers with DI factories keyed by `ProviderEndpoint`. Workspace owns their lifetime, and the keyed registration is the test seam for scripted HTTP endpoints.
 - Azure DevOps reporting contracts live in [`Epic.Workspace.Contracts.WorkItems`](../src/Epic.Workspace.Contracts/WorkItems), not the former `Epic.Reviews.Contracts.WorkItems` namespace.
 - Flag decision calls must supply the `expectedRevisionId` of the loaded evidence. Reload if it changes. Reconcile uncertain decisions and provider writes before trying again; Epic does not automatically repost an uncertain PR comment.
 - Dossier pages and evidence belong to [dossier composition](../src/Epic.Index.Domain/DossierRevision.cs). Do not build against removed recording, statement, or branch domain APIs.

@@ -27,10 +27,10 @@ internal sealed class AdoPullRequestQueryService : IPullRequestQueryService
 
     /// <inheritdoc />
     public Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(string origin, CancellationToken cancellationToken) =>
-        _access.ReadRepositoryAsync<IReadOnlyList<PullRequestPreviewDto>>(nameof(ListActiveAsync), origin, async (git, address) =>
+        _access.ReadRepositoryAsync<IReadOnlyList<PullRequestPreviewDto>>(nameof(ListActiveAsync), origin, async (git, address, deadline) =>
         {
             IReadOnlyList<AdoPullRequest> pullRequests = await new AdoPullRequestListReader(git, address)
-                .ReadActiveAsync(cancellationToken).ConfigureAwait(false);
+                .ReadActiveAsync(deadline).ConfigureAwait(false);
             DateTimeOffset observedAtUtc = _clock.GetUtcNow();
             return pullRequests
                 .Select(pullRequest => AdoPullRequestMapping.CreatePreview(address, pullRequest, observedAtUtc))

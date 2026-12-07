@@ -3,6 +3,7 @@ using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Testing;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
@@ -40,7 +41,7 @@ internal sealed class AdoTestApi : IDisposable
     internal IPullRequestQueryService CreateQueries() => CreateConnector().PullRequests;
 
     internal AdoConnector CreateConnector() =>
-        AdoConnector.Create(ReadOrganization, ReadToken, clock: Clock, createConnection: CreateConnection);
+        FixedProviderCredentials.CreateAdo(ReadOrganization, ReadToken, clock: Clock, createConnection: CreateConnection);
 
     public void Dispose()
     {
@@ -50,7 +51,8 @@ internal sealed class AdoTestApi : IDisposable
 
     private async ValueTask<Uri?> ReadOrganization(CancellationToken cancellationToken)
     {
-        await Assert.That(cancellationToken).IsEqualTo(Signal);
+        await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+        await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
         SettingsReads++;
         return ConfiguredOrganization;
     }
@@ -81,7 +83,8 @@ internal sealed class AdoTestApi : IDisposable
         public async Task<T> GetClientAsync<T>(CancellationToken cancellationToken) where T : VssHttpClientBase
         {
             await Assert.That(IsDisposed).IsFalse();
-            await Assert.That(cancellationToken).IsEqualTo(api.Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(api.Signal.IsCancellationRequested);
             cancellationToken.ThrowIfCancellationRequested();
             Clients.Add(typeof(T));
             if (api.ClientFailure is not null)
@@ -331,7 +334,8 @@ internal sealed class AdoTestGit()
     {
         await Assert.That(project).IsEqualTo("Project");
         await Assert.That(repository).IsEqualTo("Repository");
-        await Assert.That(cancellationToken).IsEqualTo(Signal);
+        await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+        await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
         Calls.Add(operation);
         OnCall?.Invoke(operation);
         cancellationToken.ThrowIfCancellationRequested();
@@ -396,7 +400,8 @@ internal sealed class AdoTestPolicy : IDisposable
             await Assert.That(method).IsEqualTo(HttpMethod.Get);
             await Assert.That(locationId).IsNotEqualTo(Guid.Empty);
             await Assert.That(routeValues).IsNotNull();
-            await Assert.That(cancellationToken).IsEqualTo(owner.Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(owner.Signal.IsCancellationRequested);
             cancellationToken.ThrowIfCancellationRequested();
             owner.Reads++;
             if (owner.Failure is not null)

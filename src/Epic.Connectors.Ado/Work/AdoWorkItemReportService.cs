@@ -33,12 +33,12 @@ internal sealed class AdoWorkItemReportService : IWorkItemReportService
                 nameof(GenerateReportAsync),
                 _session.RequireConfiguredOrganizationAsync,
                 static organization => organization,
-                async (connection, organization) =>
+                async (connection, organization, deadline) =>
                 {
                     WorkItemTrackingHttpClient client = await connection
-                        .GetClientAsync<WorkItemTrackingHttpClient>(cancellationToken).ConfigureAwait(false);
+                        .GetClientAsync<WorkItemTrackingHttpClient>(deadline).ConfigureAwait(false);
                     WorkItemReportContext context = await new WorkItemReader(client, organization)
-                        .ReadAsync(workItemId, cancellationToken).ConfigureAwait(false);
+                        .ReadAsync(workItemId, deadline).ConfigureAwait(false);
                     return new WorkItemReportDto(
                         workItemId,
                         context.Root.Title,

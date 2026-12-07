@@ -1,3 +1,4 @@
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
 

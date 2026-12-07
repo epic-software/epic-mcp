@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Connectors.GitHub;
 using Epic.Reviews.Contracts.PullRequests;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.Connectors.Tests;
 
@@ -1148,13 +1149,13 @@ public sealed class GitHubPullRequestTests : IDisposable
         {
             Content = new ScriptedContent(_ => Task.FromResult<Stream>(new StalledStream()))
         };
-        using GitHubTestConnection connection = Sut;
-        connection.Http.Timeout = TimeSpan.FromMilliseconds(250);
+        var clock = new FakeTimeProvider();
+        using GitHubTestConnection connection = _api.Connect(clock: clock);
 
         // Act
-        Func<Task> act = () =>
-            connection.PullRequests
-                .ListActiveAsync(Origin, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+        Task<IReadOnlyList<PullRequestPreviewDto>> request = connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None);
+        clock.Advance(TimeSpan.FromSeconds(100));
+        Func<Task> act = () => request.WaitAsync(TimeSpan.FromSeconds(10));
 
         // Assert
         PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
@@ -1252,7 +1253,7 @@ public sealed class GitHubPullRequestTests : IDisposable
 
     /// <summary>
     /// Tells how long to wait when GitHub rate limits a request, from <c>Retry-After</c> or from the reset time,
-    /// and does not repeat the request.
+    /// and preserves the refusal when the read reaches its attempt limit.
     /// </summary>
     [Test]
     [Arguments(HttpStatusCode.TooManyRequests, true, "30 seconds")]

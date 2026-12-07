@@ -24,7 +24,7 @@ internal sealed record AdoOrganizationUrl
     }
 
     /// <summary>
-    /// Gets the address of the organization as it was given, which is the address the connection uses.
+    /// Gets the admitted address with a normalized organization path and its selected host alias.
     /// </summary>
     internal Uri Value { get; }
 
@@ -47,7 +47,9 @@ internal sealed record AdoOrganizationUrl
     internal static bool TryCreate(Uri? candidate, [NotNullWhen(true)] out AdoOrganizationUrl? organization)
     {
         string? name = ReadOrganization(candidate, hostedEndpoint: false);
-        organization = name is null ? null : new AdoOrganizationUrl(candidate!, name);
+        organization = name is null ? null : new AdoOrganizationUrl(
+            candidate!.Host == CloudHost ? new Uri(CreateCloudAddress(name)) : new Uri(candidate.GetLeftPart(UriPartial.Authority)),
+            name);
         return organization is not null;
     }
 

@@ -2,6 +2,7 @@ using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Reviews.Composition;
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.Issues;
@@ -67,8 +68,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.AddSingleton<IModuleActions, FindingActions>();
         services.TryAddSingleton<IDecisionActor, HostAccountDecisionActor>();
         services.TryAddSingleton<IGitOriginQueryService, GitOriginQueryService>();
-        services.AddAzureDevOpsProvider(storage.DatabasePath);
-        services.AddGitHubProvider();
+        services.TryAddSingleton<ReviewProviderDependency>();
         services.TryAddSingleton<RoutingPullRequestServices>();
         services.TryAddSingleton<IPullRequestQueryService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
         services.TryAddSingleton<IPullRequestCommentService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
@@ -89,6 +89,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc />
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
+        _ = services.GetRequiredService<ReviewProviderDependency>();
         string databasePath = services.GetRequiredService<ReviewsStorageOptions>().DatabasePath;
         ILogger<ReviewsModule>? logger = services.GetService<ILogger<ReviewsModule>>();
         await SqliteSettingsSchemaService.VerifyReadyAsync(databasePath, cancellationToken, logger);
@@ -101,3 +102,14 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
 /// </summary>
 /// <param name="DatabasePath">The absolute SQLite database file path, resolved once.</param>
 internal sealed record ReviewsStorageOptions(string DatabasePath);
+
+/// <summary>
+/// Validates that Reviews was composed with provider access without activating provider factories.
+/// </summary>
+internal sealed class ReviewProviderDependency
+{
+    /// <summary>
+    /// Requires the readiness marker supplied by the owning module.
+    /// </summary>
+    public ReviewProviderDependency(ReviewProviderAccess access) => ArgumentNullException.ThrowIfNull(access);
+}

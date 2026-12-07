@@ -1,12 +1,9 @@
 using Epic.Configuration;
-using Epic.Connectors.Ado;
-using Epic.Connectors.Ado.Settings;
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
-using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Providers;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
@@ -93,15 +90,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.TryAddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
         services.TryAddSingleton<IWorkspaceHostedCommitVerifier, WorkspaceHostedCommitVerifier>();
-        services.AddWorkspaceProviders();
-        services.TryAddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(EpicDatabase.ResolvePath()));
-        services.TryAddSingleton<IAdoSettingsService, AdoSettingsService>();
-        // Workspace is mandatory and owns discovery, so optional modules never contribute a second ADO page.
-        services.AddSingleton<IConfigurationOwner>(provider => new AdoSettingsPageService(provider.GetRequiredService<IAdoSettingsService>(), ReadAdoToken));
-        services.TryAddSingleton(provider => AdoConnector.Create(
-            async cancellationToken => (await provider.GetRequiredService<IAdoSettingsService>().GetSettingsAsync(cancellationToken)).OrganizationUrl,
-            ReadAdoToken, "Set EPIC_ADO_PAT on the Epic host with Azure DevOps code and work item read access.", provider.GetService<TimeProvider>()));
-        services.TryAddSingleton<IWorkItemReportService>(provider => provider.GetRequiredService<AdoConnector>().WorkItems);
+        services.AddProviderAccess(EpicDatabase.ResolvePath());
     }
 
     /// <inheritdoc/>
@@ -120,9 +109,4 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         await services.GetRequiredService<ConfigurationCatalog>().InitializeAsync(cancellationToken);
         await WorkspacePersistence.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
     }
-
-    /// <summary>
-    /// Reads the credential at call time so settings and reports use one policy.
-    /// </summary>
-    internal static string? ReadAdoToken() => Environment.GetEnvironmentVariable("EPIC_ADO_PAT");
 }

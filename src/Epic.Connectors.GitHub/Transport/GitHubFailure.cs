@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.GitHub.Transport;
@@ -76,7 +76,7 @@ internal static class GitHubFailure
     {
         HttpStatusCode.Unauthorized => PullRequestFailureKind.Authentication,
         HttpStatusCode.TooManyRequests => PullRequestFailureKind.RateLimit,
-        HttpStatusCode.Forbidden when response.Headers.RetryAfter is not null || IsRateLimitExhausted(response) => PullRequestFailureKind.RateLimit,
+        HttpStatusCode.Forbidden when ProviderThrottling.IsGitHubThrottle(response) => PullRequestFailureKind.RateLimit,
         HttpStatusCode.Forbidden => PullRequestFailureKind.Permission,
         HttpStatusCode.UnprocessableEntity or HttpStatusCode.BadRequest => PullRequestFailureKind.Validation,
         _ => PullRequestFailureKind.Unavailable
@@ -113,43 +113,12 @@ internal static class GitHubFailure
         {
             PullRequestFailureKind.Authentication => "GitHub rejected the configured credentials.",
             PullRequestFailureKind.Permission => "The GitHub token lacks permission for this operation.",
-            PullRequestFailureKind.RateLimit => DescribeRateLimit(ReadRateLimitWait(response, now)),
+            PullRequestFailureKind.RateLimit => DescribeRateLimit(ProviderThrottling.GitHubWait(response, now)),
             PullRequestFailureKind.Validation => "GitHub rejected the operation's arguments or source location.",
             _ => "The GitHub resource is unavailable. Check repository access and connectivity."
         };
 
         return new PullRequestAccessException(message, kind);
-    }
-
-    /// <summary>
-    /// Reads how long GitHub asks a client to wait, from a number of seconds or from a date.
-    /// </summary>
-    internal static TimeSpan? ReadRetryAfter(HttpResponseMessage response, DateTimeOffset now)
-    {
-        RetryConditionHeaderValue? header = response.Headers.RetryAfter;
-        TimeSpan? wait = header?.Delta ?? (header?.Date is { } date ? date - now : null);
-        return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
-    }
-
-    private static bool IsRateLimitExhausted(HttpResponseMessage response) =>
-        response.Headers.TryGetValues("X-RateLimit-Remaining", out IEnumerable<string>? remaining) && remaining.Contains("0");
-
-    private static TimeSpan? ReadRateLimitWait(HttpResponseMessage response, DateTimeOffset now)
-    {
-        if (ReadRetryAfter(response, now) is { } requested)
-        {
-            return requested;
-        }
-
-        if (!response.Headers.TryGetValues("X-RateLimit-Reset", out IEnumerable<string>? values)
-            || !long.TryParse(values.FirstOrDefault(), NumberStyles.None, CultureInfo.InvariantCulture, out long reset)
-            || reset > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
-        {
-            return null;
-        }
-
-        TimeSpan wait = DateTimeOffset.FromUnixTimeSeconds(reset) - now;
-        return wait < TimeSpan.Zero ? TimeSpan.Zero : wait;
     }
 
     private static string DescribeRateLimit(TimeSpan? wait)

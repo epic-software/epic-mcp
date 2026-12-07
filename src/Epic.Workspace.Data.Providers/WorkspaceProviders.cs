@@ -1,4 +1,6 @@
-using Epic.Connectors.GitHub;
+using Epic.Connectors.Ado.Transport;
+using Epic.Connectors.GitHub.Transport;
+using Epic.Providers.Http;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,19 +19,22 @@ public static class WorkspaceProviders
     /// Registers hosted repository reads, origin resolution, commit verification and work items under the host's credential policy.
     /// </summary>
     /// <remarks>
-    /// The scoped approvals in <c>EPIC_PROVIDER_CREDENTIAL_SCOPES</c> are read on first use so configuration errors surface in
-    /// <see cref="VerifyCredentialScopes"/>. A host may supply its own <see cref="IWorkspaceHostedRepositories"/> or
+    /// A host may supply its own <see cref="IWorkspaceHostedRepositories"/> or
     /// <see cref="IWorkspaceHostedCommitReader"/> registration.
     /// </remarks>
     public static void AddWorkspaceProviders(this IServiceCollection services)
     {
-        services.AddSingleton(_ => new ProviderCredentialScopes(Environment.GetEnvironmentVariable(ProviderCredentialScopes.Variable),
-            Environment.GetEnvironmentVariable));
-        services.AddSingleton(provider => new HostedRepositoryReader(CreateProviderClient(),
-            provider.GetRequiredService<ProviderCredentialScopes>(), provider.GetService<ILogger<HostedRepositoryReader>>()));
-        services.AddSingleton(provider => new HostedProviderHttp(CreateProviderClient(),
-            provider.GetRequiredService<ProviderCredentialScopes>(), provider.GetService<ILogger<HostedProviderHttp>>()));
-        services.AddSingleton<IWorkspaceWorkItemProvider, AdoWorkItemProvider>();
+        services.AddKeyedSingleton(ProviderEndpoint.GitHub, (provider, _) => new HostedProviderHttp(
+            provider.GetRequiredService<GitHubTransport>(), provider.GetRequiredService<IProviderCredentials>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetService<ILogger<HostedProviderHttp>>()));
+        services.AddKeyedSingleton(ProviderEndpoint.AzureDevOps, (provider, _) => new HostedProviderHttp(
+            provider.GetRequiredService<AdoTransport>(), provider.GetRequiredService<IProviderCredentials>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetService<ILogger<HostedProviderHttp>>()));
+        services.AddSingleton(provider => new HostedRepositoryReader(
+            () => provider.GetRequiredKeyedService<HostedProviderHttp>(ProviderEndpoint.GitHub),
+            () => provider.GetRequiredKeyedService<HostedProviderHttp>(ProviderEndpoint.AzureDevOps)));
+        services.AddSingleton<IWorkspaceWorkItemProvider>(provider =>
+            new AdoWorkItemProvider(provider.GetRequiredKeyedService<HostedProviderHttp>(ProviderEndpoint.AzureDevOps)));
         services.TryAddSingleton<IWorkspaceHostedRepositories>(provider => provider.GetRequiredService<HostedRepositoryReader>());
         services.TryAddSingleton<IWorkspaceHostedCommitReader>(provider => provider.GetRequiredService<HostedRepositoryReader>());
         // The checkout binding asks every resolver for the provider identity of a checkout's origin.
@@ -42,16 +47,16 @@ public static class WorkspaceProviders
     /// <param name="services">The built services of the host.</param>
     /// <param name="logger">Receives the recovery text, or null to log nothing.</param>
     /// <exception cref="InvalidOperationException">
-    /// An entry of <c>EPIC_PROVIDER_CREDENTIAL_SCOPES</c> is malformed or names an unsupported endpoint.
+    /// An entry in the credential approvals is malformed or names an unsupported endpoint.
     /// The message names the variable and the position of the entry, never the value.
     /// </exception>
     public static void VerifyCredentialScopes(IServiceProvider services, ILogger? logger)
     {
         try
         {
-            _ = services.GetRequiredService<ProviderCredentialScopes>();
+            _ = services.GetRequiredService<IProviderCredentials>();
         }
-        catch (InvalidOperationException error)
+        catch (ProviderCredentialScopeException error)
         {
             if (logger is not null)
             {
@@ -61,7 +66,4 @@ public static class WorkspaceProviders
             throw;
         }
     }
-
-    // One handler policy for every provider client: no redirects, no cookies, renewed connections.
-    private static HttpClient CreateProviderClient() => new(GitHubConnector.CreateHttpHandler());
 }

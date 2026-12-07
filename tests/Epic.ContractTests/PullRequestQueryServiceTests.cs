@@ -5,10 +5,13 @@ using Epic.Infra.Git;
 using Epic.Mcp;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
+using Epic.Testing;
+using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.ContractTests;
@@ -23,9 +26,9 @@ public sealed class PullRequestQueryServiceTests
     {
         // Arrange
         var registrations = new ServiceCollection();
-        using var http = new HttpClient();
         registrations.AddSingleton<IAdoSettingsService>(new ForbiddenAdoSettings());
-        registrations.AddSingleton(GitHubConnector.Create(http, () => null));
+        registrations.AddSingleton<IProviderCredentials>(new FixedProviderCredentials(() => null));
+        new WorkspaceModule().ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
@@ -43,6 +46,7 @@ public sealed class PullRequestQueryServiceTests
     {
         // Arrange
         var registrations = new ServiceCollection();
+        new WorkspaceModule().ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
 
@@ -81,7 +85,7 @@ public sealed class PullRequestQueryServiceTests
         // Arrange
         using var directory = new TemporaryDirectory();
         await GitOriginFixture.WriteAsync(directory.Path, "https://github.com/example/repository", cancellationToken);
-        IPullRequestQueryService source = AdoConnector.Create(_ => throw new InvalidOperationException("Unsupported origins must not read Settings."),
+        IPullRequestQueryService source = FixedProviderCredentials.CreateAdo(_ => throw new InvalidOperationException("Unsupported origins must not read Settings."),
             UnexpectedCredentials).PullRequests;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
@@ -98,7 +102,7 @@ public sealed class PullRequestQueryServiceTests
     public async Task Origin_RejectsAnotherOrganizationBeforeReadingCredentials()
     {
         // Arrange
-        IPullRequestQueryService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new Uri("https://dev.azure.com/configured")), UnexpectedCredentials).PullRequests;
+        IPullRequestQueryService source = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(new Uri("https://dev.azure.com/configured")), UnexpectedCredentials).PullRequests;
         const string origin = "https://dev.azure.com/other/Project/_git/Repository";
 
         // Act
@@ -117,7 +121,7 @@ public sealed class PullRequestQueryServiceTests
     public async Task AzureDevOps_RejectsUnsupportedReferencesBeforeAccessingProviderSettings(string reference)
     {
         // Arrange
-        IPullRequestQueryService source = AdoConnector.Create(_ => throw new InvalidOperationException("Invalid references must not read Settings."),
+        IPullRequestQueryService source = FixedProviderCredentials.CreateAdo(_ => throw new InvalidOperationException("Invalid references must not read Settings."),
             UnexpectedCredentials).PullRequests;
         var identity = new PullRequestLocatorDto(new("ado", "https://dev.azure.com/example", "repo"), reference);
         const string origin = "https://dev.azure.com/example/Project/_git/Repository";
@@ -137,6 +141,7 @@ public sealed class PullRequestQueryServiceTests
         var registrations = new ServiceCollection();
         var provider = new AlternateProvider();
         registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
+        new WorkspaceModule().ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
@@ -176,6 +181,7 @@ public sealed class PullRequestQueryServiceTests
             registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
         }
 
+        new WorkspaceModule().ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
@@ -200,7 +206,7 @@ public sealed class PullRequestQueryServiceTests
     }
 
     [Test]
-    public async Task WorkspaceModule_DoesNotRegisterPullRequestProvidersOrOriginReaders()
+    public async Task WorkspaceModule_SuppliesProviderRegistrationsWithoutRegisteringReviewsRouters()
     {
         // Arrange
         var registrations = new ServiceCollection();
@@ -211,9 +217,40 @@ public sealed class PullRequestQueryServiceTests
         IPullRequestQueryService? actual = services.GetService<IPullRequestQueryService>();
 
         // Assert
+        await Assert.That(services.GetServices<PullRequestProviderRegistration>().Count()).IsEqualTo(2);
+        await Assert.That(services.GetServices<IssueProviderRegistration>()).HasSingleItem();
         await Assert.That(actual).IsNull();
         await Assert.That(services.GetService<IPullRequestCommentService>()).IsNull();
         await Assert.That(services.GetService<IGitOriginQueryService>()).IsNull();
+    }
+
+    [Test]
+    public async Task ReviewsModule_ResolvesBothRoutersWhenAnIssueFactoryRequiresPrQueries()
+    {
+        var registrations = new ServiceCollection();
+        new WorkspaceModule().ConfigureServices(registrations);
+        Sut.ConfigureServices(registrations);
+        registrations.AddSingleton(provider =>
+        {
+            _ = provider.GetRequiredService<IPullRequestQueryService>();
+            return new IssueProviderRegistration(_ => false, provider.GetRequiredService<GitHubConnector>().Issues);
+        });
+        using ServiceProvider services = registrations.BuildServiceProvider();
+
+        await Assert.That(services.GetRequiredService<IPullRequestQueryService>()).IsNotNull();
+        await Assert.That(services.GetRequiredService<Epic.Reviews.Contracts.Issues.IRepositoryIssueService>()).IsNotNull();
+    }
+
+    [Test]
+    public async Task ReviewsModule_RequiresProviderRegistrationsDuringHostValidation()
+    {
+        var registrations = new ServiceCollection();
+        Sut.ConfigureServices(registrations);
+
+        AggregateException failure = (await Assert.That(() =>
+            registrations.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true }))
+            .ThrowsExactly<AggregateException>())!;
+        await Assert.That(failure.ToString()).Contains(nameof(ReviewProviderAccess));
     }
 
     private static string? UnexpectedCredentials() =>

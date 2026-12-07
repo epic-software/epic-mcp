@@ -4,7 +4,9 @@ using System.Globalization;
 using System.Net;
 using System.Reflection;
 using Epic.Connectors.GitHub;
+using Epic.Connectors.GitHub.Transport;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Testing;
 
 namespace Epic.Connectors.Tests;
 
@@ -21,11 +23,10 @@ public sealed class GitHubConnectorTests : IDisposable
     public void Dispose() => _api.Dispose();
 
     /// <summary>
-    /// Exposes the entry point and the repository address and nothing else, with no public constructor on
-    /// either, and depends on the platform and on Epic contracts only.
+    /// Keeps the connector surface limited to its composition entry point and shared route and transport types.
     /// </summary>
     [Test]
-    public async Task Connector_ExposesOnlyTheEntryPointAndTheRepositoryAddress()
+    public async Task Connector_ExposesItsServiceAndTransportBoundary()
     {
         // Arrange
         Assembly connector = typeof(GitHubConnector).Assembly;
@@ -34,12 +35,13 @@ public sealed class GitHubConnectorTests : IDisposable
         IOrderedEnumerable<Type> actual = connector.GetExportedTypes().OrderBy(type => type.Name, StringComparer.Ordinal);
 
         // Assert
-        await Assert.That(actual).IsEquivalentTo(new[] { typeof(GitHubConnector), typeof(GitHubRepositoryAddress) }, CollectionOrdering.Matching);
+        await Assert.That(actual).IsEquivalentTo(new[] { typeof(GitHubConnector), typeof(GitHubRepositoryAddress), typeof(GitHubRoute), typeof(GitHubRoutes), typeof(GitHubTransport) }, CollectionOrdering.Matching);
         await Assert.That(typeof(GitHubConnector).GetConstructors()).IsEmpty();
         await Assert.That(typeof(GitHubRepositoryAddress).GetConstructors()).IsEmpty();
         foreach (AssemblyName reference in connector.GetReferencedAssemblies())
         {
-            await Assert.That(reference.Name!.StartsWith("System.", StringComparison.Ordinal) || reference.Name.EndsWith(".Contracts", StringComparison.Ordinal)).IsTrue().Because($"The connector references {reference.Name}.");
+            await Assert.That(reference.Name == "Epic.Providers.Http" || reference.Name!.StartsWith("System.", StringComparison.Ordinal)
+                || reference.Name.EndsWith(".Contracts", StringComparison.Ordinal)).IsTrue().Because($"The connector references {reference.Name}.");
         }
     }
 
@@ -50,15 +52,17 @@ public sealed class GitHubConnectorTests : IDisposable
     public async Task Connector_RejectsMissingArgumentsWhenItIsBuilt()
     {
         // Arrange
-        using var http = new HttpClient();
+        using SocketsHttpHandler handler = GitHubTransport.CreatePrimaryHandler();
+        using var transport = new GitHubTransport(handler, TimeProvider.System);
+        var credential = new FixedProviderCredentials(() => "token");
 
         // Act
-        Func<GitHubConnector> act = () => GitHubConnector.Create(null!, () => "token");
+        Func<GitHubConnector> act = () => GitHubConnector.Create(null!, credential);
 
         // Assert
         await Assert.That(act).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => GitHubConnector.Create(http, null!)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => GitHubConnector.Create(http, () => "token", " ")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => GitHubConnector.Create(transport, null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => GitHubConnector.Create(transport, credential, " ")).ThrowsExactly<ArgumentException>();
     }
 
     /// <summary>
@@ -97,7 +101,7 @@ public sealed class GitHubConnectorTests : IDisposable
         // Arrange
 
         // Act
-        using SocketsHttpHandler handler = GitHubConnector.CreateHttpHandler();
+        using SocketsHttpHandler handler = GitHubTransport.CreatePrimaryHandler();
 
         // Assert
         await Assert.That(handler.AllowAutoRedirect).IsFalse();
@@ -136,6 +140,25 @@ public sealed class GitHubConnectorTests : IDisposable
         await Assert.That(operation.GetTagItem("http.response.status_code")).IsEqualTo(401);
         await Assert.That(operation.GetTagItem("epic.failure.kind")).IsEqualTo("Authentication");
         await AssertNoAddressOrSecret(operation);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("tökén")]
+    public async Task Connector_RecordsCredentialAdmissionFailuresBeforeAnySend(string? token)
+    {
+        var reported = new ConcurrentQueue<Activity>();
+        using ActivityListener listener = Listen(reported);
+        using Activity trace = new Activity("test-admission").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using GitHubTestConnection connection = _api.Connect(() => token);
+
+        PullRequestAccessException failure = (await Assert.That(() =>
+            connection.PullRequests.ListActiveAsync(Origin, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>())!;
+
+        Activity operation = await Assert.That(reported.Where(activity => activity.TraceId == trace.TraceId)).HasSingleItem();
+        await Assert.That(operation.GetTagItem("epic.failure.kind")).IsEqualTo("MissingCredentials");
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.MissingCredentials);
+        await Assert.That(_api.Requests).IsEmpty();
     }
 
     /// <summary>

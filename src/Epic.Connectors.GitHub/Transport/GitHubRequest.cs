@@ -3,7 +3,7 @@ using Epic.Reviews.Contracts.PullRequests;
 namespace Epic.Connectors.GitHub.Transport;
 
 /// <summary>
-/// Describes one request. A read may be repeated, so its content is created again for every attempt.
+/// Describes one request and whether repeating it can change provider state.
 /// </summary>
 internal sealed record GitHubRequest(HttpMethod Method, GitHubRoute Route, bool IsWrite, Func<HttpContent>? CreateContent = null)
 {

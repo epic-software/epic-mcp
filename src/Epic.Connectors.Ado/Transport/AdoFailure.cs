@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
@@ -25,7 +27,7 @@ internal static class AdoFailure
     /// <returns><see langword="true"/> when the exception is one the SDK or its transport reports.</returns>
     internal static bool IsExpected(Exception error) =>
         error is VssServiceException or VssAuthenticationException or VssUnauthorizedException
-            or HttpRequestException or OperationCanceledException
+            or HttpRequestException or OperationCanceledException or TimeoutException or ProviderUnreachableException or AdoResponseFailure
             or Newtonsoft.Json.JsonException or System.Text.Json.JsonException;
 
     /// <summary>
@@ -34,6 +36,7 @@ internal static class AdoFailure
     /// <returns>The status code, or <see langword="null"/> when no answer came back.</returns>
     internal static HttpStatusCode? ReadStatus(Exception error) => error switch
     {
+        AdoResponseFailure response => response.Status,
         VssServiceResponseException response => response.HttpStatusCode,
         HttpRequestException { StatusCode: { } status } => status,
         _ => null
@@ -55,6 +58,7 @@ internal static class AdoFailure
     {
         PullRequestFailureKind kind = error switch
         {
+            AdoResponseFailure response => ClassifyStatus(response.Status),
             VssServiceResponseException response => ClassifyStatus(response.HttpStatusCode),
             HttpRequestException { StatusCode: { } status } => ClassifyStatus(status),
             VssAuthenticationException or VssUnauthorizedException => PullRequestFailureKind.Authentication,
@@ -66,11 +70,20 @@ internal static class AdoFailure
         {
             PullRequestFailureKind.Authentication => "Azure DevOps rejected the configured credentials.",
             PullRequestFailureKind.Permission => "The Azure DevOps token lacks permission for this operation.",
-            PullRequestFailureKind.RateLimit => "Azure DevOps rate limited this operation. Wait before retrying.",
+            PullRequestFailureKind.RateLimit => "Azure DevOps rate limited this operation.",
             PullRequestFailureKind.Validation => "Azure DevOps rejected the operation's arguments or source location.",
             PullRequestFailureKind.InvalidResponse => MalformedMessage,
             _ => "Could not communicate with Azure DevOps. Check the organization and the access of the token."
         };
+
+        if (error is AdoResponseFailure { RetryAfter: { } wait })
+        {
+            message += $" Wait {Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture)} seconds before retrying.";
+        }
+        else if (kind == PullRequestFailureKind.RateLimit)
+        {
+            message += " Wait before retrying.";
+        }
 
         bool mayHaveCompleted = writeStarted && LeavesWriteInDoubt(kind, ReadStatus(error));
 
@@ -142,4 +155,21 @@ internal static class AdoFailure
         HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => PullRequestFailureKind.Validation,
         _ => PullRequestFailureKind.Unavailable
     };
+}
+
+/// <summary>
+/// Carries the status and wait of one failed response across SDK and raw read boundaries.
+/// </summary>
+internal sealed class AdoResponseFailure(HttpStatusCode status, TimeSpan? retryAfter)
+    : Exception("Azure DevOps returned an unsuccessful response.")
+{
+    /// <summary>
+    /// Keeps the status separate from any provider-controlled error text.
+    /// </summary>
+    internal HttpStatusCode Status { get; } = status;
+
+    /// <summary>
+    /// Keeps a provider wait with the specific response that advertised it.
+    /// </summary>
+    internal TimeSpan? RetryAfter { get; } = retryAfter;
 }

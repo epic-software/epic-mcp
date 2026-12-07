@@ -1,15 +1,25 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using Epic.Configuration;
+using Epic.Connectors.Ado.Settings;
 using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Designer.Domain;
+using Epic.Modules.Workspace;
+using Epic.Providers.Http;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Issues;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 using Epic.Workspace.Data.Providers;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Epic.ContractTests;
 
@@ -30,6 +40,198 @@ public sealed class DesignerProviderTests
     private const string File = "  first\r\n  second\r\nthird";
     private static CancellationToken Cancellation => TestContext.Current!.Execution.CancellationToken;
 
+    [Test]
+    [EpicRequirement("designer-scoped-credentials")]
+    [Property("Requirement", "provider-access-ownership")]
+    public async Task WorkspaceAndReviews_ShareTheGitHubPipelineWithSeparateGrants()
+    {
+        var approved = Guid.NewGuid();
+        const string secret = "provider-secret-sentinel";
+        const string remoteBody = "provider-response-sentinel";
+        var sends = new List<(string? Auth, string? Version, string Agent)>();
+        var spans = new ConcurrentQueue<Activity>();
+        var log = new CapturedProviderLog();
+        bool allowReads = false;
+        var files = new List<string>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Epic.Connectors.GitHub",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = spans.Enqueue
+        };
+        ActivitySource.AddActivityListener(listener);
+        using Activity trace = new Activity("test-provider-boundary").SetIdFormat(ActivityIdFormat.W3C).Start();
+        using var endpoint = new CallbackHandler(async request =>
+        {
+            sends.Add((request.Headers.Authorization?.Parameter,
+                request.Headers.GetValues("X-GitHub-Api-Version").Single(), request.Headers.UserAgent.ToString()));
+            string path = request.RequestUri!.AbsolutePath;
+            if (allowReads && path == "/repos/owner/repository")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {"id":42,"name":"repository","owner":{"login":"owner"},"private":true,"visibility":"private",
+                         "has_issues":true,"archived":false,"html_url":"https://github.com/owner/repository"}
+                        """)
+                };
+            }
+            if (allowReads && path == "/repositories/42/branches")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") };
+            }
+            return path.EndsWith("/pulls", StringComparison.Ordinal)
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") }
+                : allowReads ? await Respond(request, true, "/repositories/42", files, Encoding.UTF8.GetBytes(File))
+                : new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = new StringContent(remoteBody) };
+        });
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(log));
+        services.ConfigureHttpClientDefaults(builder => builder.ConfigureHttpClient(client =>
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "ambient-credential")));
+        services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{approved:D}=https://github.com", _ => secret));
+        new WorkspaceModule().ConfigureServices(services);
+        services.UseScriptedProvider(ProviderEndpoint.GitHub, () => endpoint);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        PullRequestProviderRegistration reviews = provider.GetServices<PullRequestProviderRegistration>()
+            .Single(candidate => candidate.HandlesOrigin("https://github.com/owner/repository"));
+        IWorkspaceHostedRepositories workspace = provider.GetRequiredService<IWorkspaceHostedRepositories>();
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), approved, "GitHub", new("https://github.com"));
+
+        await Assert.That(await reviews.Queries.ListActiveAsync("https://github.com/owner/repository", Cancellation)).IsEmpty();
+        WorkspaceProviderException denied = (await Assert.That(() => workspace.ResolveAsync(connection, "owner/repository", Cancellation))
+            .ThrowsExactly<WorkspaceProviderException>())!;
+        WorkspaceProviderException hidden = (await Assert.That(() => workspace.ResolveAsync(connection with { WorkspaceId = Guid.NewGuid() },
+            "owner/repository", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+
+        await Assert.That(denied.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(hidden.Failure).IsEqualTo(WorkspaceProviderFailure.NotFound);
+        await Assert.That(sends.Select(send => send.Auth)).IsEquivalentTo(new[] { secret, secret, null }, CollectionOrdering.Matching);
+        await Assert.That(sends.Select(send => send.Version).Distinct()).HasSingleItem();
+        await Assert.That(sends.Select(send => send.Agent).Distinct()).HasSingleItem();
+        allowReads = true;
+        ResolvedHostedRepository resolved = await workspace.ResolveAsync(connection, "owner/repository", Cancellation);
+        _ = await provider.GetServices<IssueProviderRegistration>().Single().Issues.ResolveTargetAsync("https://github.com/owner/repository", Cancellation);
+        HostedFile[] evidence = await workspace.ReadFilesAsync(connection, resolved, Head, [new(Path, 1024)], Cancellation);
+        await Assert.That((await Assert.That(evidence).HasSingleItem()).LastChangedCommit).IsEqualTo(LastChange);
+        await Assert.That(files).IsNotEmpty();
+        await Assert.That(sends.Skip(3).All(send => send.Auth == secret)).IsTrue();
+
+        Activity[] operations = spans.Where(span => span.TraceId == trace.TraceId).ToArray();
+        await Assert.That(operations.Length).IsEqualTo(sends.Count);
+        await Assert.That(operations.Count(span => span.GetTagItem("http.route") is "repos/{owner}/{repo}")).IsEqualTo(4);
+        await Assert.That(log.Messages.Any(message => message.Contains("repos/{owner}/{repo}", StringComparison.Ordinal))).IsTrue();
+        string diagnostics = string.Join("\n", log.Messages.Concat(operations.SelectMany(span =>
+            span.Tags.Select(tag => tag.Value).Prepend(span.DisplayName))));
+        await Assert.That(diagnostics).DoesNotContain(secret, StringComparison.Ordinal);
+        await Assert.That(diagnostics).DoesNotContain(remoteBody, StringComparison.Ordinal);
+        await Assert.That(diagnostics).DoesNotContain("/owner/repository", StringComparison.Ordinal);
+    }
+
+    [Test]
+    [EpicRequirement("designer-scoped-work-item-provider")]
+    [Property("Requirement", "provider-access-ownership")]
+    [Arguments(HttpStatusCode.TooManyRequests)]
+    [Arguments(HttpStatusCode.ServiceUnavailable)]
+    public async Task HostedWorkItemAndSdkReport_ShareTheAzureDevOpsPipeline(HttpStatusCode status)
+    {
+        var workspace = Guid.NewGuid();
+        var organization = new Uri("https://dev.azure.com/northwind");
+        const string token = "synthetic-ado-token";
+        var sends = new List<(string Route, string? Auth, string Agent)>();
+        using var endpoint = new CallbackHandler(request =>
+        {
+            string path = request.RequestUri!.AbsolutePath;
+            sends.Add((path, request.Headers.Authorization?.ToString(), request.Headers.UserAgent.ToString()));
+            if (path.EndsWith("/connectionData", StringComparison.OrdinalIgnoreCase))
+            {
+                var response = new HttpResponseMessage(status)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent("{}", Encoding.UTF8, "application/json")
+                };
+                response.Headers.TryAddWithoutValidation("Retry-After", "60");
+                return response;
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                RequestMessage = request,
+                Content = new StringContent("""{"id":42,"fields":{"System.Title":"Check shared access","System.TeamProject":"Sales"}}""",
+                    Encoding.UTF8, "application/json")
+            };
+        });
+        var services = new ServiceCollection();
+        services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{workspace:D}={organization}", _ => token));
+        services.AddSingleton<IAdoSettingsService>(new WorkItemSettings(organization));
+        new WorkspaceModule().ConfigureServices(services);
+        services.UseScriptedProvider(ProviderEndpoint.AzureDevOps, () => endpoint);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", organization);
+
+        WorkspaceWorkItem item = await provider.GetRequiredService<IWorkspaceWorkItemProvider>().ResolveAsync(connection, "42", Cancellation);
+        WorkItemReportAccessException failure = (await Assert.That(() => provider.GetRequiredService<IWorkItemReportService>()
+            .GenerateReportAsync(42, Cancellation)).ThrowsExactly<WorkItemReportAccessException>())!;
+
+        await Assert.That(item.Title).IsEqualTo("Check shared access");
+        await Assert.That(failure.Message).Contains("60 seconds", StringComparison.Ordinal);
+        await Assert.That(sends.Select(send => send.Route)).IsEquivalentTo(new[]
+        {
+            "/northwind/_apis/wit/workitems/42",
+            "/northwind/_apis/connectionData"
+        }, CollectionOrdering.Matching);
+        string auth = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + token));
+        await Assert.That(sends.Select(send => send.Auth)).IsEquivalentTo(new string?[] { auth, auth }, CollectionOrdering.Matching);
+        await Assert.That(sends[0].Agent).Contains("Epic.Connectors.Ado");
+        await Assert.That(sends[1].Agent).Contains("VSServices");
+    }
+
+    [Test]
+    [EpicRequirement("designer-scoped-work-item-provider")]
+    public async Task AzureProxyFailure_IsUnavailableAndKeepsTransportErrorsOutOfLogs()
+    {
+        const string sentinel = "provider-network-sentinel";
+        var log = new CapturedProviderLog();
+        var services = new ServiceCollection();
+        services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(log));
+        services.AddSingleton<IProviderCredentials>(new ProviderCredentials(null, _ => null));
+        new WorkspaceModule().ConfigureServices(services);
+        using var endpoint = new CallbackHandler((HttpRequestMessage _) => Task.FromException<HttpResponseMessage>(
+            new HttpRequestException(sentinel, null, HttpStatusCode.ProxyAuthenticationRequired)));
+        services.UseScriptedProvider(ProviderEndpoint.AzureDevOps, () => endpoint);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "AzureDevOps",
+            new Uri("https://dev.azure.com/northwind"));
+
+        WorkspaceProviderException error = (await Assert.That(() => provider.GetRequiredService<IWorkspaceWorkItemProvider>()
+            .ResolveAsync(connection, "42", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+
+        await Assert.That(error.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(string.Join("\n", log.Messages)).DoesNotContain(sentinel, StringComparison.Ordinal);
+        await Assert.That(error.ToString()).DoesNotContain(sentinel, StringComparison.Ordinal);
+    }
+
+    internal sealed class WorkItemSettings(Uri organization) : IAdoSettingsService
+    {
+        public ValueTask<AdoSettings> GetSettingsAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new AdoSettings(organization, string.Empty));
+
+        public ValueTask<AdoSettings> SaveSettingsAsync(Uri? organizationUrl, string commentWritingStyle, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("The read scenario does not update settings.");
+    }
+
+    internal sealed class CapturedProviderLog : ILoggerProvider, ILogger
+    {
+        internal ConcurrentQueue<string> Messages { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Enqueue(formatter(state, exception) + exception);
+        public void Dispose() { }
+    }
+
     /// <summary>
     /// Accepts an empty blob only when the provider confirms a full response.
     /// </summary>
@@ -42,13 +244,14 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
-        var route = new Uri("https://api.github.com/repositories/42/git/blobs/example");
+        var route = new HostedProviderRoute(new Uri("https://api.github.com/repositories/42/git/blobs/example"), "/repositories/{id}/git/blobs/{sha}");
 
         // Act
-        using var http = new HostedProviderHttp(new HttpClient(new CallbackHandler(_ => new HttpResponseMessage(status)
+        using var providers = new HostedTestServices(new CallbackHandler(_ => new HttpResponseMessage(status)
         {
             Content = new ByteArrayContent(status == HttpStatusCode.PartialContent ? [(byte)65] : [])
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
+        HostedProviderHttp http = providers.GitHubHttp;
 
         // Assert
         if (status == HttpStatusCode.OK)
@@ -81,7 +284,7 @@ public sealed class DesignerProviderTests
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
 
         // Assert
-        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(async request =>
+        using var providers = new HostedTestServices(new CallbackHandler(async request =>
         {
             await Assert.That(request.Headers.Authorization).IsNull();
             var response = new HttpResponseMessage(HttpStatusCode.Forbidden)
@@ -90,7 +293,8 @@ public sealed class DesignerProviderTests
             };
             response.Headers.Add("X-RateLimit-Remaining", "11");
             return response;
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
+        HostedRepositoryReader reader = providers.Reader;
 
         WorkspaceProviderException failure = (await Assert.That(() =>
             reader.ResolveAsync(connection, "owner/repository", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
@@ -118,14 +322,15 @@ public sealed class DesignerProviderTests
         var queries = new List<string>();
 
         // Assert
-        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(async request =>
+        using var providers = new HostedTestServices(new CallbackHandler(async request =>
         {
             queries.Add(request.RequestUri!.Query);
             await Assert.That(queries.Count).IsBetween(1, 2);
             return queries.Count == 1
                 ? RefPage(HttpStatusCode.OK, false, continuation)
                 : RefPage(finalStatus, exact, finalToken);
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
+        HostedRepositoryReader reader = providers.Reader;
 
         if (expectedFailure is { } expected)
         {
@@ -164,13 +369,14 @@ public sealed class DesignerProviderTests
         int reads = 0;
 
         // Assert
-        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(async _ =>
+        using var providers = new HostedTestServices(new CallbackHandler(async _ =>
         {
             int page = ++reads;
             await Assert.That(page).IsBetween(1, 8);
             return RefPage(HttpStatusCode.OK, page == 8 && exact,
                 page < 8 || failure == WorkspaceProviderFailure.Unavailable ? $"page-{page}" : null);
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
+        HostedRepositoryReader reader = providers.Reader;
 
         if (failure is { } expected)
         {
@@ -197,7 +403,7 @@ public sealed class DesignerProviderTests
         (WorkspaceProviderConnection connection, ResolvedHostedRepository repository) = AzureRepo();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
         int requests = 0;
-        using var reader = new HostedRepositoryReader(new HttpClient(new CallbackHandler(_ =>
+        using var providers = new HostedTestServices(new CallbackHandler(_ =>
         {
             if (++requests == 2)
             {
@@ -206,7 +412,8 @@ public sealed class DesignerProviderTests
             }
 
             return RefPage(HttpStatusCode.OK, false, "next");
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
+        HostedRepositoryReader reader = providers.Reader;
 
         // Act
         Func<Task> act = () =>
@@ -251,14 +458,14 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var workspace = Guid.NewGuid();
-        var scopes = new ProviderCredentialScopes($"{workspace:D}=https://dev.azure.com/approved", name =>
+        var scopes = new ProviderCredentials($"{workspace:D}=https://dev.azure.com/approved", name =>
             name == "EPIC_ADO_PAT" ? "synthetic-token" : null);
         var seen = new List<(string Path, string? Scheme)>();
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
+        using var reader = new GitSourceOverProviders(new CallbackHandler(request =>
         {
             seen.Add((request.RequestUri!.AbsolutePath, request.Headers.Authorization?.Scheme));
             return new HttpResponseMessage(HttpStatusCode.NotFound);
-        })), scopes);
+        }), scopes);
 
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
 
@@ -295,13 +502,13 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var workspace = Guid.NewGuid();
-        var scopes = new ProviderCredentialScopes($"{workspace:D}={endpoint}", name => name == variable ? "expired-token" : null);
+        var scopes = new ProviderCredentials($"{workspace:D}={endpoint}", name => name == variable ? "expired-token" : null);
         var schemes = new List<string?>();
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
+        using var reader = new GitSourceOverProviders(new CallbackHandler(request =>
         {
             schemes.Add(request.Headers.Authorization?.Scheme);
             return new HttpResponseMessage(refusal);
-        })), scopes);
+        }), scopes);
         var approved = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, provider, new(endpoint));
 
         // Act
@@ -331,10 +538,10 @@ public sealed class DesignerProviderTests
         // Arrange
 
         // Act
-        Func<ProviderCredentialScopes> act = () => new ProviderCredentialScopes(configured, _ => null);
+        Func<ProviderCredentials> act = () => new ProviderCredentials(configured, _ => null);
 
         // Assert
-        InvalidOperationException failure = (await Assert.That(act).ThrowsExactly<InvalidOperationException>())!;
+        InvalidOperationException failure = (await Assert.That(act).ThrowsExactly<ProviderCredentialScopeException>())!;
 
         await Assert.That(failure.Message).StartsWith($"EPIC_PROVIDER_CREDENTIAL_SCOPES entry {entry} is invalid.", StringComparison.Ordinal);
         await Assert.That(failure.Message).DoesNotContain("secret", StringComparison.Ordinal);
@@ -393,15 +600,15 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var workspace = Guid.NewGuid();
-        var scopes = new ProviderCredentialScopes($"{workspace:D}=https://dev.azure.com/approved", _ => "synthetic-token");
+        var scopes = new ProviderCredentials($"{workspace:D}=https://dev.azure.com/approved", _ => "synthetic-token");
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
 
         // Act
-        AuthenticationHeaderValue? actual = scopes.For(connection);
+        ProviderCredential actual = scopes.ForConnection(connection);
 
         // Assert
-        await Assert.That(actual).IsNotNull();
-        await Assert.That(scopes.For(connection with { Provider = "Bitbucket" })).IsNull();
+        await Assert.That(actual.IsAnonymous).IsFalse();
+        await Assert.That(scopes.ForConnection(connection with { Provider = "Bitbucket" }).IsAnonymous).IsTrue();
     }
 
     /// <summary>
@@ -425,8 +632,8 @@ public sealed class DesignerProviderTests
         string root = github ? $"/repositories/{repositoryId}" : $"/approved/_apis/git/repositories/{repositoryId}";
         var fileRoutes = new List<string>();
         byte[] contents = Encoding.UTF8.GetBytes($"  first{firstEnding}  second{secondEnding}third");
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
-            Respond(request, github, root, fileRoutes, contents))), new ProviderCredentialScopes(null, _ => null));
+        using var reader = new GitSourceOverProviders(new CallbackHandler(request =>
+            Respond(request, github, root, fileRoutes, contents)), new ProviderCredentials(null, _ => null));
         var resolved = new ResolvedHostedRepository(new(github ? "github" : "ado", endpoint.AbsoluteUri, repositoryId), "owner/pricing",
             "pricing", new("https://github.com/owner/pricing.git"));
 
@@ -460,11 +667,11 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(_ =>
+        using var reader = new GitSourceOverProviders(new CallbackHandler(_ =>
             new HttpResponseMessage(status)
             {
                 Content = new ByteArrayContent(new byte[HostedProviderHttp.ResponseLimit + 1])
-            })), new ProviderCredentialScopes(null, _ => null));
+            }), new ProviderCredentials(null, _ => null));
 
         // Act
         Func<Task> act = () => reader.ResolveAsync(connection, "owner/repository", Cancellation);
@@ -487,12 +694,12 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(_ =>
+        using var reader = new GitSourceOverProviders(new CallbackHandler(_ =>
         {
             var response = new HttpResponseMessage(status);
             response.Headers.TryAddWithoutValidation(header, value);
             return response;
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
 
         // Act
         Task Resolve() => reader.ResolveAsync(connection, "owner/repository", Cancellation);
@@ -522,11 +729,11 @@ public sealed class DesignerProviderTests
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
         var repository = new ResolvedHostedRepository(new("github", "https://github.com/owner", "42"), "owner/pricing", "pricing",
             new("https://github.com/owner/pricing.git"));
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(async request =>
+        using var reader = new GitSourceOverProviders(new CallbackHandler(async request =>
         {
             routes.Add(request.RequestUri!.AbsolutePath[root.Length..]);
             return await Respond(request, github: true, root, siblingBlob: otherBlob);
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
 
         // Act
         CodeLocation[] evidence = await reader.ReadLocationsAsync(connection, repository,
@@ -557,8 +764,8 @@ public sealed class DesignerProviderTests
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
         var repository = new ResolvedHostedRepository(new("github", "https://github.com/owner", "42"), "owner/pricing", "pricing",
             new("https://github.com/owner/pricing.git"));
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
-            Respond(request, true, "/repositories/42", [], contents))), new ProviderCredentialScopes(null, _ => null));
+        using var reader = new GitSourceOverProviders(new CallbackHandler(request =>
+            Respond(request, true, "/repositories/42", [], contents)), new ProviderCredentials(null, _ => null));
         var baseline = new GitSourceBaseline(Guid.NewGuid(), RefName, Head, DateTimeOffset.UnixEpoch);
 
         // Act
@@ -647,20 +854,20 @@ public sealed class DesignerProviderTests
         var github = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "GitHub", new("https://github.com"));
 
         // Assert
-        using (var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(_ =>
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"42","name":"pricing","owner":{"login":"owner"}}""") })),
-            new ProviderCredentialScopes(null, _ => null)))
+        using (var reader = new GitSourceOverProviders(new CallbackHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"id":"42","name":"pricing","owner":{"login":"owner"}}""") }),
+            new ProviderCredentials(null, _ => null)))
         {
             await Assert.That(() => reader.ResolveAsync(github, "owner/pricing", Cancellation)).ThrowsExactly<DesignerSourceException>();
         }
 
-        using (var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
+        using (var reader = new GitSourceOverProviders(new CallbackHandler(request =>
             new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(request.RequestUri!.AbsolutePath == "/repos/owner/pricing"
                     ? """{"id":42,"name":"pricing","owner":{"login":"owner"}}"""
                     : "{}")
-            })), new ProviderCredentialScopes(null, _ => null)))
+            }), new ProviderCredentials(null, _ => null)))
         {
             await Assert.That(() => reader.ResolveAsync(github, "owner/pricing", Cancellation)).ThrowsExactly<DesignerSourceException>();
         }
@@ -668,19 +875,19 @@ public sealed class DesignerProviderTests
         var ado = new WorkspaceProviderConnection(Guid.NewGuid(), Guid.NewGuid(), "AzureDevOps", new("https://dev.azure.com/approved"));
         var adoSource = new ResolvedHostedRepository(new("ado", ado.ServiceUrl.AbsoluteUri, "10000000-0000-0000-0000-000000000001"),
             "Sales/Pricing", "Pricing", new("https://dev.azure.com/approved/Sales/_git/Pricing"));
-        using (var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(_ =>
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"value":{}}""") })),
-            new ProviderCredentialScopes(null, _ => null)))
+        using (var reader = new GitSourceOverProviders(new CallbackHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"value":{}}""") }),
+            new ProviderCredentials(null, _ => null)))
         {
             await Assert.That(() => reader.ReadHeadAsync(ado, adoSource, RefName, Cancellation)).ThrowsExactly<DesignerSourceException>();
         }
 
         var gitHubSource = new ResolvedHostedRepository(new("github", "https://github.com/owner", "42"),
             "owner/pricing", "pricing", new("https://github.com/owner/pricing.git"));
-        using var gitReader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(async request =>
+        using var gitReader = new GitSourceOverProviders(new CallbackHandler(async request =>
             request.RequestUri!.AbsolutePath.EndsWith($"/git/trees/{RootTree}", StringComparison.Ordinal)
                 ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"tree":{}}""") }
-                : await Respond(request, true, "/repositories/42", []))), new ProviderCredentialScopes(null, _ => null));
+                : await Respond(request, true, "/repositories/42", [])), new ProviderCredentials(null, _ => null));
 
         await Assert.That(() => gitReader.ReadLocationsAsync(github, gitHubSource,
             new(Guid.NewGuid(), RefName, Head, DateTimeOffset.UnixEpoch), [new(Path, 1, 1, "")], Cancellation)).ThrowsExactly<DesignerSourceException>();
@@ -703,11 +910,11 @@ public sealed class DesignerProviderTests
             "https://github.com/owner", "42", "owner/pricing", "pricing");
 
         // Assert
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(async request =>
+        using var reader = new GitSourceOverProviders(new CallbackHandler(async request =>
         {
             await Assert.That(request.RequestUri!.AbsolutePath).IsEqualTo("/repositories/42");
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(payload) };
-        })), new ProviderCredentialScopes(null, _ => null));
+        }), new ProviderCredentials(null, _ => null));
         var diagnostics = new MetadataDiagnostics();
         var access = new HostedSourceAccess(new SingleConnection(connection), reader.Source, diagnostics);
 
@@ -747,9 +954,9 @@ public sealed class DesignerProviderTests
             "Sales/Pricing", "Pricing", new("https://dev.azure.com/approved/Sales/_git/Pricing"));
         var baseline = new GitSourceBaseline(Guid.NewGuid(), RefName, Head, DateTimeOffset.UnixEpoch);
         byte[] package = bytes.ToArray();
-        using var reader = new GitSourceOverProviders(new HttpClient(new CallbackHandler(request =>
-            Respond(request, false, $"/approved/_apis/git/repositories/{repository}", files, package))),
-            new ProviderCredentialScopes(null, _ => null));
+        using var reader = new GitSourceOverProviders(new CallbackHandler(request =>
+            Respond(request, false, $"/approved/_apis/git/repositories/{repository}", files, package)),
+            new ProviderCredentials(null, _ => null));
 
         // Act
         CodeLocation[] result = await reader.ReadLocationsAsync(connection, source, baseline,
@@ -817,13 +1024,13 @@ public sealed class DesignerProviderTests
     {
         // Arrange
         var workspace = Guid.NewGuid();
-        var scopes = new ProviderCredentialScopes($"{workspace:D}=https://dev.azure.com/approved", _ => "synthetic-token");
+        var scopes = new ProviderCredentials($"{workspace:D}=https://dev.azure.com/approved", _ => "synthetic-token");
 
         // Act
         int requests = 0;
 
         // Assert
-        using var http = new HostedProviderHttp(new HttpClient(new CallbackHandler(async request =>
+        using var providers = new HostedTestServices(new CallbackHandler(async request =>
         {
             requests++;
             await Assert.That(request.Headers.Authorization?.Scheme).IsEqualTo("Basic");
@@ -833,7 +1040,8 @@ public sealed class DesignerProviderTests
                 Content = new StringContent("""{"id":42,"fields":{"System.Title":"Confirm quote","System.TeamProject":"Sales Team"}}""",
                     Encoding.UTF8, "application/json")
             };
-        })), scopes);
+        }), scopes);
+        HostedProviderHttp http = providers.AdoHttp;
         var provider = new AdoWorkItemProvider(http);
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", new("https://dev.azure.com/approved"));
 
@@ -856,11 +1064,11 @@ public sealed class DesignerProviderTests
     /// <summary>
     /// The production composition: Designer's evidence capture over the Workspace provider reader.
     /// </summary>
-    private sealed class GitSourceOverProviders(HttpClient client, ProviderCredentialScopes scopes) : IDisposable
+    private sealed class GitSourceOverProviders(HttpMessageHandler handler, ProviderCredentials scopes) : IDisposable
     {
-        private readonly HostedRepositoryReader _provider = new(client, scopes);
+        private readonly HostedTestServices _providers = new(handler, scopes);
 
-        public HostedGitSource Source => new(_provider);
+        public HostedGitSource Source => new(_providers.Reader);
 
         public Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken) =>
             Source.ResolveAsync(connection, locator, cancellationToken);
@@ -872,7 +1080,7 @@ public sealed class DesignerProviderTests
             GitSourceBaseline baseline, CodeLocationInput[] locations, CancellationToken cancellationToken) =>
             Source.ReadLocationsAsync(connection, repository, baseline, locations, cancellationToken);
 
-        public void Dispose() => _provider.Dispose();
+        public void Dispose() => _providers.Dispose();
     }
 
     private sealed class SingleConnection(WorkspaceProviderConnection connection) : IWorkspaceProviderConnectionReader
@@ -892,7 +1100,7 @@ public sealed class DesignerProviderTests
             Rejections.Enqueue((sourceId, provider, reason));
     }
 
-    private sealed class CallbackHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    internal sealed class CallbackHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) : HttpMessageHandler
     {
         internal CallbackHandler(Func<HttpRequestMessage, HttpResponseMessage> respond)
             : this(request => Task.FromResult(respond(request))) { }
@@ -900,4 +1108,87 @@ public sealed class DesignerProviderTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             respond(request);
     }
+}
+
+/// <summary>
+/// Verifies the credential and write policy at the Workspace and Reviews composition boundaries.
+/// </summary>
+[Property("Requirement", "provider-access-ownership")]
+public sealed class ProviderCompositionTests
+{
+    private static CancellationToken Cancellation => TestContext.Current!.Execution.CancellationToken;
+
+    [Test]
+    public async Task ReviewsIssueWrites_IgnoreHostWideHttpClientRetryDefaults()
+    {
+        int posts = 0;
+        using var endpoint = new DesignerProviderTests.CallbackHandler(request =>
+        {
+            if (request.Method == HttpMethod.Get && request.RequestUri?.AbsolutePath == "/repos/team/repo")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {"id":123,"owner":{"login":"team"},"private":true,"visibility":"private","has_issues":true,
+                         "archived":false,"html_url":"https://github.com/team/repo"}
+                        """)
+                };
+            }
+
+            if (request.Method != HttpMethod.Post || request.RequestUri?.AbsolutePath != "/repos/team/repo/issues")
+            {
+                throw new InvalidOperationException("The scripted endpoint expected a GitHub issue write.");
+            }
+            posts++;
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+        var services = new ServiceCollection();
+        services.ConfigureHttpClientDefaults(builder => builder.AddStandardResilienceHandler());
+        services.AddSingleton<IProviderCredentials>(new ProviderCredentials(null, _ => "synthetic-token"));
+        new WorkspaceModule().ConfigureServices(services);
+        services.UseScriptedProvider(ProviderEndpoint.GitHub, () => endpoint);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IRepositoryIssueService issue = provider.GetServices<IssueProviderRegistration>().Single().Issues;
+
+        PullRequestAccessException failure = (await Assert.That(() => issue.CreateAsync("https://github.com/team/repo",
+            new ProviderRepositoryDto("github", "https://github.com/team", "123"), RepositoryVisibility.Private,
+            new IssueDraftDto("Fixture issue", "Scripted write."), Cancellation)).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(posts).IsEqualTo(1);
+        await Assert.That(failure.WriteMayHaveCompleted).IsTrue();
+    }
+
+    [Test]
+    [Arguments("synthetic-token", true)]
+    [Arguments(null, false)]
+    [Arguments("invalid\npat", false)]
+    public async Task WorkspaceSettings_UsesTheActualAzureDevOpsCredentialPolicy(string? token, bool configured)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton<IProviderCredentials>(new ProviderCredentials(null, _ => token));
+        services.AddSingleton<IAdoSettingsService>(new DesignerProviderTests.WorkItemSettings(new Uri("https://dev.azure.com/northwind")));
+        new WorkspaceModule().ConfigureServices(services);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IConfigurationOwner page = provider.GetServices<IConfigurationOwner>().Single(owner => owner is AdoSettingsPageService);
+
+        System.Text.Json.JsonElement values = await page.GetValuesAsync(Cancellation);
+
+        await Assert.That(values.GetProperty("azureDevOpsPatConfigured").GetBoolean()).IsEqualTo(configured);
+        await Assert.That(values.GetRawText()).DoesNotContain("synthetic-token", StringComparison.Ordinal);
+    }
+
+    [Test]
+    public async Task CredentialStartup_LogsOnlyRecoveryTextOwnedByTheApprovalParser()
+    {
+        const string sentinel = "custom-credential-initialization-sentinel";
+        var log = new DesignerProviderTests.CapturedProviderLog();
+        var services = new ServiceCollection();
+        services.AddSingleton<IProviderCredentials>(_ => throw new InvalidOperationException(sentinel));
+        new WorkspaceModule().ConfigureServices(services);
+        using ServiceProvider provider = services.BuildServiceProvider();
+
+        await Assert.That(() => WorkspaceProviders.VerifyCredentialScopes(provider, log)).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(log.Messages).IsEmpty();
+    }
+
 }

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.Ado.Transport;
 
@@ -10,8 +11,7 @@ namespace Epic.Connectors.Ado.Transport;
 /// <remarks>
 /// <para>
 /// The token is read only after the request was admitted, and a connection is opened only for an organization
-/// on Azure DevOps Services. Each operation owns its connection, so a changed token or organization is used by
-/// the next operation.
+/// on Azure DevOps Services. An operation leases the current connection for its organization and credential.
 /// </para>
 /// <para>
 /// A write runs in two steps on one connection: the reads that prepare it, and then the write itself. A failure
@@ -25,25 +25,20 @@ namespace Epic.Connectors.Ado.Transport;
 internal sealed class AdoSession
 {
     private readonly Func<CancellationToken, ValueTask<Uri?>> _readConfiguredOrganization;
-    private readonly Func<string?> _readToken;
-    private readonly string _missingTokenMessage;
-    private readonly Func<AdoOrganizationUrl, string, IAdoConnection> _createConnection;
+    private readonly AdoTransport _transport;
+    private readonly IProviderCredentials _credentials;
+    private readonly string? _missingTokenMessage;
+    private readonly Func<Uri, string, IAdoConnection>? _createConnection;
 
     /// <summary>
-    /// Creates the session of one connector.
+    /// Keeps admission and response classification in the connector.
     /// </summary>
-    /// <param name="readConfiguredOrganization">Reads the organization from Settings, or nothing when none is chosen.</param>
-    /// <param name="readToken">Reads the access token, or nothing when none is configured.</param>
-    /// <param name="missingTokenMessage">The instruction shown when no token is configured.</param>
-    /// <param name="createConnection">Opens the connection that one operation owns and disposes.</param>
-    internal AdoSession(
-        Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization,
-        Func<string?> readToken,
-        string missingTokenMessage,
-        Func<AdoOrganizationUrl, string, IAdoConnection> createConnection)
+    internal AdoSession(Func<CancellationToken, ValueTask<Uri?>> readConfiguredOrganization, AdoTransport transport,
+        IProviderCredentials credentials, string? missingTokenMessage, Func<Uri, string, IAdoConnection>? createConnection)
     {
         _readConfiguredOrganization = readConfiguredOrganization;
-        _readToken = readToken;
+        _transport = transport;
+        _credentials = credentials;
         _missingTokenMessage = missingTokenMessage;
         _createConnection = createConnection;
     }
@@ -94,11 +89,11 @@ internal sealed class AdoSession
         string operation,
         Func<CancellationToken, ValueTask<TTarget>> admit,
         Func<TTarget, AdoOrganizationUrl> organizationOf,
-        Func<IAdoConnection, TTarget, Task<TResult>> read,
+        Func<IAdoConnection, TTarget, CancellationToken, Task<TResult>> read,
         CancellationToken cancellationToken) =>
         RunAsync(
             AdoOperation.Read(operation), admit, organizationOf,
-            (connection, target) => Task.FromResult<Func<Task<TResult>>>(() => read(connection, target)),
+            (connection, target, token) => Task.FromResult<Func<Task<TResult>>>(() => read(connection, target, token)),
             cancellationToken);
 
     /// <summary>
@@ -126,55 +121,67 @@ internal sealed class AdoSession
         string operation,
         Func<CancellationToken, ValueTask<TTarget>> admit,
         Func<TTarget, AdoOrganizationUrl> organizationOf,
-        Func<IAdoConnection, TTarget, Task<Func<Task<TResult>>>> prepare,
+        Func<IAdoConnection, TTarget, CancellationToken, Task<Func<Task<TResult>>>> prepare,
         CancellationToken cancellationToken) =>
         RunAsync(AdoOperation.Write(operation), admit, organizationOf, prepare, cancellationToken);
 
-    private async Task<TResult> RunAsync<TTarget, TResult>(
+    private Task<TResult> RunAsync<TTarget, TResult>(
         AdoOperation operation,
         Func<CancellationToken, ValueTask<TTarget>> admit,
         Func<TTarget, AdoOrganizationUrl> organizationOf,
-        Func<IAdoConnection, TTarget, Task<Func<Task<TResult>>>> prepare,
-        CancellationToken cancellationToken)
-    {
-        using Activity? activity = AdoDiagnostics.Start(operation);
-        try
+        Func<IAdoConnection, TTarget, CancellationToken, Task<Func<Task<TResult>>>> prepare,
+        CancellationToken cancellationToken) =>
+        _transport.RunAsync(async scope =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            TTarget target = await admit(cancellationToken).ConfigureAwait(false);
-            AdoOrganizationUrl organization = organizationOf(target);
-            cancellationToken.ThrowIfCancellationRequested();
+            using Activity? activity = AdoDiagnostics.Start(operation);
             bool writeStarted = false;
+            CancellationToken deadline = scope.Deadline.Token;
             try
             {
-                string? token = _readToken();
-                if (string.IsNullOrWhiteSpace(token))
-                {
-                    throw AdoFailure.MissingToken(_missingTokenMessage);
-                }
-
-                using IAdoConnection connection = _createConnection(organization, token);
-                Func<Task<TResult>> lastStep = await prepare(connection, target).ConfigureAwait(false);
-
-                // Only from here on can a failure hide a completed write.
+                deadline.ThrowIfCancellationRequested();
+                TTarget target = await admit(deadline).ConfigureAwait(false);
+                AdoOrganizationUrl organization = organizationOf(target);
+                deadline.ThrowIfCancellationRequested();
+                using IAdoConnection connection = _createConnection is { } factory
+                    ? factory(organization.Value, ReadCredential().Secret!)
+                    : _transport.Open(organization, ReadCredential, scope);
+                Func<Task<TResult>> lastStep = await prepare(connection, target, deadline).ConfigureAwait(false);
+                deadline.ThrowIfCancellationRequested();
+                scope.WriteDispatched = false;
                 writeStarted = operation.IsWrite;
                 return await lastStep().ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                throw new OperationCanceledException(cancellationToken);
+            }
+            catch (PullRequestAccessException failure)
+            {
+                AdoDiagnostics.RecordFailure(activity, failure.Kind);
                 throw;
             }
             catch (Exception error) when (AdoFailure.IsExpected(error))
             {
-                PullRequestAccessException failure = AdoFailure.Translate(error, writeStarted);
+                bool dispatched = writeStarted && (scope.WriteDispatched || _createConnection is not null);
+                PullRequestAccessException failure = AdoFailure.Translate(error, dispatched);
                 AdoDiagnostics.RecordFailure(activity, failure.Kind, error, AdoFailure.ReadStatus(error));
                 throw failure;
             }
-        }
-        catch (PullRequestAccessException failure)
+        }, cancellationToken);
+
+    private ProviderCredential ReadCredential()
+    {
+        ProviderCredential credential = _credentials.ForHost("AzureDevOps");
+        if (credential.Provider != "AzureDevOps" || credential.Grant != ProviderGrant.Host || credential.IsInvalid)
         {
-            AdoDiagnostics.RecordFailure(activity, failure.Kind);
-            throw;
+            throw AdoFailure.MissingToken("The configured Azure DevOps credential cannot be used for host operations.");
         }
+        if (credential.Secret is null)
+        {
+            throw AdoFailure.MissingToken(_missingTokenMessage ?? (credential.MissingVariable is { } variable
+                ? $"Set {variable} on the Epic host with Azure DevOps code and work item read access."
+                : "No Azure DevOps token is configured."));
+        }
+        return credential;
     }
 }
