@@ -11,5 +11,5 @@ fi
 for file in "$@"; do
   gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
     --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/beta-release.yml" \
-    --source-ref "${ATTESTATION_SOURCE_REF:-refs/heads/main}" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+    --source-ref refs/heads/main --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
 done
