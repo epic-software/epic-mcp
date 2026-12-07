@@ -5,7 +5,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Textarea } from "@epic/web-ui/components/textarea"
-import { useDesignerData } from "./designer-gateway"
+import { designerReadUnavailable, useDesignerData } from "./designer-gateway"
 import type { ProcessStep as Step } from "./designer-payloads"
 import type { ScenarioScope } from "./scenario-model"
 import { saveStepDraft, useStepDraft, type StepDraft } from "./step-draft"
@@ -14,25 +14,28 @@ export function ScenarioSteps({ app, scope, flowId, onEditing }: {
   app: App; scope: ScenarioScope; flowId: string; onEditing: (editing: boolean) => void
 }) {
   // The open editor is a draft in the workspace scope, so its text and its save outlive a remount of this page.
-  // While it is open it holds its page in place: the handler that opens or ends the draft tells Designer.
+  // The held draft restores the page guard even when the editor opens on a different mount.
   const [draft, setDraft, held] = useStepDraft(scope, flowId)
   const open = held.dirty()
-  const [result, setResult] = useDesignerData(app, "designer_flow_read", { ...scope, flowId }, { retainOnUnavailable: open })
+  const [result, setResult, refreshError, readError] = useDesignerData(app, "designer_flow_read", { ...scope, flowId }, { retainOnUnavailable: open })
+  const denied = readError?.kind === "write-rejected" && !designerReadUnavailable(readError)
   const flow = result?.data
   const steps = flow?.steps.filter(step => !step.retiredAtUtc).sort((a, b) => a.position - b.position) ?? []
   function close() {
     held.clear()
-    onEditing(false)
   }
+  useLayoutEffect(() => {
+    if (denied) held.clear()
+    onEditing(open && !denied)
+  }, [denied, held, onEditing, open])
   // A save answers to the draft, and another page than this one may have sent it.
   // The page that is mounted when the answer is there shows the saved steps and ends the draft, before paint.
   const saved = draft?.saved
   useLayoutEffect(() => {
-    if (!saved) return
+    if (!saved || denied) return
     setResult({ data: saved })
     held.clear()
-    onEditing(false)
-  }, [saved, setResult, held, onEditing])
+  }, [denied, saved, setResult, held])
 
   const stepList = result?.error ? <p role="alert" className="text-sm text-destructive">{result.error}</p>
       : !result ? <p role="status" className="text-sm text-muted-foreground">Loading process steps…</p>
@@ -51,13 +54,13 @@ export function ScenarioSteps({ app, scope, flowId, onEditing }: {
       <h3 id="process-steps" className="text-lg font-semibold">Process steps</h3>
       {flow && <Button type="button" size="sm" variant="outline" onClick={() => {
         setDraft({ flow: flow.flow, childPositions: flow.directChildPositions, steps })
-        onEditing(true)
       }}>
         {steps.length ? <Pencil aria-hidden /> : <Plus aria-hidden />}{steps.length ? "Edit steps" : "Add steps"}
       </Button>}
     </div>
     {stepList}
-    {open && draft && <StepEditor draft={draft} onClose={close} onSave={() => void saveStepDraft(app, scope, held)}
+    {refreshError && <p role="alert" className="text-sm text-destructive">{refreshError}</p>}
+    {open && !denied && draft && <StepEditor draft={draft} onClose={close} onSave={() => void saveStepDraft(app, scope, held)}
       onSteps={change => setDraft(current => current && { ...current, steps: change(current.steps) })} />}
   </section>
 }

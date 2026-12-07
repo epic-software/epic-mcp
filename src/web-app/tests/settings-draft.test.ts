@@ -37,7 +37,7 @@ test("only a difference in an editable value is a settings draft", () => {
 
   draft.set({ ...saved, ask: true })
   assert.equal(draft.dirty(), true)
-  assert.deepEqual(launch.drafts.dirty(), [{ key: "settings:connector.example", label: "Settings", href }])
+  assert.deepEqual(launch.drafts.dirty(), [{ key: "settings:connector.example", label: "Example", href }])
 })
 
 test("reloaded values move the baseline: an edit stays, an untouched page follows", () => {
@@ -51,7 +51,7 @@ test("reloaded values move the baseline: an edit stays, an untouched page follow
   const edited = { ...reloaded, ask: true }
   draft.set(edited)
   draft.rebase({ ...saved, configured: false })
-  assert.equal(draft.get(), edited)
+  assert.deepEqual(draft.get(), { ...saved, ask: true, configured: false })
   assert.equal(draft.dirty(), true)
 })
 

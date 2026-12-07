@@ -71,7 +71,7 @@ export function SettingsPageForm({ page, scope, href, gateway, onSavingChange }:
   // A draft shows at once after a remount. Without one the form waits for the read, so it never offers stale values to edit.
   if (!values || (!initial.data && !changed)) return initial.error ? <div className="space-y-3"><p role="alert">{initial.error.message}</p><Button variant="outline" onClick={initial.reload}>Try again</Button></div> : <p role="status">Loading settings...</p>
   return <Card><CardHeader><CardTitle>{page.title}</CardTitle></CardHeader><CardContent>
-    <DraftMarker label="Settings" dirty={changed} />
+    <DraftMarker label={page.title} dirty={changed} />
     <form onSubmit={save} className="space-y-6">
       {page.fields.map(field => {
         const id = page.id + "-" + field.id

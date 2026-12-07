@@ -1622,7 +1622,7 @@ test("a page link asks before discarding a Settings draft", { tag: "@requirement
   const changes = app.getByRole("link", { name: "Changes", exact: true })
   await changes.click()
   const guard = app.getByRole("dialog", { name: "Discard drafts?" })
-  await expect(guard).toContainText("Leaving this page discards the open draft in Settings.")
+  await expect(guard).toContainText("Leaving this page discards the open draft in Workspace linking.")
   await guard.getByRole("button", { name: "Keep drafts" }).click()
   await expect(guard).toHaveCount(0)
   expect(await hash()).toBe("#/workspace/settings")

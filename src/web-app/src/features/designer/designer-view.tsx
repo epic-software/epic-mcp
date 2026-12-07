@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
@@ -48,6 +48,8 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
   if (editingContextId && !editing) setEditingContextId(undefined)
   const { value: shown } = useDeferredPage(JSON.stringify([routedId, scenarioId]), { contextId: routedId, scenarioId }, { hold: editing })
   const active = contexts.find(context => context.id === (editing ? shown.contextId : routedId))
+  const activeId = active?.id
+  const onEditing = useCallback((open: boolean) => setEditingContextId(open ? activeId : undefined), [activeId])
   usePageHome(editing ? () => setEditingContextId(undefined) : undefined)
   const layout: DesignerControls = {
     sidebarControl: { expanded: sidebarExpanded, onToggle: () => setSidebarExpanded(expanded => !expanded) },
@@ -68,7 +70,7 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
 
   if (active) return <><DraftGuard label="Designer" dirty={editing} /><DesignerContext key={active.id} app={app} context={active} scenarioId={editing ? shown.scenarioId : scenarioId}
     scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={refreshError}
-    onEditing={open => setEditingContextId(open ? active.id : undefined)} /></>
+    onEditing={onEditing} /></>
 
   const error = result?.error
   return <Page {...layout} title="Designer" sidebar={selector()}>

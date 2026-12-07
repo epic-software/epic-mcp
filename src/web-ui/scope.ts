@@ -14,6 +14,8 @@ export interface DraftOptions<T> {
   initial: T
   /** Says whether a held value is unsaved input. Without a rule, a held value is a draft by presence. */
   dirty?: (value: T, initial: T) => boolean
+  /** Carries an edited value from its prior baseline to a newly read baseline. */
+  rebaseValue?: (value: T, previous: T, next: T) => T
   /** The page that shows the draft. A page link that leaves this page asks about it. */
   href?: string
 }
@@ -22,7 +24,7 @@ export interface DraftOptions<T> {
 export interface Draft<T> {
   get(): T
   set(next: T | ((current: T) => T)): void
-  /** Moves the baseline, for example when saved values reload. A draft that differs from both baselines keeps its value. Any other follows the new baseline. */
+  /** Moves the baseline and rebases dirty input through the draft's merge rule, when supplied. */
   rebase(initial: T): void
   dirty(): boolean
   /** Drops the held value. Every intended discard calls it: Cancel, a save, leaving for good. */
@@ -71,7 +73,7 @@ type Entry = { label: string; href?: string; dirty: () => boolean; discard: () =
 function createDraftStore(ended: () => boolean) {
   const entries = new Map<string, Entry>()
 
-  function open<T>(key: string, { label, initial, dirty: differs, href }: DraftOptions<T>): Draft<T> {
+  function open<T>(key: string, { label, initial, dirty: differs, rebaseValue, href }: DraftOptions<T>): Draft<T> {
     const existing = entries.get(key)
     if (existing?.draft) return existing.draft as Draft<T>
     if (existing) throw new Error(`The draft key "${key}" belongs to an adopted draft.`)
@@ -94,9 +96,11 @@ function createDraftStore(ended: () => boolean) {
       },
       rebase(next) {
         if (ended()) return
-        const differed = dirty()
+        if (held && dirty()) {
+          if (rebaseValue) held = { value: rebaseValue(held.value, baseline, next) }
+        } else held = undefined
         baseline = next
-        if (!differed || !dirty()) held = undefined
+        if (!dirty()) held = undefined
         changed()
       },
       dirty,

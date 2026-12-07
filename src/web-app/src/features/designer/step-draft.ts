@@ -70,8 +70,8 @@ export function useStepDraft(scope: ScenarioScope, flowId: string) {
   return useDraft(useDesignerScope(), stepDraftKey(scope, flowId), stepDraft)
 }
 
-/** Whether a page mounts with an open step editor. Read once: the tabs use it to pick what they show first. */
+/** Whether a remount needs to show the retained editor or consume a save response. */
 export function useOpenStepDraft(scope: ScenarioScope, flowId: string | undefined) {
   const workspace = useDesignerScope()
-  return useState(() => flowId !== undefined && workspace.drafts.open(stepDraftKey(scope, flowId), stepDraft).dirty())[0]
+  return useState(() => flowId !== undefined && workspace.drafts.open(stepDraftKey(scope, flowId), stepDraft).get() !== null)[0]
 }

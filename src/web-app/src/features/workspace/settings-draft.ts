@@ -14,8 +14,15 @@ export const settingsDraftKey = (pageId: string) => prefix + pageId
 export function settingsDraft(page: SettingsPageDefinition, href: string): DraftOptions<SettingsValues | undefined> {
   const editable = (values: SettingsValues) => JSON.stringify(editableSettingsValues(page, values))
   return {
-    label: "Settings", href, initial: undefined,
+    label: page.title, href, initial: undefined,
     dirty: (values, saved) => values !== undefined && saved !== undefined && editable(values) !== editable(saved),
+    rebaseValue(values, saved, next) {
+      if (!values || !saved || !next) return next
+      const previous = editableSettingsValues(page, saved)
+      const edited = editableSettingsValues(page, values)
+      return { ...next, ...Object.fromEntries(Object.keys(edited)
+        .filter(field => edited[field] !== previous[field]).map(field => [field, values[field]])) }
+    },
   }
 }
 

@@ -273,6 +273,7 @@ if (params.has("app")) {
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
   // allSettings: Settings has two pages. The values of the second page, as Epic saved them.
   const adoSettings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/example", azureDevOpsCommentWritingStyle: "", azureDevOpsPatConfigured: true }
+  window.addEventListener("change-ado-organization", () => { adoSettings.azureDevOpsOrganizationUrl = "https://dev.azure.com/updated" })
   // A page reads twice when it mounts or shows again in the development build, and only the second read counts.
   // So these switches hold for every read until the case ends them, not for one read.
   // After hold-settings-read every read of settings values waits for release-settings-read. After fail-settings-read every read fails.
@@ -282,6 +283,8 @@ if (params.has("app")) {
   window.addEventListener("fail-settings-read", () => { failSettingsRead = true })
   // After fail-flow-read every read of process steps fails, until restore-flow-read.
   let failFlowRead = false
+  let denyFlowRead = false
+  window.addEventListener("deny-flow-read", () => { denyFlowRead = true })
   window.addEventListener("fail-flow-read", () => { failFlowRead = true })
   window.addEventListener("restore-flow-read", () => { failFlowRead = false })
   const heldReorder = params.has("holdScenarioOrder") ? release("release-scenario-order") : undefined
@@ -522,6 +525,11 @@ if (params.has("app")) {
     },
     designer_flow_read: (args) => {
       if (designScenarios && typeof args?.flowId === "string") {
+        if (denyFlowRead) {
+          document.documentElement.dataset.deniedFlowRead = "true"
+          return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }],
+            structuredContent: { writeOutcome: "Rejected" } }
+        }
         if (failFlowRead) return { isError: true, content: [{ type: "text", text: "The process steps could not be read." }] }
         return { content: [], structuredContent: flows.get(args.flowId)! }
       }
@@ -593,6 +601,7 @@ if (params.has("app")) {
         if (heldFlowSave !== undefined) await heldFlowSave
         result.steps = request.steps.map(step => ({ ...step, retiredAtUtc: null }))
         result.flow.structureVersion++
+          document.documentElement.dataset.completedFlowSave = "true"
         return { content: [], structuredContent: result }
       }
     },

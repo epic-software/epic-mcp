@@ -127,7 +127,7 @@ const settings: Driver = {
     await pageLink(app, "Settings").click()
     await expect.poll(() => hash(app)).toBe("#/workspace/settings")
   },
-  asks: { "a page link": "Leaving this page discards the open draft in Settings." },
+  asks: { "a page link": "Leaving this page discards the open draft in Workspace linking." },
 }
 
 const scenarios = (app: FrameLocator) => app.getByRole("navigation", { name: "Scenarios" })
@@ -343,7 +343,7 @@ test("a Designer step save that is on its way holds through Back and Forward", {
   await expectSavedOnce(page, app)
 })
 
-test("a Designer step save that outlives its page is shown and finished by the page that returns", { tag: designerStep.requirement }, async ({ page }) => {
+for (const completedBeforeReturn of [false, true]) test(`a Designer step save that completes ${completedBeforeReturn ? "before" : "after"} remount is shown by the returning page`, { tag: designerStep.requirement }, async ({ page }) => {
   await page.goto(`${designerStep.url}&holdFlowSave`)
   const app = page.frameLocator("iframe")
   await designerStep.open(app)
@@ -357,14 +357,26 @@ test("a Designer step save that outlives its page is shown and finished by the p
   await forward(app)
   await expect(app.getByRole("alert")).toHaveText("Designer access is not authorized.")
   await expect(stepEditor(app)).toHaveCount(0)
+  if (completedBeforeReturn) {
+    await page.evaluate(() => window.dispatchEvent(new Event("release-flow-save")))
+    await expect.poll(() => hostFlag(page, "completedFlowSave")).toBe("true")
+  }
   await page.evaluate(() => window.dispatchEvent(new Event("restore-designer-read")))
   await app.getByRole("button", { name: "Refresh Designer" }).click()
   await forward(app)
   await expect.poll(() => hash(app)).toBe("#/designer/pricing/External%20order")
 
   // The page that returns shows the save of the draft: nothing can be typed, and nothing can be sent a second time.
-  await expectSaving(app)
-  await page.evaluate(() => window.dispatchEvent(new Event("release-flow-save")))
+  if (!completedBeforeReturn) {
+    await expectSaving(app)
+    const shown = await hash(app)
+    await leaveWithBack(app)
+    await expectSaving(app)
+    await forward(app)
+    await expect.poll(() => hash(app)).toBe(shown)
+    await expectSaving(app)
+    await page.evaluate(() => window.dispatchEvent(new Event("release-flow-save")))
+  }
   await expectSavedOnce(page, app)
 })
 
@@ -407,6 +419,56 @@ async function remountSettings(app: FrameLocator) {
   await forward(app)
   await expect.poll(() => hash(app)).toBe("#/workspace/settings")
 }
+
+test("a Settings edit uses the refreshed value of an untouched field", { tag: settings.requirement }, async ({ page }) => {
+  await page.goto(`${settings.url}&allSettings`)
+  const app = page.frameLocator("iframe")
+  await pageLink(app, "Settings").click()
+  await app.getByLabel("Comment writing style").fill("Keep this style")
+  await page.evaluate(() => window.dispatchEvent(new Event("change-ado-organization")))
+  await remountSettings(app)
+
+  await expect(app.getByLabel("Organization URL")).toHaveValue("https://dev.azure.com/updated")
+  await expect(app.getByLabel("Comment writing style")).toHaveValue("Keep this style")
+  await saveSettings(app).click()
+  await expect(app.getByText("Settings saved.", { exact: true })).toBeVisible()
+  await expect(app.getByLabel("Organization URL")).toHaveValue("https://dev.azure.com/updated")
+})
+
+test("leaving Settings names both edited pages before discarding them", { tag: settings.requirement }, async ({ page }) => {
+  await page.goto(`${settings.url}&allSettings`)
+  const app = page.frameLocator("iframe")
+  await pageLink(app, "Settings").click()
+  await app.getByLabel("Comment writing style").fill("Keep this style")
+  await settingsPage(app).selectOption("workspace.context")
+  await settings.fill(app)
+
+  await pageLink(app, "Changes").click()
+  await expect(guard(app)).toContainText("Azure DevOps, Workspace linking")
+  await guard(app).getByRole("button", { name: "Discard drafts" }).click()
+  await pageLink(app, "Settings").click()
+  await expect(app.getByLabel("Comment writing style")).toHaveValue("")
+  await settingsPage(app).selectOption("workspace.context")
+  await expect(askBeforeLinking(app)).not.toBeChecked()
+})
+
+test("a definitively denied flow read closes the retained editor", { tag: designerStep.requirement }, async ({ page }) => {
+  await page.goto(designerStep.url)
+  const app = page.frameLocator("iframe")
+  await designerStep.open(app)
+  await designerStep.fill(app)
+  await designerStep.releaseChrome?.(app)
+  await page.evaluate(() => window.dispatchEvent(new Event("deny-flow-read")))
+  await forward(app)
+  await expect.poll(() => hostFlag(page, "deniedFlowRead")).toBe("true")
+  await expect(stepEditor(app)).toHaveCount(0)
+  await forward(app)
+  await expect.poll(() => hash(app)).toBe("#/designer/pricing/External%20order")
+  await app.getByRole("tab", { name: "Process", exact: true }).click()
+  await app.getByRole("tablist", { name: "Process views" }).getByRole("tab", { name: "Steps" }).click()
+  await expect(app.getByRole("alert")).toHaveText("Designer access is not authorized.")
+  await expect(stepEditor(app)).toHaveCount(0)
+})
 
 test("a Settings draft survives the settings page selector, and Settings opens again on the settings page that holds it", { tag: settings.requirement }, async ({ page }) => {
   await page.goto(`${settings.url}&allSettings`)
