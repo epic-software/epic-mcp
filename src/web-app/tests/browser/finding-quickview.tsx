@@ -5,27 +5,42 @@ import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import type { CommentAttempt } from "../../src/features/reviews/comment-attempt"
 import { ReviewPage, type ReviewPageFeed } from "../../src/features/reviews/review-page"
 import { emptyReviewFilters, findingDetail } from "../../src/features/reviews/finding-navigation"
-import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "../../src/features/reviews/review-contracts"
+import type { FindingCommentReceipt, FindingIssueConfirmation, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, RepositoryVisibility } from "../../src/features/reviews/review-contracts"
 import { ReviewWriteRejected } from "../../src/features/reviews/review-gateway"
 import type { ReviewWorkspaceViewModel } from "../../src/features/reviews/findings"
 import { reviewFindings } from "../review-fixtures"
 import "./finding-quickview.css"
 
 const params = new URLSearchParams(location.search)
-const initial = { ...reviewFindings.contentRevisions[0], codeExcerpts: reviewFindings.contentRevisions[0].codeExcerpts!.map(excerpt => ({ ...excerpt, commit: "4f8a2c1" })),
+const original = reviewFindings.contentRevisions[0]
+const initial = { ...original, codeExcerpts: original.codeExcerpts!.map(excerpt => ({ ...excerpt, commit: "4f8a2c1" })),
   citations: reviewFindings.contentRevisions[0].citations?.map(citation => ({ ...citation, url: params.get("citationUrl") })) ?? null }
-const current = { ...initial, id: "current-revision" }
+function evidenceFor(version: string, revisionId: string) {
+  return {
+    chainOfEvents: [{ description: `${version} chain step`, codeExcerptId: initial.codeExcerpts[0].id }],
+    reproductionReport: {
+      plan: `${version} reproduction plan`, runs: [],
+      verification: [{ id: `${version} observation`, revisionRepositoryKey: "REPO", revisionId, sourceRepositoryKey: "REPO",
+        sourceCommit: "4f8a2c1", outcome: "Verified", location: null, recordedAt: null, reproductionDate: null,
+        suppliedAuthority: null, preconditions: null, scope: null }],
+    },
+  }
+}
+const current = { ...initial, id: "current-revision", ...(params.has("noPR") ? evidenceFor("Current", "current-revision") : {}) }
 const refreshed = { ...current, id: "refreshed-revision", title: "Refreshed Finding evidence" }
+const withoutPullRequest = (id: string) => params.has("noPR") || (params.has("mixedPullRequests") && id !== "FND-001")
 const model: ReviewWorkspaceViewModel = {
   ...reviewFindings,
   findings: reviewFindings.findings.map(finding => ({
     ...finding,
-    owner: { ...finding.owner, pullRequestNumber: params.has("noPR") ? null : 248, pullRequestUrl: params.has("noPR") ? null
+    hasLinkedGitHubRepository: !params.has("noGithubProvider"),
+    owner: { ...finding.owner, hasPullRequest: !withoutPullRequest(finding.id), pullRequestNumber: withoutPullRequest(finding.id) ? null : 248, pullRequestUrl: withoutPullRequest(finding.id) ? null
       : params.get("provider") === "ado" ? "https://dev.azure.com/example/project/_git/commerce-api/pullrequest/248" : "https://github.com/example/commerce-api/pull/248" },
     currentContentRevisionId: finding.id === "FND-001" ? current.id : finding.currentContentRevisionId,
   })),
   contentRevisions: [
-    { ...initial, claimRationale: "Initial assessment before the comment was revised." },
+    { ...initial, claimRationale: "Initial assessment before the comment was revised.",
+      ...(params.has("noPR") ? evidenceFor("Initial", initial.id) : {}) },
     ...reviewFindings.contentRevisions.slice(1), current,
   ].map(content => ({ ...content, evidenceLoaded: !params.has("loading") && !params.has("error") })),
   remarks: params.has("live") ? [] : reviewFindings.remarks,
@@ -46,6 +61,9 @@ const heldCommentWrite = params.has("heldCommentRefusal")
   : undefined
 const heldCommentReceipt = params.has("heldCommentReceipt")
   ? new Promise<void>(resolve => window.addEventListener("release-comment-receipt", () => resolve(), { once: true }))
+  : undefined
+const heldIssueStatus = params.has("holdIssueStatus")
+  ? new Promise<void>(resolve => window.addEventListener("release-issue-status", () => resolve(), { once: true }))
   : undefined
 function subscribeToRoute(onChange: () => void) {
   window.addEventListener("hashchange", onChange)
@@ -85,6 +103,12 @@ function Quickview() {
   }, [])
   const [commentHistoryAvailable, setCommentHistoryAvailable] = useState(!params.has("missingCommentHistory"))
   const [issueHistoryAvailable, setIssueHistoryAvailable] = useState(!params.has("missingIssueHistory"))
+  const [githubRepositoryLinked, setGithubRepositoryLinked] = useState(!params.has("noGithubProvider"))
+  useEffect(() => {
+    const unlink = () => setGithubRepositoryLinked(false)
+    window.addEventListener("unlink-issue-repository", unlink)
+    return () => window.removeEventListener("unlink-issue-repository", unlink)
+  }, [])
   const commentHistoryReads = useRef(0)
   const issueHistoryReads = useRef(0)
   const [newEvidence, setNewEvidence] = useState(false)
@@ -135,6 +159,7 @@ function Quickview() {
     return (read > 1 || !params.has("missingCommentHistory") && !params.has("historyMissingOnOpen")) ? [...posted.values()] : undefined
   }, [posted])
   async function readIssueAttempts() {
+    if (heldIssueStatus !== undefined) await heldIssueStatus
     if (!issueHistoryAvailable && ++issueHistoryReads.current === 1) throw new Error("Issue history is unavailable.")
     setIssueHistoryAvailable(true)
     return issues
@@ -173,18 +198,27 @@ function Quickview() {
   // The issue flow is scripted by query parameters, one per state of the draft:
   // issueVisibility=Private|Internal|Public, issueDisabled, issueTargetFails, issueUnsupported, issueDelayed,
   // issueReject, issueUncertain, issueStale, issueExists and issueEarlierUncertain.
-  async function readIssueTarget(): Promise<FindingIssueTarget> {
+  async function readIssueTarget(_id: string, confirmation?: FindingIssueConfirmation): Promise<FindingIssueTarget> {
     issueTargetReads.current++
     setIssueTargetReadCount(issueTargetReads.current)
     if (params.has("issueDelayed")) await new Promise(resolve => setTimeout(resolve, 1000))
     if (params.has("issueTargetFails")) throw new Error("The GitHub token lacks permission for this operation.")
     if (params.has("issueUnsupported")) throw new Error("Opening issues is not available for the provider of this checkout.")
     const visibility = params.has("issueStale") && issueTargetReads.current > 1 ? "Public" : (params.get("issueVisibility") ?? "Private") as RepositoryVisibility
-    return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility, acceptsIssues: !params.has("issueDisabled") }
+    const nativeRepositoryId = params.get("issueRepositoryId") ?? issueReference.repository.nativeRepositoryId
+    const acceptsIssues = !params.has("issueDisabled")
+    if (confirmation) {
+      if (confirmation.confirmedRepositoryId !== nativeRepositoryId) throw new Error("Repository changed since this attempt.")
+      if (!acceptsIssues) throw new Error("This repository does not accept issues.")
+      if (confirmation.confirmedVisibility !== visibility) throw new Error("Repository visibility changed since this attempt.")
+    }
+    setGithubRepositoryLinked(true)
+    return { repositoryName: "example/commerce-api", webUrl: "https://github.com/example/commerce-api", visibility, acceptsIssues, nativeRepositoryId }
   }
   async function openIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt> {
     const first = issueWrites.current++ === 0
     setIssueRequests(current => [...current, structuredClone(command)])
+    if (first && params.has("issueRequestLostBeforeDispatch")) throw new Error("Request lost before dispatch")
     if (params.has("issueDelayed")) await new Promise(resolve => setTimeout(resolve, 1000))
     if (params.has("issueReject") || (params.has("issueStale") && first))
       return { ...command, status: "Rejected", issue: null, message: "The GitHub token lacks permission for this operation.", openedAt: null }
@@ -204,6 +238,7 @@ function Quickview() {
         ? { ...content, title: "Refreshed Finding evidence" } : content) : model.contentRevisions,
     findings: model.findings.map(finding => finding.id === "FND-001" ? {
       ...finding,
+      hasLinkedGitHubRepository: githubRepositoryLinked,
       detailLoaded: revisionState !== "summary",
       currentContentRevisionId: revisionState !== "initial" ? refreshed.id : retiredCommentEvidence ? nextRevision.id : current.id,
       ...(!commentHistoryAvailable || !issueHistoryAvailable
@@ -221,6 +256,7 @@ function Quickview() {
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
     <output aria-label="Issue requests">{JSON.stringify(issueRequests)}</output>
     <output aria-label="Issue target reads">{issueTargetReadCount}</output>
+    <output aria-label="Issue repository link">{githubRepositoryLinked ? "Linked" : "Unlinked"}</output>
     <output aria-label="Opened source URL">{url}</output>
     <output aria-label="Comment requests">{JSON.stringify(requests)}</output>
     <output aria-label="External comment writes">{posted.size}</output>

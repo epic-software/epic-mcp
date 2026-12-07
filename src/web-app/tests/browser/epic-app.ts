@@ -87,12 +87,14 @@ if (params.has("app")) {
     const workspace = workspaces.find(item => item.id === workspaceId)
     if (!workspace) throw new Error("Missing Finding workspace scope.")
     const revision = { ...archivedRevision, id: "evidence-" + workspace.id, title: workspace.name + " evidence", severity: "Low" as const }
-    const summary = { id, displayId: id === findingId ? "FND-1" : "FND-2", scope: params.has("findingDraft") ? { ...archivedFlag.scope,
-        pullRequest: { number: 42, url: "https://github.com/owner/repository/pull/42", branch: "orders" } } : archivedFlag.scope, revision,
+    const summary = { id, displayId: id === findingId ? "FND-1" : "FND-2", scope: params.has("findingDraft") && !params.has("noPR") ? { ...archivedFlag.scope,
+        pullRequest: { number: 42, url: "https://github.com/owner/repository/pull/42", branch: "orders" } } : archivedFlag.scope,
+      revision: params.has("findingLocations") ? { ...revision, location: { path: "src/Orders/Queue.cs", sourceLines: "3-4" } } : revision,
       initialRevisionId: revision.id, sourceFlagId: archivedFlag.id, raisedBy: archivedFlag.raisedBy,
       createdAt: archivedFlag.raisedBy.raisedAt, updatedAt: archivedFlag.raisedBy.raisedAt, hasPostedComment: false }
     const evidence = { ...emptyEvidence, ...revision }
-    return { summary, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }
+    return { summary, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [],
+      ...(params.has("findingDraft") && !params.has("noGithubProvider") ? { hasLinkedGitHubRepository: true } : {}) }
   }
   const dossier = { id: "research", revisionId: "dossier-revision", title: "Research brief", description: "" }
   const dossierUploadRequests: Record<string, unknown>[] = []
@@ -429,7 +431,7 @@ if (params.has("app")) {
     reviews_finding_issue_target: (args) => {
       if (params.has("findingDraft") && args?.findingId === findingId) {
         return { content: [], structuredContent: { repositoryName: "Repository",
-          webUrl: "https://github.com/owner/repository", visibility: "Private", acceptsIssues: true } }
+          webUrl: "https://github.com/owner/repository", visibility: "Private", acceptsIssues: true, nativeRepositoryId: "1442702952" } }
       }
     },
     reviews_finding_issue_open: (args) => {

@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, ListPlus, 
 import { Markdown } from "@epic/web-ui/components/markdown"
 
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
-import { ChainDetails, CitationDetails, ReproductionDetails } from "./review-evidence"
+import { EvidenceSections, EvidenceVersionPicker } from "./review-evidence"
 import { CodeExcerpt } from "./review-primitives"
 import { Button } from "@epic/web-ui/components/button"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-ui/components/collapsible"
@@ -40,9 +40,14 @@ export function FindingQuickviewComment({ row, initialContent, openLink, onPostC
   const isInitial = showInitial && hasPreviousVersion
   const content = isInitial ? initialContent : row.content
   const retiredRevision = revisionId !== undefined && revisionId !== row.content.id && revisionId !== initialContent?.id
+  const versionLabel = isInitial ? "Initial version" : "Current version"
+  if (!row.owner.hasPullRequest) return <section aria-label="Finding evidence" className="space-y-5">
+    <EvidenceVersionPicker isInitial={isInitial} hasPrevious={hasPreviousVersion} onChange={setShowInitial} />
+    <EvidenceSections content={content} openLink={openLink} />
+  </section>
   return <FindingCommentVersion key={content.id} row={row} content={content} retiredRevision={retiredRevision} openLink={openLink}
     onPostComment={onPostComment} onCheckComment={onCheckComment} onDirtyChange={onDirtyChange} attempt={attempt} setAttempt={setAttempt}
-    versionLabel={isInitial ? "Initial version" : "Current version"}
+    versionLabel={versionLabel}
     previousDisabled={isInitial || !hasPreviousVersion}
     nextDisabled={!isInitial}
     onPrevious={() => setShowInitial(true)} onNext={() => setShowInitial(false)} />
@@ -105,9 +110,8 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const failureMessage = !posted && (outcome || uncertain)
     ? (settlement ? undefined : attempt?.error) ?? outcome?.message : undefined
   const canEditRecovered = canResend && attempt?.resendRefused && !request && !backendUncertain
-  const hasPullRequest = row.owner.pullRequestNumber !== null
   const needsHistory = row.publicationHistoryUnavailable?.comments && !posted && !uncertain
-  const canPost = hasPullRequest && !request && !posted && !backendUncertain
+  const canPost = !request && !posted && !backendUncertain
     && (Boolean(localUncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
 
   const dirty = !posted && (commentText !== (savedDraft?.text ?? defaultText)
@@ -220,9 +224,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
         </CollapsibleTrigger>
       </div>
       <CollapsibleContent className="space-y-5 rounded-lg border bg-muted/20 p-4">
-        <section className="space-y-3"><h4 className="text-sm font-semibold">Chain of events</h4><ChainDetails content={content} /></section>
-        <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Reproduction and verification</h4><ReproductionDetails content={content} /></section>
-        <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Sources</h4><CitationDetails content={content} openLink={openLink} /></section>
+        <EvidenceSections content={content} openLink={openLink} />
       </CollapsibleContent>
       <div aria-label="Suggested comment preview" className="min-w-0 space-y-2 rounded-xl border bg-card p-4 text-sm leading-7 sm:p-5">
         {editing && !locked ? <Textarea aria-label="Comment text" value={commentText} onChange={event => setCommentText(event.target.value)}
@@ -269,7 +271,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
       The previous comment was posted to the PR.
     </p>}
     <p id={postingId} role={posted ? "status" : undefined} className="text-xs text-muted-foreground">
-      {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
+      {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : backendUncertain
         ? "Posting may have completed. Check the pull request for this exact comment. Epic cannot confirm this attempt automatically and will not send it again."
         : canResend ? "No receipt was found. You can resend this exact comment."
         : uncertain ? "Publication is unconfirmed. Check for the saved receipt before sending another comment."
@@ -280,7 +282,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
       setAttempt(current => current?.command.operationKey === attempt?.command.operationKey ? undefined : current)
       setEditing(true)
     }}>Edit recovered draft</Button>}
-    {hasPullRequest && needsHistory && <Button type="button" variant="outline" disabled={checkingHistory} onClick={() => {
+    {needsHistory && <Button type="button" variant="outline" disabled={checkingHistory} onClick={() => {
       setHistoryReadFailed(false)
       checkHistory(async () => {
         try { await onCheckComment() } catch { setHistoryReadFailed(true) }

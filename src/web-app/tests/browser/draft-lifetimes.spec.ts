@@ -101,6 +101,7 @@ const workspaceSetup: Driver = {
 const askBeforeLinking = (app: FrameLocator) => app.getByRole("checkbox", { name: "Ask before linking" })
 // The breadcrumb names the current page too, so a page link is taken from the page navigation.
 const pageLink = (app: FrameLocator, name: string) => app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name, exact: true })
+const settingsLink = (app: FrameLocator) => app.getByRole("banner").getByRole("link", { name: "Settings", exact: true })
 const settings: Driver = {
   kind: "Settings",
   draft: "settings",
@@ -109,7 +110,7 @@ const settings: Driver = {
   view: "workspace",
   away: "index",
   async open(app) {
-    await pageLink(app, "Settings").click()
+    await settingsLink(app).click()
     await expect(askBeforeLinking(app)).toBeVisible()
   },
   fill: app => askBeforeLinking(app).check(),
@@ -124,7 +125,7 @@ const settings: Driver = {
   discard: app => askBeforeLinking(app).uncheck(),
   followLink: app => pageLink(app, "Changes").click(),
   async returnByLink(app) {
-    await pageLink(app, "Settings").click()
+    await settingsLink(app).click()
     await expect.poll(() => hash(app)).toBe("#/workspace/settings")
   },
   asks: { "a page link": "Leaving this page discards the open draft in Workspace linking." },
@@ -423,7 +424,7 @@ async function remountSettings(app: FrameLocator) {
 test("a Settings edit uses the refreshed value of an untouched field", { tag: settings.requirement }, async ({ page }) => {
   await page.goto(`${settings.url}&allSettings`)
   const app = page.frameLocator("iframe")
-  await pageLink(app, "Settings").click()
+  await settingsLink(app).click()
   await app.getByLabel("Comment writing style").fill("Keep this style")
   await page.evaluate(() => {
     window.dispatchEvent(new Event("change-ado-organization"))
@@ -445,7 +446,7 @@ test("a Settings edit uses the refreshed value of an untouched field", { tag: se
 test("leaving Settings names both edited pages before discarding them", { tag: settings.requirement }, async ({ page }) => {
   await page.goto(`${settings.url}&allSettings`)
   const app = page.frameLocator("iframe")
-  await pageLink(app, "Settings").click()
+  await settingsLink(app).click()
   await app.getByLabel("Comment writing style").fill("Keep this style")
   await settingsPage(app).selectOption("workspace.context")
   await settings.fill(app)
@@ -453,7 +454,7 @@ test("leaving Settings names both edited pages before discarding them", { tag: s
   await pageLink(app, "Changes").click()
   await expect(guard(app)).toContainText("Azure DevOps, Workspace linking")
   await guard(app).getByRole("button", { name: "Discard drafts" }).click()
-  await pageLink(app, "Settings").click()
+  await settingsLink(app).click()
   await expect(app.getByLabel("Comment writing style")).toHaveValue("")
   await settingsPage(app).selectOption("workspace.context")
   await expect(askBeforeLinking(app)).not.toBeChecked()
@@ -480,7 +481,7 @@ test("a definitively denied flow read closes the retained editor", { tag: design
 test("a Settings draft survives the settings page selector, and Settings opens again on the settings page that holds it", { tag: settings.requirement }, async ({ page }) => {
   await page.goto(`${settings.url}&allSettings`)
   const app = page.frameLocator("iframe")
-  await pageLink(app, "Settings").click()
+  await settingsLink(app).click()
   await expect(settingsPage(app)).toHaveValue("connector.ado")
   await settingsPage(app).selectOption("workspace.context")
   await settings.fill(app)
@@ -537,7 +538,7 @@ test("a Settings draft stays editable when refresh fails and can save after retr
 test("a save that Epic normalizes ends the Settings draft and shows what Epic saved", { tag: settings.requirement }, async ({ page }) => {
   await page.goto(`${settings.url}&allSettings`)
   const app = page.frameLocator("iframe")
-  await pageLink(app, "Settings").click()
+  await settingsLink(app).click()
   const organization = app.getByRole("textbox", { name: "Organization URL" })
   await expect(organization).toHaveValue("https://dev.azure.com/example")
   await organization.fill("https://dev.azure.com/other/")

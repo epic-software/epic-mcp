@@ -5,7 +5,7 @@ import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { Drafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { WorkspaceUnavailable } from "../lib/workspace-unavailable"
-import { Page } from "@epic/web-ui/chrome/page"
+import { Page, PageHeaderControls } from "@epic/web-ui/chrome/page"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { epicModuleContext } from "../model-context"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
@@ -15,7 +15,8 @@ import { enabledViews } from "./registry"
 import { resolvePage, useEpicRoutes, type EpicView, type Resolution, type ViewFeature } from "./routes"
 import type { ShellScopes } from "./scopes"
 import { RegisterViewPicker, type ViewPicker } from "../lib/view-picker"
-import { WorkspaceControls, WorkspaceDialogs } from "./workspace-controls"
+import { AppSelector, WorkspaceControls, WorkspaceDialogs } from "./workspace-controls"
+import { settingsHref } from "../features/workspace/routes"
 import { useWorkspaceLaunch } from "./workspace-launch"
 
 export function EpicShell({ launch, scopes, bridge, displayControl }: {
@@ -82,8 +83,11 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   const switching = linking && transition.intent.kind !== "set-default"
   const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding" || selection.holding
   const showWorkspaceLinks = viewPicker?.usesSharedWorkspace ?? true
-  // Workspace setup has no pages to visit yet.
-  const showNavigation = routes.active.showsNavigation?.({ ...viewContext, active: true, leavePage: apply => apply() }) ?? true
+  // Workspace setup has no pages to visit yet, and leaving it would drop the setup draft.
+  const navigationContext: PageContext = { ...viewContext, active: true, leavePage: apply => apply() }
+  const showNavigation = routes.active.showsNavigation?.(navigationContext) ?? true
+  const settings = workspaceView && (workspaceView.showsNavigation?.(navigationContext) ?? true)
+    ? { href: settingsHref, active: routes.pageHash === settingsHref } : undefined
   const navigation = !showNavigation ? [] : routes.active.features.flatMap(feature => !feature.enabled ? []
     : feature.pages.flatMap(({ nav }) => nav ? [{ ...nav, active: routes.pageHash === nav.href || routes.pageHash.startsWith(nav.href + "/") }] : []))
   const leaveViewPage = (view: ViewId, apply: () => void) => {
@@ -97,7 +101,8 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
       if (href === routes.active.home && reopenHome.current) leaveViewPage(routes.active.id, reopenHome.current)
       return
     }
-    if (routeView(href) === routes.active.id) leaveViewPage(routes.active.id, () => navigateHash(href))
+    const target = routeView(href)
+    if (target && routes.routes[target] !== href) leaveViewPage(target, () => navigateHash(href))
     else navigateHash(href)
   }
   const draftGuard = transition.phase === "guarding"
@@ -118,10 +123,10 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   const workspaceNavigation = picker && { ...picker, disabled: blocked }
   return <RegisterViewPicker.Provider value={setViewPicker}><PageHome.Provider value={registerHome}>
     <WorkspaceNavigation.Provider value={workspaceNavigation}><PageNavigation.Provider value={leavePage}>
-    <EpicChrome home={routes.active.home} navigation={navigation} controls={<WorkspaceControls views={views} active={routes.active.id} selectView={routes.select}
-        workspace={workspace} linkContext={linkContext} canLinkWorkspaces={launch.canLinkWorkspaces}
-        selection={selection} blocked={blocked} showWorkspaceLinks={showWorkspaceLinks} displayControl={displayControl} />}
-      workspace={workspaceNavigation} onNavigate={leavePage}>
+    <PageHeaderControls.Provider value={<WorkspaceControls workspace={workspace} linkContext={linkContext} canLinkWorkspaces={launch.canLinkWorkspaces}
+      selection={selection} blocked={blocked} showWorkspaceLinks={showWorkspaceLinks} displayControl={displayControl} />}>
+    <EpicChrome home={routes.active.home} navigation={navigation} settings={settings}
+      appSelector={<AppSelector views={views} active={routes.active.id} selectView={routes.select} />} onNavigate={leavePage}>
       {views.map(view => {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
@@ -147,6 +152,7 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
         </Activity>
       })}
     </EpicChrome>
+    </PageHeaderControls.Provider>
     <WorkspaceDialogs draftGuard={draftGuard} selection={selection} hasProject={Boolean(linkContext?.projectId)} />
   </PageNavigation.Provider></WorkspaceNavigation.Provider>
   </PageHome.Provider></RegisterViewPicker.Provider>

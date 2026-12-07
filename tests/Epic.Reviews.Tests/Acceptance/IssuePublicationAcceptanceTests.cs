@@ -39,13 +39,14 @@ public sealed class IssuePublicationAcceptanceTests
         FindingIssueTarget target = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
             service.GetTargetAsync(ReviewsScenario.Workspace, id, token));
         var command = new OpenFindingIssue(ReviewsScenario.Workspace, id, "issue-revision", Guid.NewGuid(),
-            "Queue drops a request", "Exact **text**\r\n\r\nSelected evidence.", target.Visibility);
+            "Queue drops a request", "Exact **text**\r\n\r\nSelected evidence.", target.Visibility, target.NativeRepositoryId);
 
         // Act
         FindingIssueReceipt opened = await OpenAsync(scenario, command);
 
         // Assert
-        await Assert.That(target).IsEqualTo(new FindingIssueTarget("organization/repository", new Uri("https://github.com/organization/repository"), RepositoryVisibility.Internal, true));
+        await Assert.That(target).IsEqualTo(new FindingIssueTarget("organization/repository", new Uri("https://github.com/organization/repository"),
+            RepositoryVisibility.Internal, true, s_identity.NativeRepositoryId));
         await Assert.That(opened.Status).IsEqualTo(FindingIssueStatus.Opened);
         await Assert.That(opened.Title).IsEqualTo(command.Title);
         await Assert.That(opened.Body).IsEqualTo(command.Body);
@@ -63,6 +64,48 @@ public sealed class IssuePublicationAcceptanceTests
         await Assert.That(detail.Issues.Single()).IsEqualTo(opened);
         FindingResponse original = (await scenario.ExecuteAsync<IFindingService, FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
         await Assert.That(original.Detail!.Notes).IsEmpty();
+    }
+
+    /// <summary>
+    /// Rejects a request confirmed for another repository before retaining a claim or contacting GitHub.
+    /// </summary>
+    [Test]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task OpenAsync_ConfirmedRepositoryChanged_RejectsBeforeClaimOrProviderRead()
+    {
+        await using ReviewsScenario scenario = await Sut;
+        string id = await RegisterAsync(scenario);
+        OpenFindingIssue command = Command(id) with { ConfirmedRepositoryId = "24" };
+
+        ReviewValidationException? rejection = await Assert.That(() => OpenAsync(scenario, command)).ThrowsExactly<ReviewValidationException>();
+        await Assert.That(rejection!.Message).IsEqualTo("The repository has changed since this issue was prepared.");
+        await Assert.That(_probe.TargetReads).IsEqualTo(0);
+        await Assert.That(_probe.Created).IsEmpty();
+        await Assert.That((await scenario.FindingAsync(id))!.Issues).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task FindFindingAsync_AdvertisesTheLinkedGitHubRepositoryWithoutCallingTheProvider()
+    {
+        await using ReviewsScenario scenario = await Sut;
+        string id = await RegisterAsync(scenario);
+        HostedRepository linked = scenario.Catalog.HostedRepositories.Single();
+
+        Contracts.FindingDetail? github = await scenario.FindingAsync(id);
+        scenario.Catalog.HostedRepositories = [linked with { Identity = s_identity with { Provider = "azure-devops" } }];
+        Contracts.FindingDetail? otherProvider = await scenario.FindingAsync(id);
+        scenario.Catalog.HostedRepositories = [linked with { Identity = null }];
+        Contracts.FindingDetail? unresolved = await scenario.FindingAsync(id);
+        scenario.Catalog.HostedRepositories = [];
+        Contracts.FindingDetail? unlinked = await scenario.FindingAsync(id);
+
+        await Assert.That(github!.HasLinkedGitHubRepository).IsTrue();
+        await Assert.That(github.Summary.Scope.PullRequest).IsNull();
+        await Assert.That(otherProvider!.HasLinkedGitHubRepository).IsFalse();
+        await Assert.That(unresolved!.HasLinkedGitHubRepository).IsFalse();
+        await Assert.That(unlinked!.HasLinkedGitHubRepository).IsFalse();
+        await Assert.That(_probe.TargetReads).IsEqualTo(0);
     }
 
     [Test]
@@ -120,8 +163,21 @@ public sealed class IssuePublicationAcceptanceTests
             Task.FromResult(catalog.FindRepository(repository.Id, token))))!.HostedRepositories).IsEmpty();
 
         await Assert.That(() => OpenAsync(scenario, Command(id))).ThrowsExactly<ReviewValidationException>();
+        foreach ((string expectedId, RepositoryVisibility visibility, string message) in new[]
+        {
+            ("24", RepositoryVisibility.Internal, "Repository changed since this attempt."),
+            (s_identity.NativeRepositoryId, RepositoryVisibility.Public, "Repository visibility changed since this attempt.")
+        })
+        {
+            ReviewValidationException? rejection = await Assert.That(() =>
+                scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
+                    service.GetTargetAsync(workspace.Id, id, token, expectedId, visibility))).ThrowsExactly<ReviewValidationException>();
+            await Assert.That(rejection!.Message).IsEqualTo(message);
+            await Assert.That((await scenario.FindingAsync(id))!.HasLinkedGitHubRepository).IsFalse();
+        }
+
         FindingIssueTarget target = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
-            service.GetTargetAsync(workspace.Id, id, token));
+            service.GetTargetAsync(workspace.Id, id, token, s_identity.NativeRepositoryId, RepositoryVisibility.Internal));
         await Assert.That(target.Visibility).IsEqualTo(RepositoryVisibility.Internal);
         await Assert.That(_probe.Created).IsEmpty();
         await scenario.RestartAsync();
@@ -541,7 +597,7 @@ public sealed class IssuePublicationAcceptanceTests
     /// </summary>
     [Test]
     [EpicRequirement("BR-REVIEW-ISSUES")]
-    public async Task OpenAsync_OverlappingKeys_DispatchOnlyOnce()
+    public async Task OpenAsync_ClaimArrivesBeforeFreshDraft_DispatchesOnlyOnce()
     {
         // Arrange
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -552,13 +608,24 @@ public sealed class IssuePublicationAcceptanceTests
         string id = await RegisterAsync(scenario);
 
         // Act
-        Task<FindingIssueReceipt> first = OpenAsync(scenario, Command(id));
+        OpenFindingIssue original = Command(id);
+        Task<FindingIssueReceipt> first = OpenAsync(scenario, original);
 
         // Assert
         try
         {
             await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
-            await Assert.That(() => OpenAsync(scenario, Command(id))).ThrowsExactly<ReviewConflictException>();
+            _probe.Visibility = RepositoryVisibility.Public;
+            FindingIssueTarget target = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
+                service.GetTargetAsync(ReviewsScenario.Workspace, id, token));
+            OpenFindingIssue replacement = original with
+            {
+                OperationKey = Guid.NewGuid(),
+                Title = "Revised issue title",
+                ConfirmedVisibility = target.Visibility,
+                ConfirmedRepositoryId = target.NativeRepositoryId
+            };
+            await Assert.That(() => OpenAsync(scenario, replacement)).ThrowsExactly<ReviewConflictException>();
             await Assert.That(_probe.Created).HasSingleItem();
         }
         finally
@@ -606,7 +673,8 @@ public sealed class IssuePublicationAcceptanceTests
     }
 
     private static OpenFindingIssue Command(string findingId) =>
-        new(ReviewsScenario.Workspace, findingId, "issue-revision", Guid.NewGuid(), "Queue drops a request", "Text", RepositoryVisibility.Internal);
+        new(ReviewsScenario.Workspace, findingId, "issue-revision", Guid.NewGuid(), "Queue drops a request", "Text",
+            RepositoryVisibility.Internal, s_identity.NativeRepositoryId);
 
     private static Task<FindingIssueReceipt> OpenAsync(ReviewsScenario scenario, OpenFindingIssue command) =>
         scenario.ExecuteAsync<IFindingIssueService, FindingIssueReceipt>((service, token) => service.OpenAsync(command, token));
@@ -660,6 +728,7 @@ public sealed class IssuePublicationAcceptanceTests
     {
         internal List<(string Origin, ProviderRepositoryDto Repository, RepositoryVisibility Confirmed, IssueDraftDto Draft)> Created { get; } = [];
         internal int TargetReads { get; private set; }
+        internal RepositoryVisibility Visibility { get; set; } = RepositoryVisibility.Internal;
         internal Exception? Failure { get; set; }
         internal Func<ProviderRepositoryDto, IssueReferenceDto>? Answer { get; set; }
         internal Task WaitForResponse { get; set; } = Task.CompletedTask;
@@ -674,7 +743,7 @@ public sealed class IssuePublicationAcceptanceTests
         public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken)
         {
             TargetReads++;
-            return Task.FromResult(new IssueTargetDto(repository, RepositoryVisibility.Internal, true, new Uri("https://github.com/organization/repository")));
+            return Task.FromResult(new IssueTargetDto(repository, Visibility, true, new Uri("https://github.com/organization/repository")));
         }
 
         public async Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,

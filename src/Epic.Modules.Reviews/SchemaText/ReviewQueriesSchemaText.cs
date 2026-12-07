@@ -34,6 +34,9 @@ internal static class ReviewQueriesSchemaText
         { (RevisionSummary value) => value.Description, "The concern and its consequence." },
         { (RevisionSummary value) => value.Severity, "How severe the concern is." },
         { (RevisionSummary value) => value.Reporter, "Who reported the concern, or null when not supplied." },
+        { (RevisionSummary value) => value.Location, "Source location of the first retained excerpt, when supplied." },
+        { (RevisionLocation value) => value.Path, "Repository-relative path of the retained source excerpt." },
+        { (RevisionLocation value) => value.SourceLines, "Authored line range of the retained excerpt, or null when not supplied." },
 
         { (FlagAttribution value) => value.Name, "Who raised the Flag." },
         { (FlagAttribution value) => value.RaisedAt, "When the Flag was raised, as an ISO 8601 time." },

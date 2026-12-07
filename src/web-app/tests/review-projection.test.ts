@@ -60,6 +60,29 @@ test("unknown and explicitly empty evidence inventories retain distinct meanings
   assert.deepEqual(empty.citations, [])
   assert.deepEqual(empty.reproductionReport!.verification, [])
 })
+test("a Finding summary shows its retained source location before the detail is read", () => {
+  const location = { path: "Queue.cs", sourceLines: "42-45" }
+  const model = projectReviews([{ ...finding, revision: { ...finding.revision, location } }], [])
+  const rows = reviewRows(model, "findings")
+  assert.deepEqual(rows[0].content.location, location)
+  assert.equal(rows[0].content.codeExcerpts, null)
+  assert.deepEqual(filterReviewRows(rows, { ...emptyReviewFilters, query: "queue.cs" }), rows)
+})
+
+test("a retained PR and a linked GitHub repository are independent of PR display data", () => {
+  const withPr = { ...finding, scope: { ...scope, pullRequest: { number: null, url: null, branch: null } } }
+  const detail: FindingDetail = { summary: finding, initialRevision: revision, currentRevision: revision,
+    comments: [], issues: [], hasLinkedGitHubRepository: true }
+  const model = projectReviews([{ ...withPr, id: "with-pr" }], [], [detail])
+
+  const ownerWithPr = model.findings.find(item => item.id === "with-pr")!.owner
+  assert.equal(ownerWithPr.hasPullRequest, true)
+  assert.equal(ownerWithPr.pullRequestNumber, null)
+  const withoutPr = findingDetail(model, finding.id)!.finding
+  assert.equal(withoutPr.owner.hasPullRequest, false)
+  assert.equal(withoutPr.hasLinkedGitHubRepository, true)
+})
+
 test("summaries cannot masquerade as loaded details and direct detail navigation can resolve outside the current page", () => {
   assert.equal(findingDetail(projectReviews([finding], []), finding.id), null)
   const detail: FindingDetail = { summary: finding, initialRevision: revision, currentRevision: revision, comments: [], issues: [] }

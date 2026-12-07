@@ -115,6 +115,8 @@ After Codex registration, restart Codex and call `workspace_catalog` on `epic-al
 
 A text-only stdio client can call `workspace_catalog` and other data tools without rendering an app. Use the browser launchers below for a local interface.
 
+After updating Epic, close any Epic view already open, restart the MCP client, and ask it to **Open Epic** again. The new view loads the app assets bundled with the running host. Older views can still send Finding issue commands without the repository ID the updated host requires. If you use the local browser launcher, restart it after updating and reload the printed URL.
+
 Choosing a workspace links the current chat and can set a project default. Enable **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to confirm each link. The Epic view asks in its own dialog. For model calls, Epic asks through clients that support elicitation. The model asks in the conversation if elicitation is unavailable. Integrating clients should send stable thread and project identities using `context` or `epic/context` metadata; Epic doesn't infer them from display names.
 
 ## Module selection

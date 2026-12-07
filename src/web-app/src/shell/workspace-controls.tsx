@@ -9,22 +9,27 @@ import type { useWorkspaceSelection } from "./workspace-selection"
 
 type Selection = ReturnType<typeof useWorkspaceSelection>
 
-export function WorkspaceControls({ views, active, selectView, workspace, linkContext, canLinkWorkspaces, selection, blocked, showWorkspaceLinks, displayControl }: {
-  views: readonly EpicView[]; active: ViewId; selectView: (id: ViewId) => void; workspace?: WorkspaceIdentity
-  linkContext?: WorkspaceContext; canLinkWorkspaces: boolean; selection: Selection
+export function AppSelector({ views, active, selectView }: {
+  views: readonly EpicView[]; active: ViewId; selectView: (id: ViewId) => void
+}) {
+  if (views.length < 2) return null
+  return <select aria-label="Epic module" value={active}
+    className="h-8 shrink-0 rounded-md border bg-background px-2 text-sm text-foreground"
+    onChange={event => {
+      const view = views.find(item => item.id === event.target.value)
+      if (view) selectView(view.id)
+    }}>
+    {views.map(view => <option key={view.id} value={view.id}>{view.title}</option>)}
+  </select>
+}
+
+export function WorkspaceControls({ workspace, linkContext, canLinkWorkspaces, selection, blocked, showWorkspaceLinks, displayControl }: {
+  workspace?: WorkspaceIdentity; linkContext?: WorkspaceContext; canLinkWorkspaces: boolean; selection: Selection
   blocked: boolean; showWorkspaceLinks: boolean; displayControl?: ReactNode
 }) {
   const { transition } = selection
   const linking = transition.phase === "linking"
   return <>
-    {views.length > 1 && <select aria-label="Epic module" value={active}
-      className="h-8 shrink-0 rounded-md border bg-background px-2 text-sm text-foreground"
-      onChange={event => {
-        const view = views.find(item => item.id === event.target.value)
-        if (view) selectView(view.id)
-      }}>
-      {views.map(view => <option key={view.id} value={view.id}>{view.title}</option>)}
-    </select>}
     {showWorkspaceLinks && selection.source === "project" && <span className="text-xs text-muted-foreground">Project default</span>}
     {showWorkspaceLinks && canLinkWorkspaces && selection.source === "thread" && linkContext?.projectId && <Button variant="ghost" size="sm" disabled={blocked}
       onClick={selection.restoreDefault}>Use project default</Button>}

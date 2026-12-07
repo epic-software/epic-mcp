@@ -14,7 +14,7 @@ const content: ConcernContentRevisionViewModel = {
 const reference = { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" },
   number: 55, issueId: "6430608264", webUrl: "https://github.com/acme/repo/issues/55" }
 const target = (visibility: RepositoryVisibility = "Private", acceptsIssues = true): FindingIssueTarget =>
-  ({ repositoryName: "repo", webUrl: "https://github.com/acme/repo", visibility, acceptsIssues })
+  ({ repositoryName: "repo", webUrl: "https://github.com/acme/repo", visibility, acceptsIssues, nativeRepositoryId: "42" })
 const opened = (command: OpenFindingIssue): FindingIssueReceipt => ({ ...command, status: "Opened", issue: reference, message: null, openedAt: "2026-11-16T12:00:00Z" })
 function scenario(answer: (command: OpenFindingIssue) => FindingIssueReceipt = opened, visibility: RepositoryVisibility = "Private") {
   const commands: OpenFindingIssue[] = []
@@ -28,6 +28,13 @@ function scenario(answer: (command: OpenFindingIssue) => FindingIssueReceipt = o
   return { draft, commands, saved: () => saved, setReceipts: (next: FindingIssueReceipt[]) => { receipts = next } }
 }
 
+test("a status-only entry with no attempt keeps repository verification separate", async () => {
+  const { draft } = scenario()
+  await draft.start([], true)
+  assert.equal(draft.snapshot().phase, "history-checked")
+  assert.equal(draft.snapshot().target, null)
+})
+
 test("public confirmation gates the exact edited command", async () => {
   const { draft, commands } = scenario(opened, "Public")
   await draft.start([])
@@ -37,7 +44,7 @@ test("public confirmation gates the exact edited command", async () => {
   draft.edit({ confirmed: true })
   await draft.submit()
   assert.deepEqual(commands[0], { operationKey: commands[0].operationKey, findingId: "finding", revisionId: content.id,
-    title: "Edited", body: "Evidence", confirmedVisibility: "Public" })
+    title: "Edited", body: "Evidence", confirmedVisibility: "Public", confirmedRepositoryId: "42" })
   assert.equal(draft.snapshot().phase, "opened")
 })
 
@@ -91,10 +98,55 @@ test("a request lost before dispatch can be retried with the same command after 
   assert.equal(draft.snapshot().phase, "uncertain")
   assert.deepEqual(commands, [original])
   lost = false
+  await draft.retry()
+  assert.deepEqual(commands, [original])
+  await draft.verifyRetryTarget()
   await Promise.all([draft.retry(), draft.retry()])
   assert.deepEqual(commands, [original, original])
   assert.equal(draft.snapshot().phase, "opened")
   assert.equal(saved(), null)
+})
+
+test("legacy draft recovery keeps the attempt if history fails or a competing server claim appears", async () => {
+  const previous: OpenFindingIssue = JSON.parse('{"operationKey":"previous-key","title":"Issue","body":"Evidence","confirmedVisibility":"Private"}')
+  const pending: FindingIssueReceipt = {
+    ...previous, findingId: "finding", revisionId: content.id, operationKey: "competing-key",
+    status: "Uncertain", issue: null, openedAt: null, message: "Dispatch is still unresolved.",
+  }
+  let historyReads = 0
+  let targetReads = 0
+  const draft = createFindingIssueDraft({ findingId: "finding", content, previous,
+    readTarget: async () => { targetReads++; return target() },
+    readAttempts: async () => {
+      historyReads++
+      if (historyReads === 2) throw new Error("History unavailable")
+      return historyReads < 4 ? [] : [pending]
+    },
+    publish: async () => { throw new Error("Must not publish") },
+    remember() { assert.fail("Recovery must retain the saved attempt") },
+  })
+
+  await draft.start([], true)
+  assert.equal(draft.canVerifyRetryTarget(), false)
+  assert.equal(draft.canRetry(), false)
+  assert.match(draft.snapshot().message, /no verified repository ID/)
+  assert.equal(draft.canStartNewDraft(), true)
+  await draft.startNewDraft()
+  assert.match(draft.snapshot().message, /Issue history is unavailable/)
+  assert.equal(draft.canStartNewDraft(), false)
+
+  await draft.check()
+  assert.equal(draft.canStartNewDraft(), true)
+  await draft.startNewDraft()
+  assert.equal(historyReads, 4)
+  assert.equal(targetReads, 0)
+  assert.equal(draft.snapshot().message, pending.message)
+  assert.equal(draft.snapshot().title, previous.title)
+  assert.equal(draft.snapshot().body, previous.body)
+  assert.equal(draft.canStartNewDraft(), false)
+  assert.equal(draft.canVerifyRetryTarget(), false)
+  assert.equal(draft.canRetry(), false)
+  assert.equal(draft.canSubmit(), false)
 })
 
 test("a definitive refusal refreshes the destination and gives a new submit a fresh key", async () => {
@@ -125,6 +177,11 @@ test("a refused exact resend keeps an earlier uncertain issue attempt", async ()
   assert.deepEqual(commands, [commands[0], commands[0]])
   assert.deepEqual(saved(), commands[0])
   assert.equal(draft.snapshot().phase, "uncertain")
+  assert.equal(draft.canRetry(), false)
+  assert.equal(draft.canVerifyRetryTarget(), true)
+  assert.equal(draft.canStartNewDraft(), false)
+  await draft.check()
+  assert.equal(draft.canStartNewDraft(), true)
 
   setReceipts([opened(commands[0])])
   await draft.check()
@@ -135,7 +192,7 @@ test("a competing issue publication shows the existing issue rather than reopeni
   const { draft, commands, setReceipts } = scenario(() => { throw new ReviewWriteRejected("Already opened") })
   await draft.start([])
   setReceipts([opened({ findingId: "finding", revisionId: content.id, operationKey: "other-key", title: "Other issue",
-    body: "Already published", confirmedVisibility: "Private" })])
+    body: "Already published", confirmedVisibility: "Private", confirmedRepositoryId: "42" })])
   await draft.submit()
 
   assert.equal(commands.length, 1)
@@ -184,8 +241,12 @@ for (const publishReturnsReceipt of [true, false]) {
     setReceipts([{ ...pending, status: "Rejected", message: "GitHub refused the other attempt." }])
     await draft.check()
 
-    assert.equal(draft.snapshot().phase, "draft")
+    assert.equal(draft.snapshot().phase, "unavailable")
+    assert.equal(draft.snapshot().target, null)
     assert.equal(draft.snapshot().message, "GitHub refused the other attempt.")
+    draft.close()
+    await draft.start([])
+    assert.equal(draft.snapshot().phase, "draft")
     assert.equal(draft.snapshot().title, "My title")
     assert.equal(draft.snapshot().body, "My text")
     assert.equal(saved(), null)

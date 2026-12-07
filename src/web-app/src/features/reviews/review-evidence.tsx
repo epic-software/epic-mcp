@@ -1,5 +1,6 @@
 import { ExternalLinkFallback } from "@epic/web-ui/components/external-link-fallback"
 import { externalHttpUrl } from "@epic/web-ui/links"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { useExternalLink } from "@epic/web-ui/components/use-external-link"
 import { chainEvidence } from "./finding-navigation"
@@ -7,6 +8,31 @@ import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { CodeExcerpt, EmptyEvidence } from "./review-primitives"
 import type { ConcernContentRevisionViewModel } from "./findings"
+
+export function EvidenceVersionPicker({ isInitial, hasPrevious, onChange }: {
+  isInitial: boolean
+  hasPrevious: boolean
+  onChange: (initial: boolean) => void
+}) {
+  return <nav aria-label="Evidence versions" className="flex items-center gap-2">
+    <Button type="button" variant="outline" size="icon-sm" aria-label="Previous evidence version"
+      disabled={isInitial || !hasPrevious} onClick={() => onChange(true)}><ChevronLeft aria-hidden="true" /></Button>
+    <span role="status" className="text-xs text-muted-foreground">{isInitial ? "Initial version" : "Current version"}</span>
+    <Button type="button" variant="outline" size="icon-sm" aria-label="Next evidence version"
+      disabled={!isInitial} onClick={() => onChange(false)}><ChevronRight aria-hidden="true" /></Button>
+  </nav>
+}
+
+export function EvidenceSections({ content, openLink }: {
+  content: ConcernContentRevisionViewModel
+  openLink: (url: string) => Promise<void>
+}) {
+  return <>
+    <section className="space-y-3"><h4 className="text-sm font-semibold">Chain of events</h4><ChainDetails content={content} /></section>
+    <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Reproduction and verification</h4><ReproductionDetails content={content} /></section>
+    <section className="space-y-3 border-t pt-4"><h4 className="text-sm font-semibold">Sources</h4><CitationDetails content={content} openLink={openLink} /></section>
+  </>
+}
 
 export function ReproductionDetails({ content }: { content: ConcernContentRevisionViewModel }) {
   const reproduction = content.reproductionReport

@@ -39,6 +39,7 @@ internal static class ReviewContractsSchemaText
         { (FindingIssueTarget value) => value.WebUrl, "Address of the repository at its provider." },
         { (FindingIssueTarget value) => value.Visibility, "Who can read an issue in this repository: Private, Internal or Public. Pass it as confirmedVisibility once the person accepts it." },
         { (FindingIssueTarget value) => value.AcceptsIssues, "False when issues are switched off or the repository is read-only." },
+        { (FindingIssueTarget value) => value.NativeRepositoryId, "Stable GitHub repository ID. Pass it as confirmedRepositoryId when opening the issue." },
 
         { (FlagDecisionReceipt value) => value.FlagId, "Retained ID of the decided Flag." },
         { (FlagDecisionReceipt value) => value.Verdict, "Accepted or Dismissed." },

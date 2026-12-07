@@ -19,6 +19,7 @@ export interface ReviewScope {
   pullRequest: { number: number | null; url: string | null; branch: string | null; observedAtUtc?: string | null } | null
 }
 export interface Reporter { displayName: string; initials: string | null; externalSubject: string | null }
+export interface RevisionLocation { path: string; sourceLines: string | null }
 export interface RevisionSummary {
   id: string
   repositoryKey: string
@@ -26,6 +27,7 @@ export interface RevisionSummary {
   description: string
   severity: ReviewSeverity
   reporter: Reporter | null
+  location?: RevisionLocation
 }
 export interface FlagAttribution { name: string; raisedAt: string; flagDisplayId: string }
 export interface FindingSummary {
@@ -104,10 +106,11 @@ export interface ReviewEvidence {
   citations: Citation[] | null
 }
 export interface ReviewPresentation { primaryCodeExcerptId: string | null; claimRationale: string | null; likelihood: string | null }
-export interface EvidenceRevision extends Omit<RevisionSummary, "reporter"> { evidence: ReviewEvidence; presentation: ReviewPresentation }
+export interface EvidenceRevision extends Omit<RevisionSummary, "reporter" | "location"> { evidence: ReviewEvidence; presentation: ReviewPresentation }
 export interface PublicationHistoryUnavailable { comments: boolean; issues: boolean }
 export interface FindingDetail {
   summary: FindingSummary
+  hasLinkedGitHubRepository?: boolean
   initialRevision: EvidenceRevision
   currentRevision: EvidenceRevision
   comments: FindingCommentReceipt[]
@@ -132,13 +135,17 @@ export interface FindingCommentReceipt extends PostFindingComment {
 }
 
 export type RepositoryVisibility = "Private" | "Internal" | "Public"
-export interface OpenFindingIssue {
+export interface FindingIssueConfirmation {
+  confirmedVisibility: RepositoryVisibility
+  confirmedRepositoryId: string
+}
+
+export interface OpenFindingIssue extends FindingIssueConfirmation {
   findingId: string
   revisionId: string
   operationKey: string
   title: string
   body: string
-  confirmedVisibility: RepositoryVisibility
 }
 export interface FindingIssueReference {
   repository: { provider: string; organization: string; nativeRepositoryId: string }
@@ -146,7 +153,7 @@ export interface FindingIssueReference {
   issueId: string
   webUrl: string
 }
-export interface FindingIssueReceipt extends OpenFindingIssue {
+export interface FindingIssueReceipt extends Omit<OpenFindingIssue, "confirmedRepositoryId"> {
   status: "Uncertain" | "Rejected" | "Opened"
   issue: FindingIssueReference | null
   message: string | null
@@ -158,6 +165,7 @@ export interface FindingIssueTarget {
   webUrl: string
   visibility: RepositoryVisibility
   acceptsIssues: boolean
+  nativeRepositoryId: string
 }
 
 // Pull request reviews

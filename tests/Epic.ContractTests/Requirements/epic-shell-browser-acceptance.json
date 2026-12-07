@@ -1,8 +1,16 @@
 {
   "requirements": {
+    "epic-shell-browser-header-navigation": {
+      "suite": "browser",
+      "description": "Workspace page links appear in the order Repositories, Reviews, Changes. At desktop widths the menu has 48 extra pixels of space after the logo. At narrow widths the menu sits below the logo. The shared header keeps the app selector, Settings icon and theme toggle on one row in that order on desktop and narrow screens. The Settings icon opens Workspace Settings from another app when Workspace Settings is available and identifies Settings as the current page."
+    },
     "epic-shell-browser-draft-retention": {
       "suite": "browser",
       "description": "Switching views retains open drafts. Page links and workspace changes ask before discarding affected drafts. A page discard preserves workspace review state, loaded results, filters and pending decisions. Untouched suggestions and published issues never need discard confirmation. Closed issue editors retain their draft through a view round trip. An unconfirmed comment submission guards workspace changes throughout Reviews and survives page navigation. Workspace setup keeps its draft or saved registration and repository identities through catalog discovery. Setup has one main landmark and no page links. Index remembers the owner of a newly created index, opens a different owner without prompting about the completed form, keeps same-owner uploads when creating an index, guards browse-only changes, and opens its dashboard from Epic home. Returning from a browse-only choice to the shared workspace keeps its inherited link. The launch link asks once per workspace and context. Switching workspaces after setup preserves Settings when it is open. If unlinking a chat leaves no project default, Index prompts for an owner. An active dossier batch continues across view changes and stops before its next file if discarded."
+    },
+    "epic-shell-browser-workspace-breadcrumb": {
+      "suite": "browser",
+      "description": "Where workspace selection is available, the picker starts the page breadcrumb in the same row. Its down chevron opens a list that shows only workspace names. A right chevron after the picker separates it from the first page crumb. The picker remains visible and disabled while a workspace link pauses page editing."
     },
     "epic-shell-browser-workspace-link-errors": {
       "suite": "browser",

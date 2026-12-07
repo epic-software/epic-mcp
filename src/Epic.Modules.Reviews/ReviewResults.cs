@@ -138,6 +138,13 @@ internal sealed record FindingDetailResult(
     public ImmutableArray<FindingIssueReceipt> Issues { get; init; }
 
     /// <summary>
+    /// Lets the app offer publication for the Finding's assigned repository.
+    /// </summary>
+    [Description("True when the Finding's assigned repository has a resolved GitHub link.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasLinkedGitHubRepository { get; init; }
+
+    /// <summary>
     /// Frames the detail the application returned.
     /// </summary>
     /// <param name="detail">The Finding detail.</param>
@@ -146,7 +153,8 @@ internal sealed record FindingDetailResult(
         new(ThirdPartyText.Notice(Source), detail.Summary, detail.InitialRevision, detail.CurrentRevision)
         {
             Comments = detail.Comments,
-            Issues = detail.Issues
+            Issues = detail.Issues,
+            HasLinkedGitHubRepository = detail.HasLinkedGitHubRepository
         };
 }
 

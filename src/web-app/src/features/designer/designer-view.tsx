@@ -181,7 +181,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   }
 
   // The editor stays non-modal for the shell's module and workspace controls. The Designer page behind it is inert.
-  return <Page {...layout} headerInert={editing} title={scenario?.title ?? context.name} sidebar={<div inert={editing}>{selector(editing)}
+  return <Page {...layout} pageControlsInert={editing} title={scenario?.title ?? context.name} sidebar={<div inert={editing}>{selector(editing)}
       {result?.data && <ScenarioNavigation sections={sections} selected={scenario?.id}
         onSelect={selectScenario} onCreate={create} onOrder={(section, ordered) => void reorder(section, ordered)}
         editing={editing} savingOrder={orderStatus?.kind === "saving"} savedOrder={orderStatus?.kind === "saved"}

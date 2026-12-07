@@ -1,5 +1,5 @@
 import { ReviewDecisionRejected, type ReviewGateway } from "./review-gateway.ts"
-import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueConfirmation, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FlagDecisionReceipt, FlagVerdict } from "./review-contracts.ts"
 import { createReviewQueries } from "./review-queries.ts"
 import { createReviewState } from "./review-state.ts"
 
@@ -37,8 +37,8 @@ export function createReviewFeed(gateway: ReviewGateway) {
     state.commented, "The comment operation key belongs to different text or placement.")
   const issues = publication<OpenFindingIssue, FindingIssueReceipt>((command, signal) => gateway.openFindingIssue(command, signal),
     state.issueOpened, "The issue operation key belongs to a different issue.")
-  async function readFindingIssueTarget(findingId: string): Promise<FindingIssueTarget> {
-    return gateway.readFindingIssueTarget(findingId, queries.requireSession())
+  async function readFindingIssueTarget(findingId: string, confirmation?: FindingIssueConfirmation): Promise<FindingIssueTarget> {
+    return gateway.readFindingIssueTarget(findingId, queries.requireSession(), confirmation)
   }
   async function readIssueAttempts(findingId: string, signal?: AbortSignal) {
     const detail = await queries.readFindingDetail(findingId, signal)

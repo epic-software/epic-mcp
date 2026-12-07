@@ -10,6 +10,7 @@ export function projectRevision(repositoryId: string, revision: Immutable<Revisi
     id: revision.id, repositoryId, title: revision.title, shortDescription: revision.description,
     severity: { label: revision.severity, tone: revision.severity.toLowerCase() as "critical" | "high" | "medium" | "low" },
     evidenceLoaded: evidence !== null,
+    location: "location" in revision ? revision.location : undefined,
     reporter: reporter ? { name: reporter.displayName, role: "" } : null,
     claimAssessment: evidence?.claimAssessment ?? null,
     claimRationale: presentation?.claimRationale ?? evidence?.claimAssessment ?? null,
@@ -36,7 +37,7 @@ export function projectRevision(repositoryId: string, revision: Immutable<Revisi
 }
 
 export function projectReviews(findings: Immutable<readonly FindingSummary[]>, flags: Immutable<readonly FlagSummary[]>, findingDetails: Immutable<readonly FindingDetail[]> = [], flagDetails: Immutable<readonly FlagDetail[]> = []): ReviewWorkspaceViewModel {
-  const unavailableHistories = new Map(findingDetails.map(detail => [detail.summary.id, detail.publicationHistoryUnavailable]))
+  const detailsById = new Map(findingDetails.map(detail => [detail.summary.id, detail]))
   const findingMap = new Map(findings.map(finding => [finding.id, finding]))
   const flagMap = new Map(flags.map(flag => [flag.id, flag]))
   findingDetails.forEach(detail => { findingMap.set(detail.summary.id, detail.summary) })
@@ -56,15 +57,17 @@ export function projectReviews(findings: Immutable<readonly FindingSummary[]>, f
     return {
       repositoryId: scope.repositoryId, repositoryName: scope.repositoryName ?? scope.repositoryId,
       branch: scope.pullRequest?.branch ?? null, commit: null,
+      hasPullRequest: scope.pullRequest !== null,
       pullRequestObservedAt: scope.pullRequest?.observedAtUtc ?? null,
       pullRequestNumber: scope.pullRequest?.number ?? null, pullRequestUrl: scope.pullRequest?.url ?? null,
     }
   }
   return {
     findings: [...findingMap.values()].map(finding => ({
-      detailLoaded: unavailableHistories.has(finding.id),
+      detailLoaded: detailsById.has(finding.id),
+      hasLinkedGitHubRepository: detailsById.get(finding.id)?.hasLinkedGitHubRepository === true,
       hasPostedComment: finding.hasPostedComment,
-      publicationHistoryUnavailable: unavailableHistories.get(finding.id),
+      publicationHistoryUnavailable: detailsById.get(finding.id)?.publicationHistoryUnavailable,
       id: finding.id, displayId: finding.displayId, owner: owner(finding.scope),
       raisedBy: finding.raisedBy,
       origin: finding.sourceFlagId ? { kind: "AcceptedFlag", flagId: finding.sourceFlagId } : { kind: "Direct" },

@@ -7,7 +7,7 @@ export type AppBreadcrumb = { title: string; href?: string; onSelect?: () => voi
 
 export type WorkspaceBreadcrumbNavigation = {
   current?: { id: string; name: string }
-  workspaces: readonly { id: string; name: string; code: string }[]
+  workspaces: readonly { id: string; name: string }[]
   onSelect: (workspaceId: string) => void
   disabled?: boolean
 }
@@ -16,13 +16,11 @@ export const WorkspaceNavigation = createContext<WorkspaceBreadcrumbNavigation |
 
 function WorkspaceSelect({ navigation }: { navigation: WorkspaceBreadcrumbNavigation }) {
   return <Select value={navigation.current?.id ?? ""} onValueChange={navigation.onSelect} disabled={navigation.disabled}>
-    <SelectTrigger aria-label="Switch workspace" size="sm" className="border-0 px-0 font-medium shadow-none dark:bg-transparent">
+    <SelectTrigger aria-label="Switch workspace" size="sm" className="max-w-[min(45vw,16rem)] border-0 px-0 font-medium shadow-none dark:bg-transparent">
       <SelectValue placeholder="Select workspace">{navigation.current?.name}</SelectValue>
     </SelectTrigger>
     <SelectContent position="popper" align="start">
-      {navigation.workspaces.map(workspace => <SelectItem key={workspace.id} value={workspace.id}><span className="flex items-baseline gap-2">
-        {workspace.name}<span className="text-xs text-muted-foreground">{workspace.code}</span>
-      </span></SelectItem>)}
+      {navigation.workspaces.map(workspace => <SelectItem key={workspace.id} value={workspace.id}>{workspace.name}</SelectItem>)}
     </SelectContent>
   </Select>
 }
@@ -32,11 +30,10 @@ export function WorkspaceDialogSelect() {
   return navigation && <WorkspaceSelect navigation={navigation} />
 }
 
-export function AppBreadcrumbs({ workspaceNavigation, crumbs }: {
-  workspaceNavigation?: WorkspaceBreadcrumbNavigation
-  crumbs: AppBreadcrumb[]
-}) {
+export function AppBreadcrumbs({ crumbs, inert }: { crumbs: AppBreadcrumb[]; inert?: boolean }) {
+  const workspaceNavigation = useContext(WorkspaceNavigation)
   const navigate = useContext(PageNavigation)
+  if (!workspaceNavigation && !crumbs.length) return null
   return <Breadcrumb className="min-w-0 flex-1 overflow-x-auto">
     <BreadcrumbList className="w-max flex-nowrap text-sm font-medium">
       {workspaceNavigation && <BreadcrumbItem>
@@ -44,7 +41,7 @@ export function AppBreadcrumbs({ workspaceNavigation, crumbs }: {
       </BreadcrumbItem>}
       {crumbs.map(({ title, href, onSelect, disabled }, index) => <Fragment key={`${index}-${title}`}>
         {(workspaceNavigation || index > 0) && <BreadcrumbSeparator className="shrink-0" />}
-        <BreadcrumbItem>
+        <BreadcrumbItem inert={inert}>
           {onSelect ? <BreadcrumbLink asChild className="cursor-pointer underline-offset-4 hover:underline focus-visible:underline">
             <button type="button" disabled={disabled} onClick={onSelect}>{title}</button>
           </BreadcrumbLink> : index === crumbs.length - 1 ? <BreadcrumbPage>{title}</BreadcrumbPage>
