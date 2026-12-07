@@ -323,6 +323,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             await seed.Database.OpenConnectionAsync();
             seed.InsertWorkspace(workspace.ToString("D"), s_organization, "hosted", "Hosted");
             seed.InsertProvider(connection.ToString("D"), s_organization, "GitHub", "https://github.com");
+            await LinkProviderAsync(seed, workspace, connection);
             if (origin == "missing")
             {
                 await seed.Database.ExecuteSqlRawAsync("PRAGMA foreign_keys = OFF;");
@@ -376,6 +377,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = ON;");
             seed.InsertProvider(connection.ToString("D"), s_organization, name, "https://example.test");
             await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = OFF;");
+            await LinkProviderAsync(seed, workspace, connection);
         }
 
         await using ServiceProvider provider = Sut;
@@ -543,6 +545,131 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         HostedRepository hosted = await Assert.That(catalog.FindRepository(repository.Id)!.HostedRepositories).HasSingleItem();
         await Assert.That(hosted.Identity).IsEqualTo(verified);
         await Assert.That(hosted.RepositoryLocator).IsEqualTo("owner/repo");
+    }
+
+    /// <summary>
+    /// A pinned repository makes its workspace a user of the endpoint that hosts it, and no other workspace.
+    /// </summary>
+    [Test]
+    public async Task IdentityPin_GivesOnlyTheWorkspaceOfTheRepositoryItsEndpoint()
+    {
+        // Arrange
+        await PrepareAsync(_directory);
+        await using ServiceProvider provider = Sut;
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "pinned", "Pinned");
+        GitRepository repository = workspace.CreateRepository("Repository", shortName: "REPO");
+        await Assert.That(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)> { [repository.Id] = ("C:/repo", "REPO") }, CancellationToken.None)).IsTrue();
+        Guid other = await RegisterWorkspaceAsync(provider, "other");
+        IWorkspaceProviderConnections connections = provider.GetRequiredService<IWorkspaceProviderConnections>();
+
+        // Act
+        bool pinned = provider.GetRequiredService<IWorkspaceRepositoryIdentityStore>().TryPin(workspace.Id, repository.Id,
+            new ProviderRepositoryDto("github", "https://github.com/owner", "42"), new Uri("https://github.com/owner/repo"), CancellationToken.None);
+
+        // Assert
+        await Assert.That(pinned).IsTrue();
+        HostedRepository hosted = await Assert.That(
+            provider.GetRequiredService<IWorkspaceCatalogQueryService>().FindRepository(repository.Id)!.HostedRepositories).HasSingleItem();
+        WorkspaceProviderConnection endpoint = connections.List(workspace.Id, CancellationToken.None).Single();
+        await Assert.That(endpoint.Id).IsEqualTo(hosted.ConnectionId);
+        await Assert.That(connections.Find(workspace.Id, hosted.ConnectionId, CancellationToken.None)).IsEqualTo(endpoint);
+        await Assert.That(connections.List(other, CancellationToken.None)).IsEmpty();
+        await Assert.That(connections.Find(other, hosted.ConnectionId, CancellationToken.None)).IsNull();
+    }
+
+    /// <summary>
+    /// Two workspaces of one organization do not get each other's endpoints. An endpoint that both registered
+    /// has one identity.
+    /// </summary>
+    [Test]
+    public async Task ProviderConnections_BelongOnlyToTheWorkspacesThatRegisteredThem()
+    {
+        // Arrange
+        await PrepareAsync(_directory);
+        await using ServiceProvider provider = Sut;
+        Guid first = await RegisterWorkspaceAsync(provider, "first");
+        Guid second = await RegisterWorkspaceAsync(provider, "second");
+        IWorkspaceProviderConnections connections = provider.GetRequiredService<IWorkspaceProviderConnections>();
+        var boards = new Uri("https://dev.azure.com/acme");
+
+        // Act
+        WorkspaceProviderConnection registered = connections.Register(first, "AzureDevOps", boards, CancellationToken.None)!;
+
+        // Assert
+        await Assert.That(connections.List(first, CancellationToken.None).Single()).IsEqualTo(registered);
+        await Assert.That(connections.Find(first, registered.Id, CancellationToken.None)).IsEqualTo(registered);
+        await Assert.That(connections.List(second, CancellationToken.None)).IsEmpty();
+        await Assert.That(connections.Find(second, registered.Id, CancellationToken.None)).IsNull();
+
+        // The second workspace gets the endpoint by registering it, under the identity the first one has for it.
+        WorkspaceProviderConnection shared = connections.Register(second, "AzureDevOps", boards, CancellationToken.None)!;
+        await Assert.That(shared).IsEqualTo(registered with { WorkspaceId = second });
+        WorkspaceProviderConnection own = connections.Register(second, "GitHub", new Uri("https://github.com"), CancellationToken.None)!;
+        await Assert.That(connections.List(second, CancellationToken.None).Select(connection => connection.Id))
+            .IsEquivalentTo([shared.Id, own.Id], CollectionOrdering.Matching);
+
+        // Registering an endpoint again changes nothing, and the first workspace still has only its own.
+        await Assert.That(connections.Register(first, "AzureDevOps", boards, CancellationToken.None)).IsEqualTo(registered);
+        await Assert.That(connections.List(first, CancellationToken.None).Single()).IsEqualTo(registered);
+        await Assert.That(connections.Find(first, own.Id, CancellationToken.None)).IsNull();
+    }
+
+    /// <summary>
+    /// A database from before workspaces had their own endpoints gives each workspace the endpoints it used:
+    /// the ones that host its repositories and the ones of its Designer sources and work item references.
+    /// </summary>
+    [Test]
+    [Arguments(SchemaUpgradeFixture.BeforeWorkspaceIdentities)]
+    [Arguments(SchemaUpgradeFixture.BeforeWorkspaceProviderConnections)]
+    public async Task Upgrade_GivesEachWorkspaceOnlyTheEndpointsItUsed(string originalSchema)
+    {
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await SchemaUpgradeFixture.PrepareAsync(path, originalSchema, CancellationToken.None);
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var hosting = Guid.NewGuid();
+        var sources = Guid.NewGuid();
+        var boards = Guid.NewGuid();
+        var unused = Guid.NewGuid();
+        string repository = Guid.NewGuid().ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(first.ToString("D"), s_organization, "first", "First");
+            db.InsertWorkspace(second.ToString("D"), s_organization, "second", "Second");
+            db.InsertRepository(repository, s_organization, "Local");
+            db.InsertCheckout(repository, first.ToString("D"), s_organization, "Repository", "REPOSITORY", "C:/repo");
+            db.InsertProvider(hosting.ToString("D"), s_organization, "GitHub", "https://github.com");
+            db.InsertProvider(sources.ToString("D"), s_organization, "GitHub", "https://github.example");
+            db.InsertProvider(boards.ToString("D"), s_organization, "AzureDevOps", "https://dev.azure.com/acme");
+            db.InsertProvider(unused.ToString("D"), s_organization, "AzureDevOps", "https://dev.azure.com/unused");
+            db.InsertRemote(repository, 0, s_organization, "https://github.com/owner/repo", hosting.ToString("D"), "owner/repo", null);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO DesignerGitRepositorySources
+                    (Id, WorkspaceId, ProviderConnectionId, Provider, ProviderOrganization, NativeRepositoryId, RepositoryLocator, RepositoryName)
+                    VALUES ({Guid.NewGuid().ToString("D")}, {second.ToString("D")}, {sources.ToString("D")}, 'github',
+                            'https://github.example/owner', '42', 'owner/repo', 'repo');
+                INSERT INTO DesignerWorkItemReferences (WorkspaceId, Id, ProviderConnectionId, ExternalId, Title)
+                    VALUES ({first.ToString("D")}, {Guid.NewGuid().ToString("D")}, {boards.ToString("D")}, '17', 'First item'),
+                           ({second.ToString("D")}, {Guid.NewGuid().ToString("D")}, {boards.ToString("D")}, '18', 'Second item');
+                """);
+        }
+
+        // Act
+        await EpicDatabaseMigrator.ApplyAsync(path, CancellationToken.None);
+
+        // Assert
+        await using ServiceProvider provider = Sut;
+        IWorkspaceProviderConnections connections = provider.GetRequiredService<IWorkspaceProviderConnections>();
+        await Assert.That(connections.List(first, CancellationToken.None).Select(connection => connection.Id)).IsEquivalentTo([hosting, boards]);
+        await Assert.That(connections.List(second, CancellationToken.None).Select(connection => connection.Id)).IsEquivalentTo([sources, boards]);
+
+        // An endpoint that nothing used belongs to no workspace. It keeps its identity for the workspace that registers it again.
+        await Assert.That(connections.Find(first, unused, CancellationToken.None)).IsNull();
+        await Assert.That(connections.Find(second, unused, CancellationToken.None)).IsNull();
+        await Assert.That(connections.Register(second, "AzureDevOps", new Uri("https://dev.azure.com/unused"), CancellationToken.None)!.Id).IsEqualTo(unused);
+        await Assert.That(connections.Find(first, unused, CancellationToken.None)).IsNull();
     }
 
     [Test]
@@ -831,6 +958,14 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         return path;
     }
 
+    private static async Task<Guid> RegisterWorkspaceAsync(ServiceProvider provider, string code)
+    {
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, code, code);
+        await Assert.That(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace,
+            new Dictionary<Guid, (string, string?)>(), CancellationToken.None)).IsTrue();
+        return workspace.Id;
+    }
+
     private static ServiceProvider Compose(string path, LostSqliteCommitAcknowledgement? acknowledgement = null)
     {
         var services = new ServiceCollection();
@@ -838,6 +973,12 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         acknowledgement?.AttachTo(services);
         return services.BuildServiceProvider();
     }
+
+    private static Task<int> LinkProviderAsync(EpicDbContext db, Guid workspace, Guid connection) =>
+        db.Database.ExecuteSqlAsync($"""
+            INSERT INTO WorkspaceProviderConnections (WorkspaceId, ConnectionId, OrganizationId)
+            VALUES ({workspace.ToString("D")}, {connection.ToString("D")}, {s_organization});
+            """);
 
     private static Task<string> TextAsync(EpicDbContext db, string sql) => db.Database.SqlQueryRaw<string>(sql).SingleAsync();
 }

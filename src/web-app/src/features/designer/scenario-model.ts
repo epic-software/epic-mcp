@@ -34,6 +34,20 @@ export type ScenarioSection = {
   scenarios: Scenario[]
 }
 
+/** What a workspace answered when asked for its work-item providers. Undefined while the answer is pending. */
+export type WorkItemProviderRead =
+  | { data: { connections: { id: string; provider: string; serviceUrl: string }[] }; error?: never }
+  | { data?: never; error: string }
+  | undefined
+
+/**
+ * A scenario shows work items only when its workspace has a provider for them.
+ * A failed read keeps them visible, so the failure is shown and not mistaken for a workspace without a provider.
+ */
+export function showsWorkItems(providers: WorkItemProviderRead): boolean {
+  return providers !== undefined && (providers.error !== undefined || providers.data.connections.length > 0)
+}
+
 export function scenarioSections(scenarios: Scenario[]): ScenarioSection[] {
   const sections = new Map<string, ScenarioSection>()
   for (const scenario of scenarios) {

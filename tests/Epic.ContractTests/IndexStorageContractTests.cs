@@ -2,6 +2,7 @@ using System.Data.Common;
 using System.Text;
 using System.Threading.RateLimiting;
 using Epic.Database.Migrations;
+using Epic.Database.Migrations.Migrations;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
@@ -39,7 +40,8 @@ public sealed class IndexStorageContractTests : IDisposable
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.OpenConnectionAsync(cancellationToken);
         const string productVersion = "11.0.0";
-        const string later = "20261208000000_LaterMigration";
+        // Later than every migration of this build, also the ones that already follow the workspace identity upgrade.
+        const string later = "99990101000000_LaterMigration";
         string[] migrations = [.. db.Database.GetMigrations(), later];
         await db.Database.ExecuteSqlRawAsync("CREATE TABLE LaterData (Id INTEGER PRIMARY KEY); INSERT INTO LaterData VALUES (42);", cancellationToken);
         await db.Database.ExecuteSqlAsync($"INSERT INTO __EFMigrationsHistory VALUES ({later}, {productVersion});", cancellationToken);

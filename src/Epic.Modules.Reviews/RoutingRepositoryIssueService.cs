@@ -1,3 +1,4 @@
+using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Workspace.Contracts;

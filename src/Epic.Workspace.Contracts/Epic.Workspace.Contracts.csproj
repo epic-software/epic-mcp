@@ -2,4 +2,12 @@
   <PropertyGroup>
     <Description>Published workspace catalog and work-item reporting contracts without domain, persistence or transport dependencies.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Epic.Connectors.Ado" />
+    <InternalsVisibleTo Include="Epic.Connectors.GitHub" />
+    <InternalsVisibleTo Include="Epic.Workspace.Data.Providers" />
+    <InternalsVisibleTo Include="Epic.Connectors.Tests" />
+    <InternalsVisibleTo Include="Epic.ContractTests" />
+    <InternalsVisibleTo Include="Epic.UnitTests" />
+  </ItemGroup>
 </Project>

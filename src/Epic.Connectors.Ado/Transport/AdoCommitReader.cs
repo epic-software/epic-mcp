@@ -1,24 +1,19 @@
 using System.Globalization;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Text;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.Ado.Transport;
 
 /// <summary>
 /// Pages the commits of an admitted pull request using the operation's credentials.
 /// </summary>
-internal sealed class AdoCommitTransport(AdoOrganizationUrl organization, string personalAccessToken, HttpClient? client = null)
+internal sealed class AdoCommitReader(AdoTransport transport, AdoOrganizationUrl organization, ProviderCredential credential,
+    AdoTransport.SdkOperation operation)
     : IAdoPullRequestCommitPages
 {
-    // Each request carries the current PAT. Redirects and cookies must not move state between operations.
-    private static readonly HttpClient s_client = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
-    private readonly AuthenticationHeaderValue _authentication = new("Basic",
-        Convert.ToBase64String(Encoding.UTF8.GetBytes(":" + personalAccessToken)));
-
     /// <inheritdoc />
-    public async Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
+    public Task<AdoPullRequestCommitPage> ReadCommitPageAsync(string project, string repository, int pullRequest,
         string? continuationToken, CancellationToken cancellationToken)
     {
         string route = organization.Value.AbsoluteUri.TrimEnd('/') + "/" + Uri.EscapeDataString(project)
@@ -29,10 +24,17 @@ internal sealed class AdoCommitTransport(AdoOrganizationUrl organization, string
             route += "&continuationToken=" + Uri.EscapeDataString(continuationToken);
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(route));
-        request.Headers.Authorization = _authentication;
-        using HttpResponseMessage response = await (client ?? s_client).SendAsync(request, cancellationToken).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
+        return transport.SendReadAsync(organization, new Uri(route), "azure-devops/pull-request/commits",
+            "application/json", credential, ProviderGrant.Host, operation.Deadline, ReadResponseAsync, cancellationToken);
+    }
+
+    private async Task<AdoPullRequestCommitPage> ReadResponseAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new AdoResponseFailure(response.StatusCode, transport.ReadRetryAfter(response));
+        }
+
         CommitEnvelope? envelope = await response.Content.ReadFromJsonAsync<CommitEnvelope>(cancellationToken).ConfigureAwait(false);
         if (envelope?.Value is null)
         {

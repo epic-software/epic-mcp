@@ -4,8 +4,11 @@ using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Comments;
 using Epic.Connectors.Ado.PullRequests;
 using Epic.Connectors.Ado.Transport;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Testing;
+using Epic.Workspace.Contracts;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 
@@ -108,9 +111,10 @@ public sealed class AdoPullRequestQueryTests : IDisposable
         const string continuation = "next /+?=";
         const string token = "fixture-token";
         using var handler = new CommitPagesHandler(continuation);
-        using var client = new HttpClient(handler);
+        using var transport = new AdoTransport(handler, TimeProvider.System);
+        using var operation = new ProviderOperation(TimeProvider.System, TimeSpan.FromSeconds(10), CancellationToken.None);
         AdoOrganizationUrl.TryCreate(new Uri("https://dev.azure.com/example"), out AdoOrganizationUrl? organization);
-        _api.CommitTransport = new AdoCommitTransport(organization!, token, client);
+        _api.CommitTransport = new AdoCommitReader(transport, organization!, new ProviderCredential("AzureDevOps", ProviderGrant.Host, token), new(operation));
 
         (_, PullRequestEvidenceDto evidence) = await Sut.GetDetailsAsync(AdoTestApi.Origin, AdoTestApi.Identity, CancellationToken.None);
 
@@ -388,12 +392,23 @@ public sealed class AdoPullRequestQueryTests : IDisposable
         // Act
         // Arrange
         // Assert
+        using SocketsHttpHandler handler = AdoTransport.CreatePrimaryHandler();
+        using var transport = new AdoTransport(handler, TimeProvider.System);
+        var credentials = new FixedProviderCredentials(() => null);
+        static ValueTask<Uri?> ReadOrganization(CancellationToken _) => ValueTask.FromResult<Uri?>(null);
+
         await Assert.That(((await Assert.That(() =>
-            AdoConnector.Create(null!, () => null)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("readConfiguredOrganization");
+            AdoConnector.Create(null!, transport, credentials)).ThrowsExactly<ArgumentNullException>())!).ParamName)
+            .IsEqualTo("readConfiguredOrganization");
         await Assert.That(((await Assert.That(() =>
-            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("readToken");
+            AdoConnector.Create(ReadOrganization, null!, credentials)).ThrowsExactly<ArgumentNullException>())!).ParamName)
+            .IsEqualTo("transport");
         await Assert.That(((await Assert.That(() =>
-            AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null, " ")).ThrowsExactly<ArgumentException>())!).ParamName).IsEqualTo("missingTokenMessage");
+            AdoConnector.Create(ReadOrganization, transport, null!)).ThrowsExactly<ArgumentNullException>())!).ParamName)
+            .IsEqualTo("credentials");
+        await Assert.That(((await Assert.That(() =>
+            AdoConnector.Create(ReadOrganization, transport, credentials, " ")).ThrowsExactly<ArgumentException>())!).ParamName)
+            .IsEqualTo("missingTokenMessage");
     }
 
     /// <summary>
@@ -405,7 +420,7 @@ public sealed class AdoPullRequestQueryTests : IDisposable
         // Arrange
 
         // Act
-        var connector = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null);
+        AdoConnector connector = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(null), () => null);
 
         // Assert
         await Assert.That(connector.PullRequests).IsNotNull();
@@ -446,7 +461,7 @@ public sealed class AdoPullRequestQueryTests : IDisposable
     public async Task Operations_MissingToken_ShowTheHostsInstruction(string? instruction, string expected)
     {
         // Arrange
-        var connector = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => null, instruction);
+        AdoConnector connector = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(null), () => null, instruction);
 
         // Act
         Func<Task> act = () =>

@@ -17,25 +17,24 @@ public sealed class AdoSettingsPageService : IConfigurationOwner
     private const string SaveAction = "connector.ado.settings.write";
 
     private readonly IAdoSettingsService _settings;
-    private readonly Func<string?> _readToken;
+    private readonly Func<bool> _isTokenConfigured;
 
     /// <summary>
     /// Creates the page on the settings service.
     /// </summary>
     /// <param name="settings">Reads and saves the preferences the page edits.</param>
-    /// <param name="readToken">
-    /// Returns the access token of the host, or <see langword="null"/> when none is configured. Only its
-    /// presence is used.
+    /// <param name="isTokenConfigured">
+    /// Reports whether a usable host credential is configured.
     /// </param>
     /// <exception cref="ArgumentNullException">
-    /// <paramref name="settings"/> or <paramref name="readToken"/> is <see langword="null"/>.
+    /// <paramref name="settings"/> or <paramref name="isTokenConfigured"/> is <see langword="null"/>.
     /// </exception>
-    public AdoSettingsPageService(IAdoSettingsService settings, Func<string?> readToken)
+    public AdoSettingsPageService(IAdoSettingsService settings, Func<bool> isTokenConfigured)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(readToken);
+        ArgumentNullException.ThrowIfNull(isTokenConfigured);
         _settings = settings;
-        _readToken = readToken;
+        _isTokenConfigured = isTokenConfigured;
     }
 
     /// <inheritdoc/>
@@ -86,6 +85,6 @@ public sealed class AdoSettingsPageService : IConfigurationOwner
     {
         [AdoSettingsFields.OrganizationUrl] = settings.OrganizationUrl?.AbsoluteUri,
         [AdoSettingsFields.CommentWritingStyle] = settings.CommentWritingStyle,
-        [AdoSettingsFields.TokenConfigured] = !string.IsNullOrWhiteSpace(_readToken())
+        [AdoSettingsFields.TokenConfigured] = _isTokenConfigured()
     });
 }

@@ -31,6 +31,16 @@ internal sealed class GitHubRestClient
     }
 
     /// <summary>
+    /// Keeps all REST calls of a service operation on the same budget.
+    /// </summary>
+    internal Task<T> RunAsync<T>(Func<Task<T>> run, CancellationToken cancellationToken) => _connection.RunAsync(run, cancellationToken);
+
+    /// <summary>
+    /// Shares the operation budget between a write and the requests that admit it.
+    /// </summary>
+    internal Task RunAsync(Func<Task> run, CancellationToken cancellationToken) => _connection.RunAsync(run, cancellationToken);
+
+    /// <summary>
     /// Reads one resource.
     /// </summary>
     internal Task<T> GetAsync<T>(GitHubRoute route, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken) =>
@@ -146,13 +156,9 @@ internal sealed class GitHubRestClient
         TBody body,
         JsonTypeInfo<TBody> bodyInfo,
         JsonTypeInfo<T> answerInfo,
-        CancellationToken cancellationToken,
-        bool trackWriteOutcome = false) =>
+        CancellationToken cancellationToken) =>
         _connection.SendAsync(
-            new GitHubRequest(method, route, IsWrite: true, () => GitHubJson.Write(body, bodyInfo))
-            {
-                TrackWriteOutcome = trackWriteOutcome
-            },
+            new GitHubRequest(method, route, IsWrite: true, () => GitHubJson.Write(body, bodyInfo)),
             (response, activity, deadline) => GitHubJson.ReadAsync(response, answerInfo, isWrite: true, activity, deadline),
             expectedFailure: null,
             cancellationToken);

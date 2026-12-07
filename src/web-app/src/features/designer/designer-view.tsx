@@ -99,6 +99,9 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   onEditing: (editing: boolean) => void
 }) {
   const [result, setResult] = useDesignerData(app, "designer_scenario_list", scope)
+  // The work-item providers of the workspace decide whether a scenario shows work items. They are read
+  // once here and not for every scenario, so the tabs stay the same from one scenario to the next.
+  const [workItemProviders] = useDesignerData(app, "designer_work_item_provider_list", { workspaceId: scope.workspaceId })
   const scenarios = result?.data?.scenarios ?? []
   const [editor, setEditor] = useState<ScenarioDraft>()
   const editing = Boolean(editor)
@@ -186,8 +189,8 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
     </div>} crumbs={[{ title: context.name }, ...(scenario ? [{ title: scenario.title }] : [])]}>
     <div inert={editing}>
       {refreshError && <p role="alert" className="px-5 pt-4 text-sm text-destructive">{refreshError}</p>}
-      {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} onSaved={updateScenario}
-        onEdit={() => edit({ id: scenario.id, scenario })} onStepEditing={onEditing} />
+      {scenario ? <ScenarioDetail key={scenario.id} app={app} scope={scope} scenario={scenario} workItemProviders={workItemProviders}
+        onSaved={updateScenario} onEdit={() => edit({ id: scenario.id, scenario })} onStepEditing={onEditing} />
         : <section className="p-5 sm:p-6">
             <h1 className="text-2xl font-semibold tracking-tight">{context.name}</h1>
             {result?.error ? <p role="alert" className="mt-3 text-sm text-destructive">{result.error}</p>
