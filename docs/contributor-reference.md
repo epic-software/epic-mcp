@@ -29,6 +29,9 @@
 
 ## Compatibility notes
 
+- Rebuild .NET consumers against the new `DesignerConflictException(message, innerException)` and `WorkspaceStorageException(outcomeUnknown, innerException, readFailure)` constructors. The new arguments are optional for recompiled callers. Workspace repository lookup reports unreadable and invalid retained data through `WorkspaceStorageException`.
+- Custom SQLite contexts call `SqliteStorageConventions.Configure(configurationBuilder)` in `ConfigureConventions` so GUIDs use canonical text and supported timestamps use UTC ticks. Replace `SqliteGuidConverter.ConfigureIdentities` with `KeepSuppliedIdentities` in `OnModelCreating` where application-assigned IDs must bypass generation.
+
 - The `epic_open` result carries host capabilities at the top level and returns the selected workspace as `workspaceId` with `selectionSource`. The catalog can report a distinct `catalogError` when storage is unavailable.
 
 - Azure DevOps reporting contracts live in [`Epic.Workspace.Contracts.WorkItems`](../src/Epic.Workspace.Contracts/WorkItems), not the former `Epic.Reviews.Contracts.WorkItems` namespace.
@@ -38,7 +41,7 @@
 - Dossier pages and evidence belong to [dossier composition](../src/Epic.Index.Domain/DossierRevision.cs). Do not build against removed recording, statement, or branch domain APIs.
 - Reviews checkout reads use `ReviewsWorkspaceAssignments` to apply the host’s workspace limit before reading assignments. Direct callers can construct it with the Workspace catalog to use the default assignments. A composed host accepts a custom `IWorkspaceRepositoryAssignments` singleton registered before or after Reviews composition.
 - A custom assignment outside the checkout's registered workspace can use an existing hosted identity for issue publication. Resolve an unpinned identity in the registered workspace first so the catalog can verify and retain the binding there.
-- Workspace registration adapters implement `CanCreateWorkspace` and accept a cancellation token in `List`. Checkout lookups use `IWorkspaceCheckoutLookup`. Read-only provider consumers use `IWorkspaceProviderConnectionReader`.
+- Workspace registration adapters implement `CanCreateWorkspace` and accept a cancellation token in `List`. `MatchesRegistration` checks the retained draft and normalized checkout metadata without creating a workspace. Folder adapters normalize local path syntax independently of existence so an exact retry can recover a moved checkout's registration. Checkout lookups use `IWorkspaceCheckoutLookup`. Read-only provider consumers use `IWorkspaceProviderConnectionReader`.
 - Explicit catalog implementations qualify `ListRepositories` with `IWorkspaceRepositoryAssignments`. Azure DevOps connection adapters implement `IAdoPullRequestCommitPages` when they support PR evidence paging. Work item adapters use only `IAdoConnection`.
 - Comment publication stores implement `FindReplayAsync` to look up an exact receipt before checking evidence eligibility for a new dispatch. Finding detail replies omit unreadable publication histories so clients can retry them while displaying the evidence.
 - The database tool can bridge a complete legacy history to the consolidated baseline. Older histories need the last matching pre-consolidation build first. See the [migration contract](../tests/Epic.ContractTests/SupersededHistoryTests.cs).

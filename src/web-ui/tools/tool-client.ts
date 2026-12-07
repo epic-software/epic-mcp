@@ -8,7 +8,7 @@ export type LinkBridge = Pick<App, "openLink">
 export type MessageBridge = Pick<App, "getHostCapabilities" | "sendMessage">
 export type ToolResult = Awaited<ReturnType<App["callServerTool"]>>
 export type ToolFailureKind = "rejected" | "write-rejected" | "invalid-response" | "host-refused" | "transport"
-export type WriteOutcome = "Rejected" | "NotCommitted"
+export type WriteOutcome = "Rejected" | "NotCommitted" | "Unknown"
 
 export class ToolError extends Error {
   readonly kind: ToolFailureKind
@@ -34,9 +34,9 @@ export function toolResultMessage(result: ToolResult) {
   return result.content.find(block => block.type === "text")?.text
 }
 
-function writeOutcome(value: unknown): WriteOutcome | undefined {
-  if (value && typeof value === "object" && "writeOutcome" in value
-    && (value.writeOutcome === "Rejected" || value.writeOutcome === "NotCommitted")) return value.writeOutcome
+function writeOutcome(result: ToolResult): WriteOutcome | undefined {
+  const outcome = result._meta?.["epic/writeOutcome"]
+  if (outcome === "Rejected" || outcome === "NotCommitted" || outcome === "Unknown") return outcome
 }
 
 function hostFailure(tool: string, failure: unknown, reachedServer: boolean) {
@@ -80,8 +80,8 @@ export function createToolClient(bridge: ToolBridge): ToolClient {
       signal?.throwIfAborted()
       reachedServer = true
       if (result.isError) {
-        const outcome = writeOutcome(result.structuredContent)
-        throw new ToolError(outcome ? "write-rejected" : "rejected", tool,
+        const outcome = writeOutcome(result)
+        throw new ToolError(outcome === "Rejected" || outcome === "NotCommitted" ? "write-rejected" : "rejected", tool,
           toolResultMessage(result) || "Epic could not complete " + tool + ".", { writeOutcome: outcome })
       }
       try {

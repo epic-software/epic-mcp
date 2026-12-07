@@ -1,4 +1,6 @@
 import { navigateHash } from "@epic/web-ui/router"
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { workspacePageContext } from "./model-context"
 import type { FindingCommentReceipt, PostFindingComment, FlagVerdict, FlagDecisionReceipt, FlagDecisionAttempts } from "./review-contracts"
 import { useContext, type Dispatch, type SetStateAction } from "react"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
@@ -89,6 +91,7 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
   const { model, detailStatus, overviewLoading, loadError, refreshFailedAfterDecision } = feed
   const detailRow = finding ? reviewRows(model, model.archivedFindingIds.includes(finding.finding.id) ? "archive" : "findings").find(row => row.kind === "Finding" && row.id === finding.finding.id) : undefined
   const record = route.record
+  useModelContext("page", workspacePageContext({ pageId: "review", collection, record, finding, flag }))
   return (
     <>
       {(record?.kind === "Flag" || loadError || refreshFailedAfterDecision) && <div className="space-y-2 px-6 pt-4">

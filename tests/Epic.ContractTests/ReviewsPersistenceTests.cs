@@ -312,7 +312,38 @@ public sealed class ReviewsPersistenceTests : IDisposable
     }
 
     [Test, Property("Requirement", "finding-revision-transition")]
-    public async Task SaveChangesAsync_StaleVersionRejectsSecondWriter()
+    public async Task ReviseAsync_LostCommitAcknowledgement_ReopensAndReplaysWithoutWritingAgain()
+    {
+        SqliteFindingStorageService seed = await Sut;
+        var factory = new ContextFactory(_directory);
+        var service = new FindingService(seed, ReviewAdapters.Catalog(factory), TimeProvider.System);
+        FindingResponse finding = await service.RegisterAsync(Request, Token);
+        ConcernContentRevision next = FindingRequestMapper.Admit(Request with { RevisionId = "r2", Title = "Next" }).Revision;
+        var acknowledgement = new LostSqliteCommitAcknowledgement();
+        SqliteFindingStorageService interrupted = ReviewAdapters.Findings(new ContextFactory(_directory, acknowledgement));
+        acknowledgement.Arm();
+
+        Task<bool> revised = interrupted.ReviseAsync(new(finding.Id), next, Later, Token);
+
+        await Assert.That(revised.IsFaulted).IsTrue();
+        ReviewStorageException failure = (await Assert.That(() => revised).ThrowsExactly<ReviewStorageException>())!;
+        await Assert.That(failure.Failure).IsEqualTo(ReviewStorageFailure.OutcomeUnknown);
+        await Assert.That(failure.InnerException).IsTypeOf<IOException>();
+        var reopened = new ContextFactory(_directory);
+        FindingDetail retained = (await ReviewAdapters.FindingService(reopened).GetAsync(finding.Id, Token))!.Detail!;
+        await Assert.That(retained.InitialRevision.RevisionId).IsEqualTo("r1");
+        await Assert.That(retained.InitialRevision.ReportBytes).IsEquivalentTo(new byte[] { 97, 13, 10 }, CollectionOrdering.Matching);
+        await Assert.That(retained.CurrentRevision.RevisionId).IsEqualTo("r2");
+        await Assert.That(retained.CurrentRevision.Digest).IsEqualTo(next.Digest);
+        await Assert.That(await ReviewAdapters.Findings(reopened).ReviseAsync(new(finding.Id), next, Later.AddMinutes(1), Token)).IsFalse();
+
+        await using EpicDbContext db = reopened.CreateDbContext();
+        await Assert.That(await db.Database.SqlQuery<long>($"SELECT Version AS Value FROM Findings WHERE FindingId = {finding.Id}")
+            .SingleAsync(Token)).IsEqualTo(1L);
+    }
+
+    [Test, Property("Requirement", "finding-revision-transition")]
+    public async Task SaveChanges_StaleVersionRejectsSecondWriter()
     {
         // Arrange
         SqliteFindingStorageService repository = await Sut;
@@ -320,7 +351,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         Reviews.Contracts.Findings.FindingResponse finding = await service.RegisterAsync(Request, Token);
         ConcernContentRevision winning = FindingRequestMapper.Admit(Request with { RevisionId = "r2", Title = "Winning" }).Revision;
         ConcernContentRevision losing = FindingRequestMapper.Admit(Request with { RevisionId = "r3", Title = "Losing" }).Revision;
-        var race = new AfterFirstFindingRead(token => repository.ReviseAsync(new(finding.Id), winning, Later, token));
+        var race = new AfterFirstFindingRead(() => repository.ReviseAsync(new(finding.Id), winning, Later, Token).GetAwaiter().GetResult());
         SqliteFindingStorageService stale = ReviewAdapters.Findings(new ContextFactory(_directory, race));
 
         // Act
@@ -347,7 +378,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         Reviews.Contracts.Findings.FindingResponse finding = await service.RegisterAsync(Request, Token);
         ConcernContentRevision next = FindingRequestMapper.Admit(Request with { RevisionId = "r2", Title = "Next" }).Revision;
         // Both writers look the new revision up before either saves, so both try to insert it.
-        var race = new AfterRevisionLookup(token => repository.ReviseAsync(new(finding.Id), next, Later, token));
+        var race = new AfterRevisionLookup(() => repository.ReviseAsync(new(finding.Id), next, Later, Token).GetAwaiter().GetResult());
         SqliteFindingStorageService stale = ReviewAdapters.Findings(new ContextFactory(_directory, race));
 
         // Act
@@ -664,6 +695,66 @@ public sealed class ReviewsPersistenceTests : IDisposable
     }
 
     [Test, Property("Requirement", "labs-workspace-findings")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task WorkspaceReviewCatalog_CancelledAfterFullPage_SkipsContinuationQuery(bool flagsPage)
+    {
+        SqliteFindingStorageService storage = await Sut;
+        var factory = new ContextFactory(_directory);
+        if (flagsPage)
+        {
+            var flag = Flag.Raise(new("cancel-page"), new("owner"), FindingRequestMapper.Admit(Request).Revision,
+                Later, "raiser", ReviewTestData.Source);
+            await ReviewTestData.RetainFlagAsync(ReviewAdapters.FlagStorage(factory), flag, FixtureIds.Repository, Token);
+        }
+        else
+        {
+            await new FindingService(storage, ReviewAdapters.Catalog(factory), TimeProvider.System).RegisterAsync(Request, Token);
+        }
+
+        using var request = new CancellationTokenSource();
+        var cancel = new CancelAfterReader(flagsPage ? "FROM \"Flags\"" : "FROM \"Findings\"", request);
+        SqliteReviewQueryService query = ReviewAdapters.Query(new ContextFactory(_directory, cancel));
+
+        Task<ReviewSnapshot> read = query.ReadAsync(new(CatalogSeed.Workspace, PageSize: 1), request.Token);
+
+        await Assert.That(read.IsCanceled).IsTrue();
+        OperationCanceledException error = (await Assert.That(() => read).Throws<OperationCanceledException>())!;
+        await Assert.That(error.CancellationToken).IsEqualTo(request.Token);
+        await Assert.That(cancel.Cancelled).IsTrue();
+        await Assert.That(cancel.QueriesAfterCancellation).IsEqualTo(0);
+    }
+
+    [Test, Property("Requirement", "finding-revision-transition")]
+    public async Task StagedFlagRevision_CancelledDuringLoad_SkipsInitialReadAndDoesNotReturnReplay()
+    {
+        await Sut;
+        var factory = new ContextFactory(_directory);
+        var id = new FlagId("cancel-revision");
+        var initial = new ReviseFlag(id.Value, CatalogSeed.Workspace, RegisterFlag.InitialRevisionId(id), "Original", "Description", new());
+        ReviseFlag next = initial with { RevisionId = "r2", Title = "Next" };
+        var flag = Flag.Raise(id, new("owner"), initial.ToRevision("repo"), Later, "raiser", ReviewTestData.Source);
+        await ReviewTestData.RetainFlagAsync(ReviewAdapters.FlagStorage(factory), flag, FixtureIds.Repository, Token);
+        await ReviewAdapters.Flags(factory).ReviseAsync(next, Token);
+
+        using var request = new CancellationTokenSource();
+        var cancel = new CancelAfterReader("FROM \"FlagDisplayNumbers\"", request);
+        var interrupted = new ContextFactory(_directory, cancel);
+        Task<IFlagWriteTransaction> begin = ReviewAdapters.FlagStorage(interrupted).BeginAsync(id, request.Token);
+
+        await Assert.That(begin.IsCanceled).IsTrue();
+        await Assert.That(cancel.Cancelled).IsTrue();
+        await Assert.That(cancel.QueriesAfterCancellation).IsEqualTo(0);
+
+        using var duringInitialRead = new CancellationTokenSource();
+        var cancelReplay = new CancelAfterReader("FROM \"ContentRevisions\"", duringInitialRead);
+        FlagRegistrationService replay = ReviewAdapters.Flags(new ContextFactory(_directory, cancelReplay));
+        await Assert.That(() => replay.ReviseAsync(next, duringInitialRead.Token)).Throws<OperationCanceledException>();
+        await Assert.That(cancelReplay.Cancelled).IsTrue();
+        await Assert.That((await ReviewAdapters.Flags(factory).ReviseAsync(next, Token)).RevisionId).IsEqualTo("r2");
+    }
+
+    [Test, Property("Requirement", "labs-workspace-findings")]
     public async Task WorkspaceReviewCatalog_ReadsOneSnapshotWhenAFlagIsAcceptedBetweenQueries()
     {
         // Arrange
@@ -688,7 +779,9 @@ public sealed class ReviewsPersistenceTests : IDisposable
         await ReviewTestData.RetainFlagAsync(ReviewAdapters.FlagStorage(new ContextFactory(_directory)), flag, Guid.Parse(repositoryId), Token);
 
         var review = new FlagDecisionService(ReviewAdapters.Decisions(new ContextFactory(_directory)), new FixedClock(Later));
-        var accept = new AcceptBeforeFlagsQuery(async token => (await review.DecideAsync(new(workspaceId, flag.Id.Value, flag.DraftContentRevisionId.RevisionId.Value, FlagVerdict.Accepted, "decider"), token)).FindingId);
+        var accept = new AcceptBeforeFlagsQuery(() => review.DecideAsync(
+            new(workspaceId, flag.Id.Value, flag.DraftContentRevisionId.RevisionId.Value, FlagVerdict.Accepted, "decider"), Token)
+            .GetAwaiter().GetResult().FindingId);
         SqliteReviewQueryService catalog = ReviewAdapters.Query(new ContextFactory(_directory, accept));
 
         // Act
@@ -723,7 +816,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
             string workspaceId = await db.Database.SqlQuery<string>(
                 $"SELECT WorkspaceId AS Value FROM WorkspaceRepositories WHERE RepositoryId = {repositoryId}").FirstAsync(Token);
             var catalog = new Epic.Workspace.Data.Sql.SqliteWorkspaceCatalogQueryService(databasePath);
-            await ReviewTestData.RetainDecisionAsync(new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(databasePath), new(catalog)),
+            await ReviewTestData.RetainDecisionAsync(new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(databasePath), new ReviewsWorkspaceAssignments(catalog)),
                 Guid.Parse(workspaceId), flag, finding, Token);
         }
     }
@@ -752,7 +845,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
 
     private static EpicDbContext Context(TemporaryDirectory directory) => new ContextFactory(directory).CreateDbContext();
 
-    private sealed class ContextFactory(TemporaryDirectory directory, DbCommandInterceptor? interceptor = null, int? reviewsTimeout = null) : IDbContextFactory<EpicDbContext>, IDbContextFactory<ReviewsDbContext>
+    private sealed class ContextFactory(TemporaryDirectory directory, IInterceptor? interceptor = null, int? reviewsTimeout = null) : IDbContextFactory<EpicDbContext>, IDbContextFactory<ReviewsDbContext>
     {
         ReviewsDbContext IDbContextFactory<ReviewsDbContext>.CreateDbContext()
         {
@@ -791,19 +884,19 @@ public sealed class ReviewsPersistenceTests : IDisposable
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private sealed class AfterFirstFindingRead(Func<CancellationToken, Task> compete) : DbCommandInterceptor
+    private sealed class AfterFirstFindingRead(Action compete) : DbCommandInterceptor
     {
         private bool _read;
         private bool _competed;
 
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result)
         {
             // The Finding row is in memory and its reader is closed; the competing writer commits before this writer saves.
             if (_read && !_competed)
             {
                 _competed = true;
-                await compete(cancellationToken);
+                compete();
             }
 
             _read |= command.CommandText.Contains("FROM \"Findings\"", StringComparison.Ordinal);
@@ -811,36 +904,65 @@ public sealed class ReviewsPersistenceTests : IDisposable
         }
     }
 
-    private sealed class AfterRevisionLookup(Func<CancellationToken, Task> compete) : DbCommandInterceptor
+    private sealed class AfterRevisionLookup(Action compete) : DbCommandInterceptor
     {
         private bool _competed;
 
-        public override async ValueTask<InterceptionResult> DataReaderClosingAsync(DbCommand command, DataReaderClosingEventData eventData,
+        public override InterceptionResult DataReaderClosing(DbCommand command, DataReaderClosingEventData eventData,
             InterceptionResult result)
         {
             // This writer has looked the new revision up and did not find it; the competing writer commits before this writer saves.
             if (!_competed && command.CommandText.Contains("FROM \"ContentRevisions\"", StringComparison.Ordinal))
             {
                 _competed = true;
-                await compete(CancellationToken.None);
+                compete();
             }
 
             return result;
         }
     }
 
-    private sealed class AcceptBeforeFlagsQuery(Func<CancellationToken, Task<string?>> accept) : DbCommandInterceptor
+    private sealed class CancelAfterReader(string selection, CancellationTokenSource cancellation) : DbCommandInterceptor
+    {
+        internal bool Cancelled { get; private set; }
+        internal int QueriesAfterCancellation { get; private set; }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result)
+        {
+            if (Cancelled)
+            {
+                QueriesAfterCancellation++;
+            }
+
+            return result;
+        }
+
+        public override InterceptionResult DataReaderClosing(DbCommand command, DataReaderClosingEventData eventData,
+            InterceptionResult result)
+        {
+            if (!Cancelled && command.CommandText.Contains(selection, StringComparison.Ordinal))
+            {
+                Cancelled = true;
+                cancellation.Cancel();
+            }
+
+            return result;
+        }
+    }
+
+    private sealed class AcceptBeforeFlagsQuery(Func<string?> accept) : DbCommandInterceptor
     {
         private int _flagQueries;
         internal string? FindingId { get; private set; }
 
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
-            CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command,
+            CommandEventData eventData, InterceptionResult<DbDataReader> result)
         {
             // A concurrent acceptance between the two pages must not split their committed state.
             if (command.CommandText.Contains("FROM \"Flags\" AS", StringComparison.Ordinal) && ++_flagQueries == 1)
             {
-                FindingId = await accept(cancellationToken);
+                FindingId = accept();
             }
 
             return result;

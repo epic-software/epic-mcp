@@ -67,31 +67,34 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <returns>The verified bytes.</returns>
     /// <exception cref="ArgumentException">The index holds no such document.</exception>
     /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
-    internal byte[] Read(Guid workspace, string shortKey, string documentId)
-    {
-        var stored = db.IndexDocumentPayloads
-            .Where(payload => payload.WorkspaceId == workspace && payload.IndexKey == shortKey && payload.DocumentId == documentId)
-            .Select(payload => new { payload.MarkdownBytes, payload.Document.Size, payload.Document.Digest })
-            .SingleOrDefault()
-            ?? throw new ArgumentException("The document is unavailable in this index.");
-        byte[] bytes = stored.MarkdownBytes;
-        if (bytes.Length != stored.Size || bytes.Length > MarkdownDocument.MaximumSize
-            || Convert.ToHexString(SHA256.HashData(bytes)) != stored.Digest)
-        {
-            throw new IndexStorageException("The stored Markdown no longer matches its upload.");
-        }
+    internal byte[] Read(Guid workspace, string shortKey, string documentId) =>
+        Verify(Payload(workspace, shortKey, documentId).SingleOrDefault());
 
-        return bytes;
-    }
+    /// <summary>
+    /// Reads the original bytes of a document for a read operation and verifies them against the retained size and digest.
+    /// </summary>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="documentId">The document identity within the index.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The verified bytes.</returns>
+    /// <exception cref="ArgumentException">The index holds no such document.</exception>
+    /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
+    internal async Task<byte[]> ReadAsync(Guid workspace, string shortKey, string documentId, CancellationToken cancellationToken) =>
+        Verify(await Payload(workspace, shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Lists source metadata of the selected index by title.
     /// </summary>
-    internal IndexDocument[] List(Guid workspace, string shortKey) => db.IndexDocuments
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The document metadata in title order.</returns>
+    internal Task<IndexDocument[]> ListAsync(Guid workspace, string shortKey, CancellationToken cancellationToken) => db.IndexDocuments
         .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
         .OrderBy(row => row.Title).ThenBy(row => row.DocumentId)
         .Select(row => new IndexDocument(row.DocumentId, row.FolderId, row.Title, row.Description,
-            row.Size, row.OriginalFileName)).ToArray();
+            row.Size, row.OriginalFileName)).ToArrayAsync(cancellationToken);
 
     /// <summary>
     /// Tells whether an index holds every document of a list.
@@ -135,4 +138,28 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="requestHash">The hash of the upload request.</param>
     internal void AddReceipt(UploadReceipt receipt, Guid workspace, string requestHash) =>
         db.IndexUploadReceipts.Add(DocumentRowMapper.ToReceiptRow(receipt, workspace, requestHash));
+
+    private IQueryable<StoredPayload> Payload(Guid workspace, string shortKey, string documentId) => db.IndexDocumentPayloads
+        .Where(payload => payload.WorkspaceId == workspace && payload.IndexKey == shortKey && payload.DocumentId == documentId)
+        .Select(payload => new StoredPayload(payload.MarkdownBytes, payload.Document.Size, payload.Document.Digest));
+
+    private static byte[] Verify(StoredPayload? stored)
+    {
+        if (stored is null)
+        {
+            throw new ArgumentException("The document is unavailable in this index.");
+        }
+
+        byte[] bytes = stored.Bytes;
+        if (bytes.Length != stored.Size || bytes.Length > MarkdownDocument.MaximumSize
+            || Convert.ToHexString(SHA256.HashData(bytes)) != stored.Digest)
+        {
+            throw new IndexStorageException("The stored Markdown no longer matches its upload.");
+        }
+
+        return bytes;
+    }
+
+    // The retained bytes of a document with the size and digest they must match.
+    private sealed record StoredPayload(byte[] Bytes, long Size, string Digest);
 }

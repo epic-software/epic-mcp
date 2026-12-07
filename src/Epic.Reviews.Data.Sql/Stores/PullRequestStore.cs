@@ -22,8 +22,10 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="repositories">The stored identities of the repositories in scope.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The identity of each retained pull request. Only the identity columns are read.</returns>
-    internal Task<List<RetainedPullRequestRow>> ListRetainedForReviewAsync(string[] repositories, CancellationToken cancellationToken) =>
-        RetainedForReview(repositories)
+    internal List<RetainedPullRequestRow> ListRetainedForReview(Guid[] repositories, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return RetainedForReview(repositories)
             .Select(pullRequest => new RetainedPullRequestRow
             {
                 RepositoryId = pullRequest.RepositoryId,
@@ -32,7 +34,8 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
                 NativeRepositoryId = pullRequest.NativeRepositoryId,
                 ProviderPrKey = pullRequest.ProviderPrKey
             })
-            .ToListAsync(cancellationToken);
+            .ToList();
+    }
 
     /// <summary>
     /// Tells whether one pull request is retained for review in a set of repositories.
@@ -43,22 +46,22 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="verifiedTransfer">Whether the locator is the current verified GitHub pin.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>True when that repository is in scope and the pull request is retained for review in it.</returns>
-    internal Task<bool> IsRetainedForReviewAsync(
-        string[] repositories,
-        string repositoryId,
+    internal bool IsRetainedForReview(
+        Guid[] repositories,
+        Guid repositoryId,
         PullRequestLocatorDto identity,
         bool verifiedTransfer,
         CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         ProviderRepositoryDto target = identity.Repository;
         string reference = identity.Reference;
-        return RetainedForReview(repositories).AnyAsync(
+        return RetainedForReview(repositories).Any(
             pullRequest => pullRequest.RepositoryId == repositoryId
                 && pullRequest.ProviderPrKey == reference
                 && pullRequest.Provider == target.Provider
                 && (verifiedTransfer || pullRequest.ProviderOrganization == target.Organization)
-                && pullRequest.NativeRepositoryId == target.NativeRepositoryId,
-            cancellationToken);
+                && pullRequest.NativeRepositoryId == target.NativeRepositoryId);
     }
 
     /// <summary>
@@ -67,10 +70,13 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="pullRequestId">The local identity of the linked row, or null when there is no link.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The retained observation, or null when there is no link.</returns>
-    internal async Task<PullRequestRow?> FindLinkedAsync(string? pullRequestId, CancellationToken cancellationToken) =>
-        pullRequestId is null
+    internal PullRequestRow? FindLinked(string? pullRequestId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return pullRequestId is null
             ? null
-            : await db.PullRequests.SingleAsync(pullRequest => pullRequest.PullRequestId == pullRequestId, cancellationToken).ConfigureAwait(false);
+            : db.PullRequests.Single(pullRequest => pullRequest.PullRequestId == pullRequestId);
+    }
 
     /// <summary>
     /// Stages an observation: a new row for an unknown pull request, or the retained row advanced by the observation.
@@ -82,18 +88,19 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <returns>The staged or updated row. Nothing is saved.</returns>
     /// <exception cref="InvalidDataException">The retained row is damaged.</exception>
     /// <remarks>Call it under the writer lock: the lookup and the staged row are atomic only there.</remarks>
-    internal async Task<PullRequestRow> StageAsync(string repositoryId, PullRequest observation, CancellationToken cancellationToken, bool verifiedTransfer = false)
+    internal PullRequestRow Stage(Guid repositoryId, PullRequest observation, CancellationToken cancellationToken, bool verifiedTransfer = false)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         PullRequestRepository target = observation.TargetRepository;
         string reference = observation.Reference;
         IQueryable<PullRequestRow> candidates = db.PullRequests.Where(row => row.RepositoryId == repositoryId
             && row.ProviderPrKey == reference && row.Provider == target.Provider
             && row.NativeRepositoryId == target.NativeRepositoryId);
-        PullRequestRow? retained = await candidates.SingleOrDefaultAsync(row => row.ProviderOrganization == target.Organization,
-            cancellationToken).ConfigureAwait(false);
+        PullRequestRow? retained = candidates.SingleOrDefault(row => row.ProviderOrganization == target.Organization);
         if (retained is null && verifiedTransfer)
         {
-            PullRequestRow[] previous = await candidates.Take(2).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            PullRequestRow[] previous = candidates.Take(2).ToArray();
             if (previous.Length > 1)
             {
                 throw new ReviewConflictException("More than one retained review matches the transferred pull request.");
@@ -115,7 +122,7 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
         {
             var original = new PullRequestLocatorDto(
                 new ProviderRepositoryDto(retained.Provider, retained.ProviderOrganization, retained.NativeRepositoryId), retained.ProviderPrKey);
-            await db.PublicationStore.PreserveClaimTargetsAsync(retained.PullRequestId, original, cancellationToken).ConfigureAwait(false);
+            db.PublicationStore.PreserveClaimTargets(retained.PullRequestId, original, cancellationToken);
         }
 
         var pullRequest = PullRequestRowMapper.ToPullRequest(retained, verifiedTransfer ? target : null);
@@ -131,11 +138,11 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>Completion after the choice is staged. Nothing is saved.</returns>
     /// <remarks>Call it under the writer lock: the lookup and the staged row are atomic only there.</remarks>
-    internal async Task SelectForReviewAsync(PullRequestRow pullRequest, CancellationToken cancellationToken)
+    internal void SelectForReview(PullRequestRow pullRequest, CancellationToken cancellationToken)
     {
-        bool retained = await db.WorkspacePullRequestReviews
-            .AnyAsync(review => review.PullRequestId == pullRequest.PullRequestId, cancellationToken)
-            .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        bool retained = db.WorkspacePullRequestReviews
+            .Any(review => review.PullRequestId == pullRequest.PullRequestId);
         if (!retained)
         {
             db.WorkspacePullRequestReviews.Add(new WorkspacePullRequestReviewRow { PullRequestId = pullRequest.PullRequestId });
@@ -143,7 +150,7 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     }
 
     // The review memberships joined to their observations, inside the repositories in scope.
-    private IQueryable<PullRequestRow> RetainedForReview(string[] repositories) =>
+    private IQueryable<PullRequestRow> RetainedForReview(Guid[] repositories) =>
         from review in db.WorkspacePullRequestReviews
         join pullRequest in db.PullRequests on review.PullRequestId equals pullRequest.PullRequestId
         where repositories.Contains(pullRequest.RepositoryId)

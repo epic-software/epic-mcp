@@ -20,6 +20,11 @@ public interface IIndexDocumentStore
     /// Reads the verified bytes of a document scoped to the selected index.
     /// </summary>
     /// <remarks>Verify retained byte count and digest before returning content.</remarks>
-    byte[] ReadDocument(Guid workspaceId, string shortKey, DocumentId id);
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="id">The document identity within the index.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The original bytes of the upload.</returns>
+    Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken);
 
 }

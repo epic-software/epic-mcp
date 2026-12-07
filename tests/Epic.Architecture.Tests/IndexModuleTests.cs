@@ -46,18 +46,16 @@ public sealed class IndexModuleTests
     }
 
     [Test]
-    public async Task AppHost_IsTheOnlyModuleWithFrontendResources()
+    public async Task ModuleAssembly_LeavesAppAssetsToTheSharedHost()
     {
         // Arrange
 
         // Act
-        string[] indexResources = Sut.GetManifestResourceNames();
-        string[] workspaceResources = System.Reflection.Assembly.Load("Epic.Modules.Workspace").GetManifestResourceNames();
+        string[] actual = Sut.GetManifestResourceNames();
 
         // Assert
-        await Assert.That(indexResources).IsEmpty();
-        await Assert.That(workspaceResources.Where(name => name.EndsWith(".html", StringComparison.Ordinal))).IsEquivalentTo(["epic.html"]);
-        await Assert.That(workspaceResources.Where(name => name.EndsWith("mermaid.js", StringComparison.Ordinal))).IsEquivalentTo(["mermaid.js"]);
+        // Workspace serves the unified view and diagram renderer for every feature.
+        await Assert.That(actual).IsEmpty();
         await Assert.That(System.Reflection.Assembly.Load("Epic.Index").GetManifestResourceNames()).IsEmpty();
     }
 
@@ -73,7 +71,7 @@ public sealed class IndexModuleTests
         MethodInfo[] methods = ToolMethods(Sut).ToArray();
 
         // Assert
-        await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_open");
+        await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_catalog");
         await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_upload");
         await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_dossier_save");
         await Assert.That(methods.Select(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name!).Order(StringComparer.Ordinal)).IsEquivalentTo(new IndexModule().Features.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal), CollectionOrdering.Matching);

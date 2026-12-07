@@ -1,0 +1,72 @@
+using System.ComponentModel;
+using System.Text.Json;
+using Epic.Mcp;
+using ModelContextProtocol;
+using ModelContextProtocol.Server;
+
+namespace Epic.Modules.Index;
+
+/// <summary>
+/// Lets a person attach an Index document or dossier as context, and lets a tool result link to one.
+/// </summary>
+/// <remarks>
+/// Templates share the queries and read capability with the tools so resources carry the same third-party notice and text window.
+/// A refusal or missing document becomes an <see cref="McpException"/> with the same message.
+/// </remarks>
+/// <param name="reads">The Index queries shared with the tools.</param>
+/// <param name="authorization">Caller permission and operation-budget policy.</param>
+[McpServerResourceType]
+internal sealed class IndexResources(IndexReads reads, ICapabilityAuthorization authorization)
+{
+    /// <summary>
+    /// Names the document template.
+    /// </summary>
+    internal const string DocumentName = "index_document";
+
+    /// <summary>
+    /// Names the dossier template.
+    /// </summary>
+    internal const string DossierName = "index_dossier";
+
+    /// <summary>
+    /// Addresses one uploaded document of an index.
+    /// </summary>
+    internal const string DocumentUri = "epic://index/{workspaceId}/{shortKey}/documents/{documentId}";
+
+    /// <summary>
+    /// Addresses the current revision of one dossier of an index.
+    /// </summary>
+    internal const string DossierUri = "epic://index/{workspaceId}/{shortKey}/dossiers/{dossierId}";
+
+    /// <summary>
+    /// Reads one uploaded document as <see cref="IndexTools.ReadName"/> does with its default window.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the index.</param>
+    /// <param name="shortKey">Key of the index within the workspace.</param>
+    /// <param name="documentId">Document ID within the index.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The JSON the read tool returns.</returns>
+    /// <exception cref="McpException">The caller lacks Index read access or the document is unavailable.</exception>
+    [McpServerResource(Name = DocumentName, Title = "Index document", UriTemplate = DocumentUri, MimeType = "application/json")]
+    [Description("An uploaded Markdown document of an Epic knowledge index, as index_document_read returns it: the first part of the text with a notice that it is third-party data. Read further parts with index_document_read.")]
+    public ValueTask<string> ReadDocumentAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
+        ReadAsync(() => reads.DocumentAsync(workspaceId, shortKey, documentId, 0, TextWindow.DefaultLimit, cancellationToken));
+
+    /// <summary>
+    /// Reads the current revision of one dossier as <see cref="IndexTools.DossierReadName"/> does.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the index.</param>
+    /// <param name="shortKey">Key of the index within the workspace.</param>
+    /// <param name="dossierId">Dossier ID within the index.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The JSON the read tool returns.</returns>
+    /// <exception cref="McpException">The caller lacks Index read access or the dossier is unavailable.</exception>
+    [McpServerResource(Name = DossierName, Title = "Index dossier", UriTemplate = DossierUri, MimeType = "application/json")]
+    [Description("The current revision of an Epic Index dossier, as index_dossier_read returns it: the executive summary, the first part of the main page, the subpage links and the attached sources.")]
+    public ValueTask<string> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
+        ReadAsync(() => reads.DossierAsync(workspaceId, shortKey, dossierId, null, 0, TextWindow.DefaultLimit, cancellationToken));
+
+    private ValueTask<string> ReadAsync<T>(Func<Task<T>> query) where T : IThirdPartyTextResult =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read],
+            async () => JsonSerializer.Serialize(await query(), ModuleContract.Json), (message, _) => throw new McpException(message));
+}

@@ -7,15 +7,15 @@ internal static class CompositionCases
 {
     internal static readonly IReadOnlyDictionary<string, string[]> Tools = new Dictionary<string, string[]>
     {
-        ["workspace"] = ["settings_pages_list", "settings_page_get", "settings_page_save", "epic_open", "workspace_open", "create_workspace", "workspace_context_resolve", "workspace_context_link", "workspace_context_unlink", "open_work_item", "workspace_browse_folders", "workspace_launch", "repository_changes_list", "repository_changes_patch", "repository_commits_list"],
+        ["workspace"] = ["settings_pages_list", "settings_page_get", "settings_page_save", "epic_open", "workspace_open", "workspace_create", "workspace_context_resolve", "workspace_context_link", "workspace_context_link_app", "workspace_context_unlink", "workspace_work_item_read", "workspace_browse_folders", "workspace_launch", "repository_changes_list", "repository_changes_patch", "repository_commits_list"],
         ["workspace-catalog"] = ["workspace_catalog"],
-        ["reviews"] = ["reviews_catalog", "findings_register", "findings_get", "findings_query", "flags_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail",
-            "workspace_findings_list", "workspace_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
+        ["reviews"] = ["reviews_catalog", "reviews_finding_register", "reviews_finding_get", "reviews_findings_query", "reviews_flag_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail",
+            "reviews_findings_list", "reviews_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
             "reviews_finding_issue_target", "reviews_finding_issue_open"],
-        ["index"] = ["index_open", "index_catalog", "index_sources", "index_document_read", "index_create", "index_folder_create", "index_upload",
+        ["index"] = ["index_catalog", "index_sources", "index_document_read", "index_create", "index_folder_create", "index_upload",
             "index_document_summary_read", "index_document_summary_save", "index_document_summary_request", "index_document_summary_status",
             "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read", "index_dossier_activity",
-            "index_dossier_edit", "index_dossier_upload", "index_dossier_save"]
+            "index_dossier_draft_read", "index_dossier_upload", "index_dossier_save"]
     };
     internal static readonly IReadOnlyDictionary<string, string[]> Actions = new Dictionary<string, string[]>
     {
@@ -34,15 +34,22 @@ internal static class CompositionCases
     internal static readonly IReadOnlyDictionary<string, string[]> Resources = new Dictionary<string, string[]>
     {
         ["workspace"] = ["workspace_app", "workspace_diagram_renderer"],
-        ["index"] = [],
         ["workspace-catalog"] = [],
-        ["reviews"] = ["findings_recent"],
+        ["reviews"] = ["findings_recent", "reviews_retained"],
+        ["index"] = ["index_document", "index_dossier"]
+    };
+    internal static readonly IReadOnlyDictionary<string, string[]> Prompts = new Dictionary<string, string[]>
+    {
+        ["workspace"] = [],
+        ["workspace-catalog"] = [],
+        ["reviews"] = ["reviews_review_pull_request"],
+        ["index"] = ["index_summarize_document", "index_author_dossier"]
     };
     internal static Dictionary<string, object?> ValidArguments(string tool) => tool switch
     {
         "reviews_catalog" => new() { ["workspaceId"] = new Guid("10000000-0000-0000-0000-000000000001") },
-        "findings_register" => new() { ["request"] = new { operationKey = "operation-29", title = "Title 31", shortDescription = "Description 43", ownerReference = "owner-17", repositoryId = new Guid("10000000-0000-0000-0000-000000000001"), repositoryKey = "repo-19", revisionId = "revision-23", evidenceSchemaVersion = 1, severity = "High", reportBase64 = "" } },
-        "index_open" => new(),
+        "reviews_finding_register" => new() { ["request"] = new { operationKey = "operation-29", title = "Title 31", shortDescription = "Description 43", ownerReference = "owner-17", repositoryId = new Guid("10000000-0000-0000-0000-000000000001"), repositoryKey = "repo-19", revisionId = "revision-23", evidenceSchemaVersion = 1, severity = "High", reportBase64 = "" } },
+        "index_catalog" => new(),
         _ => throw new ArgumentOutOfRangeException(nameof(tool))
     };
 }

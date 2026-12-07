@@ -16,10 +16,11 @@ import type { IndexDocument } from "./index-navigation"
 type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
 export type DossierReloadResult = "loaded" | "absent" | "unchanged" | { loadSaved: () => Promise<void> }
 
-export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel, onReload }: {
+export function DossierEditor({ initial, focusPageId, documents, sourcesAvailable = true, onSave, onSaved, onCancel, onReload }: {
   initial: DossierDraft
   focusPageId?: string
   documents: IndexDocument[]
+  sourcesAvailable?: boolean
   onSave: (draft: DossierDraft) => Promise<DossierEntry>
   onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
@@ -220,7 +221,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
         onClick={() => setPages((current) => [...current, { page: newPage() }])}><Plus aria-hidden />Add subpage</Button>
       <section className="space-y-2" aria-labelledby="dossier-source-heading">
         <h2 id="dossier-source-heading" className="font-semibold">Attach sources</h2>
-        {documents.length === 0 && <p className="text-sm text-muted-foreground">Upload Markdown in Sources to attach it here.</p>}
+        {sourcesAvailable && documents.length === 0 && <p className="text-sm text-muted-foreground">Upload Markdown in Sources to attach it here.</p>}
         {documents.map((document) => <label key={document.id} className="flex items-start gap-2 rounded-md border bg-card px-3 py-2">
           <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-primary" checked={sourceIds.includes(document.id)}
             onChange={(event) => {

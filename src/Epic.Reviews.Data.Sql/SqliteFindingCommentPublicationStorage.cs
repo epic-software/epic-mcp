@@ -26,9 +26,9 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
     {
         ArgumentNullException.ThrowIfNull(command);
         byte[] fingerprint = RegistrationFingerprint.ForComment(command, target);
-        return unitOfWork.ReadAsync(async db =>
+        return unitOfWork.ReadAsync<FindingCommentReceipt?>(db =>
         {
-            FindingCommentPublicationRow? row = await db.PublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
+            FindingCommentPublicationRow? row = db.PublicationStore.Find(command.OperationKey, cancellationToken);
             if (row is null)
             {
                 return null;
@@ -40,23 +40,21 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
     }
 
     /// <inheritdoc />
-    public async Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto target, CancellationToken cancellationToken,
+    public Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto target, CancellationToken cancellationToken,
         PullRequestLocatorDto? observedTarget = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         byte[] fingerprint = RegistrationFingerprint.ForComment(command, target);
-        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
-        try
+        return unitOfWork.WriteAsync<FindingCommentClaim>(db =>
         {
-            FindingCommentPublicationRow? row = await db.PublicationStore.FindAsync(command.OperationKey, cancellationToken).ConfigureAwait(false);
+            FindingCommentPublicationRow? row = db.PublicationStore.Find(command.OperationKey, cancellationToken);
             if (row is not null)
             {
                 FindingCommentReceipt retained = ReadExactReceipt(row, command, target, observedTarget, fingerprint);
 
                 if (retained.Status != FindingCommentStatus.Rejected)
                 {
-                    await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainClaim, cancellationToken).ConfigureAwait(false);
-                    return new FindingCommentClaim(false, retained);
+                    return new(new FindingCommentClaim(false, retained), HasWrite: false);
                 }
             }
 
@@ -80,13 +78,8 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
                 PublicationRowMapper.Apply(receipt, row, target);
             }
 
-            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainClaim, cancellationToken).ConfigureAwait(false);
-            return new FindingCommentClaim(true, receipt);
-        }
-        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
+            return new(new FindingCommentClaim(true, receipt), HasWrite: true);
+        }, UncertainClaim, cancellationToken);
     }
 
     private static FindingCommentReceipt ReadExactReceipt(FindingCommentPublicationRow row, PostFindingComment command,
@@ -112,30 +105,23 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
     }
 
     /// <inheritdoc />
-    public async Task<FindingCommentReceipt> CompleteAsync(FindingCommentReceipt receipt, CancellationToken cancellationToken)
+    public Task<FindingCommentReceipt> CompleteAsync(FindingCommentReceipt receipt, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(receipt);
-        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
-        try
+        return unitOfWork.WriteAsync<FindingCommentReceipt>(db =>
         {
-            FindingCommentPublicationRow row = await db.PublicationStore.FindAsync(receipt.OperationKey, cancellationToken).ConfigureAwait(false)
+            FindingCommentPublicationRow row = db.PublicationStore.Find(receipt.OperationKey, cancellationToken)
                 ?? throw new InvalidDataException("The comment publication claim is missing.");
             if (row.Status == FindingCommentStatus.Posted)
             {
                 // A posted receipt is final. A late or repeated completion must not replace it.
                 FindingCommentReceipt retained = PublicationRowMapper.ToReceipt(row);
-                await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainCompletion, cancellationToken).ConfigureAwait(false);
-                return retained;
+                return new(retained, HasWrite: false);
             }
 
             PullRequestLocatorDto? target = receipt.Comment is null ? PublicationRowMapper.ClaimTarget(row) : null;
             PublicationRowMapper.Apply(receipt, row, target);
-            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainCompletion, cancellationToken).ConfigureAwait(false);
-            return receipt;
-        }
-        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
+            return new(receipt, HasWrite: true);
+        }, UncertainCompletion, cancellationToken);
     }
 }

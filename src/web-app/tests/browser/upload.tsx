@@ -44,7 +44,7 @@ function createUploadFixture(options: UploadOptions) {
       if (options.replay && requests.length === 1) throw new Error("Upload reply was lost.")
       if (options.replay === "conflict" && requests.length === 2)
         return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-          structuredContent: { writeOutcome: "NotCommitted" } }
+          _meta: { "epic/writeOutcome": "NotCommitted" } }
       const size = atob(String(args.contentBase64)).length
       return { content: [], structuredContent: { receipt: {
         uploadId: args.uploadId, destination: { workspaceId: workspace.id, shortKey: index.shortKey },

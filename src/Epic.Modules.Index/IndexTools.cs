@@ -1,5 +1,5 @@
 using System.ComponentModel;
-using System.Text.Json;
+using System.ComponentModel.DataAnnotations;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
@@ -12,25 +12,30 @@ namespace Epic.Modules.Index;
 /// Exposes document operations to the Epic SPA and calling agent through the existing MCP connection.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Operations demand their declared capability and return JSON in structured content together with the same
 /// JSON as text. Authorization, argument, format, conflict and Index storage failures become error tool results
 /// through <see cref="IndexToolEnvelope"/>; cancellation and programming errors propagate to the MCP SDK. Tool
 /// visibility is declared by <see cref="IndexToolSurface"/>.
+/// </para>
+/// <para>
+/// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of a
+/// method into the input schema, where a model reads it. The description attribute on a method stays the text a
+/// model reads for the tool itself.
+/// </para>
 /// </remarks>
-internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers, ICapabilityAuthorization authorization)
+internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers,
+    ICapabilityAuthorization authorization, IndexReads reads)
 {
-    /// <summary>
-    /// Directs existing callers to the Epic app entry point.
-    /// </summary>
-    [McpServerTool(Name = "index_open", ReadOnly = true, Destructive = false, Title = "Open Epic Index")]
-    [Description("Use epic_open with module=index to open the Index view in Epic.")]
-    public CallToolResult Open() =>
-        Run(IndexActions.Read, () => new { opened = false }, "Use epic_open with module=index to open Epic Index.");
-
     /// <summary>
     /// Names the catalog operation used when the Index route opens.
     /// </summary>
     internal const string CatalogName = "index_catalog";
+
+    /// <summary>
+    /// Names the source listing of one index.
+    /// </summary>
+    internal const string SourcesName = "index_sources";
 
     /// <summary>
     /// Names the workspace index creation operation.
@@ -53,61 +58,6 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     internal const string ReadName = "index_document_read";
 
     /// <summary>
-    /// Reads one completed document in the selected workspace and index.
-    /// </summary>
-    [McpServerTool(Name = ReadName, ReadOnly = true, Destructive = false)]
-    [Description("Reads the Markdown content of a completed Epic Index document.")]
-    public CallToolResult Read(Guid workspaceId, string shortKey, string documentId) =>
-        Run(IndexActions.Read, () => new { markdown = documents.ReadMarkdown(workspaceId, shortKey, documentId) });
-
-    /// <summary>
-    /// Lists registered workspaces and indexes for navigation.
-    /// </summary>
-    [McpServerTool(Name = CatalogName, ReadOnly = true, Destructive = false)]
-    [Description("Lists Epic workspaces and their indexes. Use index_sources with a workspace ID and index key to list folders and documents.")]
-    public CallToolResult Catalog() => Run(IndexActions.Read, () => catalogs.Catalog());
-
-    /// <summary>
-    /// Lists folders and current document metadata in the selected index.
-    /// </summary>
-    [McpServerTool(Name = "index_sources", ReadOnly = true, Destructive = false)]
-    [Description("Lists folders and current document metadata for one Epic Index.")]
-    public CallToolResult Sources(Guid workspaceId, string shortKey) =>
-        Run(IndexActions.Read, () => catalogs.Sources(workspaceId, shortKey));
-
-    /// <summary>
-    /// Starts an index in an existing workspace.
-    /// </summary>
-    [McpServerTool(Name = CreateName, ReadOnly = false, Destructive = false)]
-    [Description("Creates a knowledge index in a registered Epic workspace.")]
-    public CallToolResult Create(Guid workspaceId, string shortKey, string title, string? description,
-        CancellationToken cancellationToken) =>
-        Run(IndexActions.Write, () => catalogs.CreateIndex(workspaceId, shortKey, title, description ?? "", cancellationToken));
-
-    /// <summary>
-    /// Creates a flat upload destination within an index.
-    /// </summary>
-    [McpServerTool(Name = FolderName, ReadOnly = false, Destructive = false)]
-    [Description("Creates a folder in an Epic knowledge index.")]
-    public CallToolResult CreateFolder(Guid workspaceId, string shortKey, string name) =>
-        Run(IndexActions.Write, () => catalogs.CreateFolder(workspaceId, shortKey, name));
-
-    /// <summary>
-    /// Acknowledges one UTF-8 Markdown upload without presenting old metadata as current.
-    /// </summary>
-    /// <remarks>
-    /// Content is base64-encoded UTF-8, limited to 10 MiB of decoded bytes. The filename must be a
-    /// Windows-safe <c>.md</c> leaf name. Null title uses the filename stem; null description becomes empty.
-    /// The original bytes, including any BOM and line endings, are retained. The result contains a durable
-    /// receipt and a creation flag; read the index's sources separately for current title and description.
-    /// </remarks>
-    [McpServerTool(Name = UploadName, ReadOnly = false, Destructive = false, Idempotent = true)]
-    [Description("Uploads one base64-encoded UTF-8 Markdown file to an Epic knowledge index folder. Reuse the upload ID for an identical retry. Returns a receipt and created flag; read index_sources for current metadata.")]
-    public CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
-        string contentBase64, string? title, string? description, CancellationToken cancellationToken) =>
-        RunUpload(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description), cancellationToken));
-
-    /// <summary>
     /// Names the app operation that reserves a document summary.
     /// </summary>
     internal const string RequestSummaryName = "index_document_summary_request";
@@ -118,40 +68,162 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     internal const string ReadSummaryName = "index_document_summary_read";
 
     /// <summary>
-    /// Reads only the document bound to the request and requires Index read access.
-    /// </summary>
-    [McpServerTool(Name = ReadSummaryName, ReadOnly = true, Destructive = false)]
-    [Description("Reads the stored Markdown selected for an Epic Index summary. Use the request ID from the Index conversation message.")]
-    public CallToolResult ReadSummary(Guid requestId) => Run(IndexActions.Read, () => new { markdown = summaries.ReadSummary(requestId) });
-
-    /// <summary>
     /// Names the app operation that observes a saved summary.
     /// </summary>
     internal const string SummaryStatusName = "index_document_summary_status";
 
     /// <summary>
+    /// Names the operation that persists a generated description.
+    /// </summary>
+    internal const string SaveSummaryName = "index_document_summary_save";
+
+    /// <summary>
+    /// Reads one window of a completed document in the selected workspace and index.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
+    /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
+    /// <param name="documentId">Document ID, eight lowercase characters, from index_sources or an upload receipt.</param>
+    /// <param name="offset">Character position to start reading at.</param>
+    /// <param name="limit">Most characters to return.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>One window of the Markdown, framed as third-party text.</returns>
+    [McpServerTool(Name = ReadName, Title = "Read an Index document", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(DocumentTextResult))]
+    [Description("Reads the Markdown of an uploaded Epic Index document, one part at a time. When window.nextOffset is not null, call again with that offset to read the next part. " + ThirdPartyText.ToolDescription)]
+    public partial ValueTask<CallToolResult> Read(Guid workspaceId, string shortKey, string documentId,
+        [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
+        [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
+        CancellationToken cancellationToken = default) =>
+        ReadAsync(() => reads.DocumentAsync(workspaceId, shortKey, documentId, offset, limit, cancellationToken));
+
+    /// <summary>
+    /// Lists registered workspaces and indexes for navigation.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The workspaces and their indexes.</returns>
+    [McpServerTool(Name = CatalogName, Title = "List workspaces and indexes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(IndexCatalog))]
+    [Description("Lists Epic workspaces and their knowledge indexes. Use a workspace ID and an index short key with index_sources to list folders and documents.")]
+    public partial ValueTask<CallToolResult> Catalog(CancellationToken cancellationToken) => ReadAsync(() => catalogs.CatalogAsync(cancellationToken));
+
+    /// <summary>
+    /// Lists folders and current document metadata in the selected index.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
+    /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The folders and document metadata.</returns>
+    [McpServerTool(Name = SourcesName, Title = "List folders and documents of an index", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSources))]
+    [Description("Lists the folders and the uploaded documents of one Epic knowledge index, with each document's ID, title, description and size. Read a document with index_document_read.")]
+    public partial ValueTask<CallToolResult> Sources(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        ReadAsync(() => catalogs.SourcesAsync(workspaceId, shortKey, cancellationToken));
+
+    /// <summary>
+    /// Starts an index in an existing workspace.
+    /// </summary>
+    /// <param name="workspaceId">ID of a registered workspace, from index_catalog or workspace_catalog.</param>
+    /// <param name="shortKey">Key for the new index: 1 to 20 lowercase ASCII letters, digits or hyphens, unused in the workspace.</param>
+    /// <param name="title">Display title of the index; must not be blank.</param>
+    /// <param name="description">What the index collects. Omit or pass null for none.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits.</param>
+    /// <returns>The new index.</returns>
+    [McpServerTool(Name = CreateName, Title = "Create a knowledge index", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(IndexEntry))]
+    [Description("Creates a knowledge index in a registered Epic workspace. Fails when the workspace already has an index with that key.")]
+    public partial CallToolResult Create(Guid workspaceId, string shortKey, string title, string? description = null,
+        CancellationToken cancellationToken = default) =>
+        RunWrite(() => catalogs.CreateIndex(workspaceId, shortKey, title, description ?? "", cancellationToken));
+
+    /// <summary>
+    /// Creates a flat upload destination within an index.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
+    /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
+    /// <param name="name">Folder name: not blank, no surrounding spaces, no trailing period, no characters a Windows filename forbids, unused in the index without regard to case.</param>
+    /// <returns>The new folder.</returns>
+    [McpServerTool(Name = FolderName, Title = "Create a folder in an index", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(IndexFolder))]
+    [Description("Creates a folder in an Epic knowledge index. Documents are uploaded into a folder. Fails when the index already has a folder with that name.")]
+    public partial CallToolResult CreateFolder(Guid workspaceId, string shortKey, string name) =>
+        RunWrite(() => catalogs.CreateFolder(workspaceId, shortKey, name));
+
+    /// <summary>
+    /// Acknowledges one UTF-8 Markdown upload without presenting old metadata as current.
+    /// </summary>
+    /// <remarks>
+    /// The content is given once: as text, which a model sends and which is stored as UTF-8 without a byte order
+    /// mark, or as base64-encoded bytes, which the app sends to keep a file's original bytes, including any BOM and
+    /// line endings. Both are limited to 10 MiB of stored bytes and pass the same admission rules. The filename must
+    /// be a Windows-safe <c>.md</c> leaf name. Null title uses the filename stem; null description becomes empty.
+    /// The result contains a durable receipt and a creation flag; read the index's sources separately for current
+    /// title and description.
+    /// </remarks>
+    /// <param name="uploadId">New GUID that names this upload. Reuse it only to retry the identical upload; a retry returns the first receipt.</param>
+    /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
+    /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
+    /// <param name="folderId">ID of the destination folder, from index_sources or index_folder_create.</param>
+    /// <param name="fileName">Filename ending in .md, unused in the folder without regard to case, with no characters a Windows filename forbids.</param>
+    /// <param name="contentText">The Markdown content as text, at most 10 MiB as UTF-8. Give this or contentBase64, not both.</param>
+    /// <param name="contentBase64">The file bytes, base64-encoded UTF-8 Markdown of at most 10 MiB. Give this or contentText, not both.</param>
+    /// <param name="title">Document title. Omit or pass null to use the filename without .md.</param>
+    /// <param name="description">Document description. Omit or pass null for none.</param>
+    /// <param name="cancellationToken">Cancels the upload before it commits.</param>
+    /// <returns>A receipt and whether this call stored the document.</returns>
+    [McpServerTool(Name = UploadName, Title = "Upload a Markdown document", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(UploadResult))]
+    [Description("Uploads one Markdown file to a folder of an Epic knowledge index. Pass the Markdown as contentText; contentBase64 is for the original bytes of a file. Reuse the upload ID only for an identical retry. Returns a receipt; read index_sources for current metadata.")]
+    public partial CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
+        string? contentText = null, string? contentBase64 = null, string? title = null, string? description = null,
+        CancellationToken cancellationToken = default) =>
+        RunUpload(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
+            cancellationToken));
+
+    /// <summary>
+    /// Reads only the document bound to the request and requires Index read access.
+    /// </summary>
+    /// <param name="requestId">Summary request ID, from the Index conversation message.</param>
+    /// <param name="offset">Character position to start reading at.</param>
+    /// <param name="limit">Most characters to return.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>One window of the Markdown, framed as third-party text.</returns>
+    [McpServerTool(Name = ReadSummaryName, Title = "Read the document of a summary request", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DocumentTextResult))]
+    [Description("Reads the stored Markdown selected for an Epic Index summary, one part at a time. Use the request ID from the Index conversation message. When window.nextOffset is not null, call again with that offset. " + ThirdPartyText.ToolDescription)]
+    public partial ValueTask<CallToolResult> ReadSummary(Guid requestId,
+        [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
+        [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
+        CancellationToken cancellationToken = default) =>
+        ReadAsync(async () => DocumentTextResult.Read(await summaries.ReadSummaryAsync(requestId, cancellationToken), offset, limit));
+
+    /// <summary>
     /// Prepares a document reference for handoff to the conversation.
     /// </summary>
-    [McpServerTool(Name = RequestSummaryName, ReadOnly = false, Destructive = false)]
-    [Description("Reserves an Index summary request for a stored Markdown document.")]
-    public CallToolResult RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle) =>
-        Run(IndexActions.Write, () =>
-        {
-            authorization.Demand(IndexActions.Read);
-            return summaries.RequestSummary(workspaceId, shortKey, documentId, suggestTitle);
-        });
+    /// <param name="workspaceId">ID of the workspace that owns the index.</param>
+    /// <param name="shortKey">Key of the index within the workspace.</param>
+    /// <param name="documentId">Document ID of the document to summarize.</param>
+    /// <param name="suggestTitle">True to let the saved summary also replace the document title.</param>
+    /// <param name="cancellationToken">Cancels the source check before the reservation is written.</param>
+    /// <returns>The reservation.</returns>
+    [McpServerTool(Name = RequestSummaryName, Title = "Request a document summary", ReadOnly = false, Destructive = false, Idempotent = false,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSummaryReservation))]
+    [Description("Reserves an Index summary request for a stored Markdown document. A new request replaces an earlier pending request for the same document.")]
+    public partial ValueTask<CallToolResult> RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
+        CancellationToken cancellationToken) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write, IndexActions.Read], async () =>
+            ToolResults.Ok(await summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken)), WriteFailure);
 
     /// <summary>
     /// Reports whether an agent completed the requested summary.
     /// </summary>
-    [McpServerTool(Name = SummaryStatusName, ReadOnly = true, Destructive = false)]
+    /// <param name="requestId">Summary request ID, from index_document_summary_request.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>Whether the summary was saved, with the current document metadata.</returns>
+    [McpServerTool(Name = SummaryStatusName, Title = "Check a summary request", ReadOnly = true, Destructive = false, Idempotent = true,
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSummaryStatus))]
     [Description("Checks whether a requested Index summary has been saved.")]
-    public CallToolResult SummaryStatus(Guid requestId) => Run(IndexActions.Read, () => summaries.SummaryStatus(requestId));
-
-    /// <summary>
-    /// Names the operation that persists a generated description.
-    /// </summary>
-    internal const string SaveSummaryName = "index_document_summary_save";
+    public partial ValueTask<CallToolResult> SummaryStatus(Guid requestId, CancellationToken cancellationToken) =>
+        ReadAsync(() => summaries.SummaryStatusAsync(requestId, cancellationToken));
 
     /// <summary>
     /// Saves the summary against a completed document in the selected index.
@@ -161,13 +233,21 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// joining with spaces. Suggested titles are limited to 150 UTF-16 characters. A completed reservation
     /// returns its original saved metadata; a superseded reservation is rejected.
     /// </remarks>
-    [McpServerTool(Name = SaveSummaryName, ReadOnly = false, Destructive = false)]
-    [Description("Completes a pending Epic Index request with one to three short summary sentences. Use the request ID from the Index conversation message. Supply a suggested title only when requested.")]
-    public CallToolResult SaveSummary(Guid requestId, string[] sentences, string? suggestedTitle = null) =>
-        Run(IndexActions.Write, () => summaries.SaveSummary(requestId, sentences, suggestedTitle));
+    /// <param name="requestId">Summary request ID, from the Index conversation message.</param>
+    /// <param name="sentences">One to three summary sentences; together at most 700 characters after trimming and joining with spaces.</param>
+    /// <param name="suggestedTitle">A short document title of at most 150 characters, only when the request asks for one. Omit or pass null otherwise.</param>
+    /// <returns>The document title and description after the save.</returns>
+    [McpServerTool(Name = SaveSummaryName, Title = "Save a document summary", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(IndexDocumentSummary))]
+    [Description("Completes a pending Epic Index summary request with one to three short summary sentences, which replace the document description. Use the request ID from the Index conversation message. Supply a suggested title only when requested; it replaces the document title.")]
+    public partial CallToolResult SaveSummary(Guid requestId, string[] sentences, string? suggestedTitle = null) =>
+        RunWrite(() => summaries.SaveSummary(requestId, sentences, suggestedTitle));
 
-    private CallToolResult Run<T>(string action, Func<T> operation, string? summary = null) =>
-        IndexToolEnvelope.Instance.Run(authorization, action, () => ToolResults.Ok(operation(), summary));
+    private CallToolResult RunWrite<T>(Func<T> operation) =>
+        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write, () => ToolResults.Ok(operation()), WriteFailure);
+
+    private ValueTask<CallToolResult> ReadAsync<T>(Func<Task<T>> operation) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, IndexActions.Read, async () => ToolResults.Ok(await operation()));
 
     private CallToolResult RunUpload<T>(Func<T> operation) =>
         IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write, () => ToolResults.Ok(operation()), UploadFailure);
@@ -175,18 +255,12 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     private static CallToolResult UploadFailure(string message, Exception error)
     {
         // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
-        if (error is not UploadConflictException)
-        {
-            return WriteFailure(message, error);
-        }
-
-        CallToolResult result = ToolResults.Error(message);
-        result.StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = "NotCommitted" }, ModuleContract.Json);
-        return result;
+        return error is UploadConflictException
+            ? ToolResults.Error(message, WriteOutcome.NotCommitted)
+            : WriteFailure(message, error);
     }
 
+    // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
     private static CallToolResult WriteFailure(string message, Exception error) =>
-        error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException
-            ? ToolResults.Rejected(message)
-            : ToolResults.Error(message);
+        error is IndexCommitUnknownException ? ToolResults.Error(message, WriteOutcome.Unknown) : ToolResults.Rejected(message);
 }

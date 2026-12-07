@@ -367,7 +367,7 @@ public sealed class FlagRegistrationServiceTests
         new("flag-1", Workspace, revisionId, title, "Edited consequence.", new EvidencePayload(new("Evidence author")), SeverityLevel.Low, "Edited report");
 
     private static FlagRegistrationService Subject(FlagStorageDouble storage, IWorkspaceHostedCommitVerifier? verifier = null) =>
-        new(storage, new(() => WorkspaceAccess.Unrestricted, new WorkspaceCatalog()), new FixedClock(RaisedAt), verifier ?? LocalOnlyHostedCommitVerifier.Instance);
+        new(storage, new ReviewsWorkspaceAssignments(() => WorkspaceAccess.Unrestricted, new WorkspaceCatalog()), new FixedClock(RaisedAt), verifier ?? LocalOnlyHostedCommitVerifier.Instance);
 
     private sealed class HostedVerifier(Func<CancellationToken, Task<HostedCommitVerification>> verify) : IWorkspaceHostedCommitVerifier
     {

@@ -19,7 +19,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
 
     internal sealed record IndexToolCalls(IndexTestApplication Application, ICapabilityAuthorization Authorization)
     {
-        private CallToolResult Call(string name, object arguments, CancellationToken token = default) =>
+        internal CallToolResult Call(string name, object arguments, CancellationToken token = default) =>
             RegisteredTools.InvokeAsync(new IndexModule(), services =>
             {
                 services.AddSingleton(Application.Catalogs);
@@ -35,6 +35,9 @@ internal sealed class IndexTestApplication(IndexTestStore store)
         internal CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId,
             string filename, string contentBase64, string? title, string? description, CancellationToken token) =>
             Call("index_upload", new { uploadId, workspaceId, shortKey, folderId, fileName = filename, contentBase64, title, description }, token);
+
+        internal CallToolResult ReadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId) =>
+            Call("index_dossier_source_read", new { workspaceId, shortKey, dossierId, revisionId, documentId });
 
         internal CallToolResult UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId, string fileName, string contentBase64) =>
             Call("index_dossier_upload", new { workspaceId, shortKey, dossierId, uploadRevisionId, folderId = (Guid?)null, fileName, contentBase64, title = (string?)null });

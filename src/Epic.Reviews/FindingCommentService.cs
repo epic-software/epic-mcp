@@ -24,7 +24,7 @@ namespace Epic.Reviews;
 /// <param name="comments">Sends the comment to the provider.</param>
 /// <param name="clock">Supplies the time an acknowledged comment was posted.</param>
 public sealed class FindingCommentService(IFindingPublicationTargetReader targets, IFindingCommentPublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, ReviewsWorkspaceAssignments assignments, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
+    IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IPullRequestCommentService comments, TimeProvider clock)
     : IFindingCommentService
 {
     private const int MaximumBodyLength = 65000;
@@ -94,7 +94,7 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
             CommentKind expectedKind = command.Placement is null ? CommentKind.General : CommentKind.File;
             if (!comments.MatchesReceipt(origin, identity, posted.PullRequest) || posted.Kind != expectedKind || string.IsNullOrWhiteSpace(posted.CommentId))
             {
-                // An unusable acknowledgement cannot establish whether the provider already applied the write.
+                // The provider accepted the comment, so a receipt that names something else leaves a comment behind.
                 throw new PullRequestAccessException("The provider did not return a valid comment receipt.", PullRequestFailureKind.InvalidResponse)
                 {
                     WriteMayHaveCompleted = true

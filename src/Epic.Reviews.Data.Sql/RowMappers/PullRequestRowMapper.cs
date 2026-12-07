@@ -21,7 +21,7 @@ internal static class PullRequestRowMapper
     /// <param name="repositoryId">The stored identity of the catalog repository the observation is retained for.</param>
     /// <param name="pullRequestId">The local identity of the new row.</param>
     /// <returns>A new row.</returns>
-    internal static PullRequestRow ToRow(PullRequest pullRequest, string repositoryId, string pullRequestId)
+    internal static PullRequestRow ToRow(PullRequest pullRequest, Guid repositoryId, string pullRequestId)
     {
         var row = new PullRequestRow
         {

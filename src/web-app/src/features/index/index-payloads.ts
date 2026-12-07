@@ -10,7 +10,7 @@ import type { UploadReceipt, UploadResult } from "./upload-attempt.ts"
 // Parsers for the Index tool results. Each one mirrors a type of the Index app, which mirrors the C# record
 // the tool returns: a member the server can leave empty is written as null, never left out.
 
-type Markdown = { markdown: string }
+type Markdown = { markdown: string; window?: { nextOffset: number | null } }
 type SummaryReservation = { requestId: string; suggestTitle: boolean }
 type SummaryStatus = { completed: boolean; title: string; description: string }
 
@@ -34,11 +34,12 @@ export type IndexResults = {
   summaryStatus: SummaryStatus
 }
 
-const markdown = shape<Markdown>({ markdown: text })
+const window = optional(shape({ nextOffset: nullable(number) }))
+const markdown = shape<Markdown>({ markdown: text, window })
 
 const knowledgeIndex = shape<KnowledgeIndex>({ workspaceId: text, shortKey: text, title: text, description: text })
 const folder = shape<IndexFolder>({ id: text, workspaceId: text, indexKey: text, name: text })
-const catalog = shape<IndexCatalog>({
+const catalog = shape<IndexResults["catalog"]>({
   workspaces: list(shape<Workspace>({ id: text, name: text, code: text })),
   indexes: list(knowledgeIndex),
 })
@@ -63,7 +64,7 @@ const statement = shape<DossierStatement>({
     publishedOn: nullable(text),
   })),
 })
-const page = shape<DossierPage>({ id: text, revisionId: text, title: text, markdown: text, statements: list(statement) })
+const page = shape<DossierPage>({ id: text, revisionId: text, title: text, markdown: text, statements: list(statement), window })
 const dossier = shape<DossierRead>({
   dossier: dossierEntry,
   executiveSummary: text,

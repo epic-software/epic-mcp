@@ -19,6 +19,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using DomainFinding = Epic.Reviews.Domain.Finding;
 
@@ -713,13 +714,63 @@ public sealed class ReviewsStorageContractTests : IDisposable
         await Assert.That(target).IsNotNull();
     }
 
+    [Test, Property("Requirement", "review-read-side")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task FindFindingAsync_CancelledAfterTheFirstReceipt_StopsMaterializingHistory(bool issues)
+    {
+        using var request = new CancellationTokenSource();
+        var interceptor = new CancelAfterReceipt(issues ? "FindingIssuePublicationRow" : "FindingCommentPublicationRow", request);
+        Store store = await Store.CreateAsync(_directory, interceptor: interceptor);
+        FindingResponse finding = await store.Findings.RegisterAsync(Golden(), Token);
+        var locator = new PullRequestLocatorDto(IssueRepository, "number:42");
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (issues)
+            {
+                var command = new OpenFindingIssue(CatalogSeed.Workspace, finding.Id, "golden-r1", Guid.NewGuid(),
+                    "Title", "Body", RepositoryVisibility.Internal);
+                FindingIssueClaim claim = await store.Issues.ClaimAsync(command, IssueRepository, Token);
+                await store.Issues.CompleteAsync(claim.Receipt with { Status = FindingIssueStatus.Rejected, Message = "Refused." }, Token);
+            }
+            else
+            {
+                var command = new PostFindingComment(CatalogSeed.Workspace, finding.Id, "golden-r1", Guid.NewGuid(), "Body");
+                await store.Publications.ClaimAsync(command, locator, Token);
+            }
+        }
+        interceptor.Armed = true;
+
+        Task<FindingDetail?> read = store.Query.FindFindingAsync(CatalogSeed.Workspace, finding.Id, request.Token);
+
+        await Assert.That(() => read).Throws<OperationCanceledException>();
+        await Assert.That(interceptor.Materialized).IsEqualTo(1);
+    }
+
+    private sealed class CancelAfterReceipt(string entityName, CancellationTokenSource request) : IMaterializationInterceptor
+    {
+        internal bool Armed { get; set; }
+        internal int Materialized { get; private set; }
+
+        public object InitializedInstance(MaterializationInterceptionData data, object entity)
+        {
+            if (Armed && data.EntityType.ClrType.Name == entityName)
+            {
+                Materialized++;
+                request.Cancel();
+            }
+
+            return entity;
+        }
+    }
+
     [Test, Property("Requirement", "review-storage-failures")]
     public async Task BeginRegistrationAsync_LimitedHostWhoseCatalogCannotBeRead_ReportsTheStoreAsUnavailable()
     {
         // Arrange
         Store store = await Sut;
         var catalog = new UnreadableCatalog();
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, new(catalog));
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, catalog);
 
         // Act
         Func<Task> act = () =>
@@ -738,7 +789,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         // Arrange
         Store store = await Sut;
         var catalog = new LimitedEmptyCatalog();
-        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, new(catalog));
+        var storage = new SqliteFindingStorageService(store.UnitOfWork, catalog, catalog);
         // Another writer holds the lock for the whole call. A refusal that asked for the lock would wait for it and fail.
         await using ReviewsDbContext holder = store.CreateContext();
         await holder.Database.OpenConnectionAsync(Token);
@@ -793,23 +844,23 @@ public sealed class ReviewsStorageContractTests : IDisposable
         private readonly string _path;
         private readonly Factory _factory;
 
-        private Store(string path)
+        private Store(string path, IInterceptor? interceptor)
         {
             _path = path;
-            _factory = new Factory(path);
+            _factory = new Factory(path, interceptor);
             UnitOfWork = new ReviewsUnitOfWork(_factory);
             var catalog = new SqliteWorkspaceCatalogQueryService(path);
             var clock = new Clock(Now);
-            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog, new(catalog));
+            FindingStorage = new SqliteFindingStorageService(UnitOfWork, catalog, catalog);
             FlagStorage = new SqliteFlagStorageService(UnitOfWork);
-            DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, new(catalog));
-            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog, new(catalog));
-            Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, new(catalog));
+            DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, catalog);
+            Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog, catalog);
+            Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, catalog);
             Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
             Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
-            Query = new SqliteReviewQueryService(UnitOfWork, new(catalog));
+            Query = new SqliteReviewQueryService(UnitOfWork, catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
-            Flags = new FlagRegistrationService(FlagStorage, new(catalog), clock, LocalOnlyHostedCommitVerifier.Instance);
+            Flags = new FlagRegistrationService(FlagStorage, catalog, clock, LocalOnlyHostedCommitVerifier.Instance);
             Decisions = new FlagDecisionService(DecisionStorage, clock);
         }
 
@@ -827,7 +878,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         internal FlagRegistrationService Flags { get; }
         internal FlagDecisionService Decisions { get; }
 
-        internal static async Task<Store> CreateAsync(TemporaryDirectory directory, bool migrate = true)
+        internal static async Task<Store> CreateAsync(TemporaryDirectory directory, bool migrate = true, IInterceptor? interceptor = null)
         {
             string path = Path.Combine(directory.Path, "reviews.db");
             if (migrate)
@@ -843,7 +894,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
                 await connection.OpenAsync(Token);
             }
 
-            return new Store(path);
+            return new Store(path, interceptor);
         }
 
         internal ReviewsDbContext CreateContext() => ReviewsDbContext.Create(_path);
@@ -861,7 +912,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         }
     }
 
-    private sealed class Factory(string path) : IDbContextFactory<ReviewsDbContext>
+    private sealed class Factory(string path, IInterceptor? interceptor) : IDbContextFactory<ReviewsDbContext>
     {
         private int _tracked;
 
@@ -870,7 +921,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
 
         public ReviewsDbContext CreateDbContext()
         {
-            var context = ReviewsDbContext.Create(path);
+            ReviewsDbContext context = interceptor is null ? ReviewsDbContext.Create(path)
+                : new(new DbContextOptionsBuilder<ReviewsDbContext>().UseSqlite(EpicDatabase.ConnectionString(path)).AddInterceptors(interceptor).Options);
             context.ChangeTracker.Tracked += (_, _) => Interlocked.Increment(ref _tracked);
             return context;
         }

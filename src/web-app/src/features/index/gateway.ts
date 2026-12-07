@@ -8,15 +8,16 @@ export class DossierWriteRejected extends Error {}
 
 type DocumentTarget = IndexScope & { documentId: string }
 type DossierRevisionTarget = DossierScope & { revisionId: string }
+type TextWindowRequest = { offset?: number }
 export type IndexRequests = {
   catalog: Record<string, never>
   sources: IndexScope
-  read: DocumentTarget
+  read: DocumentTarget & TextWindowRequest
   dossiers: IndexScope
   dossier: DossierScope & { revisionId?: string }
   dossierActivity: DossierScope & { beforeSequence?: number | null }
-  dossierPage: DossierRevisionTarget & { pageId: string }
-  dossierSource: DossierRevisionTarget & { documentId: string }
+  dossierPage: DossierRevisionTarget & TextWindowRequest & { pageId: string }
+  dossierSource: DossierRevisionTarget & TextWindowRequest & { documentId: string }
   dossierEdit: DossierScope
   dossierSave: IndexScope & { draft: DossierDraft }
   dossierUpload: DossierScope & { uploadRevisionId: string; folderId: string | null; fileName: string; contentBase64: string; title: string | null; executiveSummary: string | null }
@@ -36,7 +37,7 @@ const names = {
   dossierActivity: "index_dossier_activity",
   dossierPage: "index_dossier_page_read",
   dossierSource: "index_dossier_source_read",
-  dossierEdit: "index_dossier_edit",
+  dossierEdit: "index_dossier_draft_read",
   dossierSave: "index_dossier_save",
   dossierUpload: "index_dossier_upload",
   create: "index_create",
@@ -74,7 +75,27 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
       if (dossier.id !== request.dossierId || dossier.revisionId !== request.uploadRevisionId)
         throw new Error("Epic returned a revision for a different dossier upload.")
     }
-    return parsed
+    return readRemaining(operation, args, parsed, signal)
+  }
+
+  async function readRemaining<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], first: IndexResults[K],
+    signal?: AbortSignal): Promise<IndexResults[K]> {
+    if (operation === "dossier") {
+      const view = first as IndexResults["dossier"]
+      const offset = view.mainPage.window?.nextOffset
+      if (offset == null) return first
+      const { workspaceId, shortKey, dossierId } = args as IndexRequests["dossier"]
+      const rest = await call("dossierPage", { workspaceId, shortKey, dossierId, revisionId: view.dossier.revisionId,
+        pageId: view.mainPage.id, offset }, signal)
+      return { ...view, mainPage: { ...view.mainPage, markdown: view.mainPage.markdown + rest.markdown, window: rest.window } } as IndexResults[K]
+    }
+    if (operation !== "read" && operation !== "dossierPage" && operation !== "dossierSource") return first
+    const read: "read" | "dossierPage" | "dossierSource" = operation
+    const part = first as IndexResults[typeof read]
+    const offset = part.window?.nextOffset
+    if (offset == null) return first
+    const rest = await call(read, { ...args as IndexRequests[typeof read], offset }, signal)
+    return { ...part, markdown: part.markdown + rest.markdown, window: rest.window } as IndexResults[K]
   }
 
   async function requestSummary(args: IndexRequests["requestSummary"]) {

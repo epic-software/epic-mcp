@@ -96,7 +96,7 @@ public sealed class IndexDocumentUploadTests
                     upload.FolderId, upload.Document.OriginalFileName, upload.Bytes.Length), true);
         }
 
-        public byte[] ReadDocument(Guid workspaceId, string shortKey, DocumentId id) =>
+        public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Upload admission must not read document content.");
     }
 }

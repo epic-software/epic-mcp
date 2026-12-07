@@ -109,6 +109,20 @@ function appHash(page: Page) {
   return () => page.frameLocator("iframe[title=Epic]").locator("body").evaluate(body => body.ownerDocument.location.hash)
 }
 
+test("a failed dossier source lookup offers retry while the dossier stays readable", async ({ page }) => {
+  await page.goto("/epic-app.html?guide&dossier&initial=research&failedDossierSources")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: /Research brief/ }).click()
+
+  await expect(app.getByRole("heading", { name: "Research brief" })).toHaveCount(1)
+  await expect(app.getByRole("alert")).toContainText("Index sources are temporarily unavailable")
+  await page.evaluate(() => { document.body.dataset.allowDossierSources = "true" })
+  await app.getByRole("button", { name: "Retry sources" }).click()
+  await expect(app.getByRole("alert")).toHaveCount(0)
+  await expect(app.getByRole("button", { name: /Drop Markdown files here or click to browse/ })).toBeVisible()
+})
+
 test("an Index navigation that changes the route reads each dossier list once", async ({ page }) => {
   const calls = await recordToolCalls(page)
   await page.goto("/epic-app.html?guide&initial=research")
@@ -296,7 +310,7 @@ for (const project of [false, true]) {
     await app.getByRole("option", { name: "Operations" }).click()
     await expect(picker).toHaveText("Operations")
     await expect(setDefault).toHaveCount(0)
-    expect(await calls("workspace_context_link")).toBe(0)
+    expect(await calls("workspace_context_link_app")).toBe(0)
   })
 }
 
@@ -383,7 +397,7 @@ test("returning from Index browsing to a project default guards the draft withou
   await guard.getByRole("button", { name: "Discard drafts" }).click()
   await expect(app.getByText("Project default", { exact: true })).toBeVisible()
   await expect(app.getByLabel("Dossier title")).toHaveCount(0)
-  expect(await calls("workspace_context_link")).toBe(0)
+  expect(await calls("workspace_context_link_app")).toBe(0)
 })
 
 

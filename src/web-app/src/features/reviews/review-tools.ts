@@ -16,11 +16,11 @@ function rejected<T>(operation: Promise<T>, ErrorType: new (message: string) => 
 
 /** The parser of each Reviews tool the app calls. Every call below takes it from here. */
 export const reviewParsers = {
-  workspace_flag_decide: flagDecisionReceipt,
+  reviews_flag_decide: flagDecisionReceipt,
   reviews_finding_comment_post: findingCommentReceipt,
   reviews_finding_issue_target: findingIssueTarget,
   reviews_finding_issue_open: findingIssueReceipt,
-  workspace_findings_list: reviewSnapshot,
+  reviews_findings_list: reviewSnapshot,
   reviews_finding_detail: findingDetail,
   reviews_flag_detail: flagDetail,
   reviews_catalog: reviewCatalog,
@@ -34,12 +34,12 @@ export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?:
   return {
     openExternalLink: url => openExternalLink(bridge, url),
     decideFlag: (flagId, verdict, expectedRevisionId, signal) =>
-      rejected(scoped("workspace_flag_decide", { flagId, verdict, expectedRevisionId }, signal), ReviewDecisionRejected),
+      rejected(scoped("reviews_flag_decide", { flagId, verdict, expectedRevisionId }, signal), ReviewDecisionRejected),
     postFindingComment: (command, signal) =>
       rejected(scoped("reviews_finding_comment_post", { ...command }, signal), ReviewWriteRejected),
     readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, signal),
     openFindingIssue: (command, signal) => rejected(scoped("reviews_finding_issue_open", { ...command }, signal), ReviewWriteRejected),
-    readReviewOverview: (continuation = {}, signal) => scoped("workspace_findings_list", { ...continuation }, signal),
+    readReviewOverview: (continuation = {}, signal) => scoped("reviews_findings_list", { ...continuation }, signal),
     readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, signal, detail => {
       if (detail.summary.id !== findingId) throw new PayloadMismatch("summary.id must match the requested Finding")
     }),

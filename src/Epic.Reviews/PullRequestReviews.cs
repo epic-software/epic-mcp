@@ -57,7 +57,7 @@ public interface IPullRequestReviewService
 /// <param name="store">Retains review membership with the observed pull request.</param>
 /// <param name="origins">Reads the Git origin of a checkout.</param>
 /// <param name="pullRequests">Reads pull requests from the provider of that origin.</param>
-public sealed class PullRequestReviews(ReviewsWorkspaceAssignments catalog, IPullRequestReviewStorageService store,
+public sealed class PullRequestReviews(IWorkspaceRepositoryAssignments catalog, IPullRequestReviewStorageService store,
     IGitOriginQueryService origins, IPullRequestQueryService pullRequests) : IPullRequestReviewService
 {
     /// <inheritdoc />

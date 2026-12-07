@@ -2,7 +2,6 @@ using Epic.Designer.Data.Sql.Configurations;
 using Epic.Designer.Data.Sql.Rows;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Epic.Designer.Data.Sql;
 
@@ -11,12 +10,6 @@ namespace Epic.Designer.Data.Sql;
 /// </summary>
 public static class DesignerDataModel
 {
-    /// <summary>
-    /// Stores an instant as its UTC ticks, shared by every Designer configuration that maps one.
-    /// </summary>
-    internal static readonly ValueConverter<DateTimeOffset, long> s_instant = new(value => value.UtcTicks,
-        value => new DateTimeOffset(value, TimeSpan.Zero));
-
     /// <summary>
     /// Configures Designer's tables, keys and source constraints.
     /// </summary>
@@ -38,7 +31,7 @@ public static class DesignerDataModel
         model.ApplyConfiguration(new WorkItemReferenceConfiguration());
         model.ApplyConfiguration(new ScenarioWorkItemConfiguration());
         model.ApplyConfiguration(new RequirementWorkItemConfiguration());
-        SqliteGuidConverter.ConfigureIdentities(model, typeof(DesignerDataModel).Assembly);
+        SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(DesignerDataModel).Assembly);
     }
 
     /// <summary>

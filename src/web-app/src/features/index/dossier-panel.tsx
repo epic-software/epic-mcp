@@ -1,3 +1,5 @@
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { dossierContext } from "./model-context"
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, FolderOpen, Plus, Search } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
@@ -51,6 +53,12 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   const [error, setError] = useState("")
 
   const editing = Boolean(draft)
+  useModelContext("detail", dossierContext(draft ? {
+    index: draft.index, editing: true,
+    dossier: draft.value.expectedRevisionId ? {
+      id: draft.value.dossierId, revisionId: draft.value.expectedRevisionId, title: draft.value.title,
+    } : undefined,
+  } : opened && { index: opened.index, dossier: opened.view.dossier }))
   const hasOpenDossier = Boolean(opened || draft || busy)
   useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
@@ -220,7 +228,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
       {sourceFeedback(draft.index)}
       <DossierEditor key={editorVersion} initial={draft.value} focusPageId={draft.focusPageId} documents={indexDocuments(sources.get(indexKey(draft.index)), draft.index).documents}
-        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
+        sourcesAvailable={sources.has(indexKey(draft.index))} onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)}
         onReload={(attempt) => reloadDraft(draft.index, attempt)} />
     </section>
   </IndexLayout>

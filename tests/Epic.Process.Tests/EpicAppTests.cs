@@ -14,7 +14,6 @@ public sealed class EpicAppTests(ApplicationHost host)
 
     [Test]
     [Arguments(null, "designer")]
-    [Arguments("reviews", "designer")]
     [Arguments("workspace", "workspace")]
     [Arguments("index", "index")]
     [Arguments("designer", "designer")]
@@ -32,6 +31,21 @@ public sealed class EpicAppTests(ApplicationHost host)
         await Assert.That(entry.GetProperty("module").GetString()).IsEqualTo(expected);
         await Assert.That(entry.GetProperty("enabledModules").EnumerateArray().Select(id => id.GetString()!))
             .IsEquivalentTo(["workspace", "index", "designer"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [EpicRequirement("designer-module-selection")]
+    public async Task OpenEpic_NameThatIsNoView_IsRefusedWithTheViews(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var arguments = new Dictionary<string, object?> { ["module"] = "reviews" };
+
+        // Act
+        CallToolResult result = await Sut.CallToolAsync("epic_open", arguments, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("'module' must be one of: workspace, index, designer.", StringComparison.Ordinal);
     }
 
     [Test]

@@ -13,7 +13,7 @@ internal sealed class PullRequestRow
     /// <summary>
     /// The stored identity of the catalog repository the observation is retained for.
     /// </summary>
-    public required string RepositoryId { get; init; }
+    public required Guid RepositoryId { get; init; }
 
     /// <summary>
     /// The canonical reference of the pull request within its provider repository: its number or its external reference.

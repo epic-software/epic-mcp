@@ -16,6 +16,8 @@ public sealed record ReviewQuery(Guid WorkspaceId, int PageSize = 50, long? Find
 /// <summary>
 /// Bounds each collection; a null cursor means that its inventory is exhausted.
 /// </summary>
+/// <param name="Items">The items of this page, newest first.</param>
+/// <param name="NextCursor">Pass this as the cursor of the same collection to read the next page; null when no older items remain.</param>
 /// <typeparam name="T">The summary contract returned by this collection.</typeparam>
 /// <remarks>Exhaustion applies to the current snapshot. New records may appear in later requests.</remarks>
 public sealed record ReviewPage<T>(ImmutableArray<T> Items, long? NextCursor);
@@ -23,6 +25,8 @@ public sealed record ReviewPage<T>(ImmutableArray<T> Items, long? NextCursor);
 /// <summary>
 /// Reads both pages from one committed state; later requests obtain their own snapshot.
 /// </summary>
+/// <param name="Findings">One page of Findings: concerns a person accepted.</param>
+/// <param name="Flags">One page of Flags: concerns raised for a person to accept or dismiss.</param>
 public sealed record ReviewSnapshot(ReviewPage<FindingSummary> Findings, ReviewPage<FlagSummary> Flags);
 
 /// <summary>
@@ -70,12 +74,21 @@ public interface IReviewQueryService
 /// <summary>
 /// Preserves catalog identity independently of authored repository keys.
 /// </summary>
+/// <param name="RepositoryId">ID of the registered repository the concern belongs to.</param>
+/// <param name="RepositoryName">Display name of that repository, or null when it is no longer registered.</param>
+/// <param name="PullRequest">The pull request the concern was found in, or null when there is none.</param>
 public sealed record ReviewScope(Guid RepositoryId, string? RepositoryName, PullRequestScope? PullRequest);
 
 /// <summary>
 /// Keeps an observed pull request together when provider fields are unavailable.
 /// </summary>
-public sealed record PullRequestScope(long? Number, string? Url, string? Branch)
+/// <param name="Number">Number of the pull request at its provider, or null when it has none.</param>
+/// <param name="Url">Address of the pull request page, or null when unknown.</param>
+/// <param name="Branch">Source branch of the pull request as last observed, or null when unknown.</param>
+public sealed record PullRequestScope(
+    long? Number,
+    string? Url,
+    string? Branch)
 {
     /// <summary>
     /// Records when the provider supplied these values so a saved branch can be distinguished from live state.
@@ -86,18 +99,50 @@ public sealed record PullRequestScope(long? Number, string? Url, string? Branch)
 /// <summary>
 /// Provides list content without materializing a full evidence artifact.
 /// </summary>
-public sealed record RevisionSummary(string Id, string RepositoryKey, string Title, string Description, ReviewSeverity Severity, Reporter? Reporter);
+/// <param name="Id">ID of the evidence revision.</param>
+/// <param name="RepositoryKey">Short key of the repository that scopes the revision ID.</param>
+/// <param name="Title">Short title of the concern.</param>
+/// <param name="Description">The concern and its consequence.</param>
+/// <param name="Severity">How severe the concern is.</param>
+/// <param name="Reporter">Who reported the concern, or null when not supplied.</param>
+public sealed record RevisionSummary(
+    string Id,
+    string RepositoryKey,
+    string Title,
+    string Description,
+    ReviewSeverity Severity,
+    Reporter? Reporter);
 
 /// <summary>
 /// Preserves source raising provenance independently of evidence authorship.
 /// </summary>
+/// <param name="Name">Who raised the Flag.</param>
+/// <param name="RaisedAt">When the Flag was raised, as an ISO 8601 time.</param>
+/// <param name="FlagDisplayId">Display ID of the Flag, such as FLG-0001.</param>
 public sealed record FlagAttribution(string Name, DateTimeOffset RaisedAt, string FlagDisplayId);
 
 /// <summary>
 /// Supports Finding navigation without retrieving evidence bodies.
 /// </summary>
-public sealed record FindingSummary(string Id, string DisplayId, ReviewScope Scope, RevisionSummary Revision,
-    string InitialRevisionId, string? SourceFlagId, FlagAttribution? RaisedBy, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+/// <param name="Id">Retained ID of the Finding.</param>
+/// <param name="DisplayId">Display ID people use, such as FND-0001.</param>
+/// <param name="Scope">The repository and pull request the Finding belongs to.</param>
+/// <param name="Revision">Summary of the latest evidence revision.</param>
+/// <param name="InitialRevisionId">ID of the evidence revision the Finding was established with.</param>
+/// <param name="SourceFlagId">ID of the Flag the Finding was accepted from, or null when it was registered directly.</param>
+/// <param name="RaisedBy">Who raised the source Flag and when, or null when there is none.</param>
+/// <param name="CreatedAt">When the Finding was established, as an ISO 8601 time.</param>
+/// <param name="UpdatedAt">When the Finding last changed, as an ISO 8601 time.</param>
+public sealed record FindingSummary(
+    string Id,
+    string DisplayId,
+    ReviewScope Scope,
+    RevisionSummary Revision,
+    string InitialRevisionId,
+    string? SourceFlagId,
+    FlagAttribution? RaisedBy,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt)
 {
     /// <summary>
     /// Records that the provider acknowledged a post. Subsequent provider edits, deletion or resolution do not change the Finding.
@@ -117,8 +162,23 @@ public sealed record FlagReviewSource(string? Branch, string Commit, Uri? Commit
 /// <summary>
 /// Keeps observation, authorship and decision roles distinct in list responses.
 /// </summary>
-public sealed record FlagSummary(string Id, string DisplayId, ReviewScope Scope, RevisionSummary Revision,
-    FlagStatus Status, FlagAttribution RaisedBy, FlagDecisionReceipt? Decision, FlagReviewSource? Source);
+/// <param name="Id">Retained ID of the Flag.</param>
+/// <param name="DisplayId">Display ID people use, such as FLG-0001.</param>
+/// <param name="Scope">The repository and pull request the Flag belongs to.</param>
+/// <param name="Revision">Summary of the evidence the Flag was raised with.</param>
+/// <param name="Status">Raised while undecided, then Accepted or Dismissed.</param>
+/// <param name="RaisedBy">Who raised the Flag and when.</param>
+/// <param name="Decision">The decision on the Flag, or null while it is undecided.</param>
+/// <param name="Source">The branch and commit that were reviewed, or null for older Flags that did not record them.</param>
+public sealed record FlagSummary(
+    string Id,
+    string DisplayId,
+    ReviewScope Scope,
+    RevisionSummary Revision,
+    FlagStatus Status,
+    FlagAttribution RaisedBy,
+    FlagDecisionReceipt? Decision,
+    FlagReviewSource? Source);
 
 /// <summary>
 /// Returns the exact evidence needed by the Finding detail view.

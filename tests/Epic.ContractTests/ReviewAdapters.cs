@@ -17,7 +17,7 @@ internal static class ReviewAdapters
     internal static SqliteFindingStorageService Findings(IDbContextFactory<ReviewsDbContext> factory)
     {
         SqliteWorkspaceCatalogQueryService catalog = Catalog(factory);
-        return new SqliteFindingStorageService(new ReviewsUnitOfWork(factory), catalog, new(catalog));
+        return new SqliteFindingStorageService(new ReviewsUnitOfWork(factory), catalog, catalog);
     }
 
     /// <summary>
@@ -30,7 +30,7 @@ internal static class ReviewAdapters
     /// Composes local-only Flag registration over the real storage and catalog.
     /// </summary>
     internal static FlagRegistrationService Flags(IDbContextFactory<ReviewsDbContext> factory, TimeProvider? clock = null) =>
-        new(FlagStorage(factory), new ReviewsWorkspaceAssignments(Catalog(factory)), clock ?? TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
+        new(FlagStorage(factory), Catalog(factory), clock ?? TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
 
     /// <summary>
     /// Gives a case the Flag storage port itself, for state no use case can arrange.
@@ -42,13 +42,13 @@ internal static class ReviewAdapters
     /// Uses the same published catalog boundary as the real module composition.
     /// </summary>
     internal static SqliteReviewQueryService Query(IDbContextFactory<ReviewsDbContext> factory) =>
-        new(new ReviewsUnitOfWork(factory), new ReviewsWorkspaceAssignments(Catalog(factory)));
+        new(new ReviewsUnitOfWork(factory), Catalog(factory));
 
     /// <summary>
     /// Composes decision storage without sharing another owner's context.
     /// </summary>
     internal static SqliteFlagDecisionStorageService Decisions(IDbContextFactory<ReviewsDbContext> factory) =>
-        new(new ReviewsUnitOfWork(factory), new ReviewsWorkspaceAssignments(Catalog(factory)));
+        new(new ReviewsUnitOfWork(factory), Catalog(factory));
 
     /// <summary>
     /// Gives path-based fixtures the production operation lifetime without sharing an EF context.

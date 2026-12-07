@@ -31,7 +31,17 @@ public sealed record DecideFlag(Guid WorkspaceId, string FlagId, string Expected
 /// <summary>
 /// Returns original provenance on replay; FindingId is present only for acceptance.
 /// </summary>
-public sealed record FlagDecisionReceipt(string FlagId, FlagVerdict Verdict, string? FindingId, string DecidedBy, DateTimeOffset DecidedAt);
+/// <param name="FlagId">Retained ID of the decided Flag.</param>
+/// <param name="Verdict">Accepted or Dismissed.</param>
+/// <param name="FindingId">Retained ID of the Finding an acceptance established; null for a dismissal.</param>
+/// <param name="DecidedBy">Who decided.</param>
+/// <param name="DecidedAt">When the decision was made, as an ISO 8601 time.</param>
+public sealed record FlagDecisionReceipt(
+    string FlagId,
+    FlagVerdict Verdict,
+    string? FindingId,
+    string DecidedBy,
+    DateTimeOffset DecidedAt);
 
 /// <summary>
 /// Owns decision policy independently of storage and transport.

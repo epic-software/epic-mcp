@@ -13,7 +13,7 @@ namespace Epic.Reviews;
 /// <param name="catalog">Resolves the repositories of a workspace.</param>
 /// <param name="clock">Supplies the raising time and measures the budget for hosted verification.</param>
 /// <param name="hostedCommits">Verifies checkout provenance before a new Flag is written.</param>
-public sealed class FlagRegistrationService(IFlagRegistrationStorageService storage, ReviewsWorkspaceAssignments catalog, TimeProvider clock,
+public sealed class FlagRegistrationService(IFlagRegistrationStorageService storage, IWorkspaceRepositoryAssignments catalog, TimeProvider clock,
     IWorkspaceHostedCommitVerifier hostedCommits)
     : IFlagRegistrationService
 {

@@ -24,7 +24,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
 /// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
 /// <param name="logger">Reports recoverable read-side damage when the host supplies logging.</param>
-public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, ReviewsWorkspaceAssignments catalog,
+public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog,
     ILogger<SqliteReviewQueryService>? logger = null) : IReviewQueryService
 {
     private const int MaximumPageSize = 100;
@@ -46,13 +46,13 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
 
         return InSnapshotAsync(
             query.WorkspaceId,
-            async (db, labels) =>
+            (db, labels) =>
             {
                 var summaries = new ReviewSummaryStore(db, _logger);
-                ReviewPage<FindingSummary> findings = await summaries.FindingsPageAsync(labels, query.FindingCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
-                ReviewPage<FlagSummary> flags = await summaries.FlagsPageAsync(labels, query.FlagCursor, query.PageSize, cancellationToken).ConfigureAwait(false);
+                ReviewPage<FindingSummary> findings = summaries.FindingsPage(labels, query.FindingCursor, query.PageSize, cancellationToken);
+                ReviewPage<FlagSummary> flags = summaries.FlagsPage(labels, query.FlagCursor, query.PageSize, cancellationToken);
                 string[] ids = findings.Items.Select(finding => finding.Id).ToArray();
-                List<string> posted = await db.PublicationStore.ListPostedFindingIdsAsync(ids, cancellationToken).ConfigureAwait(false);
+                List<string> posted = db.PublicationStore.ListPostedFindingIds(ids, cancellationToken);
                 return new ReviewSnapshot(findings with { Items = [.. findings.Items.Select(finding => finding with { HasPostedComment = posted.Contains(finding.Id) })] }, flags);
             },
             cancellationToken);
@@ -64,33 +64,32 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
         RequireIdentity(findingId, "A Finding identity is required.");
         return InSnapshotAsync<FindingDetail?>(
             workspaceId,
-            async (db, labels) =>
+            (db, labels) =>
             {
-                string[] repositories = [.. labels.Keys];
+                Guid[] repositories = [.. labels.Keys];
                 var summaries = new ReviewSummaryStore(db, _logger);
-                FindingSummary? summary = await summaries.FindFindingAsync(findingId, labels, cancellationToken)
-                    .ConfigureAwait(false);
+                FindingSummary? summary = summaries.FindFinding(findingId, labels, cancellationToken);
                 if (summary is null)
                 {
                     return null;
                 }
 
                 // The summary and the row come from one committed state, so a summary without its row is a bug here, not damaged data.
-                FindingRow finding = await db.FindingStore.FindWithRevisionsAsync(findingId, repositories, cancellationToken).ConfigureAwait(false)
+                FindingRow finding = db.FindingStore.FindWithRevisions(findingId, repositories, cancellationToken)
                     ?? throw new InvalidOperationException("The Finding of a summary was not found in the same read.");
                 (ConcernContentRevision initialRevision, ConcernContentRevision currentRevision) = FindingRowMapper.ToRevisions(finding);
                 EvidenceRevision initial = EvidenceRevisionMapper.Map(initialRevision);
                 EvidenceRevision current = ReferenceEquals(initialRevision, currentRevision) ? initial : EvidenceRevisionMapper.Map(currentRevision);
-                ImmutableArray<FindingCommentReceipt> comments = await ReadHistoryAsync(
-                    () => db.PublicationStore.ListForFindingAsync(findingId, cancellationToken),
-                    PublicationRowMapper.ToReceipt, findingId, "comment").ConfigureAwait(false);
-                ImmutableArray<FindingIssueReceipt> issues = await ReadHistoryAsync(
-                    () => db.IssuePublicationStore.ListForFindingAsync(findingId, cancellationToken),
-                    IssuePublicationRowMapper.ToReceipt, findingId, "issue").ConfigureAwait(false);
+                ImmutableArray<FindingCommentReceipt> comments = ReadHistory(
+                    () => db.PublicationStore.ListForFinding(findingId, cancellationToken),
+                    PublicationRowMapper.ToReceipt, findingId, "comment");
+                ImmutableArray<FindingIssueReceipt> issues = ReadHistory(
+                    () => db.IssuePublicationStore.ListForFinding(findingId, cancellationToken),
+                    IssuePublicationRowMapper.ToReceipt, findingId, "issue");
                 bool hasPostedComment = comments.IsDefault
-                    ? !(await ReadHistoryAsync(
-                        () => db.PublicationStore.ListPostedFindingIdsAsync([findingId], cancellationToken),
-                        static id => id, findingId, "comment status").ConfigureAwait(false)).IsDefaultOrEmpty
+                    ? !(ReadHistory(
+                        () => db.PublicationStore.ListPostedFindingIds([findingId], cancellationToken),
+                        static id => id, findingId, "comment status")).IsDefaultOrEmpty
                     : comments.Any(comment => comment.Status == FindingCommentStatus.Posted);
                 return new FindingDetail(summary with { HasPostedComment = hasPostedComment }, initial, current)
                 {
@@ -107,19 +106,18 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
         RequireIdentity(flagId, "A Flag identity is required.");
         return InSnapshotAsync<FlagDetail?>(
             workspaceId,
-            async (db, labels) =>
+            (db, labels) =>
             {
-                string[] repositories = [.. labels.Keys];
+                Guid[] repositories = [.. labels.Keys];
                 var summaries = new ReviewSummaryStore(db, _logger);
-                FlagSummary? summary = await summaries.FindFlagAsync(flagId, labels, cancellationToken)
-                    .ConfigureAwait(false);
+                FlagSummary? summary = summaries.FindFlag(flagId, labels, cancellationToken);
                 if (summary is null)
                 {
                     return null;
                 }
 
                 // The summary and the row come from one committed state, so a summary without its row is a bug here, not damaged data.
-                FlagRow flag = await db.FlagStore.FindAsync(flagId, repositories, cancellationToken).ConfigureAwait(false)
+                FlagRow flag = db.FlagStore.Find(flagId, repositories, cancellationToken)
                     ?? throw new InvalidOperationException("The Flag of a summary was not found in the same read.");
                 ConcernContentRevision revision = RevisionRowMapper.ToRevision(LoadedNavigation.Require(flag.Revision, nameof(FlagRow.Revision)));
                 return new FlagDetail(summary, EvidenceRevisionMapper.Map(revision));
@@ -127,12 +125,12 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
             cancellationToken);
     }
 
-    private async Task<ImmutableArray<TReceipt>> ReadHistoryAsync<TRow, TReceipt>(
-        Func<Task<List<TRow>>> read, Func<TRow, TReceipt> map, string findingId, string history)
+    private ImmutableArray<TReceipt> ReadHistory<TRow, TReceipt>(
+        Func<List<TRow>> read, Func<TRow, TReceipt> map, string findingId, string history)
     {
         try
         {
-            List<TRow> rows = await read().ConfigureAwait(false);
+            List<TRow> rows = read();
             return [.. rows.Select(map)];
         }
         catch (Exception error) when (ReviewStorageFailures.Translate(error) is ReviewStorageException { Failure: ReviewStorageFailure.Unavailable })
@@ -145,7 +143,7 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
     [LoggerMessage(Level = LogLevel.Warning, Message = "Finding {FindingId} has unreadable {History} publication history ({FailureType}).")]
     private static partial void PublicationHistoryUnreadable(ILogger logger, string findingId, string history, string failureType);
 
-    private Task<T> InSnapshotAsync<T>(Guid workspaceId, Func<ReviewsDbContext, Dictionary<string, string>, Task<T>> read, CancellationToken cancellationToken)
+    private Task<T> InSnapshotAsync<T>(Guid workspaceId, Func<ReviewsDbContext, Dictionary<Guid, string>, T> read, CancellationToken cancellationToken)
     {
         if (workspaceId == Guid.Empty)
         {
@@ -157,7 +155,7 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
             {
                 // The catalog is read inside the operation, so a catalog failure is reported like a store failure.
                 var labels = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken).ToDictionary(
-                    checkout => StoredRepositoryId.Write(checkout.RepositoryId),
+                    checkout => checkout.RepositoryId,
                     checkout => checkout.ShortName ?? checkout.RepositoryName);
                 return read(db, labels);
             },

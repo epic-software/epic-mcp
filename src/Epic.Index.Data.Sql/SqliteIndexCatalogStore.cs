@@ -2,10 +2,9 @@ using Epic.Index;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
+using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.Index.Data.Sql;
 
@@ -16,59 +15,41 @@ namespace Epic.Index.Data.Sql;
 /// <param name="catalog">Resolves workspaces and publishes the operator's workspace limit.</param>
 internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IIndexCatalogStore
 {
-    /// <inheritdoc/>
-    public IndexCatalog Catalog()
-    {
-        try
-        {
-            using IndexDbContext db = factory.CreateDbContext();
-            // Index rows are read directly, so apply the workspace limit to their query as well.
-            return new IndexCatalog(
-                catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
-                new IndexStore(db).List(catalog.Access.Workspaces));
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+    private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
 
     /// <inheritdoc/>
-    public IndexSources Sources(Guid workspaceId, string shortKey)
-    {
-        try
+    public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
         {
-            Guid workspace = catalog.RequireWorkspace(workspaceId);
-            using IndexDbContext db = factory.CreateDbContext();
-            using SqliteTransaction transaction = db.BeginDeferredTransaction();
-            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-            if (!new IndexStore(db).Exists(workspace, shortKey))
+            // Index rows are read directly, so apply the workspace limit to their query as well.
+            IndexWorkspace[] workspaces = catalog.ListWorkspaces(cancellationToken: cancellationToken)
+                .Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray();
+            return new IndexCatalog(workspaces,
+                await new IndexStore(db).ListAsync(catalog.Access.Workspaces, cancellationToken).ConfigureAwait(false));
+        }, IndexStorageFailures.Translate, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        _work.ReadAsync(async db =>
+        {
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
+            if (!await new IndexStore(db).ExistsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false))
             {
                 throw new ArgumentException("Choose an index in this workspace.");
             }
 
             var result = new IndexSources(
-                new FolderStore(db).List(workspace, shortKey),
-                new DocumentStore(db).List(workspace, shortKey));
-            transaction.Commit();
+                await new FolderStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false),
+                await new DocumentStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false));
             return result;
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+        }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>The key is looked up under the writer lock, so two writers cannot both find it unused.</remarks>
-    public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        try
+    public void CreateIndex(KnowledgeIndex index, CancellationToken cancellationToken) =>
+        _work.Write<bool>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
-            Guid workspace = catalog.RequireWorkspace(index.WorkspaceId);
+            Guid workspace = catalog.RequireWorkspace(index.WorkspaceId, cancellationToken);
             var indexes = new IndexStore(db);
             if (indexes.Exists(workspace, index.ShortKey))
             {
@@ -76,27 +57,18 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
             }
 
             indexes.Add(index, workspace);
-            cancellationToken.ThrowIfCancellationRequested();
-            db.SaveChanges();
-            transaction.Commit();
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+            return new(true, HasWrite: true);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Read the catalog to check index {index.ShortKey} in workspace {index.WorkspaceId}."), cancellationToken);
 
     /// <inheritdoc/>
     /// <remarks>
     /// Reads the index row and makes one name lookup, so the writer lock is held for two indexed seeks
     /// however large the index grows. The unique folder name index remains the final guard.
     /// </remarks>
-    public Folder CreateFolder(Guid workspaceId, string shortKey, string name)
-    {
-        try
+    public Folder CreateFolder(Guid workspaceId, string shortKey, string name) =>
+        _work.Write<Folder>(db =>
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
             Guid workspace = catalog.RequireWorkspace(workspaceId);
             IndexRow index = new IndexStore(db).Find(workspace, shortKey)
                 ?? throw new ArgumentException("Choose an index in this workspace.");
@@ -108,13 +80,7 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
             }
 
             folders.Add(folder, workspace, shortKey);
-            db.SaveChanges();
-            transaction.Commit();
-            return folder;
-        }
-        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
-    }
+            return new(folder, HasWrite: true);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Read index {shortKey} in workspace {workspaceId} to check for folder {name}."), CancellationToken.None);
 }

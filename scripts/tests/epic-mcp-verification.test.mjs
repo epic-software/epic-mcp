@@ -3,23 +3,27 @@ import { test } from "node:test"
 import { verifyMcp } from "../dev/Test-EpicMcp.mjs"
 
 // Run the same stdio probe for current release packages and a retained Index build.
-function fixture(legacy, layout, sources) {
+function fixture(legacy, layout, sources, retained) {
   const app = "ui://epic/workspace/app.html"
   const index = "ui://epic/index/app.html"
   const views = ["index", "workspace"]
+  const create = retained ? "create_workspace" : "workspace_create"
+  const workItem = retained ? "open_work_item" : "workspace_work_item_read"
+  const draft = retained ? "index_dossier_edit" : "index_dossier_draft_read"
+  const indexOpen = legacy ? { name: "index_open", _meta: { ui: { resourceUri: index } } } : retained ? { name: "index_open" } : undefined
   const tools = [
     { name: "epic_open", title: "Open Epic", _meta: { ui: { resourceUri: app }, "openai/ui": { entrypoints: [{ type: "thread" }] } } },
     { name: "workspace_open", _meta: { ui: { resourceUri: app } } },
-    { name: "create_workspace", _meta: { ui: { resourceUri: app, visibility: ["model"] } } },
-    ...["open_work_item", "settings_pages_list", "settings_page_get", "settings_page_save", "index_catalog"].map(name => ({ name })),
+    { name: create, _meta: { ui: { resourceUri: app, visibility: ["model"] } } },
+    ...[workItem, "settings_pages_list", "settings_page_get", "settings_page_save", "index_catalog"].map(name => ({ name })),
     ...(sources ? [{ name: "index_sources" }] : []),
-    ...["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"].map(name =>
+    ...["index_create", "index_folder_create", "index_upload", draft, "index_dossier_upload"].map(name =>
       ({ name, _meta: { ui: { visibility: ["model", "app"] } } })),
-    legacy ? { name: "index_open", _meta: { ui: { resourceUri: index } } } : { name: "index_open" },
+    ...(indexOpen ? [indexOpen] : []),
   ]
   const resources = [app, "epic://workspace/mermaid.js", ...(legacy ? [index, "epic://index/mermaid.js"] : [])].map(uri => ({ uri }))
   const handlers = {
-    initialize: () => ({ capabilities: { tools: {}, resources: {} }, instructions: "create_workspace open_work_item" }),
+    initialize: () => ({ capabilities: { tools: {}, resources: {} }, instructions: [create, workItem].join(" ") }),
     "tools/list": () => ({ tools }),
     "resources/list": () => ({ resources }),
     "resources/read": ({ uri }) => ({ contents: [{ uri, ...(uri.startsWith("ui://")
@@ -43,7 +47,7 @@ function fixture(legacy, layout, sources) {
 function verify({ legacy, release, layout = true, sources = !legacy }) {
   return verifyMcp({
     command: process.execPath,
-    args: ["--input-type=module", "-e", `await (${fixture.toString()})(${legacy}, ${layout}, ${sources})`],
+    args: ["--input-type=module", "-e", `await (${fixture.toString()})(${legacy}, ${layout}, ${sources}, ${!release})`],
     env: { MCP_MODULES: "workspace,index" },
     verifyPackagedAssets: release,
   })

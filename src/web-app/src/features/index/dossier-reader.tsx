@@ -56,9 +56,13 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   const sidebar = <DossierNavigation pages={view.subpages} selectedSection={selectedSection} selectedPage={selectedPage}
     disabled={navigationBusy} onSection={(section) => setTarget(section === "overview" ? undefined : { kind: section })}
     onPage={openPage} onNewPage={() => onNewPage(selectedPage ?? null)} />
-  const uploadBox = <DossierUpload scope={scope} folders={folders} gateway={gateway}
-    needsSummary={!view.executiveSummary.trim()} disabled={busy} pending={upload}
-    onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
+  const uploadBox = <div className="space-y-3">
+    {sourceFeedback}
+    <div hidden={Boolean(sourceFeedback && !upload)}>
+      <DossierUpload scope={scope} folders={folders} gateway={gateway} needsSummary={!view.executiveSummary.trim()}
+        disabled={busy} pending={upload} onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
+    </div>
+  </div>
 
   return <IndexLayout sidebar={sidebar}
     crumbs={[{ title: indexTitle, onSelect: onBack, disabled: navigationBusy }, { title: view.dossier.title }]}

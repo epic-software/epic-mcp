@@ -55,7 +55,9 @@ public sealed class WirePayloadTests
     [Test]
     public async Task Index_CapturesTheDocumentAndDossierWorkflow(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("index", Sut, seedCatalog: true, capabilities: ServerProcess.AppsClient);
+        ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(
+            """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""");
+        await using ServerProcess host = await ServerProcess.StartAsync("index", Sut, seedCatalog: true, capabilities: capabilities);
         Dictionary<string, object?> scope = new() { ["workspaceId"] = CatalogSeed.Workspace, ["shortKey"] = "wire" };
         Dictionary<string, string> generated = new(StringComparer.OrdinalIgnoreCase);
         Guid uploadId = new("10000000-0000-0000-0000-000000000021");
@@ -119,7 +121,7 @@ public sealed class WirePayloadTests
         await CaptureGenerated("index_dossier_read", dossier,
             value => value.GetProperty("mainPage").GetProperty("revisionId").GetGuid().ToString("D"),
             "10000000-0000-0000-0000-000000000028");
-        await Capture("index_dossier_edit", dossier);
+        await Capture("index_dossier_draft_read", dossier);
         await Capture("index_dossier_activity", dossier);
         await Capture("index_dossier_page_read", new(revision) { ["pageId"] = pageId });
         await Capture("index_dossier_source_read", new(revision) { ["documentId"] = documentId });
@@ -136,14 +138,17 @@ public sealed class WirePayloadTests
     [Test]
     public async Task Workspace_CapturesTheLaunchAndThreadSwitch(CancellationToken cancellationToken)
     {
-        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", Sut, seedCatalog: true, capabilities: ServerProcess.AppsClient);
+        ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(
+            """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""");
+        await using ServerProcess host = await ServerProcess.StartAsync("workspace,index,reviews,workspace-catalog", Sut,
+            seedCatalog: true, capabilities: capabilities);
         Dictionary<string, string> generated = new();
         var context = new { authority = "wire-tests", threadId = "thread", projectId = "project" };
         Task<JsonElement> Capture(string tool, string scenario, Dictionary<string, object?> arguments) =>
             WebPayload.CaptureAsync(host.Client, tool, scenario, arguments, cancellationToken,
                 value => WebPayload.Normalize(value, generated));
 
-        JsonElement draft = await WebPayload.CaptureAsync(host.Client, "create_workspace", "seeded", new(), cancellationToken, value =>
+        JsonElement draft = await WebPayload.CaptureAsync(host.Client, "workspace_create", "seeded", new(), cancellationToken, value =>
         {
             generated.Add(value.GetProperty("draftId").GetGuid().ToString("D"), "10000000-0000-0000-0000-000000000041");
             return WebPayload.Normalize(value, generated);
@@ -167,12 +172,12 @@ public sealed class WirePayloadTests
             ["values"] = new { askBeforeLinking = true }
         });
         Dictionary<string, object?> link = new() { ["context"] = context, ["workspaceId"] = workspaceId, ["scope"] = "thread" };
-        await Capture("workspace_context_link", "confirmation", link);
-        await Capture("workspace_context_link", "confirmed", new(link) { ["confirmed"] = true });
+        await Capture("workspace_context_link_app", "confirmation", link);
+        await Capture("workspace_context_link_app", "confirmed", new(link) { ["confirmed"] = true });
         await Capture("epic_open", "workspace-entry", new() { ["module"] = "workspace", ["context"] = context });
         JsonElement launched = await Capture("epic_open", "workspace-linked", new() { ["module"] = "index", ["context"] = context });
         await Assert.That(launched.GetProperty("workspaceId").GetGuid()).IsEqualTo(workspaceId);
         await Capture("workspace_context_unlink", "seeded", new() { ["context"] = context, ["scope"] = "thread" });
-        await Capture("workspace_findings_list", "empty", new() { ["workspaceId"] = workspaceId });
+        await Capture("reviews_findings_list", "empty", new() { ["workspaceId"] = workspaceId });
     }
 }

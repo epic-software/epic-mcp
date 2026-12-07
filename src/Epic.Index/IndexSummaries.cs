@@ -10,15 +10,26 @@ public sealed class IndexSummaries(IIndexSummaryStore store, IIndexDocumentStore
     /// <summary>
     /// Decodes the exact source attached to a reservation.
     /// </summary>
-    public string ReadSummary(Guid requestId) => MarkdownContent.Decode(store.ReadSummarySource(requestId));
+    /// <param name="requestId">The identity of the reservation.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The Markdown text without a leading byte order mark.</returns>
+    public async Task<string> ReadSummaryAsync(Guid requestId, CancellationToken cancellationToken) =>
+        MarkdownContent.Decode(await store.ReadSummarySourceAsync(requestId, cancellationToken).ConfigureAwait(false));
 
     /// <summary>
     /// Reserves a summary only after the source can be read.
     /// </summary>
-    public IndexSummaryReservation RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle)
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="documentId">The document to summarize.</param>
+    /// <param name="suggestTitle">Whether the summary may replace the document title.</param>
+    /// <param name="cancellationToken">Cancels the source read; the reservation itself is not cancelled once it starts.</param>
+    /// <returns>The new reservation.</returns>
+    public async Task<IndexSummaryReservation> RequestSummaryAsync(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
+        CancellationToken cancellationToken)
     {
         var id = new DocumentId(documentId);
-        _ = MarkdownContent.Decode(documents.ReadDocument(workspaceId, shortKey, id));
+        _ = MarkdownContent.Decode(await documents.ReadDocumentAsync(workspaceId, shortKey, id, cancellationToken).ConfigureAwait(false));
         var reservation = new IndexSummaryReservation(Guid.NewGuid(), suggestTitle);
         store.ReserveSummary(workspaceId, shortKey, id, reservation);
         return reservation;
@@ -27,7 +38,11 @@ public sealed class IndexSummaries(IIndexSummaryStore store, IIndexDocumentStore
     /// <summary>
     /// Reads the durable status of a reservation.
     /// </summary>
-    public IndexSummaryStatus SummaryStatus(Guid requestId) => store.SummaryStatus(requestId);
+    /// <param name="requestId">The identity of the reservation.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>Whether the reservation completed, with the current document metadata.</returns>
+    public Task<IndexSummaryStatus> SummaryStatusAsync(Guid requestId, CancellationToken cancellationToken) =>
+        store.SummaryStatusAsync(requestId, cancellationToken);
 
     /// <summary>
     /// Validates the authored summary before asking storage to complete the reservation.

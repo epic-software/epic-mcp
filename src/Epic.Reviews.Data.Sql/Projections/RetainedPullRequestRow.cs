@@ -9,7 +9,7 @@ internal sealed class RetainedPullRequestRow
     /// <summary>
     /// The stored identity of the catalog repository the pull request is retained for.
     /// </summary>
-    public required string RepositoryId { get; init; }
+    public required Guid RepositoryId { get; init; }
 
     /// <summary>
     /// The provider that hosts the target repository.

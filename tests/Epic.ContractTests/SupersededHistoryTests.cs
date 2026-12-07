@@ -425,7 +425,7 @@ public sealed class SupersededHistoryTests
 
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
         ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
-        var query = new SqliteReviewQueryService(reviews, new(catalog));
+        var query = new SqliteReviewQueryService(reviews, new ReviewsWorkspaceAssignments(catalog));
 
         // Act
         System.Collections.Immutable.ImmutableArray<FlagSummary> actual = (await query.ReadAsync(new(CatalogSeed.Workspace), cancellationToken)).Flags.Items;
@@ -455,7 +455,7 @@ public sealed class SupersededHistoryTests
         string path = Path.Combine(directory.Path, "replay.db");
         await PrepareUpgradedFlagAsync(path, recordedCommit, cancellationToken);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
-        var registrations = new FlagRegistrationService(storage, new(new SqliteWorkspaceCatalogQueryService(path)), new FlagMigrationClock(),
+        var registrations = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(new SqliteWorkspaceCatalogQueryService(path)), new FlagMigrationClock(),
             LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag retry = recordedCommit ? s_legacyFlag : s_legacyFlag with { Branch = null, Commit = new string('a', 40) };
 
@@ -479,7 +479,7 @@ public sealed class SupersededHistoryTests
         string path = Path.Combine(directory.Path, "conflict.db");
         await PrepareUpgradedFlagAsync(path, recordedCommit: false, cancellationToken);
         var storage = new SqliteFlagStorageService(ReviewAdapters.UnitOfWork(path));
-        var registrations = new FlagRegistrationService(storage, new(new SqliteWorkspaceCatalogQueryService(path)), new FlagMigrationClock(),
+        var registrations = new FlagRegistrationService(storage, new ReviewsWorkspaceAssignments(new SqliteWorkspaceCatalogQueryService(path)), new FlagMigrationClock(),
             LocalOnlyHostedCommitVerifier.Instance);
         RegisterFlag changed = s_legacyFlag with { ShortDescription = "A different consequence." };
 
@@ -504,7 +504,7 @@ public sealed class SupersededHistoryTests
         string path = Path.Combine(directory.Path, "decision.db");
         await PrepareUpgradedFlagAsync(path, recordedCommit, cancellationToken);
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
-        var storage = new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(path), new(catalog));
+        var storage = new SqliteFlagDecisionStorageService(ReviewAdapters.UnitOfWork(path), new ReviewsWorkspaceAssignments(catalog));
         var decisions = new FlagDecisionService(storage, new FlagMigrationClock());
 
         // Act
@@ -652,7 +652,7 @@ public sealed class SupersededHistoryTests
         Flag flag, CancellationToken cancellationToken)
     {
         // Use the stable revision writer, then insert the Flag with columns shared by the historical schemas.
-        await ReviewTestData.RetainFindingAsync(new SqliteFindingStorageService(reviews, catalog, new(catalog)),
+        await ReviewTestData.RetainFindingAsync(new SqliteFindingStorageService(reviews, catalog, new ReviewsWorkspaceAssignments(catalog)),
             DomainFinding.CreateDirect(new("seed"), flag.Owner, flag.DraftContentRevision, flag.RaisedAt),
             CatalogSeed.Repository, "legacy-evidence", cancellationToken);
         await db.Database.ExecuteSqlAsync($"""
