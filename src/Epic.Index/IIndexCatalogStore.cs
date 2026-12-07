@@ -8,9 +8,20 @@ namespace Epic.Index;
 public interface IIndexCatalogStore
 {
     /// <summary>
-    /// Reads a consistent view of destinations and uploads.
+    /// Reads the destinations available for navigation.
     /// </summary>
-    IndexCatalog Catalog();
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The workspaces and indexes this host may serve.</returns>
+    Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads a consistent view of folders and uploads within a single index.
+    /// </summary>
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The folders and document metadata of the index.</returns>
+    Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken);
 
     /// <summary>
     /// Persists an admitted index under a registered workspace.

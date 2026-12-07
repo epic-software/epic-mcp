@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext } from "react"
-import { createToolClient, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, type ToolBridge, type ToolError } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { designerParsers, type DesignerResults } from "./designer-payloads.ts"
 
@@ -7,6 +7,11 @@ type DesignerTool = keyof DesignerResults
 type Load<T> = { data: T; error?: never } | { data?: never; error: string }
 
 export const DesignerRefreshContext = createContext(0)
+
+/** A temporary read failure leaves an existing editing context usable. */
+export function designerReadUnavailable(error: ToolError) {
+  return error.code === "MOD101" || error.kind === "transport" || error.kind === "host-refused" || error.kind === "invalid-response"
+}
 
 export function callDesigner<K extends DesignerTool>(app: ToolBridge, name: K, args: Record<string, unknown>,
   signal?: AbortSignal): Promise<DesignerResults[K]> {
@@ -18,8 +23,7 @@ export function useDesignerData<K extends DesignerTool>(app: ToolBridge, name: K
   const refresh = useContext(DesignerRefreshContext)
   const read = useToolRead(enabled ? [name, args] : null, signal => callDesigner(app, name, args, signal), {
     revision: refresh,
-    keepLastOn: error => retainOnUnavailable && (error.code === "MOD101" || error.kind === "transport"
-      || error.kind === "host-refused" || error.kind === "invalid-response"),
+    keepLastOn: error => retainOnUnavailable && designerReadUnavailable(error),
   })
   const updateResult = useCallback((value: { data: DesignerResults[K] } | ((current: { data: DesignerResults[K] } | undefined) => { data: DesignerResults[K] })) => {
     read.update(current => {
@@ -29,5 +33,5 @@ export function useDesignerData<K extends DesignerTool>(app: ToolBridge, name: K
   }, [read.update])
   const result: Load<DesignerResults[K]> | undefined = read.data !== undefined
     ? { data: read.data } : read.error ? { error: read.error.message } : undefined
-  return [result, updateResult, read.data !== undefined ? read.error?.message : undefined] as const
+  return [result, updateResult, read.data !== undefined ? read.error?.message : undefined, read.error] as const
 }

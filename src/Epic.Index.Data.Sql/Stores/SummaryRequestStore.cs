@@ -18,11 +18,17 @@ internal sealed class SummaryRequestStore(IndexDbContext db)
     /// <param name="requestId">The identity of the reservation.</param>
     /// <returns>The reservation, or null when it is unknown or was replaced by a newer one.</returns>
     /// <remarks>A reservation names no workspace. The caller applies the workspace limit of the host.</remarks>
-    internal SummaryRequest? Find(Guid requestId) => db.IndexSummaryRequests
-        .Where(reservation => reservation.RequestId == requestId)
-        .Select(reservation => new SummaryRequest(reservation.WorkspaceId, reservation.IndexKey, reservation.DocumentId,
-            reservation.SuggestTitle, reservation.Completed, reservation.Document.Title, reservation.Document.Description))
-        .SingleOrDefault();
+    internal SummaryRequest? Find(Guid requestId) => Query(requestId).SingleOrDefault();
+
+    /// <summary>
+    /// Finds a reservation with the current metadata of its document, for a read operation.
+    /// </summary>
+    /// <param name="requestId">The identity of the reservation.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The reservation, or null when it is unknown or was replaced by a newer one.</returns>
+    /// <remarks>A reservation names no workspace. The caller applies the workspace limit of the host.</remarks>
+    internal Task<SummaryRequest?> FindAsync(Guid requestId, CancellationToken cancellationToken) =>
+        Query(requestId).SingleOrDefaultAsync(cancellationToken);
 
     /// <summary>
     /// Makes a reservation the current one of its document.
@@ -57,4 +63,9 @@ internal sealed class SummaryRequestStore(IndexDbContext db)
     internal void Complete(Guid requestId) =>
         db.IndexSummaryRequests.Where(row => row.RequestId == requestId)
             .ExecuteUpdate(set => set.SetProperty(row => row.Completed, true));
+
+    private IQueryable<SummaryRequest> Query(Guid requestId) => db.IndexSummaryRequests
+        .Where(reservation => reservation.RequestId == requestId)
+        .Select(reservation => new SummaryRequest(reservation.WorkspaceId, reservation.IndexKey, reservation.DocumentId,
+            reservation.SuggestTitle, reservation.Completed, reservation.Document.Title, reservation.Document.Description));
 }

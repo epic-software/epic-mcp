@@ -3,6 +3,7 @@ using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
+using RegistrationLease = Epic.Infra.Sqlite.SqliteUnitOfWork<Epic.Reviews.Data.Sql.ReviewsDbContext>.WriteLease;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -23,7 +24,7 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     public Task<RetainedFlag?> FindAsync(FlagId flagId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        return unitOfWork.ReadAsync(async db => (await LoadAsync(db, flagId, cancellationToken).ConfigureAwait(false))?.Retained,
+        return unitOfWork.ReadAsync(db => Load(db, flagId, cancellationToken)?.Retained,
             cancellationToken);
     }
 
@@ -32,17 +33,24 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     /// </summary>
     /// <returns>A transaction the caller must dispose to release the writer lock.</returns>
     /// <exception cref="ReviewStorageException">Storage is unavailable or the retained registration is invalid.</exception>
-    public async Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken)
+    public Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
+        return ReviewsUnitOfWork.CompleteAsync<IFlagWriteTransaction>(() => Begin(flagId, cancellationToken));
+    }
+
+    private WriteTransaction Begin(FlagId flagId, CancellationToken cancellationToken)
+    {
+        RegistrationLease lease = unitOfWork.StageWrite(cancellationToken);
         try
         {
-            return new WriteTransaction(db, await LoadAsync(db, flagId, cancellationToken).ConfigureAwait(false));
+            LoadedFlag? loaded = Load(lease.Context, flagId, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new WriteTransaction(lease, loaded);
         }
         catch (Exception error)
         {
-            await db.DisposeAsync().ConfigureAwait(false);
+            lease.Dispose();
             if (ReviewStorageFailures.Translate(error) is { } translated)
             {
                 throw translated;
@@ -51,20 +59,21 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
         }
     }
 
-    private static async Task<LoadedFlag?> LoadAsync(ReviewsDbContext db, FlagId flagId, CancellationToken cancellationToken)
+    private static LoadedFlag? Load(ReviewsDbContext db, FlagId flagId, CancellationToken cancellationToken)
     {
-        FlagRow? row = await db.FlagStore.FindAsync(flagId.Value, repositories: null, cancellationToken).ConfigureAwait(false);
+        FlagRow? row = db.FlagStore.Find(flagId.Value, repositories: null, cancellationToken);
         if (row is null)
         {
             return null;
         }
 
-        long number = await db.FlagStore.FindDisplayNumberAsync(row.FlagId, cancellationToken).ConfigureAwait(false);
-        var retained = new RetainedFlag(FlagRowMapper.ToFlag(row), StoredRepositoryId.Read(row.RepositoryId), number);
+        long number = db.FlagStore.FindDisplayNumber(row.FlagId, cancellationToken);
+        var retained = new RetainedFlag(FlagRowMapper.ToFlag(row), row.RepositoryId, number);
         string initialId = RegisterFlag.InitialRevisionId(flagId);
         if (row.RevisionId != initialId)
         {
-            ContentRevisionRow initial = await db.ContentRevisions.FindAsync([row.RepositoryId, initialId], cancellationToken).ConfigureAwait(false)
+            cancellationToken.ThrowIfCancellationRequested();
+            ContentRevisionRow initial = db.ContentRevisions.Find(row.RepositoryId, initialId)
                 ?? throw new InvalidDataException("The original Flag registration revision is missing.");
             retained = retained with { RegistrationRevision = RevisionRowMapper.ToRevision(initial) };
         }
@@ -75,44 +84,36 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     // The row of a retained Flag together with the aggregate that was rebuilt from it.
     private sealed record LoadedFlag(FlagRow Row, RetainedFlag Retained);
 
-    private sealed class WriteTransaction(ReviewsDbContext db, LoadedFlag? loaded) : IFlagWriteTransaction
+    private sealed class WriteTransaction(RegistrationLease lease, LoadedFlag? loaded) : IFlagWriteTransaction
     {
         /// <inheritdoc/>
         public RetainedFlag? Retained => loaded?.Retained;
 
         /// <inheritdoc/>
-        public async Task<long> AddAsync(Guid repositoryId, Flag flag, CancellationToken cancellationToken)
+        public Task<long> AddAsync(Guid repositoryId, Flag flag, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(flag);
-            try
-            {
-                FlagDisplayNumberRow display = await db.FlagStore.AddAsync(flag, StoredRepositoryId.Write(repositoryId), cancellationToken).ConfigureAwait(false);
-                await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainRegistration, cancellationToken).ConfigureAwait(false);
-                return display.Number;
-            }
-            catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
-            {
-                throw translated;
-            }
+            return ReviewsUnitOfWork.CompleteAsync(() => lease.Commit(db => db.FlagStore.Add(flag, repositoryId, cancellationToken),
+                (error, phase) => ReviewStorageFailures.TranslateWrite(error, phase, UncertainRegistration), cancellationToken).Number);
         }
 
         /// <inheritdoc/>
-        public async Task ReplaceRevisionAsync(Flag revised, CancellationToken cancellationToken)
+        public Task ReplaceRevisionAsync(Flag revised, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(revised);
             FlagRow row = loaded?.Row ?? throw new InvalidOperationException("Only a retained Flag can be revised.");
-            try
+            return ReviewsUnitOfWork.CompleteAsync(() => lease.Commit(db =>
             {
-                await db.FlagStore.ReplaceRevisionAsync(row, revised, cancellationToken).ConfigureAwait(false);
-                await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainRevision, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
-            {
-                throw translated;
-            }
+                db.FlagStore.ReplaceRevision(row, revised, cancellationToken);
+                return true;
+            }, (error, phase) => ReviewStorageFailures.TranslateWrite(error, phase, UncertainRevision), cancellationToken));
         }
 
         /// <inheritdoc/>
-        public ValueTask DisposeAsync() => db.DisposeAsync();
+        public ValueTask DisposeAsync()
+        {
+            lease.Dispose();
+            return ValueTask.CompletedTask;
+        }
     }
 }

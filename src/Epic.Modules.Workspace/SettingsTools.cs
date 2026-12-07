@@ -12,7 +12,11 @@ namespace Epic.Modules.Workspace;
 /// <summary>
 /// Routes settings discovery and edits without owning module or connector fields.
 /// </summary>
-public sealed class SettingsTools(ConfigurationCatalog catalog, ICapabilityAuthorization authorization)
+/// <remarks>
+/// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text into
+/// the input schema.
+/// </remarks>
+public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Declares shared settings primitives once for the Workspace app.
@@ -43,32 +47,36 @@ public sealed class SettingsTools(ConfigurationCatalog catalog, ICapabilityAutho
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing.</param>
     /// <returns>The live specifications of readable pages.</returns>
-    [McpServerTool(Name = "settings_pages_list", ReadOnly = true, Destructive = false)]
+    [McpServerTool(Name = "settings_pages_list", Title = "List settings pages", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(SettingsPagesResult))]
     [Description("Lists settings pages contributed by selected modules and connectors.")]
-    public async Task<CallToolResult> List(CancellationToken cancellationToken) =>
-        ToolResults.Ok(new { pages = (await catalog.ListPagesAsync(cancellationToken)).Where(page => authorization.Allows(page.ReadAction)) });
+    public async partial Task<CallToolResult> List(CancellationToken cancellationToken) =>
+        ToolResults.Ok(new SettingsPagesResult([.. (await catalog.ListPagesAsync(cancellationToken))
+            .Where(page => authorization.Allows(page.ReadAction)).Select(SettingsPageResult.From)]));
 
     /// <summary>
     /// Checks owner permission before reading its preferences.
     /// </summary>
-    /// <param name="pageId">Selected page identifier.</param>
+    /// <param name="pageId">ID of a settings page, from settings_pages_list.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The owner's current values, or an error result.</returns>
-    [McpServerTool(Name = "settings_page_get", ReadOnly = true, Destructive = false)]
+    [McpServerTool(Name = "settings_page_get", Title = "Read a settings page", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(SettingsValuesResult))]
     [Description("Reads one selected settings page.")]
-    public Task<CallToolResult> Get(string pageId, CancellationToken cancellationToken) =>
+    public partial Task<CallToolResult> Get(string pageId, CancellationToken cancellationToken) =>
         Run(pageId, false, service => service.GetValuesAsync(cancellationToken), cancellationToken);
 
     /// <summary>
     /// Checks owner permission before passing an edit to its validation and storage.
     /// </summary>
-    /// <param name="pageId">Selected page identifier.</param>
-    /// <param name="values">Caller-owned JSON object with the edited values.</param>
+    /// <param name="pageId">ID of a settings page, from settings_pages_list.</param>
+    /// <param name="values">The page's values as one JSON object, one member per field ID from settings_pages_list. The page owner validates them; read-only fields are not saved.</param>
     /// <param name="cancellationToken">Cancels the save.</param>
     /// <returns>The saved values, or an error result.</returns>
-    [McpServerTool(Name = "settings_page_save", ReadOnly = false, Destructive = false, Idempotent = true)]
+    [McpServerTool(Name = "settings_page_save", Title = "Save a settings page", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(SettingsValuesResult))]
     [Description("Saves validated values for one selected settings page.")]
-    public Task<CallToolResult> Save(string pageId, JsonElement values, CancellationToken cancellationToken) =>
+    public partial Task<CallToolResult> Save(string pageId, JsonElement values, CancellationToken cancellationToken) =>
         Run(pageId, true, service => service.SaveValuesAsync(values, cancellationToken), cancellationToken);
 
     private async Task<CallToolResult> Run(string pageId, bool write, Func<IConfigurationOwner, ValueTask<JsonElement>> operation, CancellationToken cancellationToken)
@@ -82,10 +90,11 @@ public sealed class SettingsTools(ConfigurationCatalog catalog, ICapabilityAutho
         }
         catch (ArgumentException error)
         {
-            return ToolResults.Error(error.Message);
+            return write ? ToolResults.Rejected(error.Message) : ToolResults.Error(error.Message);
         }
 
-        return await WorkspaceToolEnvelope.Instance.RunAsync(authorization, write ? definition.SaveAction : definition.ReadAction,
+        CallToolResult result = await WorkspaceToolEnvelope.Instance.RunAsync(authorization, write ? definition.SaveAction : definition.ReadAction,
             async () => ToolResults.Ok(await operation(service)));
+        return write ? WorkspaceToolEnvelope.Write(result) : result;
     }
 }

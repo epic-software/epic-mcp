@@ -1,4 +1,5 @@
 using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -13,7 +14,8 @@ internal sealed class RepositoryConfiguration : IEntityTypeConfiguration<Reposit
     public void Configure(EntityTypeBuilder<RepositoryRow> builder)
     {
         builder.ToTable("Repositories", table => table.HasCheckConstraint("CK_Repositories_Origin",
-            "Origin IN ('Unknown', 'Local', 'GitHub', 'AzureDevOps')"));
+            StoredRepositoryOrigin.Constraint));
+        builder.Property(row => row.Origin).HasConversion<StoredRepositoryOrigin>();
         builder.HasKey(row => row.RepositoryId);
         builder.HasAlternateKey(row => new { row.RepositoryId, row.OrganizationId });
     }

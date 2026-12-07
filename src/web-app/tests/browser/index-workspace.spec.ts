@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
+import type { DossierDraft, DossierRead } from "../../src/features/index/dossier-model"
 
 // Records the tools the app calls through the test host, in order.
 async function recordToolCalls(page: Page) {
@@ -31,14 +32,19 @@ async function answerTools(page: Page, replies: Record<string, unknown>) {
   }, replies)
 }
 
-type HostLog = { saves: { workspaceId: string; shortKey: string; title: string }[]; uploads: { fileName: string; workspaceId: string }[] }
+type HostLog = {
+  saves: { workspaceId: string; shortKey: string; title: string }[]
+  savedReads: { workspaceId: string; shortKey: string; revisionId: string | null }[]
+  uploads: { fileName: string; workspaceId: string }[]
+}
 
-// Answers dossier saves on the test host and holds the upload of Held.md until release(). The host has no dossier save.
+// Retains the saved dossier for later reads and holds the upload of Held.md until release().
 async function interceptDossierWrites(page: Page) {
   await page.addInitScript(() => {
     if (window !== window.top) return
-    const log: HostLog = { saves: [], uploads: [] }
+    const log: HostLog = { saves: [], savedReads: [], uploads: [] }
     const held: MessageEvent[] = []
+    let saved: { workspaceId: string; shortKey: string; view: DossierRead } | undefined
     let released = false
     const replayed = new WeakSet<MessageEvent>()
     Object.assign(window, {
@@ -65,11 +71,21 @@ async function interceptDossierWrites(page: Page) {
       }
       if (data.params?.name === "index_dossier_save") {
         event.stopImmediatePropagation()
-        const draft = args.draft as { dossierId: string; revisionId: string; title: string; description?: string }
-        log.saves.push({ workspaceId: String(args.workspaceId), shortKey: String(args.shortKey), title: draft.title })
-        ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: data.id, result: { content: [], structuredContent: {
-          id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description ?? "",
-        } } }, "*")
+        const draft = args.draft as DossierDraft
+        const workspaceId = String(args.workspaceId)
+        const shortKey = String(args.shortKey)
+        const dossier = { id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description }
+        saved = { workspaceId, shortKey, view: { dossier, executiveSummary: draft.executiveSummary,
+          mainPage: { ...draft.mainPage, revisionId: draft.revisionId, statements: [] }, subpages: [], sources: [] } }
+        log.saves.push({ workspaceId, shortKey, title: draft.title })
+        ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: data.id, result: { content: [], structuredContent: dossier } }, { targetOrigin: location.origin })
+      }
+      if (data.params?.name === "index_dossier_read" && saved && args.dossierId === saved.view.dossier.id
+        && args.workspaceId === saved.workspaceId && args.shortKey === saved.shortKey) {
+        event.stopImmediatePropagation()
+        log.savedReads.push({ workspaceId: saved.workspaceId, shortKey: saved.shortKey,
+          revisionId: typeof args.revisionId === "string" ? args.revisionId : null })
+        ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: data.id, result: { content: [], structuredContent: saved.view } }, { targetOrigin: location.origin })
       }
     }, true)
   })
@@ -92,6 +108,20 @@ async function dropFiles(page: Page, names: string[]) {
 function appHash(page: Page) {
   return () => page.frameLocator("iframe[title=Epic]").locator("body").evaluate(body => body.ownerDocument.location.hash)
 }
+
+test("a failed dossier source lookup offers retry while the dossier stays readable", async ({ page }) => {
+  await page.goto("/epic-app.html?guide&dossier&initial=research&failedDossierSources")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: /Research brief/ }).click()
+
+  await expect(app.getByRole("heading", { name: "Research brief" })).toHaveCount(1)
+  await expect(app.getByRole("alert")).toContainText("Index sources are temporarily unavailable")
+  await page.evaluate(() => { document.body.dataset.allowDossierSources = "true" })
+  await app.getByRole("button", { name: "Retry sources" }).click()
+  await expect(app.getByRole("alert")).toHaveCount(0)
+  await expect(app.getByRole("button", { name: /Drop Markdown files here or click to browse/ })).toBeVisible()
+})
 
 test("an Index navigation that changes the route reads each dossier list once", async ({ page }) => {
   const calls = await recordToolCalls(page)
@@ -163,6 +193,8 @@ test("Back during a dossier draft waits for Save and then shows the saved dossie
   await app.getByLabel("Page title").first().fill("Overview")
   await app.getByRole("button", { name: "Save dossier" }).click()
   await expect.poll(async () => (await host.log()).saves).toEqual([{ workspaceId: "workspace-1", shortKey: "GUIDE", title: "Saved after home" }])
+  await expect.poll(async () => (await host.log()).savedReads).toEqual([{ workspaceId: "workspace-1", shortKey: "GUIDE", revisionId: null }])
+  await expect(app.getByRole("heading", { name: "Saved after home", exact: true })).toBeVisible()
   await expect(app.getByRole("button", { name: "Edit dossier" })).toBeVisible()
   await expect(app.getByRole("button", { name: "Dashboard", exact: true })).toHaveCount(0)
   expect(await hash()).toBe("#/index")
@@ -278,7 +310,7 @@ for (const project of [false, true]) {
     await app.getByRole("option", { name: "Operations" }).click()
     await expect(picker).toHaveText("Operations")
     await expect(setDefault).toHaveCount(0)
-    expect(await calls("workspace_context_link")).toBe(0)
+    expect(await calls("workspace_context_link_app")).toBe(0)
   })
 }
 
@@ -365,7 +397,7 @@ test("returning from Index browsing to a project default guards the draft withou
   await guard.getByRole("button", { name: "Discard drafts" }).click()
   await expect(app.getByText("Project default", { exact: true })).toBeVisible()
   await expect(app.getByLabel("Dossier title")).toHaveCount(0)
-  expect(await calls("workspace_context_link")).toBe(0)
+  expect(await calls("workspace_context_link_app")).toBe(0)
 })
 
 

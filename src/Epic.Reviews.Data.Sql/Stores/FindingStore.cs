@@ -27,9 +27,12 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="repositories">The stored identities of the repositories in scope, or null for every repository.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A row that can be mapped to the aggregate, or null when no Finding in scope has this identity.</returns>
-    internal Task<FindingRow?> FindAsync(string findingId, string[]? repositories, CancellationToken cancellationToken) =>
-        InScope(WithRevisions().Include(finding => finding.Notes), repositories)
-            .SingleOrDefaultAsync(finding => finding.FindingId == findingId, cancellationToken);
+    internal FindingRow? Find(string findingId, Guid[]? repositories, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return InScope(WithRevisions().Include(finding => finding.Notes), repositories)
+            .SingleOrDefault(finding => finding.FindingId == findingId);
+    }
 
     /// <summary>
     /// Finds one Finding with both pinned revisions, without its notes.
@@ -38,9 +41,12 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="repositories">The stored identities of the repositories in scope, or null for every repository.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>A row that can be mapped to its revisions, or null when no Finding in scope has this identity.</returns>
-    internal Task<FindingRow?> FindWithRevisionsAsync(string findingId, string[]? repositories, CancellationToken cancellationToken) =>
-        InScope(WithRevisions(), repositories)
-            .SingleOrDefaultAsync(finding => finding.FindingId == findingId, cancellationToken);
+    internal FindingRow? FindWithRevisions(string findingId, Guid[]? repositories, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return InScope(WithRevisions(), repositories)
+            .SingleOrDefault(finding => finding.FindingId == findingId);
+    }
 
     /// <summary>
     /// Finds the Finding that holds a display number.
@@ -48,10 +54,14 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="number">The number of a display identity such as FND-0001.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The retained Finding identity, or null when the number was never assigned.</returns>
-    internal Task<string?> FindIdByDisplayNumberAsync(long number, CancellationToken cancellationToken) => db.FindingDisplayNumbers
-        .Where(display => display.Number == number)
-        .Select(display => display.FindingId)
-        .SingleOrDefaultAsync(cancellationToken);
+    internal string? FindIdByDisplayNumber(long number, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return db.FindingDisplayNumbers
+            .Where(display => display.Number == number)
+            .Select(display => display.FindingId)
+            .SingleOrDefault();
+    }
 
     /// <summary>
     /// Finds the key of the registration that created a Finding.
@@ -59,10 +69,14 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The operation key, or null when the Finding came from an accepted Flag.</returns>
-    internal Task<string?> FindOperationKeyAsync(string findingId, CancellationToken cancellationToken) => db.FindingRegistrationReceipts
-        .Where(receipt => receipt.FindingId == findingId)
-        .Select(receipt => receipt.OperationKey)
-        .SingleOrDefaultAsync(cancellationToken);
+    internal string? FindOperationKey(string findingId, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return db.FindingRegistrationReceipts
+            .Where(receipt => receipt.FindingId == findingId)
+            .Select(receipt => receipt.OperationKey)
+            .SingleOrDefault();
+    }
 
     /// <summary>
     /// Lists the most recent Findings by the title and description of their current revision.
@@ -72,8 +86,9 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="limit">The largest number of rows to return.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The newest Findings first, then by identity. No evidence is loaded.</returns>
-    internal Task<List<FindingListingRow>> ListAsync(string term, string[]? repositories, int limit, CancellationToken cancellationToken)
+    internal List<FindingListingRow> List(string term, Guid[]? repositories, int limit, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IQueryable<FindingRow> findings = InScope(db.Findings, repositories);
         if (term.Length != 0)
         {
@@ -94,7 +109,7 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
                 CreatedUtc = finding.CreatedUtc,
                 OperationKey = receipt == null ? null : receipt.OperationKey
             };
-        return listings.Take(limit).ToListAsync(cancellationToken);
+        return listings.Take(limit).ToList();
     }
 
     /// <summary>
@@ -103,22 +118,22 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="operationKey">The caller's replay identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The replay receipt and the Finding it established, or null when the key is new.</returns>
-    internal async Task<(FindingRegistrationReceiptRow Receipt, FindingRow Finding)?> FindRegistrationAsync(
+    internal (FindingRegistrationReceiptRow Receipt, FindingRow Finding)? FindRegistration(
         string operationKey,
         CancellationToken cancellationToken)
     {
-        FindingRegistrationReceiptRow? receipt = await db.FindingRegistrationReceipts
-            .SingleOrDefaultAsync(row => row.OperationKey == operationKey, cancellationToken)
-            .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        FindingRegistrationReceiptRow? receipt = db.FindingRegistrationReceipts
+            .SingleOrDefault(row => row.OperationKey == operationKey);
         if (receipt is null)
         {
             return null;
         }
 
-        FindingRow finding = await WithRevisions()
+        cancellationToken.ThrowIfCancellationRequested();
+        FindingRow finding = WithRevisions()
             .Include(row => row.Notes)
-            .SingleAsync(row => row.FindingId == receipt.FindingId, cancellationToken)
-            .ConfigureAwait(false);
+            .Single(row => row.FindingId == receipt.FindingId);
         return (receipt, finding);
     }
 
@@ -131,14 +146,14 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="cancellationToken">Cancels the revision lookups.</param>
     /// <returns>Completion after everything is staged. Nothing is saved.</returns>
     /// <exception cref="ReviewConflictException">A revision identity already belongs to different evidence.</exception>
-    internal async Task AddAsync(DomainFinding finding, string repositoryId, string? pullRequestId, CancellationToken cancellationToken)
+    internal void Add(DomainFinding finding, Guid repositoryId, string? pullRequestId, CancellationToken cancellationToken)
     {
-        ContentRevisionRow initial = await revisions
-            .AdmitAsync(repositoryId, finding.InitialContentRevision, cancellationToken)
-            .ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        ContentRevisionRow initial = revisions
+            .Admit(repositoryId, finding.InitialContentRevision, cancellationToken);
         ContentRevisionRow current = finding.CurrentContentRevisionId == finding.InitialContentRevisionId
             ? initial
-            : await revisions.AdmitAsync(repositoryId, finding.CurrentContentRevision, cancellationToken).ConfigureAwait(false);
+            : revisions.Admit(repositoryId, finding.CurrentContentRevision, cancellationToken);
         FindingRow row = FindingRowMapper.ToRow(finding, repositoryId, pullRequestId);
         row.InitialRevision = initial;
         row.CurrentRevision = current;
@@ -171,9 +186,10 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="cancellationToken">Cancels the revision lookup.</param>
     /// <returns>Completion after the change is staged. The save fails for a writer that read an older version.</returns>
     /// <exception cref="ReviewConflictException">The revision identity already belongs to different evidence.</exception>
-    internal async Task ReviseAsync(FindingRow row, ConcernContentRevision revision, DateTimeOffset updatedAt, CancellationToken cancellationToken)
+    internal void Revise(FindingRow row, ConcernContentRevision revision, DateTimeOffset updatedAt, CancellationToken cancellationToken)
     {
-        ContentRevisionRow current = await revisions.AdmitAsync(row.RepositoryId, revision, cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        ContentRevisionRow current = revisions.Admit(row.RepositoryId, revision, cancellationToken);
         row.CurrentRevision = current;
         row.CurrentRevisionId = current.RevisionId;
         row.UpdatedUtc = updatedAt.UtcDateTime;
@@ -186,6 +202,6 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
         .Include(finding => finding.InitialRevision)
         .Include(finding => finding.CurrentRevision);
 
-    private static IQueryable<FindingRow> InScope(IQueryable<FindingRow> findings, string[]? repositories) =>
+    private static IQueryable<FindingRow> InScope(IQueryable<FindingRow> findings, Guid[]? repositories) =>
         repositories is null ? findings : findings.Where(finding => repositories.Contains(finding.RepositoryId));
 }

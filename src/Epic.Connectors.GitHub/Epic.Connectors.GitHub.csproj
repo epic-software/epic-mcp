@@ -4,6 +4,7 @@
     <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Shared/OperationFailure.cs" Link="Diagnostics/OperationFailure.cs" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
   </ItemGroup>
 </Project>

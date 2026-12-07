@@ -10,6 +10,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -20,8 +21,35 @@ public sealed class WorkspaceToolCancellationTests
     private static WorkspaceModule Sut => new();
 
     [Test]
+    public async Task Launch_FailedReadback_KeepsTheSameDraftAvailableForRecovery(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        var storage = new CommittedRegistrationStorage();
+        var draftId = Guid.NewGuid();
+        var args = new { draftId, name = "Registered", repositories = Array.Empty<WorkspaceRepositoryInput>() };
+        Task<CallToolResult> Launch() => RegisteredTools.InvokeAsync(Sut, services =>
+        {
+            services.AddWorkspacePersistence(Path.Combine(directory.Path, "epic.db"), WorkspaceAccess.Unrestricted);
+            services.AddSingleton<IWorkspaceRegistrationStorageService>(storage);
+            services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
+            services.AddSingleton<WorkspaceRegistration>();
+            services.AddSingleton<WorkspaceContextLinks>();
+            services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        }, "workspace_launch", args, cancellationToken);
+
+        CallToolResult failed = await Launch();
+        await Assert.That(failed.IsError).IsTrue();
+        await Assert.That(ToolResults.WriteOutcomeOf(failed)).IsEqualTo(WriteOutcome.Unknown);
+
+        CallToolResult recovered = await Launch();
+        await Assert.That(recovered.StructuredContent!.Value.GetProperty("id").GetGuid()).IsEqualTo(draftId);
+        await Assert.That(storage.Drafts).IsEquivalentTo(new[] { draftId, draftId }, CollectionOrdering.Matching);
+        await Assert.That(storage.Commits).IsEqualTo(1);
+    }
+
+    [Test]
     [Arguments("workspace_open")]
-    [Arguments("create_workspace")]
+    [Arguments("workspace_create")]
     public async Task InvokeAsync_CancellationDuringRegistrationRead_ReachesStorage(string tool, CancellationToken cancellationToken)
     {
         // Arrange
@@ -119,7 +147,46 @@ public sealed class WorkspaceToolCancellationTests
 
         public bool CanCreateWorkspace => true;
 
+        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
             CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    private sealed class CommittedRegistrationStorage : IWorkspaceRegistrationStorageService
+    {
+        private RegisteredWorkspace? _registered;
+        private bool _failedReadback;
+        internal List<Guid> Drafts { get; } = [];
+        internal int Commits { get; private set; }
+        public bool CanCreateWorkspace => true;
+
+        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+            CancellationToken cancellationToken) => _registered?.Id == workspace.Id;
+
+        public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
+        {
+            if (!_failedReadback)
+            {
+                _failedReadback = true;
+                throw new WorkspaceStorageException(false);
+            }
+
+            return [_registered!];
+        }
+
+        public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+            CancellationToken cancellationToken)
+        {
+            Drafts.Add(workspace.Id);
+            if (_registered is null)
+            {
+                _registered = new(workspace.Id, workspace.Code, workspace.Name, []);
+                Commits++;
+            }
+
+            return _registered.Id == workspace.Id;
+        }
     }
 }

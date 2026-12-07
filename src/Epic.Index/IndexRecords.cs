@@ -1,44 +1,82 @@
 namespace Epic.Index;
 
 /// <summary>
-/// Projects the workspace destinations and their completed uploads.
+/// Projects the workspaces and indexes available for navigation.
 /// </summary>
-public sealed record IndexCatalog(IReadOnlyList<IndexWorkspace> Workspaces, IReadOnlyList<IndexEntry> Indexes,
-    IReadOnlyList<IndexFolder> Folders, IReadOnlyList<IndexDocument> Documents);
+/// <param name="Workspaces">Workspaces that can hold indexes, including workspaces without an index.</param>
+/// <param name="Indexes">Every index of those workspaces, by title.</param>
+public sealed record IndexCatalog(IReadOnlyList<IndexWorkspace> Workspaces, IReadOnlyList<IndexEntry> Indexes);
+
+/// <summary>
+/// Projects the folders and completed uploads of one index without loading document content.
+/// </summary>
+/// <param name="Folders">Folders of the index, by name.</param>
+/// <param name="Documents">Uploaded documents of the index with their current metadata, by title.</param>
+public sealed record IndexSources(IReadOnlyList<IndexFolder> Folders, IReadOnlyList<IndexDocument> Documents);
 
 /// <summary>
 /// Identifies the registered workspace that owns indexes.
 /// </summary>
+/// <param name="Id">Workspace ID.</param>
+/// <param name="Code">Short code of the workspace.</param>
+/// <param name="Name">Display name of the workspace.</param>
 public sealed record IndexWorkspace(Guid Id, string Code, string Name);
 
 /// <summary>
 /// Identifies a workspace-relative index.
 /// </summary>
+/// <param name="WorkspaceId">ID of the workspace that owns the index.</param>
+/// <param name="ShortKey">Key of the index within its workspace.</param>
+/// <param name="Title">Display title of the index.</param>
+/// <param name="Description">What the index collects; empty when none was given.</param>
 public sealed record IndexEntry(Guid WorkspaceId, string ShortKey, string Title, string Description);
 
 /// <summary>
 /// Identifies a folder within the selected index.
 /// </summary>
+/// <param name="Id">Folder ID.</param>
+/// <param name="WorkspaceId">ID of the workspace that owns the index.</param>
+/// <param name="IndexKey">Key of the index that holds the folder.</param>
+/// <param name="Name">Name of the folder, unique in the index without regard to case.</param>
 public sealed record IndexFolder(Guid Id, Guid WorkspaceId, string IndexKey, string Name);
 
 /// <summary>
 /// Describes a completed upload without exposing storage details.
 /// </summary>
-public sealed record IndexDocument(string Id, Guid FolderId, string Title, string Description, long Size, string OriginalFileName);
+/// <param name="Id">Document ID, eight lowercase characters.</param>
+/// <param name="FolderId">ID of the folder that holds the document.</param>
+/// <param name="Title">Current title of the document.</param>
+/// <param name="Description">Current description of the document; empty when none is set.</param>
+/// <param name="Size">Size of the uploaded file in bytes.</param>
+/// <param name="OriginalFileName">Filename the document was uploaded with.</param>
+public sealed record IndexDocument(
+    string Id,
+    Guid FolderId,
+    string Title,
+    string Description,
+    long Size,
+    string OriginalFileName);
 
 /// <summary>
 /// Identifies a pending conversation summary and its title policy.
 /// </summary>
+/// <param name="RequestId">Summary request ID.</param>
+/// <param name="SuggestTitle">True when the saved summary may also replace the document title.</param>
 public sealed record IndexSummaryReservation(Guid RequestId, bool SuggestTitle);
 
 /// <summary>
 /// Reports whether a reservation produced a saved summary.
 /// </summary>
+/// <param name="Completed">True once a summary was saved for the request.</param>
+/// <param name="Title">Current title of the document.</param>
+/// <param name="Description">Current description of the document; the saved summary once the request is completed.</param>
 public sealed record IndexSummaryStatus(bool Completed, string Title, string Description);
 
 /// <summary>
 /// Returns the document metadata committed for a summary request.
 /// </summary>
+/// <param name="Title">Title of the document after the save.</param>
+/// <param name="Description">Description of the document after the save: the saved summary.</param>
 public sealed record IndexDocumentSummary(string Title, string Description);
 
 /// <summary>
@@ -56,4 +94,9 @@ public sealed record IndexSummaryUpdate(string Description, string? SuggestedTit
 /// <summary>
 /// Reports a storage failure without exposing a database error to callers.
 /// </summary>
-public sealed class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner);
+public class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// Identifies a commit that requires readback or exact replay to confirm.
+/// </summary>
+public sealed class IndexCommitUnknownException(string message, Exception inner) : IndexStorageException(message, inner);

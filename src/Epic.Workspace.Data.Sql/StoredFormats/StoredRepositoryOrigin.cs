@@ -1,50 +1,44 @@
 using Epic.Workspace.Domain;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace Epic.Workspace.Data.Sql.StoredFormats;
 
 /// <summary>
-/// Converts the origin of a repository to the text its row stores.
+/// Freezes the origin names stored in SQLite independently of the domain enum.
 /// </summary>
-/// <remarks>
-/// The stored names are frozen here, and the check constraint of the table lists the same four. Renaming a
-/// member of <see cref="RepositoryOrigin"/> does not change what is stored. Changing a stored name needs a
-/// migration of the retained rows and of the constraint. Nothing reads the origin back yet, so there is no
-/// reader.
-/// </remarks>
-internal static class StoredRepositoryOrigin
+internal sealed class StoredRepositoryOrigin() : ValueConverter<RepositoryOrigin, string>(value => Write(value), stored => Read(stored))
 {
-    /// <summary>
-    /// The stored name of a repository whose source could not be established.
-    /// </summary>
-    internal const string Unknown = "Unknown";
+    private const string UnknownName = "Unknown";
+    private const string LocalName = "Local";
+    private const string GitHubName = "GitHub";
+    private const string AzureDevOpsName = "AzureDevOps";
 
     /// <summary>
-    /// The stored name of a repository that was registered from a local folder.
+    /// Limits retained values to the names that can be decoded.
     /// </summary>
-    internal const string Local = "Local";
+    internal const string Constraint = $"Origin IN ('{UnknownName}', '{LocalName}', '{GitHubName}', '{AzureDevOpsName}')";
 
     /// <summary>
-    /// The stored name of a repository that originated on GitHub.
+    /// Writes the frozen name of an admitted value.
     /// </summary>
-    internal const string GitHub = "GitHub";
-
-    /// <summary>
-    /// The stored name of a repository that originated on Azure DevOps.
-    /// </summary>
-    internal const string AzureDevOps = "AzureDevOps";
-
-    /// <summary>
-    /// Writes an origin as its stored name.
-    /// </summary>
-    /// <param name="origin">The origin of the repository.</param>
-    /// <returns>The stored name.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The origin has no stored name.</exception>
-    internal static string Write(RepositoryOrigin origin) => origin switch
+    internal static string Write(RepositoryOrigin value) => value switch
     {
-        RepositoryOrigin.Unknown => Unknown,
-        RepositoryOrigin.Local => Local,
-        RepositoryOrigin.GitHub => GitHub,
-        RepositoryOrigin.AzureDevOps => AzureDevOps,
-        _ => throw new ArgumentOutOfRangeException(nameof(origin), origin, "The repository origin has no stored name.")
+        RepositoryOrigin.Unknown => UnknownName,
+        RepositoryOrigin.Local => LocalName,
+        RepositoryOrigin.GitHub => GitHubName,
+        RepositoryOrigin.AzureDevOps => AzureDevOpsName,
+        _ => throw new ArgumentOutOfRangeException(nameof(value), value, "The origin has no stored name.")
+    };
+
+    /// <summary>
+    /// Reads an exact stored name, with unknown names treated as damaged data.
+    /// </summary>
+    internal static RepositoryOrigin Read(string stored) => stored switch
+    {
+        UnknownName => RepositoryOrigin.Unknown,
+        LocalName => RepositoryOrigin.Local,
+        GitHubName => RepositoryOrigin.GitHub,
+        AzureDevOpsName => RepositoryOrigin.AzureDevOps,
+        _ => throw new InvalidDataException("A SQLite row has an invalid origin.")
     };
 }

@@ -44,7 +44,7 @@ public static class ModuleHost
                 ValidateOnBuild = true
             }));
             builder.Logging.ClearProviders();
-            builder.Logging.AddJsonConsole();
+            builder.Logging.AddJsonConsole(options => options.IncludeScopes = true);
             builder.Services.Configure<ConsoleLoggerOptions>(options => options.LogToStandardErrorThreshold = LogLevel.Trace);
             var permissions = new CapabilityAuthorization(Environment.GetEnvironmentVariable("MCP_ALLOWED_ACTIONS"));
             using var authorization = new RateLimitedAuthorization(permissions);
@@ -52,7 +52,9 @@ public static class ModuleHost
             builder.Services.AddSingleton<ICapabilityAuthorization>(authorization);
             builder.Services.AddSingleton(registry);
             builder.Services.AddSingleton<ICapabilityAvailability>(registry);
-            IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStdioServerTransport();
+            // Traces leave only when the standard OTEL_* variables name an exporter; logs stay on standard error.
+            bool tracing = HostTelemetry.AddIfRequested(builder.Services, Environment.GetEnvironmentVariable, ServerIdentity.Create().Version);
+            IMcpServerBuilder mcp = builder.Services.AddEpicServer().WithStdioServerTransport();
             foreach (IMcpModule item in modules)
             {
                 try
@@ -66,8 +68,15 @@ public static class ModuleHost
             }
 
             using IHost host = builder is WebApplicationBuilder application ? application.Build() : ((HostApplicationBuilder)builder).Build();
-            ILogger logger = host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Epic.Mcp.Startup");
+            ILoggerFactory loggers = host.Services.GetRequiredService<ILoggerFactory>();
+            using var operationFailures = OperationFailureLog.Start(loggers);
+            ILogger logger = loggers.CreateLogger("Epic.Mcp.Startup");
             logger.LogInformation("Capability policy: {Policy}", permissions.Policy);
+            if (tracing)
+            {
+                logger.LogInformation("Tracing: exporting over OTLP as configured by the OTEL_* environment variables");
+            }
+
             foreach (IMcpModule item in modules)
             {
                 try
@@ -83,9 +92,9 @@ public static class ModuleHost
                 }
             }
             registry.MarkReady();
-            if (host is WebApplication app)
+            if (host is WebApplication app && uiEndpoint is not null)
             {
-                UiEndpoints.Map(app, modules, registry, uiToken!);
+                UiEndpoints.Map(app, modules, registry, uiToken!, uiEndpoint.Address);
             }
 
             await host.StartAsync();
@@ -97,7 +106,7 @@ public static class ModuleHost
         }
         catch (ModuleException error)
         {
-            Console.Error.WriteLine(error.Message);
+            Console.Error.WriteLine(StartupFailure.Format(error));
             return 1;
         }
         catch (OperationCanceledException)
@@ -106,7 +115,7 @@ public static class ModuleHost
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine($"MOD020: Host composition failed ({error.GetType().Name}).");
+            Console.Error.WriteLine(StartupFailure.Format(error));
             return 1;
         }
     }

@@ -12,29 +12,28 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 /// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
 /// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
-public sealed class SqliteFindingPublicationTargetReader(ReviewsUnitOfWork unitOfWork, ReviewsWorkspaceAssignments catalog)
+public sealed class SqliteFindingPublicationTargetReader(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog)
     : IFindingPublicationTargetReader
 {
     /// <inheritdoc />
     public Task<FindingPublicationTarget?> FindTargetAsync(Guid workspaceId, FindingId findingId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(findingId);
-        return unitOfWork.ReadAsync(
-            async db =>
+        return unitOfWork.ReadAsync<FindingPublicationTarget?>(
+            db =>
             {
-                string[] repositories = catalog.ListStoredRepositoryIds(workspaceId, cancellationToken);
-                FindingRow? row = await db.FindingStore
-                    .FindWithRevisionsAsync(findingId.Value, repositories, cancellationToken)
-                    .ConfigureAwait(false);
+                Guid[] repositories = catalog.ListRepositoryIds(workspaceId, cancellationToken);
+                FindingRow? row = db.FindingStore
+                    .FindWithRevisions(findingId.Value, repositories, cancellationToken);
                 if (row is null)
                 {
                     return null;
                 }
 
-                PullRequestRow? observed = await db.PullRequestStore.FindLinkedAsync(row.PullRequestId, cancellationToken).ConfigureAwait(false);
+                PullRequestRow? observed = db.PullRequestStore.FindLinked(row.PullRequestId, cancellationToken);
                 (ConcernContentRevision initial, ConcernContentRevision current) = FindingRowMapper.ToRevisions(row);
                 return new FindingPublicationTarget(
-                    StoredRepositoryId.Read(row.RepositoryId),
+                    row.RepositoryId,
                     initial,
                     current,
                     observed is null ? null : PullRequestRowMapper.ToPullRequest(observed).Identity);

@@ -1,4 +1,3 @@
-using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 
 namespace Epic.Workspace;
@@ -18,8 +17,17 @@ public interface IWorkspaceRegistrationStorageService
     /// </summary>
     /// <param name="organizationId">The installation organization.</param>
     /// <param name="cancellationToken">Cancels enumeration of the registrations.</param>
-    /// <exception cref="WorkspaceStorageException">The workspace catalog cannot be read.</exception>
     RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks the draft identity and normalized request against a retained registration without creating one.
+    /// </summary>
+    /// <param name="workspace">The candidate workspace and repository assignments.</param>
+    /// <param name="checkouts">Paths and labels keyed by candidate repository identity.</param>
+    /// <param name="cancellationToken">Cancels the retained registration read.</param>
+    /// <returns>True when the retained registration matches the candidate.</returns>
+    bool MatchesRegistration(Epic.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Commits the aggregate and checkout paths together and reconciles an identical retry.

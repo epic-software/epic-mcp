@@ -21,5 +21,13 @@
     <CodeAnalysisTreatWarningsAsErrors>false</CodeAnalysisTreatWarningsAsErrors>
     <NuGetAuditMode>all</NuGetAuditMode>
     <IsPackable>false</IsPackable>
+    <!--
+      Version. Releases are versioned by their tag (v1.4.0, v1.4.0-beta.3). A build that knows its release passes the
+      tag, with or without the leading v, in EPIC_VERSION (an environment variable or -p:EPIC_VERSION=...) and every
+      assembly is stamped with it. Any other build is a development build. The SDK appends the commit to the
+      informational version, which the host reports to MCP clients unless an installer recorded the release.
+    -->
+    <Version Condition="'$(EPIC_VERSION)' != ''">$(EPIC_VERSION.TrimStart('v'))</Version>
+    <Version Condition="'$(EPIC_VERSION)' == ''">0.0.0-dev</Version>
   </PropertyGroup>
 </Project>

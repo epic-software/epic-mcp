@@ -1,5 +1,4 @@
 using Epic.Reviews.Data.Sql.Rows;
-using Epic.Reviews.Data.Sql.StoredFormats;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -19,9 +18,6 @@ internal sealed class PullRequestConfiguration : IEntityTypeConfiguration<PullRe
                 AND ProviderPrKey = 'external:' || ExternalReference)
             """));
         builder.HasKey(row => row.PullRequestId);
-        builder.Property(row => row.CreatedAtUtc).HasConversion<UtcTimestamp>();
-        builder.Property(row => row.ClosedAtUtc).HasConversion<UtcTimestamp>();
-        builder.Property(row => row.ObservedAtUtc).HasConversion<UtcTimestamp>();
         builder.Property(row => row.PullRequestId).ValueGeneratedNever();
         builder.HasAlternateKey(row => new { row.RepositoryId, row.PullRequestId });
         builder.HasIndex(row => new { row.RepositoryId, row.ProviderPrKey, row.Provider, row.ProviderOrganization, row.NativeRepositoryId }).IsUnique();

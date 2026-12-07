@@ -1,0 +1,136 @@
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Epic.Mcp;
+
+/// <summary>
+/// Applies the checks every tool call passes before a module's tool runs.
+/// </summary>
+/// <remarks>
+/// Two rules hold for every module. A tool declared for the app view alone is neither listed to nor callable by
+/// a client that did not declare MCP Apps support, because such a client hands every listed tool to the model.
+/// The filter reports missing or unknown arguments and incompatible JSON types when it can identify them
+/// before binding. These calls do not run the tool or consume an operation permit. Each refusal is an error
+/// result that states <see cref="WriteOutcome.Rejected"/> in its metadata and carries no structured content,
+/// so it is the same for a tool with and without an output schema.
+/// </remarks>
+public static partial class ToolBoundary
+{
+    private static readonly Func<ILogger, string?, string, IDisposable?> s_beginCall =
+        LoggerMessage.DefineScope<string?, string>("Tool {Tool}, request {RequestId}");
+
+    /// <summary>
+    /// Registers the list and call filters on the host's server builder.
+    /// </summary>
+    /// <param name="server">Host-owned SDK builder; modules may register their tools before or after this call.</param>
+    /// <returns>The builder provided in <paramref name="server"/>.</returns>
+    public static IMcpServerBuilder WithToolBoundary(this IMcpServerBuilder server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        // The SDK handles exceptions outside its call filter. Scope the enclosing message so its log shares the call ID.
+        server.WithMessageFilters(filters => filters.AddIncomingFilter(next => async (context, cancellationToken) =>
+        {
+            if (context.JsonRpcMessage is not JsonRpcRequest { Method: "tools/call" } request)
+            {
+                await next(context, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            string? tool = request.Params is JsonObject parameters && parameters["name"] is JsonValue name
+                && name.TryGetValue(out string? value) ? value : null;
+            ILogger? logger = ToolLogger(context.Services ?? context.Server.Services);
+            using IDisposable? scope = logger is null ? null : s_beginCall(logger, tool, request.Id.ToString());
+            await next(context, cancellationToken).ConfigureAwait(false);
+        }));
+        return server.WithRequestFilters(filters =>
+        {
+            filters.AddListToolsFilter(next => async (context, cancellationToken) =>
+            {
+                ListToolsResult result = await next(context, cancellationToken).ConfigureAwait(false);
+                if (!McpAppDisplay.IsAvailable(context.Server.ClientCapabilities))
+                {
+                    result.Tools = [.. result.Tools.Where(tool => !AppToolVisibility.IsAppOnly(tool))];
+                }
+
+                return result;
+            });
+            filters.AddCallToolFilter(next => async (context, cancellationToken) =>
+            {
+                Tool? tool = FindTool(context);
+                CallToolResult? refusal = Refuse(context, tool);
+                CallToolResult result = refusal ?? await next(context, cancellationToken).ConfigureAwait(false);
+                if (result.IsError == true && ToolResults.FailureOf(result) is { } failure)
+                {
+                    // A classified read failure has a server-side cause. Refusals before dispatch keep their outcome.
+                    if (failure is { Cause: not null, Outcome: not null } && tool?.Annotations?.ReadOnlyHint == true
+                        && result.Meta is { } meta && meta.Remove(ToolResults.WriteOutcomeKey))
+                    {
+                        if (meta.Count == 0)
+                        {
+                            result.Meta = null;
+                        }
+
+                        failure = failure with { Outcome = null };
+                    }
+
+                    if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
+                    {
+                        LogFailure(logger, failure);
+                    }
+                }
+
+                return result;
+            });
+        });
+    }
+
+    private static ILogger? ToolLogger(IServiceProvider? services) =>
+        services?.GetService<ILoggerFactory>()?.CreateLogger("Epic.Tools");
+
+    private static void LogFailure(ILogger logger, ToolFailureRecord failure)
+    {
+        LogLevel level = failure.Outcome == WriteOutcome.Unknown ? LogLevel.Error
+            : failure.Cause is not null ? LogLevel.Warning
+            : LogLevel.Information;
+        ToolFailed(logger, level, failure.Outcome, failure.Message[..Math.Min(failure.Message.Length, 512)], failure.Cause);
+    }
+
+    [LoggerMessage(EventId = 3101, Message = "Tool call failed: {Outcome}. {Message}")]
+    private static partial void ToolFailed(ILogger logger, LogLevel level, WriteOutcome? outcome, string message, Exception? cause);
+
+    private static Tool? FindTool(RequestContext<CallToolRequestParams> context)
+    {
+        Tool? tool = (context.MatchedPrimitive as McpServerTool)?.ProtocolTool;
+        if (tool is null && context.Params?.Name is { } name
+            && context.Server.ServerOptions.ToolCollection is { } tools && tools.TryGetPrimitive(name, out McpServerTool? registered))
+        {
+            tool = registered.ProtocolTool;
+        }
+
+        return tool;
+    }
+
+    // Returns the refusal for a call that must not reach its tool, or null when the call may proceed.
+    private static CallToolResult? Refuse(RequestContext<CallToolRequestParams> context, Tool? tool)
+    {
+        if (tool is null)
+        {
+            // The SDK answers an unknown tool with its own protocol error.
+            return null;
+        }
+
+        if (AppToolVisibility.IsAppOnly(tool) && !McpAppDisplay.IsAvailable(context.Server.ClientCapabilities))
+        {
+            return ToolResults.Rejected($"'{tool.Name}' is available only inside the Epic app view. " +
+                "This client did not declare MCP Apps support, so the tool is not offered here.");
+        }
+
+        IReadOnlyList<string> problems = ToolArguments.Validate(tool.InputSchema, context.Params?.Arguments);
+        return problems.Count == 0
+            ? null
+            : ToolResults.Rejected($"Invalid arguments for '{tool.Name}'. {string.Join(" ", problems)} Correct the arguments and call the tool again.");
+    }
+}

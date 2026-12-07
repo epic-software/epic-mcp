@@ -1,3 +1,4 @@
+using Epic.Infra.Sqlite;
 using Epic.Reviews.Data.Sql.Configurations;
 using Microsoft.EntityFrameworkCore;
 
@@ -43,5 +44,6 @@ public static class ReviewsDataModel
         model.ApplyConfiguration(new FindingCommentPublicationConfiguration());
         model.ApplyConfiguration(new FindingIssuePublicationConfiguration());
         model.ApplyConfiguration(new FlagDisplayNumberConfiguration());
+        SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(ReviewsDataModel).Assembly);
     }
 }

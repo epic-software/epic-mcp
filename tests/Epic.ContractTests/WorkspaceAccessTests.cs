@@ -5,7 +5,10 @@ using Epic.Designer.Contracts;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Infra.Git;
+using Epic.Mcp;
+using Epic.Mcp.Host;
 using Epic.Modules.Designer;
+using Epic.Modules.Reviews;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
@@ -19,7 +22,9 @@ using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Protocol;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
@@ -263,10 +268,9 @@ public sealed class WorkspaceAccessTests : IDisposable
     /// Keeps retained reviews and hosted issue metadata usable through the admitted assignment only.
     /// </summary>
     [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task Reviews_LimitedHost_AppliesTheSamePolicyWithEitherAssignmentReader(bool custom, bool registerAfterReviews)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Reviews_LimitedHost_AppliesTheSamePolicyWithEitherAssignmentReader(bool custom)
     {
         Arrangement arranged = await ArrangeAsync(_directory);
         await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
@@ -281,8 +285,8 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         RepositoryCheckout checkout = open.GetRequiredService<IWorkspaceCatalogQueryService>().ListRepositories(originalWorkspace).Single();
         IWorkspaceRepositoryAssignments? customReader = custom ? new FixedAssignments(checkout) : null;
-        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted), customReader, registerAfterReviews);
-        ReviewsWorkspaceAssignments assignments = limited.GetRequiredService<ReviewsWorkspaceAssignments>();
+        await using ServiceProvider limited = Compose(arranged.Path, WorkspaceAccess.Only(arranged.Permitted), customReader);
+        IWorkspaceRepositoryAssignments assignments = limited.GetRequiredService<IWorkspaceRepositoryAssignments>();
         IWorkspaceCatalogQueryService catalog = limited.GetRequiredService<IWorkspaceCatalogQueryService>();
         var issues = new FindingIssueService(limited.GetRequiredService<IFindingPublicationTargetReader>(),
             limited.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, assignments, provider, provider, TimeProvider.System,
@@ -301,8 +305,13 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That((await query.ReadAsync(new ReviewQuery(arranged.Permitted), CancellationToken.None)).Flags.Items.Single().Id)
             .IsEqualTo("assigned");
         await Assert.That(await query.FindFlagAsync(arranged.Hidden, "assigned", CancellationToken.None)).IsNull();
+        await Assert.That((await query.ReadAsync(new ReviewQuery(arranged.Hidden), CancellationToken.None)).Flags.Items).IsEmpty();
         await Assert.That(() => issues.GetTargetAsync(arranged.Hidden, retained.Id, CancellationToken.None))
             .ThrowsExactly<ReviewNotFoundException>();
+        await Assert.That(() => issues.OpenAsync(new(arranged.Hidden, retained.Id, "revision-follow-up", Guid.NewGuid(),
+            "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None))
+            .ThrowsExactly<ReviewNotFoundException>();
+        await Assert.That(provider.Dispatches).IsEqualTo(0);
 
         FindingIssueTarget target = await issues.GetTargetAsync(arranged.Permitted, retained.Id, CancellationToken.None);
         await Assert.That(target.WebUrl).IsEqualTo(provider.Url);
@@ -312,6 +321,91 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(receipt.Status).IsEqualTo(FindingIssueStatus.Opened);
         await Assert.That(receipt.Issue!.Repository).IsEqualTo(provider.Identity);
         await Assert.That(provider.Dispatches).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false, "MOD101", "Rejected")]
+    [Arguments(true, "MOD102", "Unknown")]
+    [Property("Requirement", "BR-REVIEW-ISSUES")]
+    public async Task RegisteredIssueTarget_WhenFirstPinFails_ReportsItsOutcomeWithoutDispatch(bool lostAcknowledgement, string code, string outcome)
+    {
+        Arrangement arranged = await ArrangeAsync(_directory);
+        var probe = new FollowUpProvider();
+        CancellationToken token = CancellationToken.None;
+        await using ServiceProvider host = Compose(arranged.Path, WorkspaceAccess.Unrestricted);
+        IWorkspaceCatalogQueryService catalog = host.GetRequiredService<IWorkspaceCatalogQueryService>();
+        var findings = new FindingService(host.GetRequiredService<IFindingStorageService>(), catalog, TimeProvider.System);
+        FindingResponse finding = await findings.RegisterAsync(Request("pin-failure", arranged.PermittedRepository), token);
+        await using EpicDbContext db = EpicDbContextFactory.Create(arranged.Path);
+        var storage = new ServiceCollection();
+        storage.AddWorkspacePersistence(arranged.Path, WorkspaceAccess.Unrestricted);
+        if (lostAcknowledgement)
+        {
+            var acknowledgement = new LostSqliteCommitAcknowledgement();
+            acknowledgement.AttachTo(storage);
+            acknowledgement.Arm();
+        }
+        else
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TRIGGER RejectFirstPin BEFORE INSERT ON RepositoryRemotes
+                BEGIN SELECT RAISE(ABORT, 'Test pin save blocked'); END;
+                """, token);
+        }
+
+        await using ServiceProvider pinHost = storage.BuildServiceProvider();
+        var issues = new FindingIssueService(host.GetRequiredService<IFindingPublicationTargetReader>(),
+            host.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, new ReviewsWorkspaceAssignments(catalog),
+            probe, probe, TimeProvider.System, pinHost.GetRequiredService<IWorkspaceRepositoryIdentityStore>());
+        var command = new OpenFindingIssue(arranged.Permitted, finding.Id, "revision-pin-failure", Guid.NewGuid(), "Issue title", "Body", RepositoryVisibility.Private);
+        var module = new ReviewsModule();
+        module.AttachToApp("ui://test/workspace");
+        Task<CallToolResult> Invoke(string tool, object arguments) => RegisteredTools.InvokeAsync(module, services =>
+        {
+            module.ConfigureServices(services);
+            services.AddSingleton(catalog);
+            services.AddSingleton<IFindingIssueService>(issues);
+            services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        }, tool, arguments, token);
+
+        CallToolResult target = await Invoke("reviews_finding_issue_target", new { command.WorkspaceId, command.FindingId });
+
+        await Assert.That(target.IsError).IsTrue();
+        await Assert.That(((TextContentBlock)target.Content.Single()).Text).StartsWith(code + ": ");
+        await Assert.That(target.StructuredContent).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(target)?.ToString()).IsEqualTo(outcome);
+        await Assert.That(probe.Resolutions).IsEqualTo(1);
+        await Assert.That(probe.Dispatches).IsEqualTo(0);
+
+        var reopened = new SqliteWorkspaceCatalogQueryService(arranged.Path);
+        IReadOnlyList<HostedRepository> pins = reopened.FindRepository(arranged.PermittedRepository)!.HostedRepositories;
+        var arguments = new
+        {
+            command.WorkspaceId,
+            command.FindingId,
+            command.RevisionId,
+            command.OperationKey,
+            command.Title,
+            command.Body,
+            command.ConfirmedVisibility
+        };
+        if (lostAcknowledgement)
+        {
+            await Assert.That(pins.Single().Identity).IsEqualTo(probe.Identity);
+            await Assert.That((await Invoke("reviews_finding_issue_target", new { command.WorkspaceId, command.FindingId })).IsError == true).IsFalse();
+            await Assert.That(probe.Dispatches).IsEqualTo(0);
+        }
+        else
+        {
+            await Assert.That(pins).IsEmpty();
+            await Assert.That((await Invoke("reviews_finding_issue_open", arguments)).IsError).IsTrue();
+            await Assert.That(probe.Dispatches).IsEqualTo(0);
+            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RejectFirstPin", token);
+            await Assert.That((await Invoke("reviews_finding_issue_target", new { command.WorkspaceId, command.FindingId })).IsError == true).IsFalse();
+        }
+
+        await Assert.That((await Invoke("reviews_finding_issue_open", arguments)).IsError == true).IsFalse();
+        await Assert.That(probe.Dispatches).IsEqualTo(1);
     }
 
     /// <summary>
@@ -394,7 +488,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         string hiddenDocument = Upload(open, arranged.Hidden, "Hidden.md");
         IndexTestApplication subject = OpenIndex(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
-        IndexCatalog catalog = subject.Catalogs.Catalog();
+        IndexCatalog catalog = await subject.Catalogs.CatalogAsync(CancellationToken.None);
 
         // Act
         Guid actual = (catalog.Workspaces.Single()).Id;
@@ -402,13 +496,15 @@ public sealed class WorkspaceAccessTests : IDisposable
         // Assert
         await Assert.That(actual).IsEqualTo(arranged.Permitted);
         await Assert.That((catalog.Indexes.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
-        await Assert.That((catalog.Folders.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
-        await Assert.That((catalog.Documents.Single()).Id).IsEqualTo(permittedDocument);
-        await Assert.That(subject.Documents.ReadMarkdown(arranged.Permitted, "research", permittedDocument)).IsEqualTo("# Permitted.md\n");
-        await Assert.That(() => subject.Documents.ReadMarkdown(arranged.Hidden, "research", hiddenDocument)).ThrowsExactly<ArgumentException>();
+        IndexSources sources = await subject.Catalogs.SourcesAsync(arranged.Permitted, "research", CancellationToken.None);
+        await Assert.That((sources.Folders.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
+        await Assert.That((sources.Documents.Single()).Id).IsEqualTo(permittedDocument);
+        await Assert.That(() => subject.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(await subject.Documents.ReadMarkdownAsync(arranged.Permitted, "research", permittedDocument, CancellationToken.None)).IsEqualTo("# Permitted.md\n");
+        await Assert.That(() => subject.Documents.ReadMarkdownAsync(arranged.Hidden, "research", hiddenDocument, CancellationToken.None)).ThrowsExactly<ArgumentException>();
         await Assert.That(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Dossiers.ListDossiers(arranged.Hidden, "research")).ThrowsExactly<ArgumentException>();
-        await Assert.That(open.Catalogs.Catalog().Documents.Count).IsEqualTo(2);
+        await Assert.That(() => subject.Dossiers.ListDossiersAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(((await open.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).Documents.Single()).Id).IsEqualTo(hiddenDocument);
     }
 
     [Test]
@@ -417,20 +513,20 @@ public sealed class WorkspaceAccessTests : IDisposable
         // Arrange
         Arrangement arranged = await ArrangeAsync(_directory);
         IndexTestApplication open = OpenIndex(arranged.Path, WorkspaceAccess.Unrestricted);
-        Guid permitted = open.Summaries.RequestSummary(arranged.Permitted, "research", Upload(open, arranged.Permitted, "Permitted.md"), false).RequestId;
-        Guid hidden = open.Summaries.RequestSummary(arranged.Hidden, "research", Upload(open, arranged.Hidden, "Hidden.md"), false).RequestId;
+        Guid permitted = (await open.Summaries.RequestSummaryAsync(arranged.Permitted, "research", Upload(open, arranged.Permitted, "Permitted.md"), false, CancellationToken.None)).RequestId;
+        Guid hidden = (await open.Summaries.RequestSummaryAsync(arranged.Hidden, "research", Upload(open, arranged.Hidden, "Hidden.md"), false, CancellationToken.None)).RequestId;
         IndexTestApplication subject = OpenIndex(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
         // Act
-        var actual = subject.Summaries.ReadSummary(permitted);
+        var actual = await subject.Summaries.ReadSummaryAsync(permitted, CancellationToken.None);
 
         // Assert
         await Assert.That(actual).IsEqualTo("# Permitted.md\n");
-        await Assert.That(() => subject.Summaries.ReadSummary(hidden)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Summaries.SummaryStatus(hidden)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Summaries.ReadSummaryAsync(hidden, CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Summaries.SummaryStatusAsync(hidden, CancellationToken.None)).ThrowsExactly<ArgumentException>();
         await Assert.That(() => subject.Summaries.SaveSummary(hidden, ["Written by a limited host."], null)).ThrowsExactly<ArgumentException>();
-        await Assert.That(open.Summaries.SummaryStatus(hidden).Completed).IsFalse();
-        await Assert.That(open.Summaries.ReadSummary(hidden)).IsEqualTo("# Hidden.md\n");
+        await Assert.That((await open.Summaries.SummaryStatusAsync(hidden, CancellationToken.None)).Completed).IsFalse();
+        await Assert.That(await open.Summaries.ReadSummaryAsync(hidden, CancellationToken.None)).IsEqualTo("# Hidden.md\n");
     }
 
     [Test]
@@ -562,7 +658,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         new(name, "FindingResponse " + name, "Description " + name, "owner", "repo", "revision-" + name, 1, "High", "", repository);
 
     private static FlagRegistrationService Flags(ServiceProvider host) => new(host.GetRequiredService<IFlagRegistrationStorageService>(),
-        host.GetRequiredService<ReviewsWorkspaceAssignments>(), TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
+        host.GetRequiredService<IWorkspaceCatalogQueryService>(), TimeProvider.System, LocalOnlyHostedCommitVerifier.Instance);
 
     private static RegisterFlag FlagRequest(string id, Guid workspace, Guid repository) => new(id, workspace, repository, "Flag title", "Flag description",
         "Raiser", ReviewTestData.Source.Commit, new EvidencePayload(new("Flag reporter")), SeverityLevel.Low, "Flag report", Branch: ReviewTestData.Source.Branch);
@@ -584,21 +680,15 @@ public sealed class WorkspaceAccessTests : IDisposable
             CancellationToken.None).Receipt.DocumentId;
     }
 
-    private static ServiceProvider Compose(string path, WorkspaceAccess access, IWorkspaceRepositoryAssignments? assignments = null,
-        bool registerAfterReviews = false)
+    private static ServiceProvider Compose(string path, WorkspaceAccess access, IWorkspaceRepositoryAssignments? assignments = null)
     {
         var services = new ServiceCollection();
-        if (assignments is not null && !registerAfterReviews)
+        if (assignments is not null)
         {
             services.AddSingleton(assignments);
         }
         services.AddWorkspacePersistence(path, access);
         services.AddReviewsPersistence(path);
-        if (assignments is not null && registerAfterReviews)
-        {
-            services.AddSingleton(assignments);
-        }
-
         services.AddIndexDataSql(path);
         services.AddSingleton<WorkspaceContextLinks>();
         return services.BuildServiceProvider();

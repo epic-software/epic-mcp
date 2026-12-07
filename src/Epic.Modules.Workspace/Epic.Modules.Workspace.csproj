@@ -2,11 +2,13 @@
   <PropertyGroup>
     <Description>Loads the Workspace module and selects storage and provider implementations.</Description>
     <WorkspaceUiDir>$(MSBuildProjectDirectory)/../web-app</WorkspaceUiDir>
-    <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.3.0; this project uses it on purpose. -->
+    <EpicAppContentFile>$(WorkspaceUiDir)/dist-mcp/epic.html</EpicAppContentFile>
+    <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.4.1; this project uses it on purpose. -->
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
   </PropertyGroup>
   <Import Project="../../scripts/build/WebFrontend.targets" />
   <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
     <ProjectReference Include="../Epic.Infra.Git/Epic.Infra.Git.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Providers/Epic.Workspace.Data.Providers.csproj" />
     <ProjectReference Include="../Epic.Workspace.Data.Sql/Epic.Workspace.Data.Sql.csproj" />
@@ -15,6 +17,7 @@
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <ProjectReference Include="../Epic.Workspace/Epic.Workspace.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <EmbeddedResource Include="$(WorkspaceUiDir)/dist-mcp/epic.html" LogicalName="epic.html" />

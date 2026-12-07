@@ -50,8 +50,17 @@ public enum FindingIssueStatus
 /// <param name="Message">What the author should know about a rejected or uncertain attempt; otherwise <see langword="null"/>.</param>
 /// <param name="OpenedAt">When the provider acknowledged the issue; otherwise <see langword="null"/>.</param>
 /// <param name="RepositoryUrl">The provider-verified repository link retained before dispatch, or null on older attempts.</param>
-public sealed record FindingIssueReceipt(Guid OperationKey, string FindingId, string RevisionId, string Title, string Body,
-    RepositoryVisibility ConfirmedVisibility, FindingIssueStatus Status, IssueReferenceDto? Issue, string? Message, DateTimeOffset? OpenedAt,
+public sealed record FindingIssueReceipt(
+    Guid OperationKey,
+    string FindingId,
+    string RevisionId,
+    string Title,
+    string Body,
+    RepositoryVisibility ConfirmedVisibility,
+    FindingIssueStatus Status,
+    IssueReferenceDto? Issue,
+    string? Message,
+    DateTimeOffset? OpenedAt,
     Uri? RepositoryUrl = null);
 
 /// <summary>
@@ -61,7 +70,11 @@ public sealed record FindingIssueReceipt(Guid OperationKey, string FindingId, st
 /// <param name="WebUrl">The page of the repository on the provider's own host.</param>
 /// <param name="Visibility">Who can read an issue in this repository. The author confirms exactly this value.</param>
 /// <param name="AcceptsIssues"><see langword="false"/> when issues are switched off or the repository is read-only.</param>
-public sealed record FindingIssueTarget(string RepositoryName, Uri WebUrl, RepositoryVisibility Visibility, bool AcceptsIssues);
+public sealed record FindingIssueTarget(
+    string RepositoryName,
+    Uri WebUrl,
+    RepositoryVisibility Visibility,
+    bool AcceptsIssues);
 
 /// <summary>
 /// Lets the app open an issue for a Finding without selecting provider APIs or supplying repository authority.

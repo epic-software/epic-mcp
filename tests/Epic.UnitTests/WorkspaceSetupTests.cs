@@ -69,6 +69,7 @@ public sealed class WorkspaceSetupTests
     private sealed class Folders : IRepositoryFolders
     {
         public StringComparer PathComparer { get; set; } = StringComparer.Ordinal;
+        public string NormalizeFolderPath(string path) => path;
         public string NormalizeExistingFolder(string path) => path;
         public RepositoryFolderListing Read(string? path, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
@@ -78,6 +79,8 @@ public sealed class WorkspaceSetupTests
         private RegisteredWorkspace[] _workspaces = [];
         public string[] Paths { get; private set; } = [];
         public bool CanCreateWorkspace => true;
+        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
         public Action<CancellationToken>? OnList { get; set; }
         public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
         {

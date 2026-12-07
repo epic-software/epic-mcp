@@ -15,21 +15,20 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="catalog">Resolves the repositories of a workspace and their hosted registrations.</param>
 /// <param name="assignments">Supplies the same workspace membership policy as the Reviews use cases.</param>
 public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
-    ReviewsWorkspaceAssignments assignments) : IPullRequestReviewStorageService
+    IWorkspaceRepositoryAssignments assignments) : IPullRequestReviewStorageService
 {
     private const string UncertainRetention = "The review outcome is uncertain. Choose Review again to reconcile it.";
 
     /// <inheritdoc/>
     public Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken) => unitOfWork.ReadAsync(
-        async db =>
+        db =>
         {
-            List<RetainedPullRequestRow> rows = await db.PullRequestStore
-                .ListRetainedForReviewAsync(Repositories(workspaceId, cancellationToken), cancellationToken)
-                .ConfigureAwait(false);
+            List<RetainedPullRequestRow> rows = db.PullRequestStore
+                .ListRetainedForReview(Repositories(workspaceId, cancellationToken), cancellationToken);
             var pins = new Dictionary<Guid, ProviderRepositoryDto?>();
             return rows.Select(row =>
             {
-                Guid repositoryId = StoredRepositoryId.Read(row.RepositoryId);
+                Guid repositoryId = row.RepositoryId;
                 var identity = new ProviderRepositoryDto(row.Provider, row.ProviderOrganization, row.NativeRepositoryId);
                 if (row.Provider == "github")
                 {
@@ -55,9 +54,9 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
     {
         ArgumentNullException.ThrowIfNull(identity);
         return unitOfWork.ReadAsync(
-            db => db.PullRequestStore.IsRetainedForReviewAsync(
+            db => db.PullRequestStore.IsRetainedForReview(
                 Repositories(workspaceId, cancellationToken),
-                StoredRepositoryId.Write(repositoryId),
+                repositoryId,
                 identity,
                 identity.Repository.Provider == "github"
                     && RepositoryAdmission.GitHubPin(catalog.FindRepository(repositoryId, cancellationToken)) == identity.Repository,
@@ -66,13 +65,12 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
     }
 
     /// <inheritdoc/>
-    public async Task SelectForReviewAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken)
+    public Task SelectForReviewAsync(Guid workspaceId, Guid repositoryId, PullRequest pullRequest, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pullRequest);
-        await using ReviewsDbContext db = await unitOfWork.BeginWriteAsync(cancellationToken).ConfigureAwait(false);
-        try
+        return unitOfWork.WriteAsync<bool>(db =>
         {
-            string repository = StoredRepositoryId.Write(repositoryId);
+            Guid repository = repositoryId;
             if (!Repositories(workspaceId, cancellationToken).Contains(repository))
             {
                 throw new PullRequestAccessException("The repository is no longer registered in this workspace.");
@@ -84,17 +82,14 @@ public sealed class SqlitePullRequestReviewStorageService(ReviewsUnitOfWork unit
                 throw new PullRequestAccessException("The pull request target does not match this repository.");
             }
 
-            PullRequestRow observed = await db.PullRequestStore.StageAsync(repository, pullRequest, cancellationToken,
-                RepositoryAdmission.IsGitHubPin(registration, pullRequest.TargetRepository)).ConfigureAwait(false);
-            await db.PullRequestStore.SelectForReviewAsync(observed, cancellationToken).ConfigureAwait(false);
-            await ReviewsUnitOfWork.SaveAndCommitAsync(db, UncertainRetention, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception error) when (ReviewStorageFailures.Translate(error) is { } translated)
-        {
-            throw translated;
-        }
+            PullRequestRow observed = db.PullRequestStore.Stage(repository, pullRequest, cancellationToken,
+                RepositoryAdmission.IsGitHubPin(registration, pullRequest.TargetRepository));
+            db.PullRequestStore.SelectForReview(observed, cancellationToken);
+
+            return new(true, HasWrite: db.ChangeTracker.HasChanges());
+        }, UncertainRetention, cancellationToken);
     }
 
-    private string[] Repositories(Guid workspaceId, CancellationToken cancellationToken) =>
-        assignments.ListStoredRepositoryIds(workspaceId, WorkspaceCatalogScope.OrganizationId, cancellationToken);
+    private Guid[] Repositories(Guid workspaceId, CancellationToken cancellationToken) =>
+        assignments.ListRepositoryIds(workspaceId, WorkspaceCatalogScope.OrganizationId, cancellationToken);
 }

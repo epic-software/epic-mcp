@@ -43,6 +43,6 @@ public static class IndexSqlRegistration
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = IndexDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "ScopeCallerIdentitiesToWorkspaces", cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "StoreIndexTimesInUtc", cancellationToken);
         }, logger);
 }
