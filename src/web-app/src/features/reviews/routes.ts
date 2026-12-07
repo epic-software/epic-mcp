@@ -10,6 +10,7 @@ export const reviewRoute = route("workspace", "review")
 export const flagsRoute = route("workspace", "review/flags")
 export const archiveRoute = route("workspace", "review/archive")
 export const findingRoute = route("workspace", "review/findings/:id")
+export const archiveFindingRoute = route("workspace", "review/archive/findings/:id")
 export const flagRoute = route("workspace", "review/flags/:id")
 
 export const collectionRoutes = { findings: reviewRoute, flags: flagsRoute, archive: archiveRoute } satisfies Record<ReviewCollection, typeof reviewRoute | typeof flagsRoute | typeof archiveRoute>
@@ -41,6 +42,8 @@ export function reviewPages(render: (location: ReviewLocation, context: PageCont
       (): ReviewLocation => ({ page: "review", collection: "archive", record: null })),
     page(findingRoute, { ...options, workspaceDestination: reviewHref }, render,
       ({ id }): ReviewLocation => ({ page: "review", collection: "findings", record: { kind: "Finding", id } })),
+    page(archiveFindingRoute, { ...options, workspaceDestination: archive }, render,
+      ({ id }): ReviewLocation => ({ page: "review", collection: "archive", record: { kind: "Finding", id } })),
     page(flagRoute, { ...options, workspaceDestination: flags }, render,
       ({ id }): ReviewLocation => ({ page: "review", collection: "flags", record: { kind: "Flag", id } })),
   ]

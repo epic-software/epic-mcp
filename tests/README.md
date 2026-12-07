@@ -49,16 +49,32 @@
 
 ## Frontend recovery
 
+- Review lists and details resolve against one indexed snapshot. Archive lists resolved Flags. Finding comments use the selected revision and its captured excerpt.
+
+- Dossier saves with unconfirmed outcomes keep the exact draft through failed reloads. A scoped reload restores editing if it confirms the first save is absent or the prior revision is still current. Finding the attempted revision confirms it in the editor, reader, and list. A different saved revision needs an explicit discard before replacing the edits.
+- Retaining a pull request can navigate only the workspace and repository list visit that started the write.
+- Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
+- An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.
+
+- Switching Epic modules retains Settings drafts and pending saves. Leaving Settings through a page link asks before discarding a draft. The form keeps drafts editable during refresh, reconciles untouched fields with the server, and enables a full-form save only after a successful refresh. Dirty-field detection uses the same normalization as saving.
+- The shell shares one theme preference and host context across all modules.
+- An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
 - Workspace setup fixes the launch inputs before dispatch and replays the same draft when registration may have committed, including when its reply is unreadable. The store recognizes an identical retained registration after its checkout moves. A new registration still requires an existing checkout.
 - Changes reads every window of a patch against the first window's digest. If the file changes between reads, the app discards the partial patch and asks the reader to select the file again.
-- An unavailable Index source lookup offers retry while dossier evidence stays visible. The model context reporter retries one transient failure and resends the selected context when a later update leaves the host's context uncertain.
+- The model context reporter retries one transient failure and resends the selected context when a later update leaves the host's context uncertain.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
-- A successful Index catalog load clears a previous failure when the module becomes active again. An older response cannot replace a newer catalog, and the upload refresh remains available until the catalog contains the confirmed document. Browser tests cover the upload lock and retry when readback omits the document. The guard for overlapping catalog reads is verified by inspection.
+- A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.
+- Each source upload receipt remains recoverable until an accepted read finds the document in that receipt's workspace, index, and folder. Newer reads and confirmed writes supersede earlier reads in the same index. Readback retries reuse the receipt, and automatic summarization follows the original creation outcome.
+- A successful scoped source refresh clears that index's earlier error. Folder creation reconciles by folder ID when a refresh already saw the folder.
+- Dossiers open from their saved summary and pinned evidence if source metadata is unavailable. A failed source lookup displays one alert with a scoped retry. Editors show cached sources immediately and refresh the same index without replacing draft selections.
+- The dossier dashboard renders each index as its list finishes. A failed group retries its own list while the other groups keep their results and pending requests.
 - After Workspace setup saves a workspace, a failed or cancelled link offers retry and an option to open the saved workspace directly. The setup footer follows the configured home route.
 
 ## Host and workspace contracts
 
+- `mcp-app-only-tools` keeps app-only tools out of discovery and refuses their direct calls for clients that do not advertise MCP Apps support. Clients with support receive the declared model and app visibility. Visibility does not grant capabilities. [Visibility tests](Epic.UnitTests/AppToolVisibilityTests.cs) · [Wire contracts](Epic.ContractTests/ToolBoundaryTests.cs)
+- `mcp-argument-errors` reports correctable argument shape failures before dispatch without repeating values. Calls compatible with the binder, including alternate enum spellings the converter accepts, reach the tool. A pre-dispatch refusal carries the Rejected outcome unless the tool declares a structured output schema. Unknown tools keep the SDK protocol error. [Argument tests](Epic.UnitTests/ToolArgumentsTests.cs) · [Wire contracts](Epic.ContractTests/ToolBoundaryTests.cs)
 - The HTTP UI uses the single loopback endpoint selected by its host setting. Published tests cover inherited listener configuration.
 - The registered Workspace open and create tools pass request cancellation through to registration storage.
 - Workspace catalog access reports database and retained-data failures as unavailable, with the original error attached. The registered Workspace launch, link and unlink tools return the draft or context reference on failure. A failed save reports Rejected and leaves durable state unchanged. A lost commit acknowledgement reports Unknown. Failed readback of a committed write keeps the reference and omits the write outcome. The registered Reviews issue target reports a failed first-time pin without dispatching an issue. A later call can reconcile a pin that committed.
@@ -71,6 +87,12 @@
 - Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests adopt an equivalent checkout uniqueness key under a different name and preserve the existing checkout name. They reject a superseded baseline with a missing or incompatible key before replacing its history. They preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
 
 - Document and dossier resources demand the same Index read capability as their matching tools. Both surfaces return a leading third-party notice and the same first window so resource clients can continue the read with the tool.
+
+## Failure tracing
+
+- Published startup tests verify the diagnostic and inner cause when a comma-only workspace list fails startup. Blank workspace access denies every workspace. Formatter tests verify that early startup diagnostics mask all three configured tokens, including overlapping values.
+- The MCP boundary logs one entry for an Epic error result. Published and in-process tests check the severity, the retained storage cause, and the same scope on tool logs and SDK exception logs. A storage failure on a read keeps its cause and omits the write outcome. An Index write that fails before commit keeps its cause and reports Rejected. A spent budget preserves the refusal outcome.
+- Fake provider tests verify HTTP, socket, TLS, and JSON facts without retaining provider text or carrying an earlier HTTP status into a failed retry. Real Git tests distinguish unexpected exits and an origin output limit from expected probes and bounded patches. Local logging tests verify that only Debug includes masked Git standard error. Trace configuration is covered by the host telemetry suite.
 
 ## Index SQL query contract
 
@@ -96,6 +118,8 @@
 
 ## Prepared packages and IDE runs
 
+- Run `./epic.ps1 publish -Output artifacts/browser-package`, set `EPIC_PACKAGED_BROWSER_HOST` to that package's `Epic.Mcp.Host.dll`, and run `npm run test:published --workspace epic-app` to check the packaged Index in Chromium.
+
 - Run `./epic.ps1 test -Suite integration` first. The command prints its run directory.
 - Set `EPIC_TEST_PACKAGE_ROOT` to that run's absolute `packages` path in the test runner environment.
 - Select the matching build configuration. Run the selected process cases from the IDE, or use `dotnet test --project tests/Epic.Process.Tests/Epic.Process.Tests.csproj --no-build`.
@@ -113,13 +137,14 @@
 | `artifacts/integration/<run-id>/work/` | Isolated databases, workspaces, shutdown evidence and host logs. |
 | `artifacts/integration/<run-id>/packages/` | The prepared production and fixture packages, plus preparation metadata. |
 
-- CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate.
+- CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate. The Ubuntu browser job also opens the published Index over the stdio bridge and renders an uploaded diagram using its packaged resource.
 - Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
 - CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
 - Frontend gateways require provider receipts for successful writes and an affirmative Designer unlink acknowledgement. Workspace review data keeps the verified commit link and derives review errors from membership. Index activity rejects invalid timestamps in the Epic app.
 - Markdown edits and undo preserve independent line breaks and claim offsets. Closing a gap between a bare CR and an LF keeps both breaks. Removing a pin preserves text undo and redo with the surviving claims' offsets.
 - Index document and dossier uploads retain the exact prepared request after an unconfirmed outcome. Retrying or resuming a picker upload reuses the request without reopening the file. On the first send and on replay, a document acknowledgement must identify the upload and match the prepared document's byte count. A dossier acknowledgement must identify the requested dossier and revision. A mismatched acknowledgement keeps the exact request available for recovery.
+- A dossier save receipt settles the attempted revision. The reader and list use the current revision, including when a replay confirms a historical save. Opening a list row during a pending post-save refresh reads the current revision by dossier ID. Confirming discard reads the current revision at that moment and keeps the editor recoverable if the reads disagree.
 - An unconfirmed commit reports `Unknown` and identifies the original upload or dossier revision for exact replay. Both upload tools check for a committed replay before reporting a conflict as `NotCommitted`. That outcome allows replacement or removal, and a dossier batch can continue after the refused file is removed. `Rejected` releases an initial send only, including a definitive JSON-RPC refusal before dispatch. A refusal before replay lookup, such as a denied capability, leaves an earlier uncertain send unresolved.
 - Workspace confirmation must identify the selected workspace. Its text says when a chat link also sets an absent project default and that a project default keeps chat exceptions. Restoring a project default returns a review detail to its active collection. A launch receipt adds the workspace to the picker for the rest of the session. A pending workspace launch holds the workspace switcher, a launch that finishes after its setup was left opens nothing, and the setup footer asks before dropping a draft in every catalog shape. A pending link pauses editing until it settles and preserves the active view. Workspace setup errors offer retry for a failed lazy read. After a stale-workspace launch, the workspace the user picks opens in Changes. Opening Epic on the only workspace links an unlinked chat once and leaves explicit and inherited selections unlinked.
 - The [Designer catalog](Epic.ContractTests/Requirements/designer-business-acceptance.json) and the [Epic shell catalog](Epic.ContractTests/Requirements/epic-shell-browser-acceptance.json) assign browser rules to Playwright cases. Browser runs check unfiltered discovery first so missing and unknown requirement tags fail even when the requested run filters cases. Designer browser case titles identify which tests require a tag.

@@ -24,10 +24,10 @@ import type {
   ReviewWorkspaceViewModel,
 } from "./findings"
 
-export function ReviewDetailNavigation({ kind, id, ids }: { kind: "Finding" | "Flag"; id: string; ids: readonly string[] }) {
+export function ReviewDetailNavigation({ kind, id, ids, fromArchive }: { kind: "Finding" | "Flag"; id: string; ids: readonly string[]; fromArchive: boolean }) {
   const navigate = useContext(PageNavigation) ?? navigateHash
   const label = kind.toLowerCase()
-  const href = kind === "Flag" ? flagHref : findingHref
+  const href = (recordId: string) => kind === "Flag" ? flagHref(recordId) : findingHref(recordId, fromArchive)
   const position = ids.indexOf(id)
   if (position < 0) return null
   return (
@@ -120,7 +120,7 @@ export function ReviewPage({ route, collection, feed, listView, finding, flag, o
         receipts={detailRow.issuePublications ?? []} onReadIssueTarget={feed.readIssueTarget}
         onOpenIssue={feed.openIssue} onReadIssueAttempts={feed.readIssueAttempts} />}
       {flag && <FlagDetailPage key={flag.id} flag={flag} detailStatus={detailStatus}
-        attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} />}
+        attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} openLink={openLink} fromArchive={collection === "archive"} />}
       {record && !finding && !flag && detailStatus === "loading" && <p role="status" className="p-6">Loading {record.kind}...</p>}
     </>
   )

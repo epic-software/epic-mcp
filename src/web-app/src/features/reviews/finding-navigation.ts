@@ -1,5 +1,5 @@
 import { href } from "@epic/web-ui/router"
-import { collectionRoutes, findingRoute, flagRoute } from "./routes.ts"
+import { archiveFindingRoute, collectionRoutes, findingRoute, flagRoute } from "./routes.ts"
 import type {
   ConcernContentRevisionViewModel,
   FindingDetailViewModel,
@@ -50,7 +50,7 @@ export function chainEvidence(content: ConcernContentRevisionViewModel) {
   return { steps, unlinkedExcerpts: excerpts.filter(excerpt => !linked.has(excerpt)) }
 }
 
-export const findingHref = (id: string) => href(findingRoute, { id })
+export const findingHref = (id: string, fromArchive = false) => href(fromArchive ? archiveFindingRoute : findingRoute, { id })
 export const flagHref = (id: string) => href(flagRoute, { id })
 export const collectionHref = (collection: ReviewCollection) => href(collectionRoutes[collection], {})
 

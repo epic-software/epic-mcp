@@ -60,17 +60,26 @@ public sealed class WorkspaceAccess
         }
 
         var allowed = new HashSet<Guid>();
-        foreach (string entry in allowedWorkspaces.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        string[] entries = allowedWorkspaces.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (entries.Length == 0 && !string.IsNullOrWhiteSpace(allowedWorkspaces))
+        {
+            throw InvalidWorkspaces();
+        }
+
+        foreach (string entry in entries)
         {
             if (!Guid.TryParse(entry, out Guid workspaceId) || workspaceId == Guid.Empty)
             {
-                throw new ArgumentException(EnvironmentVariable + " must be a comma-separated list of workspace IDs.", nameof(allowedWorkspaces));
+                throw InvalidWorkspaces();
             }
 
             allowed.Add(workspaceId);
         }
 
         return new(allowed.ToFrozenSet());
+
+        static ArgumentException InvalidWorkspaces() =>
+            new(EnvironmentVariable + " must be a comma-separated list of workspace IDs.", nameof(allowedWorkspaces));
     }
 
     /// <summary>

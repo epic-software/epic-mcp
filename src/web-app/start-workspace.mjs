@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/client"
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio"
 import { rolldown } from "rolldown"
-import { startMcpApp } from "../../scripts/browser/start-mcp-app.mjs"
+import { startMcpApp } from "../../scripts/browser/start-mcp-app.mts"
 
 const view = process.argv[3] ?? "workspace"
 const designer = view === "designer"

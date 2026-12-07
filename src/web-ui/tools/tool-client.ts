@@ -1,7 +1,7 @@
 import { ProtocolErrorCode, SdkErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
-import { externalHttpUrl } from "../links.mjs"
-import { parseToolResult, type Parser } from "../payload.mjs"
+import { externalHttpUrl } from "../links.ts"
+import { parseToolResult, type Parser } from "../payload.ts"
 
 export type ToolBridge = Pick<App, "callServerTool">
 export type LinkBridge = Pick<App, "openLink">

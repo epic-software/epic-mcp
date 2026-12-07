@@ -1,5 +1,32 @@
-import { createToolClient, openExternalLink, type LinkBridge, type MessageBridge, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, openExternalLink, ToolError, type LinkBridge, type MessageBridge, type ToolBridge } from "@epic/web-ui/tools"
+import type { DossierDraft, DossierScope } from "./dossier-model.ts"
+import type { IndexScope } from "./index-navigation.ts"
+import type { UploadRequest } from "./upload-attempt.ts"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
+
+export class DossierWriteRejected extends Error {}
+
+type DocumentTarget = IndexScope & { documentId: string }
+type DossierRevisionTarget = DossierScope & { revisionId: string }
+type TextWindowRequest = { offset?: number }
+export type IndexRequests = {
+  catalog: Record<string, never>
+  sources: IndexScope
+  read: DocumentTarget & TextWindowRequest
+  dossiers: IndexScope
+  dossier: DossierScope & { revisionId?: string }
+  dossierActivity: DossierScope & { beforeSequence?: number | null }
+  dossierPage: DossierRevisionTarget & TextWindowRequest & { pageId: string }
+  dossierSource: DossierRevisionTarget & TextWindowRequest & { documentId: string }
+  dossierEdit: DossierScope
+  dossierSave: IndexScope & { draft: DossierDraft }
+  dossierUpload: DossierScope & { uploadRevisionId: string; folderId: string | null; fileName: string; contentBase64: string; title: string | null; executiveSummary: string | null }
+  create: IndexScope & { title: string; description: string }
+  createFolder: IndexScope & { name: string }
+  upload: UploadRequest
+  requestSummary: DocumentTarget & { suggestTitle: boolean }
+  summaryStatus: { requestId: string }
+}
 
 const names = {
   catalog: "index_catalog",
@@ -29,30 +56,35 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
 
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
   // here, by name, instead of somewhere in a component.
-  async function call<K extends keyof IndexResults>(operation: K, args: Record<string, unknown> = {}, signal?: AbortSignal): Promise<IndexResults[K]> {
-    const parsed = await client.call(names[operation], args, indexParsers[operation], { signal })
+  async function call<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], signal?: AbortSignal): Promise<IndexResults[K]> {
+    const parsed = await client.call(names[operation], args, indexParsers[operation], { signal }).catch((failure: unknown) => {
+      if (operation === "dossierSave" && failure instanceof ToolError && failure.writeOutcome === "Rejected")
+        throw new DossierWriteRejected(failure.message, { cause: failure })
+      throw failure
+    })
     if (operation === "upload") {
+      const request = args as IndexRequests["upload"]
       const { receipt } = parsed as IndexResults["upload"]
-      const size = typeof args.contentBase64 === "string" ? atob(args.contentBase64).length : undefined
-      if (receipt.uploadId !== args.uploadId || receipt.folderId !== args.folderId
-        || receipt.destination.workspaceId !== args.workspaceId || receipt.destination.shortKey !== args.shortKey
-        || receipt.originalFileName !== args.fileName || receipt.size !== size)
+      if (receipt.uploadId !== request.uploadId || receipt.folderId !== request.folderId
+        || receipt.destination.workspaceId !== request.workspaceId || receipt.destination.shortKey !== request.shortKey
+        || receipt.originalFileName !== request.fileName || receipt.size !== atob(request.contentBase64).length)
         throw new Error("Epic returned a receipt for a different file upload.")
     } else if (operation === "dossierUpload") {
+      const request = args as IndexRequests["dossierUpload"]
       const dossier = parsed as IndexResults["dossierUpload"]
-      if (dossier.id !== args.dossierId || dossier.revisionId !== args.uploadRevisionId)
+      if (dossier.id !== request.dossierId || dossier.revisionId !== request.uploadRevisionId)
         throw new Error("Epic returned a revision for a different dossier upload.")
     }
     return readRemaining(operation, args, parsed, signal)
   }
 
-  async function readRemaining<K extends keyof IndexResults>(operation: K, args: Record<string, unknown>, first: IndexResults[K],
+  async function readRemaining<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], first: IndexResults[K],
     signal?: AbortSignal): Promise<IndexResults[K]> {
     if (operation === "dossier") {
       const view = first as IndexResults["dossier"]
       const offset = view.mainPage.window?.nextOffset
       if (offset == null) return first
-      const { workspaceId, shortKey, dossierId } = args
+      const { workspaceId, shortKey, dossierId } = args as IndexRequests["dossier"]
       const rest = await call("dossierPage", { workspaceId, shortKey, dossierId, revisionId: view.dossier.revisionId,
         pageId: view.mainPage.id, offset }, signal)
       return { ...view, mainPage: { ...view.mainPage, markdown: view.mainPage.markdown + rest.markdown, window: rest.window } } as IndexResults[K]
@@ -62,11 +94,11 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
     const part = first as IndexResults[typeof read]
     const offset = part.window?.nextOffset
     if (offset == null) return first
-    const rest = await call(read, { ...args, offset }, signal)
+    const rest = await call(read, { ...args as IndexRequests[typeof read], offset }, signal)
     return { ...part, markdown: part.markdown + rest.markdown, window: rest.window } as IndexResults[K]
   }
 
-  async function requestSummary(args: Record<string, unknown>) {
+  async function requestSummary(args: IndexRequests["requestSummary"]) {
     if (!canMessage) throw new Error("This host cannot send a summary request to the conversation.")
     const { requestId, suggestTitle } = await call("requestSummary", args)
 

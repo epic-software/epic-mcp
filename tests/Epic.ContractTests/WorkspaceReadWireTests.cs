@@ -194,6 +194,28 @@ public sealed class WorkspaceReadWireTests
         ["limit"] = TextWindow.MaxLimit
     };
 
+    /// <summary>
+    /// A depleted operation budget refuses a read before the tool executes and keeps the refusal outcome on the wire.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task WorkspaceContextResolve_OperationBudgetExhausted_PreservesTheRefusal(CancellationToken cancellationToken)
+    {
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(cancellationToken: cancellationToken, authorization: new ExhaustedBudget());
+
+        CallToolResult result = await wire.CallAsync("workspace_context_resolve", new() { ["context"] = WorkspaceWire.Context("read") }, cancellationToken);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That(WorkspaceWire.Text(result)).Contains(OperationBudgetExceededException.Text);
+    }
+
+    private sealed class ExhaustedBudget : ICapabilityAuthorization
+    {
+        public bool Allows(string action) => true;
+        public void Demand(string action) => throw new OperationBudgetExceededException();
+    }
+
     // Keeps every report and completes a wait once enough of them arrived.
     private sealed class Recorder : IProgress<ProgressNotificationValue>
     {

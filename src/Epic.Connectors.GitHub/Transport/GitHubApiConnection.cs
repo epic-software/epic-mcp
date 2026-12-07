@@ -55,7 +55,7 @@ internal sealed class GitHubApiConnection
     /// <param name="cancellationToken">Cancels the operation on behalf of the caller.</param>
     internal async Task<TResult> SendAsync<TResult>(
         GitHubRequest request,
-        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read,
+        Func<HttpResponseMessage, Activity?, CancellationToken, Task<TResult>> read,
         GitHubExpectedFailure<TResult>? expectedFailure,
         CancellationToken cancellationToken)
     {
@@ -99,7 +99,7 @@ internal sealed class GitHubApiConnection
 
                     if (response.IsSuccessStatusCode)
                     {
-                        return await read(response, deadline.Token).ConfigureAwait(false);
+                        return await read(response, activity, deadline.Token).ConfigureAwait(false);
                     }
 
                     PullRequestFailureKind kind = GitHubFailure.Classify(response);
