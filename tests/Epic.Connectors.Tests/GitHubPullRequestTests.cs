@@ -1189,6 +1189,82 @@ public sealed class GitHubPullRequestTests : IDisposable
     }
 
     /// <summary>
+    /// Reads the repository rules again when the body of their answer breaks off, whether that answer holds
+    /// the rules or the refusal of the plan.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-replay-and-deadlines")]
+    [Arguments(HttpStatusCode.OK)]
+    [Arguments(HttpStatusCode.Forbidden)]
+    public async Task Access_ReadsTheRulesAgainWhenTheBodyOfTheirAnswerBreaksOff(HttpStatusCode status)
+    {
+        // Arrange
+        int answers = 0;
+        _api.Respond = (path, request) =>
+        {
+            if (!path.Contains("/rules/branches/", StringComparison.Ordinal))
+            {
+                return GitHubTestApi.Detail(path, request);
+            }
+
+            if (Interlocked.Increment(ref answers) == 1)
+            {
+                return new HttpResponseMessage(status) { Content = new ScriptedContent(_ => throw new IOException("Body read aborted.")) };
+            }
+
+            return status == HttpStatusCode.OK
+                ? GitHubTestApi.Detail(path, request)
+                : new HttpResponseMessage(status) { Content = new StringContent(JsonSerializer.Serialize(new { message = RulesPlanMessage })) };
+        };
+        using GitHubTestConnection connection = Sut;
+
+        // Act
+        PullRequestDetailsDto result = await connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+
+        // Assert
+        await Assert.That(result.Observation.Identity).IsEqualTo(GitHubTestApi.Identity());
+        await Assert.That(Volatile.Read(ref answers)).IsEqualTo(2);
+    }
+
+    /// <summary>
+    /// Keeps to the wait that GitHub asks for when the rules read is throttled or briefly unavailable and the
+    /// body of that answer cannot be read: the refusal is reported and the request does not go out again.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-replay-and-deadlines")]
+    [Arguments(HttpStatusCode.TooManyRequests, PullRequestFailureKind.RateLimit)]
+    [Arguments(HttpStatusCode.Forbidden, PullRequestFailureKind.RateLimit)]
+    [Arguments(HttpStatusCode.ServiceUnavailable, PullRequestFailureKind.Unavailable)]
+    public async Task Access_KeepsToTheAdvertisedWaitOfARulesReadWhoseBodyBreaksOff(HttpStatusCode status, PullRequestFailureKind kind)
+    {
+        // Arrange
+        int answers = 0;
+        _api.Respond = (path, request) =>
+        {
+            if (!path.Contains("/rules/branches/", StringComparison.Ordinal))
+            {
+                return GitHubTestApi.Detail(path, request);
+            }
+
+            Interlocked.Increment(ref answers);
+            var response = new HttpResponseMessage(status) { Content = new ScriptedContent(_ => throw new IOException("Body read aborted.")) };
+            response.Headers.TryAddWithoutValidation("Retry-After", "30");
+            return response;
+        };
+        using GitHubTestConnection connection = Sut;
+
+        // Act
+        Func<Task> act = () =>
+            connection.PullRequests.GetDetailsAsync(Origin, GitHubTestApi.Identity(), CancellationToken.None);
+
+        // Assert
+        PullRequestAccessException error = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(error.Kind).IsEqualTo(kind);
+        await Assert.That(Volatile.Read(ref answers)).IsEqualTo(1);
+    }
+
+    /// <summary>
     /// Repeats a read once after a gateway fault or a lost connection and then returns its result.
     /// </summary>
     [Test]

@@ -76,7 +76,12 @@ internal sealed class GitHubApiConnection(GitHubTransport transport, IProviderCr
                 }
 
                 PullRequestFailureKind kind = GitHubFailure.Classify(response);
-                if (expectedFailure is not null)
+
+                // The retry strategy decides on a transient or throttled answer from its status and headers.
+                // Its body stays unread: a body that breaks off would replace that answer with a transport
+                // fault, and the request would go out again before the wait that GitHub asked for.
+                bool statusDecides = ProviderThrottling.IsTransient(response.StatusCode) || ProviderThrottling.IsGitHubThrottle(response);
+                if (expectedFailure is not null && !statusDecides)
                 {
                     string? message = await GitHubJson.ReadErrorMessageAsync(response, token).ConfigureAwait(false);
                     if (expectedFailure.Matches(new GitHubError(kind, message)))
