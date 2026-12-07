@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization.Metadata;
 
@@ -35,7 +36,7 @@ internal sealed class GitHubRestClient
     internal Task<T> GetAsync<T>(GitHubRoute route, JsonTypeInfo<T> typeInfo, CancellationToken cancellationToken) =>
         _connection.SendAsync(
             GitHubRequest.Read(route),
-            (response, deadline) => GitHubJson.ReadAsync(response, typeInfo, isWrite: false, deadline),
+            (response, activity, deadline) => GitHubJson.ReadAsync(response, typeInfo, isWrite: false, activity, deadline),
             expectedFailure: null,
             cancellationToken);
 
@@ -110,7 +111,7 @@ internal sealed class GitHubRestClient
         {
             RestPage<T[]>? answer = await _connection.SendAsync<RestPage<T[]>?>(
                 GitHubRequest.Read(page),
-                async (response, deadline) => await ReadPageAsync(response, typeInfo, deadline).ConfigureAwait(false),
+                async (response, activity, deadline) => await ReadPageAsync(response, typeInfo, activity, deadline).ConfigureAwait(false),
                 expected,
                 cancellationToken).ConfigureAwait(false);
 
@@ -152,7 +153,7 @@ internal sealed class GitHubRestClient
             {
                 TrackWriteOutcome = trackWriteOutcome
             },
-            (response, deadline) => GitHubJson.ReadAsync(response, answerInfo, isWrite: true, deadline),
+            (response, activity, deadline) => GitHubJson.ReadAsync(response, answerInfo, isWrite: true, activity, deadline),
             expectedFailure: null,
             cancellationToken);
 
@@ -162,7 +163,7 @@ internal sealed class GitHubRestClient
     internal Task DeleteAsync(GitHubRoute route, CancellationToken cancellationToken) =>
         _connection.SendAsync(
             new GitHubRequest(HttpMethod.Delete, route, IsWrite: true),
-            static (_, _) => Task.FromResult(true),
+            static (_, _, _) => Task.FromResult(true),
             expectedFailure: null,
             cancellationToken);
 
@@ -179,7 +180,7 @@ internal sealed class GitHubRestClient
         {
             RestPage<TPage> answer = await _connection.SendAsync(
                 GitHubRequest.Read(page),
-                (response, deadline) => ReadPageAsync(response, typeInfo, deadline),
+                (response, activity, deadline) => ReadPageAsync(response, typeInfo, activity, deadline),
                 expectedFailure: null,
                 cancellationToken).ConfigureAwait(false);
 
@@ -192,9 +193,10 @@ internal sealed class GitHubRestClient
     private static async Task<RestPage<T>> ReadPageAsync<T>(
         HttpResponseMessage response,
         JsonTypeInfo<T> typeInfo,
+        Activity? activity,
         CancellationToken cancellationToken)
     {
-        T data = await GitHubJson.ReadAsync(response, typeInfo, isWrite: false, cancellationToken).ConfigureAwait(false);
+        T data = await GitHubJson.ReadAsync(response, typeInfo, isWrite: false, activity, cancellationToken).ConfigureAwait(false);
         string[] links = response.Headers.TryGetValues("Link", out IEnumerable<string>? values) ? [.. values] : [];
         return new RestPage<T>(data, links);
     }

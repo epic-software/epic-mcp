@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Epic.Diagnostics;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.GitHub.Transport;
@@ -38,7 +39,7 @@ internal static class GitHubDiagnostics
     }
 
     internal static void RecordResponse(Activity? activity, HttpStatusCode status) =>
-        activity?.SetTag("http.response.status_code", (int)status);
+        activity?.SetTag(OperationFailure.Status, (int)status);
 
     internal static void RecordFailure(Activity? activity, PullRequestFailureKind kind, Exception? cause = null)
     {
@@ -48,10 +49,10 @@ internal static class GitHubDiagnostics
         }
 
         activity.SetStatus(ActivityStatusCode.Error);
-        activity.SetTag("epic.failure.kind", kind.ToString());
+        activity.SetTag(OperationFailure.Kind, kind.ToString());
         if (cause is not null)
         {
-            activity.SetTag("error.type", cause.GetType().FullName);
+            OperationFailure.Describe(activity, cause);
         }
     }
 }

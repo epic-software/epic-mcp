@@ -33,15 +33,16 @@ internal static class WorkspaceToolEnvelope
     /// </summary>
     internal static ToolEnvelope Instance { get; } = new("Workspace access is not authorized.", error =>
         error is WorkspaceSetupException or WorkspaceStorageException or RepositoryChangesException or WorkItemReportAccessException
-            or ArgumentException or JsonException or KeyNotFoundException);
+            or ArgumentException or JsonException or KeyNotFoundException,
+        error => error is WorkspaceStorageException storage
+            ? ToolResults.Error(storage.Message, storage.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected, storage)
+            : null);
 
     /// <summary>
     /// States the outcome of a failed Workspace write: refused before anything was written.
     /// </summary>
     /// <remarks>
-    /// The envelope returns an error result only for a denied capability and for the client faults above, and
-    /// Workspace raises those while it checks a write, before storage commits. A storage failure propagates and
-    /// never reaches this method.
+    /// A refusal before storage is rejected. A classified storage failure already carries its own outcome.
     /// </remarks>
     /// <param name="result">The result of a Workspace write tool.</param>
     /// <returns>The same result, with <see cref="WriteOutcome.Rejected"/> stated when it is an error without an outcome.</returns>

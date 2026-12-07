@@ -29,5 +29,6 @@ internal static class IndexToolEnvelope
     /// Shared envelope: argument, format, conflict and storage faults reach the caller; programming errors propagate.
     /// </summary>
     internal static ToolEnvelope Instance { get; } = new("Index access is not authorized.", error =>
-        error is ArgumentException or FormatException or IndexConflictException or IndexStorageException);
+        error is ArgumentException or FormatException or IndexConflictException or IndexStorageException,
+        error => error is IndexStorageException storage ? ToolResults.Error(storage.Message, null, storage) : null);
 }

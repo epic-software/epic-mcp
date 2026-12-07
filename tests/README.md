@@ -62,6 +62,12 @@
 - Workspace registration stops advancing checkout rows when cancellation arrives. A restricted host offers no setup draft, and a committed context link or unlink returns its resulting selection even if the request is canceled after commit. Reviews uses caller-supplied assignments only within the host's workspace allowlist for registration, review queries, decisions, publication, and retained pull requests.
 - Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests adopt an equivalent checkout uniqueness key under a different name and preserve the existing checkout name. They reject a superseded baseline with a missing or incompatible key before replacing its history. They preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
 
+## Failure tracing
+
+- Published startup tests verify the outer diagnostic, its inner cause, and token redaction. Blank workspace access still denies every workspace. A comma-only list fails startup.
+- The MCP boundary logs one entry for an Epic error result. Published and in-process tests check the severity, the retained storage cause, and the same scope on tool logs and SDK exception logs.
+- Fake provider tests verify HTTP, socket, TLS, and JSON facts without retaining provider text. Real Git tests distinguish unexpected exits from expected probes, and local logging tests verify that only Debug includes masked Git standard error. Trace configuration is covered by the host telemetry suite.
+
 ## Index SQL query contract
 
 - Domain and SQLite compare folder names and filenames using the same invariant uppercase key.

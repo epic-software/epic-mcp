@@ -7,8 +7,8 @@ namespace Epic.Mcp.Host;
 /// Exports the traces of the host over OTLP when the standard OpenTelemetry environment asks for it.
 /// </summary>
 /// <remarks>
-/// Off by default. Without a request nothing is registered, so no activity source has a listener and starting an
-/// activity stays free. Only traces are exported: logs keep going to standard error, and nothing is ever
+/// Export is off by default. The host still listens to Epic activities for local failure logs.
+/// Only traces are exported: logs keep going to standard error, and nothing is ever
 /// written to standard output, which carries the protocol.
 /// </remarks>
 internal static class HostTelemetry

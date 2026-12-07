@@ -264,5 +264,5 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     private static CallToolResult WriteFailure(string message, Exception error) =>
         error is CapabilityDeniedException or OperationBudgetExceededException or ArgumentException or FormatException or IndexConflictException
             ? ToolResults.Rejected(message)
-            : ToolResults.Error(message, WriteOutcome.Unknown);
+            : ToolResults.Error(message, WriteOutcome.Unknown, error);
 }

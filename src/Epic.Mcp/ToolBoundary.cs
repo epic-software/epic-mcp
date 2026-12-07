@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -15,8 +17,11 @@ namespace Epic.Mcp;
 /// result that states <see cref="WriteOutcome.Rejected"/> in its metadata and carries no structured content,
 /// so it is the same for a tool with and without an output schema.
 /// </remarks>
-public static class ToolBoundary
+public static partial class ToolBoundary
 {
+    private static readonly Func<ILogger, string?, string, IDisposable?> s_beginCall =
+        LoggerMessage.DefineScope<string?, string>("Tool {Tool}, request {RequestId}");
+
     /// <summary>
     /// Registers the list and call filters on the host's server builder.
     /// </summary>
@@ -25,6 +30,21 @@ public static class ToolBoundary
     public static IMcpServerBuilder WithToolBoundary(this IMcpServerBuilder server)
     {
         ArgumentNullException.ThrowIfNull(server);
+        // The SDK handles exceptions outside its call filter. Scope the enclosing message so its log shares the call ID.
+        server.WithMessageFilters(filters => filters.AddIncomingFilter(next => async (context, cancellationToken) =>
+        {
+            if (context.JsonRpcMessage is not JsonRpcRequest { Method: "tools/call" } request)
+            {
+                await next(context, cancellationToken).ConfigureAwait(false);
+                return;
+            }
+
+            string? tool = request.Params is JsonObject parameters && parameters["name"] is JsonValue name
+                && name.TryGetValue(out string? value) ? value : null;
+            ILogger? logger = ToolLogger(context.Services ?? context.Server.Services);
+            using IDisposable? scope = logger is null ? null : s_beginCall(logger, tool, request.Id.ToString());
+            await next(context, cancellationToken).ConfigureAwait(false);
+        }));
         return server.WithRequestFilters(filters =>
         {
             filters.AddListToolsFilter(next => async (context, cancellationToken) =>
@@ -37,10 +57,33 @@ public static class ToolBoundary
 
                 return result;
             });
-            filters.AddCallToolFilter(next => (context, cancellationToken) =>
-                Refuse(context) is { } refusal ? ValueTask.FromResult(refusal) : next(context, cancellationToken));
+            filters.AddCallToolFilter(next => async (context, cancellationToken) =>
+            {
+                CallToolResult result = Refuse(context) ?? await next(context, cancellationToken).ConfigureAwait(false);
+                if (result.IsError == true && ToolResults.FailureOf(result) is { } failure
+                    && ToolLogger(context.Services ?? context.Server.Services) is { } logger)
+                {
+                    LogFailure(logger, failure);
+                }
+
+                return result;
+            });
         });
     }
+
+    private static ILogger? ToolLogger(IServiceProvider? services) =>
+        services?.GetService<ILoggerFactory>()?.CreateLogger("Epic.Tools");
+
+    private static void LogFailure(ILogger logger, ToolFailureRecord failure)
+    {
+        LogLevel level = failure.Outcome == WriteOutcome.Unknown ? LogLevel.Error
+            : failure.Cause is not null ? LogLevel.Warning
+            : LogLevel.Information;
+        ToolFailed(logger, level, failure.Outcome, failure.Message[..Math.Min(failure.Message.Length, 512)], failure.Cause);
+    }
+
+    [LoggerMessage(EventId = 3101, Message = "Tool call failed: {Outcome}. {Message}")]
+    private static partial void ToolFailed(ILogger logger, LogLevel level, WriteOutcome? outcome, string message, Exception? cause);
 
     // Returns the refusal for a call that must not reach its tool, or null when the call may proceed.
     private static CallToolResult? Refuse(RequestContext<CallToolRequestParams> context)

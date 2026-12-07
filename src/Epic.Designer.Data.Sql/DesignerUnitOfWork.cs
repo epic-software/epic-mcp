@@ -12,12 +12,11 @@ namespace Epic.Designer.Data.Sql;
 /// Holds one SQLite snapshot or immediate write transaction for a single application operation.
 /// </summary>
 /// <remarks>
-/// A storage failure reaches the caller as a Designer exception with a fixed message. The provider's own
-/// error, with its SQLite code and the name of a rejected index, is logged here, because nothing after
-/// this class reports it.
+/// A duplicate is logged here because its conflict exception drops the rejected key or index. Other
+/// storage failures retain their cause for the caller's diagnostic boundary.
 /// </remarks>
 /// <param name="factory">Creates one context per operation.</param>
-/// <param name="logger">Receives the storage failures, or null to log nothing.</param>
+/// <param name="logger">Receives duplicate constraint failures, or null to log nothing.</param>
 internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> factory, ILogger<DesignerUnitOfWork>? logger = null)
 {
     // The extended result codes of a rejected primary key and a rejected unique index.
@@ -86,7 +85,6 @@ internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> fa
         }
         catch (SqliteException error) when (committing)
         {
-            DesignerStorageLog.CommitUnknown(_logger, error);
             throw new DesignerStorageException("The Designer commit could not be confirmed. Read the stored state before retrying.", true, error);
         }
         catch (Exception error) when (error is SqliteException || error is DbUpdateException { InnerException: SqliteException })
@@ -101,11 +99,8 @@ internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> fa
         SqliteExtendedErrorCode: SqliteConstraintPrimaryKey or SqliteConstraintUnique
     };
 
-    private DesignerStorageException Unavailable(Exception cause)
-    {
-        DesignerStorageLog.Unavailable(_logger, cause);
-        return new("Designer storage is temporarily unavailable.", false, cause);
-    }
+    private static DesignerStorageException Unavailable(Exception cause) =>
+        new("Designer storage is temporarily unavailable.", false, cause);
 }
 
 /// <summary>
@@ -118,16 +113,4 @@ internal static partial class DesignerStorageLog
     /// </summary>
     [LoggerMessage(Level = LogLevel.Information, Message = "A Designer write was rejected as a duplicate of retained data.")]
     internal static partial void Duplicate(ILogger logger, Exception error);
-
-    /// <summary>
-    /// Logs a failure that came after the commit was attempted, so its outcome is unknown.
-    /// </summary>
-    [LoggerMessage(Level = LogLevel.Error, Message = "A Designer commit could not be confirmed.")]
-    internal static partial void CommitUnknown(ILogger logger, Exception error);
-
-    /// <summary>
-    /// Logs a failure that came before the commit, so nothing was written.
-    /// </summary>
-    [LoggerMessage(Level = LogLevel.Warning, Message = "A Designer storage operation failed before its commit.")]
-    internal static partial void Unavailable(ILogger logger, Exception error);
 }
