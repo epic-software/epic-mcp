@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
-import { createHash } from "node:crypto"
+import { createHash, generateKeyPairSync, sign } from "node:crypto"
 import { spawnSync } from "node:child_process"
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
@@ -25,11 +25,26 @@ if (process.argv[2] === "--curl") {
       : [{ draft: false, prerelease: true, tag_name: "v0.0.3-beta.101" }, { draft: false, prerelease: true, tag_name: "v0.0.3-beta.99" },
         { draft: true, prerelease: true, tag_name: "v0.0.9-beta.100" }, { draft: false, prerelease: false, tag_name: "v0.0.8-beta.100" }]
     writeText(output, JSON.stringify(releases))
-  } else if (url.endsWith(".sha256")) {
-    // Releases now hold the sha256sum line (#101); older ones, like the main-* tags, hold a bare hash.
-    const asset = url.split("/").at(-1).slice(0, -".sha256".length)
-    writeFileSync(output, url.includes("/download/main-") ? state.hash : `${state.hash}  ${asset}\n`)
-  } else cpSync(state.bundle, output)
+  } else {
+    const [, tag, asset] = url.match(/\/download\/([^/]+)\/([^/]+)$/)
+    appendFileSync(join(process.env.EPIC_FIXTURE_ROOT, "requests"), asset + "\n")
+    if (asset === state.missingAsset) {
+      process.stdout.write("404")
+      process.exit(22)
+    }
+    if (asset === "epic-release.json") {
+      const manifest = JSON.stringify({ schema: state.manifestSchema ?? 1, version: state.manifestVersion ?? tag,
+        commit: "a".repeat(40), assets: { "epic-linux-x64.tar.gz": state.manifestHash ?? state.hash } })
+      writeText(output, manifest)
+      const signature = sign("sha256", Buffer.from(manifest), state.signingKey)
+      writeFileSync(join(process.env.EPIC_FIXTURE_ROOT, "signature"), state.truncateSignature ? signature.subarray(0, 100) : signature)
+    } else if (asset === "epic-release.json.sig") {
+      cpSync(join(process.env.EPIC_FIXTURE_ROOT, "signature"), output)
+    } else if (asset.endsWith(".sha256")) {
+      // The rollout installer still reads the checksums of immutable historical releases.
+      writeFileSync(output, tag.startsWith("main-") ? state.hash : `${state.hash}  ${asset.slice(0, -".sha256".length)}\n`)
+    } else cpSync(state.bundle, output)
+  }
   process.exit(0)
 }
 
@@ -45,13 +60,21 @@ const localData = join(root, "local data's $directory")
 const base = join(localData, "epic-mcp")
 const current = join(base, "current")
 const bundle = join(root, "bundle.tar.gz")
-const state = { version: "v0.0.1", bundle, hash: "" }
+const generateKey = () => generateKeyPairSync("rsa", { modulusLength: 3072 })
+const [oldKey, releaseKey, foreignKey] = [generateKey(), generateKey(), generateKey()]
+const fixtureKey = key => key.privateKey.export({ type: "pkcs8", format: "pem" })
+const state = { version: "v0.0.1", bundle, hash: "", signingKey: fixtureKey(releaseKey) }
 const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
   CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root) }
-const installer = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
+const rolloutInstaller = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
+const pins = [oldKey, releaseKey].map(key => key.publicKey.export({ type: "spki", format: "pem" })).join("")
+const installer = rolloutInstaller.replace(/^manifest_policy=(rollout|required)$/m, "manifest_policy=required")
+  .replace(/^(# BEGIN EPIC RELEASE KEYS\n)[\s\S]*?(^# END EPIC RELEASE KEYS$)/m, "$1" + pins + "$2")
+const requests = join(root, "requests")
 
-function run(extra = {}, expected, args = []) {
+function run(extra = {}, expected, args = [], source = installer) {
   writeText(join(root, "state.json"), JSON.stringify(state))
+  writeText(requests, "")
   const command = `
     ${process.env.EPIC_TEST_PYTHON ? `python3() { ${quote(posix(process.env.EPIC_TEST_PYTHON))} "$@"; }` : ""}
     curl() { ${quote(posix(process.execPath))} ${quote(posix(import.meta.filename))} --curl "$@"; }
@@ -59,8 +82,9 @@ function run(extra = {}, expected, args = []) {
     codex() { echo 'Unexpected Codex invocation' >&2; exit 1; }
     claude() { echo 'Unexpected Claude Code invocation' >&2; exit 1; }
     junie() { echo 'Unexpected Junie invocation' >&2; exit 1; }
+    ${extra.MISSING_OPENSSL ? "PATH=/nonexistent; tar() { return 90; }; python3() { return 90; }" : ""}
     mv() { if [ "\${FAIL_ACTIVATION:-0}" = 1 ] && [ "\${1##*/}" = contents ]; then echo 'Injected activation failure' >&2; return 1; fi; command mv "$@"; }
-    ${installer}
+    ${source}
   `
   const result = spawnSync(shell, ["-c", command, "install.sh", ...args], { cwd: root, env: { ...env, ...extra }, encoding: "utf8", timeout: 120_000, windowsHide: true })
   const output = result.stdout + result.stderr
@@ -236,6 +260,11 @@ function preserved(previousHash) {
   assert.equal(readFileSync(join(current, "marker"), "utf8").trim(), "previous")
   assert.equal(existsSync(join(base, ".install-lock")), false)
 }
+function manifestRefusal(expected, previousHash, tag, assetRequests, extra = {}) {
+  run(extra, expected, ["--version", tag])
+  preserved(previousHash)
+  assert.deepEqual(readFileSync(requests, "utf8").split("\n").filter(Boolean), assetRequests)
+}
 function archive() {
   const result = spawnSync(shell, ["-c", `tar -czf ${quote(posix(bundle))} -C ${quote(posix(fixture))} .`], { encoding: "utf8", windowsHide: true })
   assert.equal(result.status, 0, result.stderr)
@@ -253,7 +282,9 @@ try {
   // Start from a permissive umask so the private modes below come from the installer.
   if (checksModes) process.umask(0o022)
   run({ EPIC_DATABASE: posix(join(current, "epic.db")) }, /outside the epic-mcp installation directory/)
-  run()
+  state.manifestVersion = "v0.0.1-beta.3"
+  assert.match(run(), /Verified release manifest: v0\.0\.1/)
+  delete state.manifestVersion
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   assert(existsSync(database))
   privateToUser(base, current, dirname(database), database)
@@ -266,11 +297,42 @@ try {
   writeText(join(current, "marker"), "previous\n")
   const previousHash = hash(database)
   state.version = "v0.0.2"
-  const validHash = state.hash
-  state.hash = "incorrect"
-  run({}, /Checksum verification failed/)
-  preserved(previousHash)
-  state.hash = validHash
+  if (/^manifest_policy=rollout$/m.test(rolloutInstaller)) {
+    const validHash = state.hash
+    state.hash = "0".repeat(64)
+    run({}, /Checksum verification failed/, [], rolloutInstaller)
+    preserved(previousHash)
+    state.hash = validHash
+  }
+  const pair = ["epic-release.json", "epic-release.json.sig"]
+  state.signingKey = fixtureKey(foreignKey)
+  manifestRefusal(/not signed by the Epic release key/, previousHash, state.version, pair)
+  state.signingKey = fixtureKey(releaseKey)
+  state.truncateSignature = true
+  manifestRefusal(/not signed by the Epic release key/, previousHash, state.version, pair)
+  delete state.truncateSignature
+  state.manifestVersion = "v1.0.0-beta.3"
+  manifestRefusal(/belongs to v1\.0\.0-beta\.3, not v9\.0\.0-beta\.1/, previousHash, "v9.0.0-beta.1", pair)
+  manifestRefusal(/belongs to v1\.0\.0-beta\.3, not v0\.0\.2/, previousHash, state.version, pair)
+  delete state.manifestVersion
+  state.manifestSchema = 2
+  manifestRefusal(/Unsupported signed release manifest schema/, previousHash, state.version, pair)
+  delete state.manifestSchema
+  state.manifestHash = "incorrect"
+  manifestRefusal(/no valid SHA-256/, previousHash, state.version, pair)
+  state.missingAsset = "epic-release.json"
+  manifestRefusal(/carries no signed manifest/, previousHash, "main-45-1", [state.missingAsset])
+  state.missingAsset = "epic-release.json.sig"
+  manifestRefusal(/carries no signed manifest/, previousHash, state.version, pair)
+  delete state.missingAsset
+  state.manifestHash = state.hash
+  state.bundle = join(root, "modified.tar.gz")
+  cpSync(bundle, state.bundle)
+  appendFileSync(state.bundle, Buffer.from([0]))
+  state.hash = hash(state.bundle)
+  manifestRefusal(/differs from the signed manifest/, previousHash, state.version, [...pair, "epic-linux-x64.tar.gz"])
+  delete state.manifestHash
+  state.bundle = bundle
   const module = join(fixture, "Epic.Modules.Reviews.dll")
   rmSync(module)
   archive()
@@ -309,8 +371,11 @@ try {
   privateToUser(base, current, database, join(dirname(database), backups[0]))
   run({}, undefined, ["--beta"])
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "v0.0.3-beta.101")
-  run({}, undefined, ["--version", "main-45-1"])
-  assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
+  let finalVersion = "v0.0.3-beta.101"
+  if (/^manifest_policy=rollout$/m.test(rolloutInstaller)) {
+    finalVersion = "main-45-1"
+    run({}, undefined, ["--version", finalVersion], rolloutInstaller)
+  }
   run({}, /mutually exclusive/, ["--beta", "--version", "v0.0.1"])
   state.stableStatus = 404
   run({}, /No stable release is available/)
@@ -318,8 +383,8 @@ try {
   assert.doesNotMatch(run({}, /GitHub HTTP 503/), /opt in/)
   state.stableTransportError = true
   assert.doesNotMatch(run({}, /Could not reach GitHub/), /opt in/)
-  assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "main-45-1")
-  console.log("Passed POSIX installer: release selection, setup, client registration output and config preservation, no-op, checksum, incomplete package, activation rollback, install lock, corrupt database, update and retained backup."
+  assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), finalVersion)
+  console.log("Passed POSIX installer: signed manifests, release selection, client setup, bundle and database validation, rollback, update and retained backup."
     + (checksModes ? " Installed files, the database and its backup are private to the user." : ""))
 } finally {
   assert.equal(dirname(root), resolve(tmpdir()))

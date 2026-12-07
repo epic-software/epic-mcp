@@ -9,6 +9,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = 'https://github.com/epic-software/epic-mcp'
 $api = 'https://api.github.com/repos/epic-software/epic-mcp/releases'
+# Switch both installers to required only after the first signed beta becomes stable.
+$manifestPolicy = 'rollout'
+$releaseKeys = @(
+  # BEGIN EPIC RELEASE KEYS
+  # END EPIC RELEASE KEYS
+)
 if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) { throw 'Use scripts/install.sh on Linux.' }
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 if ($arch -ne 'X64') { throw "Unsupported Windows architecture: $arch" }
@@ -32,6 +38,60 @@ function Remove-InstallDirectory([string]$Path, [string]$Parent) {
   $allowed = [IO.Path]::GetFullPath($Parent).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
   if (-not $resolved.StartsWith($allowed, [StringComparison]::OrdinalIgnoreCase)) { throw 'Installer cleanup escaped its directory.' }
   if (Test-Path -LiteralPath $resolved) { Remove-Item -LiteralPath $resolved -Recurse -Force }
+}
+
+function Get-ReleaseManifestHash([string]$ReleaseUrl, [string]$Tag, [string]$Asset) {
+  $manifestPath = Join-Path $stage 'epic-release.json'
+  $signaturePath = "$manifestPath.sig"
+  foreach ($file in $manifestPath, $signaturePath) {
+    $name = [IO.Path]::GetFileName($file)
+    try { Invoke-WebRequest "$ReleaseUrl/$name" -OutFile $file -UseBasicParsing }
+    catch {
+      if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) {
+        throw "Release $Tag carries no signed manifest. Earlier releases install with the installer from their own commit."
+      }
+      throw
+    }
+  }
+  $bytes = [IO.File]::ReadAllBytes($manifestPath)
+  $signature = [IO.File]::ReadAllBytes($signaturePath)
+  $verified = $false
+  foreach ($key in $releaseKeys) {
+    $rsa = [Security.Cryptography.RSACng]::new()
+    try {
+      $parameters = [Security.Cryptography.RSAParameters]::new()
+      $parameters.Modulus = [Convert]::FromBase64String($key.Modulus)
+      $parameters.Exponent = [Convert]::FromBase64String($key.Exponent)
+      $rsa.ImportParameters($parameters)
+      if ($rsa.VerifyData($bytes, $signature, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
+        $verified = $true
+        break
+      }
+    }
+    finally { $rsa.Dispose() }
+  }
+  if (-not $verified) {
+    throw "Signature verification failed: the release manifest of $Tag is not signed by the Epic release key. Nothing from the download was run."
+  }
+
+  try { $manifest = ConvertFrom-Json -InputObject ([Text.UTF8Encoding]::new($false, $true).GetString($bytes)) }
+  catch { throw 'Invalid signed release manifest.' }
+  $schema = $manifest.schema
+  if ($manifest -isnot [pscustomobject] -or ($schema -isnot [int] -and $schema -isnot [long]) -or $schema -ne 1) {
+    throw 'Unsupported signed release manifest schema.'
+  }
+  $manifestVersion = $manifest.version
+  if ($manifestVersion -isnot [string]) { throw 'Invalid signed release manifest version.' }
+  if ($manifestVersion -cne $Tag -and ($Tag -cnotmatch "\A$stableTag\z" -or $manifestVersion -cnotmatch "\A$([regex]::Escape($Tag))-beta\.[1-9][0-9]*\z")) {
+    throw "The signed manifest belongs to $manifestVersion, not $Tag. Nothing from the download was run."
+  }
+  $entry = if ($manifest.assets -is [pscustomobject]) {
+    $manifest.assets.PSObject.Properties | Where-Object Name -CEQ $Asset
+  }
+  if ($entry.Value -isnot [string] -or $entry.Value -cnotmatch '\A[a-f0-9]{64}\z') {
+    throw "The signed manifest has no valid SHA-256 for $Asset."
+  }
+  return $entry.Value
 }
 
 function Read-ClientChoice($Codex, $Claude, $Junie) {
@@ -173,11 +233,20 @@ try {
     New-Item -ItemType Directory -Path $stage | Out-Null
     $asset = 'epic-win-x64.zip'
     $archive = Join-Path $stage $asset
-    Invoke-WebRequest "$repo/releases/download/$Version/$asset" -OutFile $archive
-    $checksum = Join-Path $stage 'checksum'
-    Invoke-WebRequest "$repo/releases/download/$Version/$asset.sha256" -OutFile $checksum
-    $expected = (Get-Content -LiteralPath $checksum -Raw).Trim().Split(' ')[0]
-    if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Checksum verification failed.' }
+    $releaseUrl = "$repo/releases/download/$Version"
+    if ($manifestPolicy -ceq 'required') { $expected = Get-ReleaseManifestHash $releaseUrl $Version $asset }
+    Invoke-WebRequest "$releaseUrl/$asset" -OutFile $archive -UseBasicParsing
+    $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
+    if ($manifestPolicy -ceq 'required') {
+      if ($actual -ne $expected) { throw "Checksum verification failed: $asset differs from the signed manifest of $Version." }
+      Write-Host "Verified release manifest: $Version"
+    }
+    else {
+      $checksum = Join-Path $stage 'checksum'
+      Invoke-WebRequest "$releaseUrl/$asset.sha256" -OutFile $checksum -UseBasicParsing
+      $expected = (Get-Content -LiteralPath $checksum -Raw).Trim().Split(' ')[0]
+      if ($expected -notmatch '^[a-fA-F0-9]{64}$' -or $actual -ne $expected) { throw 'Checksum verification failed.' }
+    }
     $contents = Join-Path $stage 'contents'
     Expand-Archive -LiteralPath $archive -DestinationPath $contents
     $required = @('Epic.Mcp.Host.exe', 'Epic.Database.Migrations.exe', 'Epic.Workspace.Contracts.dll', 'Epic.Reviews.Contracts.dll', 'e_sqlite3.dll')
@@ -185,7 +254,6 @@ try {
     foreach ($file in $required) {
       if (-not (Test-Path -LiteralPath (Join-Path $contents $file) -PathType Leaf)) { throw "Invalid release bundle: missing $file." }
     }
-    # The checksum comes from the same release as the archive, so it does not prove who built it.
     # The release pipeline signs every Epic binary (scripts/release/Get-EpicPackageFiles.ps1). Check them before one runs.
     # The signing job reads this publisher from here and refuses to release a bundle signed by another one.
     $publisher = 'CN=Dimaros B.V., O=Dimaros B.V., L=Utrecht, S=Utrecht, C=NL'

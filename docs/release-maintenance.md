@@ -28,6 +28,12 @@ Both publish jobs mint a GitHub App installation token scoped to this repository
 
 Store `RELEASE_APP_PRIVATE_KEY` as a secret of the `production` environment, not of the repository, so only jobs that run in that environment can read it. Limit the environment's deployment branches to `main`. Every push to main is signed and published as a prerelease unless the environment has required reviewers, so add reviewers if a prerelease should need an approval. These settings live in the repository settings and cannot be checked from this checkout.
 
+## Verify the sandbox manifest signer
+
+- The [manual signing preflight](../.github/workflows/release-signing-preflight.yml) runs on `main` in the protected sandbox environment. It verifies a sandbox signature with the sandbox public key.
+- Each denied operation must return Key Vault's `ForbiddenByRbac` error. A firewall denial gives no evidence that the role is restricted. [Sandbox checks](../scripts/tests/check-sandbox-signer.test.mjs)
+- Windows and Linux pull request CI check the installer key pins and verify that a rollout checksum mismatch leaves the installed package and database intact. [Installer tests](../scripts/tests/Test-Installer.ps1)
+
 ## Recovery
 
 - The Index timestamp upgrade stores revision times as UTC ticks. Earlier Epic binaries cannot read the upgraded Index timestamps. To roll back, restore the pre-upgrade database backup with the previous package. [Installer recovery](../scripts/README.md#update-guarantees-and-recovery)
