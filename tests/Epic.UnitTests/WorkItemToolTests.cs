@@ -119,7 +119,7 @@ public sealed class WorkItemToolTests
     public async Task Read_MissingOrganizationReportsSettingsBeforeCredentialOrNetworkAccess()
     {
         // Arrange
-        IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(null), () => throw new InvalidOperationException("Credentials were requested.")).WorkItems;
+        IWorkItemReportService source = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(null), () => throw new InvalidOperationException("Credentials were requested.")).WorkItems;
 
         // Act
         CallToolResult result = await new WorkItemCall(source, _authorization).Read(42, CancellationToken.None);
@@ -133,7 +133,7 @@ public sealed class WorkItemToolTests
     public async Task Read_UntrustedOrganization_ReportsErrorBeforeCredentialAccess()
     {
         // Arrange
-        IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(new Uri("https://untrusted.example/contoso")),
+        IWorkItemReportService source = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(new Uri("https://untrusted.example/contoso")),
             () => throw new InvalidOperationException("Credentials were requested.")).WorkItems;
 
         // Act
@@ -150,7 +150,7 @@ public sealed class WorkItemToolTests
     public async Task Read_MissingCredentialsReportsHostConfigurationWithoutNetworkAccess(string? token)
     {
         // Arrange
-        IWorkItemReportService source = AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(s_organization), () => token,
+        IWorkItemReportService source = FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(s_organization), () => token,
             "Set EPIC_ADO_PAT on the Epic host with Azure DevOps code and work item read access.").WorkItems;
 
         // Act

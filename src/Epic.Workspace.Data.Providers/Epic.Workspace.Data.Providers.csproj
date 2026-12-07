@@ -4,6 +4,8 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Epic.ContractTests" />
+    <InternalsVisibleTo Include="Epic.UnitTests" />
+    <ProjectReference Include="../Epic.Providers.Http/Epic.Providers.Http.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
     <ProjectReference Include="../Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />

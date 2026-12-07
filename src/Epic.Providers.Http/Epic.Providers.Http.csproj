@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Owns provider HTTP deadlines, replay decisions and response consumption.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Polly.Core" />
+  </ItemGroup>
+</Project>

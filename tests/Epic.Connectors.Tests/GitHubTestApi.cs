@@ -3,10 +3,16 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Epic.Connectors.GitHub;
+using Epic.Connectors.GitHub.Transport;
+using Epic.Modules.Workspace;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
+using Epic.Testing;
+using Epic.Workspace.Contracts;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Connectors.Tests;
 
@@ -30,8 +36,21 @@ internal sealed class GitHubTestApi : HttpMessageHandler
     internal Func<string, CancellationToken, Task>? Hold { get; set; }
     internal GitHubTestConnection Connect(Func<string?>? token = null, TimeProvider? clock = null)
     {
-        var http = new HttpClient(this, disposeHandler: false);
-        return new(http, GitHubConnector.Create(http, token ?? (() => "test-secret"), MissingTokenMessage, clock));
+        var services = new ServiceCollection();
+        services.AddSingleton(clock ?? TimeProvider.System);
+        services.AddSingleton<IProviderCredentials>(new FixedProviderCredentials(token ?? (() => "test-secret")));
+        new WorkspaceModule().ConfigureServices(services);
+        services.UseScriptedProvider(ProviderEndpoint.GitHub, () => new BorrowedHandler(this));
+        ServiceProvider provider = services.BuildServiceProvider();
+        var connector = GitHubConnector.Create(provider.GetRequiredService<GitHubTransport>(),
+            provider.GetRequiredService<IProviderCredentials>(), MissingTokenMessage, clock);
+        return new(provider, connector);
+    }
+
+    private sealed class BorrowedHandler(GitHubTestApi api) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            api.SendAsync(request, cancellationToken);
     }
 
     internal static PullRequestLocatorDto Identity(int number = 42, long repository = 123) =>
@@ -186,15 +205,14 @@ internal sealed class GitHubTestApi : HttpMessageHandler
 /// <summary>
 /// Owns the HTTP client and hands out the services of the connector built on it through the public entry point.
 /// </summary>
-internal sealed class GitHubTestConnection(HttpClient http, GitHubConnector connector) : IDisposable
+internal sealed class GitHubTestConnection(ServiceProvider provider, GitHubConnector connector) : IDisposable
 {
-    internal HttpClient Http { get; } = http;
     internal IPullRequestQueryService PullRequests => connector.PullRequests;
     internal IPullRequestCommentService Comments => connector.Comments;
     internal IRepositoryService Repositories => connector.Repositories;
     internal IRepositoryIssueService Issues => connector.Issues;
 
-    public void Dispose() => Http.Dispose();
+    public void Dispose() => provider.Dispose();
 }
 
 /// <summary>

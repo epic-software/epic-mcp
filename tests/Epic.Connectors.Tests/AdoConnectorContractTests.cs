@@ -75,6 +75,14 @@ internal sealed class AdoConnectorHarness : ConnectorHarness
         }
     };
 
+    internal override void CancelDuringWrite(CancellationTokenSource cancellation) => _api.Git.OnCall = operation =>
+    {
+        if (operation is "Post" or "Reply" or "Edit" or "Delete")
+        {
+            cancellation.Cancel();
+        }
+    };
+
     public override void Dispose() => _api.Dispose();
 
     private void FailAt(string operation, Exception failure)

@@ -37,7 +37,9 @@ internal sealed class SqliteWorkspaceRepositoryIdentityStore(WorkspaceUnitOfWork
                 return hosted.All(row => StoredProviderIdentity.Read(row.ProviderIdentity) == identity);
             }
 
+            // The pinned remote makes this workspace a user of the endpoint, so the workspace gets it and no other does.
             ProviderConnectionRow connection = ProviderConnectionStore.FindOrAdd(db, organization, RemoteProvider.GitHub, "https://github.com");
+            ProviderConnectionStore.Link(db, workspaceId, connection);
 
             db.RepositoryRemotes.Add(new RepositoryRemoteRow
             {

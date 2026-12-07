@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using Epic.Diagnostics;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Connectors.GitHub.Transport;
@@ -11,7 +12,7 @@ namespace Epic.Connectors.GitHub.Transport;
 /// </summary>
 /// <remarks>
 /// Failures leave the connector without their cause, so that no provider text can escape. This is where the
-/// cause stays visible: the type of the exception, never its message.
+/// cause stays visible: the type of the exception and what stopped the request, never a message.
 /// </remarks>
 internal static class GitHubDiagnostics
 {
@@ -30,19 +31,18 @@ internal static class GitHubDiagnostics
         return activity;
     }
 
-    internal static void RecordRepeat(Activity? activity, int attempt)
-    {
-        if (attempt > 0)
-        {
-            activity?.SetTag("http.request.resend_count", attempt);
-            activity?.SetTag(OperationFailure.Status, null);
-        }
-    }
-
     internal static void RecordResponse(Activity? activity, HttpStatusCode status) =>
         activity?.SetTag(OperationFailure.Status, (int)status);
 
-    internal static void RecordFailure(Activity? activity, PullRequestFailureKind kind, Exception? cause = null)
+    /// <summary>
+    /// Marks the activity as failed with what may be known about the failure.
+    /// </summary>
+    /// <param name="activity">The activity of the request, or <see langword="null"/> when nobody listens.</param>
+    /// <param name="kind">The recovery kind of the failure.</param>
+    /// <param name="cause">The exception, of which only the type is reported.</param>
+    /// <param name="transportCause">What stopped the request, when it never got a usable answer.</param>
+    internal static void RecordFailure(Activity? activity, PullRequestFailureKind kind, Exception? cause = null,
+        ProviderFailureCause? transportCause = null)
     {
         if (activity is null)
         {
@@ -54,6 +54,11 @@ internal static class GitHubDiagnostics
         if (cause is not null)
         {
             OperationFailure.Describe(activity, cause);
+        }
+
+        if (transportCause is { } stopped)
+        {
+            activity.SetTag("epic.failure.cause", stopped.ToString());
         }
     }
 }

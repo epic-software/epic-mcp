@@ -28,7 +28,9 @@ internal sealed class GitHubRepositoryService : IRepositoryService
     /// Lists the account's visible repositories only when every discovery page is usable.
     /// </summary>
     /// <inheritdoc />
-    public async Task<IReadOnlyList<RepositoryInfoDto>> ListAsync(string scope, CancellationToken cancellationToken)
+    public Task<IReadOnlyList<RepositoryInfoDto>> ListAsync(
+        string scope,
+        CancellationToken cancellationToken) => _graphQl.RunAsync<IReadOnlyList<RepositoryInfoDto>>(async () =>
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!GitHubRepositoryAddress.IsValidSegment(scope))
@@ -64,5 +66,5 @@ internal sealed class GitHubRepositoryService : IRepositoryService
             cursor = cursors.Advance(page.PageInfo);
         } while (cursor is not null);
         return result;
-    }
+    }, cancellationToken);
 }

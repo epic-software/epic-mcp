@@ -541,12 +541,12 @@ if (params.has("app")) {
         return { content: [], structuredContent: flows.get(args.flowId)! }
       }
     },
+    // Designer asks for the providers of every workspace it opens. Only the workspace of the scenarios has any.
     designer_work_item_provider_list: (args) => {
-      if (workItemView) {
-        if (args?.workspaceId !== zulu.id) throw new Error("Incorrect provider scope.")
-        return { content: [], structuredContent: { connections: params.has("noWorkItemProviders") ? []
-          : [workItemConnection, ...(params.has("multipleWorkItemOrganizations") ? [otherConnection] : [])] } }
-      }
+      if (workItemView && args?.workspaceId !== zulu.id) throw new Error("Incorrect provider scope.")
+      document.body.dataset.workItemProviderReads = String(Number(document.body.dataset.workItemProviderReads ?? 0) + 1)
+      return { content: [], structuredContent: { connections: params.has("noWorkItemProviders") || args?.workspaceId !== zulu.id ? []
+        : [workItemConnection, ...(params.has("multipleWorkItemOrganizations") ? [otherConnection] : [])] } }
     },
     designer_scenario_trace: (args) => {
       if (designScenarios && typeof args?.scenarioId === "string") {

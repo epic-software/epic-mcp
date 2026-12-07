@@ -1,7 +1,6 @@
 using Epic.Connectors.Ado;
 using Epic.Connectors.GitHub;
 using Epic.Workspace.Contracts;
-using Microsoft.Extensions.Logging;
 
 namespace Epic.Workspace.Data.Providers;
 
@@ -9,14 +8,11 @@ namespace Epic.Workspace.Data.Providers;
 /// Resolves hosted repositories by their stable identity and reads their files at a pinned commit, on
 /// GitHub and on Azure DevOps Services.
 /// </summary>
-/// <param name="client">The client for both providers. This reader owns it and disposes it.</param>
-/// <param name="credentials">The operator's approval of a credential per workspace and endpoint.</param>
-/// <param name="logger">Receives the failed provider reads, or null to log nothing.</param>
-internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredentialScopes credentials, ILogger? logger = null)
-    : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader, IDisposable
+internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Func<HostedProviderHttp> ado)
+    : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
 {
-    private readonly IHostedGitProvider _gitHub = new GitHubHostedGitProvider(new HostedProviderHttp(client, credentials, logger));
-    private readonly IHostedGitProvider _ado = new AdoHostedGitProvider(new HostedProviderHttp(client, credentials, logger));
+    private readonly Lazy<IHostedGitProvider> _gitHub = new(() => new GitHubHostedGitProvider(gitHub()), LazyThreadSafetyMode.PublicationOnly);
+    private readonly Lazy<IHostedGitProvider> _ado = new(() => new AdoHostedGitProvider(ado()), LazyThreadSafetyMode.PublicationOnly);
 
     /// <inheritdoc cref="IWorkspaceHostedRepositories.NormalizeServiceUrl" />
     public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => NormalizeEndpoint(provider, serviceUrl);
@@ -121,9 +117,6 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
         return read;
     }
 
-    /// <inheritdoc />
-    public void Dispose() => client.Dispose();
-
     /// <summary>
     /// Canonicalizes the endpoint before it can select credentials or provider routes.
     /// </summary>
@@ -153,8 +146,8 @@ internal sealed class HostedRepositoryReader(HttpClient client, ProviderCredenti
 
     private IHostedGitProvider Provider(WorkspaceProviderConnection connection) => connection.Provider switch
     {
-        "GitHub" => _gitHub,
-        "AzureDevOps" => _ado,
+        "GitHub" => _gitHub.Value,
+        "AzureDevOps" => _ado.Value,
         _ => throw WorkspaceProviderException.Unavailable("The provider connection is unsupported.")
     };
 }

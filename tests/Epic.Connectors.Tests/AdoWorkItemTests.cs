@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using Epic.Connectors.Ado;
+using Epic.Testing;
 using Epic.Workspace.Contracts.WorkItems;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi.Models;
@@ -633,7 +634,7 @@ public sealed class AdoWorkItemTests : IDisposable
         await Assert.That(markdown).Contains("#### Comments\r\n\r\n**Unknown**, 2026-11-05 10:00\r\n\r\nLinked remark", StringComparison.Ordinal);
     }
 
-    private static IWorkItemReportService Reports(WorkItemClient client) => AdoConnector.Create(
+    private static IWorkItemReportService Reports(WorkItemClient client) => FixedProviderCredentials.CreateAdo(
         _ => ValueTask.FromResult<Uri?>(new Uri("https://dev.azure.com/example")), () => "test-token",
         createConnection: (_, _) => new AdoTestConnection(client)).WorkItems;
 
@@ -700,7 +701,8 @@ public sealed class AdoWorkItemTests : IDisposable
             DateTime? asOf = null, WorkItemExpand? expand = null, WorkItemErrorPolicy? errorPolicy = null,
             object? userState = null, CancellationToken cancellationToken = default)
         {
-            await Assert.That(cancellationToken).IsEqualTo(Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
             cancellationToken.ThrowIfCancellationRequested();
             int[] batch = ids.ToArray();
             await Assert.That(batch.Length).IsBetween(1, 200);
@@ -722,7 +724,8 @@ public sealed class AdoWorkItemTests : IDisposable
             string? continuationToken = null, bool? includeDeleted = null, CommentExpandOptions? expand = null,
             CommentSortOrder? order = null, object? userState = null, CancellationToken cancellationToken = default)
         {
-            await Assert.That(cancellationToken).IsEqualTo(Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
             await Assert.That(project).IsEqualTo("Project");
             await Assert.That(order).IsEqualTo(CommentSortOrder.Asc);
             cancellationToken.ThrowIfCancellationRequested();

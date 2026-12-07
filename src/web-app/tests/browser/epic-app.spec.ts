@@ -1154,14 +1154,27 @@ test("Designer identifies the organization when two work items have the same ID 
   await expect(panel.getByRole("button", { name: "Unlink 42 from example", exact: true })).toBeVisible()
 })
 
-test("Designer explains that work-item linking needs an Azure DevOps connection", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
+test("Designer shows Work items only when the workspace has a work-item provider", { tag: "@requirement:designer-browser-work-items" }, async ({ page }) => {
   await page.goto(`${designerScenarios()}&workItems&noWorkItemProviders=1`)
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "External order", exact: true }).click()
-  await app.getByRole("tab", { name: "Work items" }).click()
-  const panel = app.getByRole("tabpanel", { name: "Work items" })
-  await expect(panel.getByText("Connect an Azure DevOps organization to this workspace to link work items.")).toBeVisible()
-  await expect(panel.getByRole("button", { name: "Link work item" })).toHaveCount(0)
+  const tabs = app.getByRole("tablist", { name: "Scenario views" })
+  // The tab is also absent while the providers are still being read. Opening Requirements, which reads
+  // more after that answer arrived, shows what the scenario settled on.
+  const host = page.locator("body")
+  await expect(host).toHaveAttribute("data-work-item-provider-reads", /^\d+$/)
+  await tabs.getByRole("tab", { name: "Requirements" }).click()
+  await expect(app.getByRole("tabpanel", { name: "Requirements" }).getByText("Keep the original order reference.")).toBeVisible()
+  await expect(tabs.getByRole("tab")).toHaveText(["Overview", "Process", "Requirements"])
+  await expect(app.getByRole("tabpanel", { name: "Work items" })).toHaveCount(0)
+  await expect(host).not.toHaveAttribute("data-work-item-list-reads")
+
+  // Another scenario of the same workspace asks nothing again.
+  const reads = await host.getAttribute("data-work-item-provider-reads")
+  await app.getByRole("navigation", { name: "Scenarios" }).getByRole("button", { name: "Signing process", exact: true }).click()
+  await expect(app.getByRole("heading", { name: "Signing process", exact: true })).toBeVisible()
+  await expect(app.getByRole("tablist", { name: "Scenario views" }).getByRole("tab")).toHaveText(["Overview", "Process", "Requirements"])
+  await expect(host).toHaveAttribute("data-work-item-provider-reads", reads!)
 })
 
 test("Designer interleaves requirements for nested flows and direct steps", { tag: "@requirement:designer-browser-evidence" }, async ({ page }) => {

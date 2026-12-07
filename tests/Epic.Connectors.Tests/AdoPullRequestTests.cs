@@ -2,6 +2,7 @@ using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.PullRequests;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Testing;
 using Microsoft.TeamFoundation.Policy.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
@@ -545,7 +546,7 @@ public sealed class AdoPullRequestTests : IDisposable
     }
 
     private static IPullRequestQueryService CreateService(Git git, AdoTestPolicy? policy = null, Uri? organization = null, Uri? connectionOrganization = null) =>
-        AdoConnector.Create(_ => ValueTask.FromResult<Uri?>(organization ?? new Uri("https://dev.azure.com/example")), () => "test-token",
+        FixedProviderCredentials.CreateAdo(_ => ValueTask.FromResult<Uri?>(organization ?? new Uri("https://dev.azure.com/example")), () => "test-token",
             createConnection: (selected, token) =>
             {
                 return new SdkConnection(git, policy);
@@ -556,7 +557,8 @@ public sealed class AdoPullRequestTests : IDisposable
         private readonly AdoTestPolicy _policy = supplied ?? new();
         public async Task<T> GetClientAsync<T>(CancellationToken token) where T : VssHttpClientBase
         {
-            await Assert.That(token).IsEqualTo(git.Signal);
+            await Assert.That(token.CanBeCanceled).IsTrue();
+            await Assert.That(token.IsCancellationRequested).IsEqualTo(git.Signal.IsCancellationRequested);
             _policy.Signal = token;
             VssHttpClientBase client = typeof(T) == typeof(GitHttpClient) ? git
                 : typeof(T) == typeof(PolicyHttpClient) ? _policy.Client
@@ -606,7 +608,8 @@ public sealed class AdoPullRequestTests : IDisposable
         {
             await Assert.That(project).IsEqualTo("Project");
             await Assert.That(repositoryId).IsEqualTo("Repository");
-            await Assert.That(cancellationToken).IsEqualTo(Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
             await Assert.That(searchCriteria.Status).IsEqualTo(PullRequestStatus.Active);
             await Assert.That(top).IsEqualTo(100);
             Offsets.Add(skip!.Value);
@@ -619,7 +622,8 @@ public sealed class AdoPullRequestTests : IDisposable
         {
             await Assert.That(project).IsEqualTo("Project");
             await Assert.That(repositoryId).IsEqualTo("Repository");
-            await Assert.That(cancellationToken).IsEqualTo(Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
             ReadCount++;
             return Pull(pullRequestId);
         }
@@ -637,7 +641,8 @@ public sealed class AdoPullRequestTests : IDisposable
             await Assert.That(project).IsEqualTo("Project");
             await Assert.That(repositoryId).IsEqualTo("Repository");
             await Assert.That(pullRequestId).IsEqualTo(42);
-            await Assert.That(cancellationToken).IsEqualTo(Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
             return Defect == "threads" ? [null!] : Threads;
         }
 
@@ -670,7 +675,8 @@ public sealed class AdoPullRequestTests : IDisposable
         public override async Task<List<FileDiff>> GetFileDiffsAsync(FileDiffsCriteria fileDiffsCriteria, string project, string repositoryId,
             object? userState = null, CancellationToken cancellationToken = default)
         {
-            await Assert.That(cancellationToken).IsEqualTo(Signal);
+            await Assert.That(cancellationToken.CanBeCanceled).IsTrue();
+            await Assert.That(cancellationToken.IsCancellationRequested).IsEqualTo(Signal.IsCancellationRequested);
             FileDiffParams[] files = fileDiffsCriteria.FileDiffParams.ToArray();
             await Assert.That(files.Length).IsBetween(1, 10);
             DiffBatches.Add(files.Length);
