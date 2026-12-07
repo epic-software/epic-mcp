@@ -67,7 +67,7 @@ function workspaceEntry(value: unknown): WorkspaceEntry {
 
 /**
  * The parser of the launch tool the shell calls when a launch carries no Workspace entry. The host shows the app
- * the results of epic_open and create_workspace, which the app reads with readEpicLaunch.
+ * the results of epic_open and workspace_create, which the app reads with readEpicLaunch.
  */
 export const launchParsers = { workspace_open: workspaceEntry }
 

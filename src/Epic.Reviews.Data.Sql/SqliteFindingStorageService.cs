@@ -22,7 +22,7 @@ namespace Epic.Reviews.Data.Sql;
 /// <param name="catalog">Publishes the host workspace limit and repository metadata.</param>
 /// <param name="assignments">Resolves the repositories in each permitted workspace.</param>
 public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceCatalogQueryService catalog,
-    ReviewsWorkspaceAssignments assignments) : IFindingStorageService, IFindingRevisionStorageService
+    IWorkspaceRepositoryAssignments assignments) : IFindingStorageService, IFindingRevisionStorageService
 {
     private const int MaximumListings = 100;
     private const string UncertainRegistration = "Registration outcome is uncertain. Reconcile using the same operation key.";
@@ -110,9 +110,6 @@ public sealed class SqliteFindingStorageService(ReviewsUnitOfWork unitOfWork, IW
             cancellationToken);
     }
 
-    /// <summary>
-    /// Advances the retained Finding revision atomically while preserving its initial evidence.
-    /// </summary>
     /// <inheritdoc/>
     /// <remarks>
     /// The update states the row version it read. A writer that lost to another one changes nothing and is told

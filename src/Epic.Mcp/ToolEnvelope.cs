@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Mcp;
@@ -9,24 +11,109 @@ namespace Epic.Mcp;
 public static class ToolResults
 {
     /// <summary>
-    /// Returns structured JSON together with the text block that content-only clients read.
+    /// Returns structured JSON together with the text blocks that content-only clients read.
     /// </summary>
+    /// <remarks>
+    /// The block order is one rule: the summary, when there is one, comes first and the serialized JSON is always
+    /// the last block. A client that hands only <c>content</c> to the model therefore gets the same data a client
+    /// that reads structured content gets, and a reader of the first block still gets the summary.
+    /// </remarks>
     /// <typeparam name="T">Serializable result type.</typeparam>
-    /// <param name="value">Result serialized with <see cref="ModuleContract.Json"/>.</param>
-    /// <param name="summary">Optional text for clients that render only content; the raw JSON is used when null.</param>
-    /// <returns>A successful result whose structured content and text block carry the same data.</returns>
+    /// <param name="value">
+    /// Result serialized with <see cref="ModuleContract.Json"/>. A result that carries third-party text implements
+    /// <see cref="IThirdPartyTextResult"/>.
+    /// </param>
+    /// <param name="summary">Optional sentence for the reader, placed before the JSON; null or blank adds no block.</param>
+    /// <returns>A successful result whose structured content and last text block carry the same data.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// <paramref name="value"/> implements <see cref="IThirdPartyTextResult"/> without a notice, or its notice is not
+    /// the first member of its JSON. This is a programming error and never a caller fault.
+    /// </exception>
     public static CallToolResult Ok<T>(T value, string? summary = null)
     {
         JsonElement content = JsonSerializer.SerializeToElement(value, ModuleContract.Json);
-        return new() { StructuredContent = content, Content = [new TextContentBlock { Text = summary ?? content.GetRawText() }] };
+        if (value is IThirdPartyTextResult thirdParty)
+        {
+            RequireLeadingNotice(thirdParty, content);
+        }
+
+        var json = new TextContentBlock { Text = content.GetRawText() };
+        return new()
+        {
+            StructuredContent = content,
+            Content = string.IsNullOrWhiteSpace(summary) ? [json] : [new TextContentBlock { Text = summary }, json]
+        };
     }
+
+    /// <summary>
+    /// Names the result metadata member that states the write outcome of a failed call.
+    /// </summary>
+    /// <remarks>
+    /// The outcome travels in <c>_meta</c> and never in structured content, because a tool's structured content
+    /// belongs to its declared output schema and a client may validate it against that schema.
+    /// </remarks>
+    public const string WriteOutcomeKey = "epic/writeOutcome";
 
     /// <summary>
     /// Returns a caller-visible failure without exposing server internals.
     /// </summary>
     /// <param name="message">Caller-readable message.</param>
-    /// <returns>An error result with one text block.</returns>
+    /// <returns>An error result with one text block, no structured content and no stated write outcome.</returns>
     public static CallToolResult Error(string message) => new() { IsError = true, Content = [new TextContentBlock { Text = message }] };
+
+    /// <summary>
+    /// Returns a caller-visible failure that states what the call settled about its write.
+    /// </summary>
+    /// <param name="message">Caller-readable message.</param>
+    /// <param name="outcome">What the failure settled about the write.</param>
+    /// <returns>
+    /// An error result with one text block and no structured content, whose <c>_meta</c> states the outcome under
+    /// <see cref="WriteOutcomeKey"/>. The shape is the same whether or not the tool declares an output schema.
+    /// </returns>
+    public static CallToolResult Error(string message, WriteOutcome outcome)
+    {
+        CallToolResult result = Error(message);
+        result.Meta = new JsonObject { [WriteOutcomeKey] = outcome.ToString() };
+        return result;
+    }
+
+    /// <summary>
+    /// Returns a failure for a call whose current attempt was refused before it could commit.
+    /// </summary>
+    /// <param name="message">Caller-readable reason for the refusal.</param>
+    /// <returns>
+    /// An error result that states <see cref="WriteOutcome.Rejected"/>, so a caller can distinguish a refusal
+    /// from an unknown outcome of this attempt.
+    /// </returns>
+    public static CallToolResult Rejected(string message) => Error(message, WriteOutcome.Rejected);
+
+    /// <summary>
+    /// Reads the write outcome a result states.
+    /// </summary>
+    /// <param name="result">A tool result as a tool or the boundary built it.</param>
+    /// <returns>The stated outcome, or null when the result states none.</returns>
+    public static WriteOutcome? WriteOutcomeOf(CallToolResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        return result.Meta?[WriteOutcomeKey] is JsonValue value && value.TryGetValue(out string? text)
+            && Array.IndexOf(Enum.GetNames<WriteOutcome>(), text) >= 0
+            ? Enum.Parse<WriteOutcome>(text)
+            : null;
+    }
+
+    // A reader must meet the notice before the text it frames, so it leads the JSON of the result.
+    private static void RequireLeadingNotice(IThirdPartyTextResult result, JsonElement content)
+    {
+        if (string.IsNullOrWhiteSpace(result.DataNotice))
+        {
+            throw new InvalidOperationException("A result that carries third-party text must state its notice. Use ThirdPartyText.Notice.");
+        }
+
+        if (content.ValueKind != JsonValueKind.Object || content.EnumerateObject().Select(member => member.Name).FirstOrDefault() != "dataNotice")
+        {
+            throw new InvalidOperationException("A result that carries third-party text must declare DataNotice as its first member.");
+        }
+    }
 }
 
 /// <summary>
@@ -34,7 +121,8 @@ public static class ToolResults
 /// </summary>
 /// <remarks>
 /// Permission is demanded before the operation runs. A denied capability and the module's own client faults
-/// become error results. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
+/// become error results. A spent operation or publishing budget becomes an error result marked
+/// <see cref="WriteOutcome.Rejected"/>, because nothing ran. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
 /// and programming errors such as <see cref="InvalidOperationException"/>, propagates to the SDK, which logs it
 /// and returns a generic error, so internal messages never reach a client by accident.
 /// </remarks>
@@ -61,9 +149,9 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             {
                 authorization.Demand(action);
             }
-            catch (OperationBudgetExceededException error) when (errorResult is not null)
+            catch (McpException error) when (IsBudgetRefusal(error))
             {
-                return errorResult(error.Message, error);
+                return errorResult?.Invoke(error.Message, error) ?? ToolResults.Rejected(error.Message);
             }
 
             return operation();
@@ -102,9 +190,16 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
         ArgumentNullException.ThrowIfNull(operation);
         try
         {
-            foreach (var action in actions)
+            try
             {
-                authorization.Demand(action);
+                foreach (var action in actions)
+                {
+                    authorization.Demand(action);
+                }
+            }
+            catch (McpException error) when (IsBudgetRefusal(error))
+            {
+                return ToolResults.Rejected(error.Message);
             }
 
             return await operation();
@@ -118,4 +213,8 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             return ToolResults.Error(error.Message);
         }
     }
+
+    // A spent budget refuses the call before anything runs, so the caller is told nothing was written and may retry.
+    private static bool IsBudgetRefusal(McpException error) =>
+        error is OperationBudgetExceededException or PublishBudgetExceededException;
 }

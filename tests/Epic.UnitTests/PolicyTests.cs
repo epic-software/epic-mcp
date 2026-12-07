@@ -115,6 +115,61 @@ public sealed class PolicyTests
         await Assert.That(result.IsError).IsTrue();
     }
 
+    /// <summary>
+    /// A spent operation budget refuses a synchronous call before it runs and tells the caller nothing was written.
+    /// </summary>
+    [Test, Property("Requirement", "rate-budget")]
+    public async Task Run_BudgetSpentWithoutFormatter_ReturnsRejectedWriteOutcome()
+    {
+        // Arrange
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), new LimiterDouble(false));
+        var envelope = new ToolEnvelope("Access denied", _ => false);
+        var called = false;
+
+        // Act
+        CallToolResult result = envelope.Run(authorization, "index.write", () =>
+        {
+            called = true;
+            return ToolResults.Ok(new { });
+        });
+
+        // Assert
+        await Assert.That(called).IsFalse();
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo(OperationBudgetExceededException.Text);
+    }
+
+    /// <summary>
+    /// A spent operation or publishing budget refuses an asynchronous call before it runs and tells the caller
+    /// nothing was written.
+    /// </summary>
+    /// <param name="publishing">True when the publishing budget is spent; false for the shared operation budget.</param>
+    [Test, Property("Requirement", "rate-budget")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RunAsync_BudgetSpent_ReturnsRejectedWriteOutcome(bool publishing)
+    {
+        // Arrange
+        McpException spent = publishing ? new PublishBudgetExceededException(TimeSpan.FromSeconds(10)) : new OperationBudgetExceededException();
+        var authorization = new SpentBudget(spent);
+        var envelope = new ToolEnvelope("Access denied", _ => false);
+        var called = false;
+
+        // Act
+        CallToolResult result = await envelope.RunAsync(authorization, "reviews.publish", () =>
+        {
+            called = true;
+            return ValueTask.FromResult(ToolResults.Ok(new { }));
+        });
+
+        // Assert
+        await Assert.That(called).IsFalse();
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo(spent.Message);
+    }
+
     [Test, Property("Requirement", "feature-validation")]
     [Arguments("tool")]
     [Arguments("resource")]
@@ -187,6 +242,12 @@ public sealed class PolicyTests
         protected override RateLimitLease AttemptAcquireCore(int permitCount) { Requests.Add(permitCount); return Lease; }
         protected override ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Synchronous permission checks must not queue.");
+    }
+
+    private sealed class SpentBudget(McpException spent) : ICapabilityAuthorization
+    {
+        public bool Allows(string action) => true;
+        public void Demand(string action) => throw spent;
     }
 
     private sealed class LeaseDouble(bool granted) : RateLimitLease

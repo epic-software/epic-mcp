@@ -278,7 +278,7 @@ for (const project of [false, true]) {
     await app.getByRole("option", { name: "Operations" }).click()
     await expect(picker).toHaveText("Operations")
     await expect(setDefault).toHaveCount(0)
-    expect(await calls("workspace_context_link")).toBe(0)
+    expect(await calls("workspace_context_link_app")).toBe(0)
   })
 }
 
@@ -365,7 +365,7 @@ test("returning from Index browsing to a project default guards the draft withou
   await guard.getByRole("button", { name: "Discard drafts" }).click()
   await expect(app.getByText("Project default", { exact: true })).toBeVisible()
   await expect(app.getByLabel("Dossier title")).toHaveCount(0)
-  expect(await calls("workspace_context_link")).toBe(0)
+  expect(await calls("workspace_context_link_app")).toBe(0)
 })
 
 

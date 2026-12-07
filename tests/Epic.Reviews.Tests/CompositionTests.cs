@@ -1,5 +1,4 @@
 using System.Data.Common;
-using Epic.Reviews;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql;
@@ -58,10 +57,9 @@ public sealed class CompositionTests
     /// </summary>
     [Test]
     [EpicRequirement("reviews-composition-boundary")]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
-    public async Task AssignmentReader_CompositionUsesCatalogByDefaultAndPreservesAnExplicitOverride(bool useOverride, bool registerAfterReviews)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AssignmentReader_CompositionUsesCatalogByDefaultAndPreservesAnExplicitOverride(bool useOverride)
     {
         // Arrange
         await using ReviewsScenario scenario = await Sut;
@@ -69,21 +67,16 @@ public sealed class CompositionTests
         services.AddSingleton<IWorkspaceCatalogQueryService>(scenario.Catalog);
         scenario.Catalog.Access = WorkspaceAccess.Only(ReviewsScenario.Workspace);
         ScenarioCatalog expected = useOverride ? new ScenarioCatalog() : scenario.Catalog;
-        if (useOverride && !registerAfterReviews)
+        if (useOverride)
         {
             services.AddSingleton<IWorkspaceRepositoryAssignments>(expected);
         }
 
         services.AddReviewsCore(scenario.DatabasePath);
-        if (registerAfterReviews)
-        {
-            services.AddSingleton<IWorkspaceRepositoryAssignments>(expected);
-        }
-
         await using ServiceProvider provider = services.BuildServiceProvider();
 
         // Act
-        ReviewsWorkspaceAssignments actual = provider.GetRequiredService<ReviewsWorkspaceAssignments>();
+        IWorkspaceRepositoryAssignments actual = provider.GetRequiredService<IWorkspaceRepositoryAssignments>();
 
         // Assert
         await Assert.That(actual.ListRepositories(ReviewsScenario.Workspace, cancellationToken: scenario.Token)).HasSingleItem();

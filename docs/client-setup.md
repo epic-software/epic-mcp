@@ -101,7 +101,7 @@ After Codex registration, restart Codex and call `workspace_catalog` on `epic-al
 
 A text-only stdio client can call `workspace_catalog` and other data tools without rendering an app. Use the browser launchers below for a local interface.
 
-Choosing a workspace links the current chat and can set a project default. Enable **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to confirm each link. Integrating clients should send stable thread and project identities using `context` or `epic/context` metadata; Epic doesn't infer them from display names.
+Choosing a workspace links the current chat and can set a project default. Enable **Settings > Workspace linking > Ask before linking a workspace to a chat or project** to confirm each link. The Epic view asks in its own dialog. For model calls, Epic asks through clients that support elicitation. The model asks in the conversation if elicitation is unavailable. Integrating clients should send stable thread and project identities using `context` or `epic/context` metadata; Epic doesn't infer them from display names.
 
 ## Module selection
 
@@ -120,6 +120,21 @@ The installer’s printed registration enables `reviews,index,workspace-catalog`
 - An explicit `workspaceId` in `epic_open` applies to that opening, including when you switch to Workspace. On a read-only host, the workspace picker opens workspaces locally.
 - Index lists the workspaces authorized by `index_catalog`, including those outside the Workspace installation organization. Index detail links include the owning workspace. Older Index detail bookmarks that omit the workspace need to be reopened from the Index dashboard.
 - In an empty Designer view, use **Refresh workspaces** after a workspace is registered elsewhere. The host checks both Workspace and Designer read permissions.
+
+## Renamed tools
+
+| Previous name | Current name |
+| --- | --- |
+| `create_workspace` | `workspace_create` |
+| `open_work_item` | `workspace_work_item_read` |
+| `findings_register` | `reviews_finding_register` |
+| `findings_get` | `reviews_finding_get` |
+| `findings_query` | `reviews_findings_query` |
+| `flags_register` | `reviews_flag_register` |
+| `workspace_findings_list` | `reviews_findings_list` |
+| `workspace_flag_decide` | `reviews_flag_decide` |
+| `index_dossier_edit` | `index_dossier_draft_read` |
+| `index_open` | `epic_open` with `module` set to `index` |
 
 ## Open the interface in a browser
 

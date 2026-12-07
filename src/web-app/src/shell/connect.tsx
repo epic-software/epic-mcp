@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps"
 import { useApp } from "@modelcontextprotocol/ext-apps/react"
 
+import { ModelContextProvider } from "@epic/web-ui/components/model-context"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { Button } from "@epic/web-ui/components/button"
 import { EpicShell } from "./epic-shell"
@@ -66,8 +67,8 @@ export function ConnectEpic() {
     } catch { setDisplayError("The host could not change the display mode.") }
   }}>{nextMode === "fullscreen" ? "Fullscreen" : "Exit fullscreen"}</Button>
 
-  return <ThemeProvider hostTheme={host?.theme}>
+  return <ThemeProvider hostTheme={host?.theme}><ModelContextProvider app={app}>
     <EpicShell key={launch.revision} launch={launch.entry} bridge={app}
       displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>} />
-  </ThemeProvider>
+  </ModelContextProvider></ThemeProvider>
 }

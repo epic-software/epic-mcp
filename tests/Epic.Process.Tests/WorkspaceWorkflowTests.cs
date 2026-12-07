@@ -38,7 +38,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         // Arrange
         Guid workspace = CatalogSeed.Workspace;
         string project = Guid.NewGuid().ToString();
-        CallToolResult draft = await Sut.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
+        CallToolResult draft = await Sut.CallToolAsync("workspace_create", cancellationToken: cancellationToken);
         Guid secondWorkspace = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
         CallToolResult launched = await Sut.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
@@ -95,7 +95,8 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
     {
         // Arrange
         // Keep the populated feed independent of other cases that use the shared Application host.
-        await using ServerProcess server = await ServerProcess.StartAsync("workspace,reviews,workspace-catalog", seedCatalog: true);
+        await using ServerProcess server = await ServerProcess.StartAsync("workspace,reviews,workspace-catalog", seedCatalog: true,
+            capabilities: ServerProcess.AppsClient);
         McpClient client = server.Client;
         const string flag = "workflow-retry";
         var request = new
@@ -115,7 +116,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
                 reproductionReport = new { plan = "Retry with a payload.", executionRuns = new[] { new { outcome = "Reproduced", output = "Input was empty." } } }
             }
         };
-        CallToolResult draft = await client.CallToolAsync("create_workspace", cancellationToken: cancellationToken);
+        CallToolResult draft = await client.CallToolAsync("workspace_create", cancellationToken: cancellationToken);
         Guid other = draft.StructuredContent!.Value.GetProperty("draftId").GetGuid();
         await client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
         {
@@ -125,10 +126,10 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         }, cancellationToken: cancellationToken);
 
         // Act
-        CallToolResult saved = await client.CallToolAsync("flags_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
+        CallToolResult saved = await client.CallToolAsync("reviews_flag_register", new Dictionary<string, object?> { ["request"] = request }, cancellationToken: cancellationToken);
         CallToolResult detail = await client.CallToolAsync("reviews_flag_detail",
             new Dictionary<string, object?> { ["workspaceId"] = CatalogSeed.Workspace, ["flagId"] = flag }, cancellationToken: cancellationToken);
-        CallToolResult unrelated = await client.CallToolAsync("workspace_findings_list",
+        CallToolResult unrelated = await client.CallToolAsync("reviews_findings_list",
             new Dictionary<string, object?> { ["workspaceId"] = other }, cancellationToken: cancellationToken);
 
         // Assert
@@ -143,7 +144,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         await Assert.That(evidence.GetProperty("reproduction").GetProperty("runs")[0].GetProperty("output").GetString()).IsEqualTo("Input was empty.");
         await Assert.That(unrelated.StructuredContent!.Value.GetProperty("flags").GetProperty("items").EnumerateArray()).IsEmpty();
         string revisionId = flagDetail.GetProperty("revision").GetProperty("id").GetString()!;
-        JsonElement decision = await WebPayload.CaptureAsync(client, "workspace_flag_decide", "accepted", new()
+        JsonElement decision = await WebPayload.CaptureAsync(client, "reviews_flag_decide", "accepted", new()
         {
             ["workspaceId"] = CatalogSeed.Workspace,
             ["flagId"] = flag,
@@ -166,7 +167,7 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
             generated.Add(value.GetProperty("summary").GetProperty("displayId").GetString()!, "FND-0001");
             return WebPayload.Normalize(value, generated);
         });
-        JsonElement feed = await WebPayload.CaptureAsync(client, "workspace_findings_list", "populated", new()
+        JsonElement feed = await WebPayload.CaptureAsync(client, "reviews_findings_list", "populated", new()
         {
             ["workspaceId"] = CatalogSeed.Workspace
         }, cancellationToken, value =>

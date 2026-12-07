@@ -37,9 +37,9 @@ public sealed class WorkspaceCatalogModuleTests
         Guid workspaceId;
 
         // Assert
-        await using (ServerProcess server = await ServerProcess.StartAsync("workspace-catalog", Sut, extra: environment))
+        await using (ServerProcess server = await ServerProcess.StartAsync("workspace-catalog", Sut, extra: environment, capabilities: ServerProcess.AppsClient))
         {
-            JsonElement draft = await Invoke(server, "create_workspace");
+            JsonElement draft = await Invoke(server, "workspace_create");
             workspaceId = draft.GetProperty("draftId").GetGuid();
             await Invoke(server, "workspace_launch", ("draftId", workspaceId), ("name", "Catalog only"), ("repositories", Array.Empty<object>()));
             JsonElement catalog = await Invoke(server, "workspace_catalog");

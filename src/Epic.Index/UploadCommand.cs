@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Epic.Index.Domain;
@@ -7,13 +8,19 @@ namespace Epic.Index;
 /// <summary>
 /// Names an index without relying on an ambient workspace.
 /// </summary>
-public sealed record IndexDestination(Guid WorkspaceId, string ShortKey);
+public sealed record IndexDestination(
+    [property: Description("ID of the workspace that owns the index.")] Guid WorkspaceId,
+    [property: Description("Key of the index within its workspace.")] string ShortKey);
 
 /// <summary>
 /// Retains one operation identity for all retries of the same upload intent.
 /// </summary>
+/// <remarks>
+/// The content is given once: as base64 bytes, which the app sends with the original bytes of a file, or as text,
+/// which a model sends and which is stored as UTF-8 without a byte order mark. Both pass the same admission rules.
+/// </remarks>
 public sealed record UploadCommand(Guid UploadId, IndexDestination Destination, Guid FolderId, string FileName,
-    string ContentBase64, string? Title, string? Description);
+    string? ContentBase64, string? Title, string? Description, string? ContentText = null);
 
 /// <summary>
 /// Carries validated upload data and application-owned request equality into the transaction adapter.
@@ -73,7 +80,7 @@ public sealed record AdmittedUpload
             throw new ArgumentException("Supply nonempty upload, workspace and folder identities.", nameof(command));
         }
         ArgumentException.ThrowIfNullOrWhiteSpace(command.Destination.ShortKey);
-        byte[] bytes = MarkdownContent.DecodeUpload(command.ContentBase64);
+        byte[] bytes = MarkdownContent.DecodeUpload(command.ContentBase64, command.ContentText);
         var document = MarkdownDocument.Create(candidateId, command.FileName, bytes.Length, command.Title, command.Description);
         var digest = Convert.ToHexString(SHA256.HashData(bytes));
         // Explicit field order keeps equality independent of JSON object member order.
@@ -95,12 +102,20 @@ public sealed record AdmittedUpload
 /// <summary>
 /// Acknowledges the original committed destination without presenting old metadata as current.
 /// </summary>
-public sealed record UploadReceipt(Guid UploadId, IndexDestination Destination, string DocumentId, Guid FolderId, string OriginalFileName, long Size);
+public sealed record UploadReceipt(
+    [property: Description("The upload ID the caller sent.")] Guid UploadId,
+    [property: Description("The index the document was stored in.")] IndexDestination Destination,
+    [property: Description("Document ID of the stored document. Pass it as documentId to index_document_read.")] string DocumentId,
+    [property: Description("ID of the folder that holds the document.")] Guid FolderId,
+    [property: Description("Filename the document was stored under.")] string OriginalFileName,
+    [property: Description("Size of the stored file in bytes.")] long Size);
 
 /// <summary>
 /// Separates a durable acknowledgement from new-document follow-up work.
 /// </summary>
-public sealed record UploadResult(UploadReceipt Receipt, bool Created);
+public sealed record UploadResult(
+    [property: Description("Receipt of the stored upload. It is an acknowledgement; read index_sources for the current title and description.")] UploadReceipt Receipt,
+    [property: Description("True when this call stored the document; false when an earlier call with the same upload ID already did.")] bool Created);
 
 /// <summary>
 /// Makes a generated identity collision distinct from a committed or replayed upload.

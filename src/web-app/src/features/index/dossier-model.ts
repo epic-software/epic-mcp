@@ -13,7 +13,8 @@ export type SourceReference = {
   publishedOn: string | null
 }
 export type DossierStatement = { id: string; revisionId: string; markdown: string; sources: SourceReference[] }
-export type DossierPage = { id: string; revisionId: string; title: string; markdown: string; statements: DossierStatement[] }
+export type DossierPage = { id: string; revisionId: string; title: string; markdown: string; statements: DossierStatement[];
+  window?: { nextOffset: number | null } }
 export type DossierRead = { dossier: DossierEntry; executiveSummary: string; mainPage: DossierPage; subpages: DossierLink[]; sources: DossierSource[] }
 
 export const dossierChangeKinds = [

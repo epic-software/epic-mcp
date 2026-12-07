@@ -37,12 +37,15 @@ internal static class UiEndpoints
     /// </summary>
     /// <remarks>
     /// Shell and bootstrap are public on loopback. Other routes require the token. Hiding a capability never replaces server-side permission enforcement.
+    /// Every route answers 403 to a request whose Host header, or Origin header when present, names anything but the
+    /// listening loopback address and port, so a page that rebinds its own host name to loopback reaches nothing.
     /// </remarks>
     /// <param name="app">Built host application; middleware has not begun serving.</param>
     /// <param name="modules">Successfully initialized modules.</param>
     /// <param name="registry">Ready capability registry.</param>
     /// <param name="token">Validated bearer secret; only a fixed-time SHA256 comparison is retained.</param>
-    public static void Map(WebApplication app, IReadOnlyList<IMcpModule> modules, CapabilityRegistry registry, string token)
+    /// <param name="address">The validated loopback address the shell listens on.</param>
+    public static void Map(WebApplication app, IReadOnlyList<IMcpModule> modules, CapabilityRegistry registry, string token, IPAddress address)
     {
         var handlers = app.Services.GetServices<IModuleActions>().ToDictionary(handler => handler.ModuleId, StringComparer.Ordinal);
         var httpActions = new Dictionary<string, IModuleActions>(StringComparer.Ordinal);
@@ -76,6 +79,13 @@ internal static class UiEndpoints
             context.Response.Headers.ContentSecurityPolicy = "default-src 'self'; script-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'";
             using RateLimitLease lease = limiter.AttemptAcquire();
             if (!lease.IsAcquired) { context.Response.StatusCode = 429; return; }
+            // The listener may have been given port 0, so the port is the one this connection arrived on.
+            if (!UiRequestOrigin.IsLocal(context.Request.Host, context.Request.Headers.Origin, address, context.Connection.LocalPort))
+            {
+                context.Response.StatusCode = 403;
+                return;
+            }
+
             try { await next(context); }
             catch (CapabilityDeniedException) { context.Response.StatusCode = 403; }
             catch (OperationBudgetExceededException error)

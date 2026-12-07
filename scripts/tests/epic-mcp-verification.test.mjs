@@ -10,15 +10,15 @@ function fixture(legacy, layout) {
   const tools = [
     { name: "epic_open", title: "Open Epic", _meta: { ui: { resourceUri: app }, "openai/ui": { entrypoints: [{ type: "thread" }] } } },
     { name: "workspace_open", _meta: { ui: { resourceUri: app } } },
-    { name: "create_workspace", _meta: { ui: { resourceUri: app, visibility: ["model"] } } },
-    ...["open_work_item", "settings_pages_list", "settings_page_get", "settings_page_save", "index_catalog"].map(name => ({ name })),
-    ...["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"].map(name =>
+    { name: "workspace_create", _meta: { ui: { resourceUri: app, visibility: ["model"] } } },
+    ...["workspace_work_item_read", "settings_pages_list", "settings_page_get", "settings_page_save", "index_catalog"].map(name => ({ name })),
+    ...["index_create", "index_folder_create", "index_upload", "index_dossier_draft_read", "index_dossier_upload"].map(name =>
       ({ name, _meta: { ui: { visibility: ["model", "app"] } } })),
-    legacy ? { name: "index_open", _meta: { ui: { resourceUri: index } } } : { name: "index_open" },
+    ...(legacy ? [{ name: "index_open", _meta: { ui: { resourceUri: index } } }] : []),
   ]
   const resources = [app, "epic://workspace/mermaid.js", ...(legacy ? [index, "epic://index/mermaid.js"] : [])].map(uri => ({ uri }))
   const handlers = {
-    initialize: () => ({ capabilities: { tools: {}, resources: {} }, instructions: "create_workspace open_work_item" }),
+    initialize: () => ({ capabilities: { tools: {}, resources: {} }, instructions: "workspace_create workspace_work_item_read" }),
     "tools/list": () => ({ tools }),
     "resources/list": () => ({ resources }),
     "resources/read": ({ uri }) => ({ contents: [{ uri, ...(uri.startsWith("ui://")

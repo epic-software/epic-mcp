@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -24,6 +25,8 @@ using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using ModelContextProtocol;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using ScenarioNarrative = Epic.Designer.Contracts.ScenarioNarrative;
@@ -953,6 +956,104 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Reports each provider read of a code inspection to a caller that asked for progress and nothing to a caller
+    /// that did not, and returns the excerpts after the third-party notice in the shape the tool declares.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-bounded-provider-reads")]
+    [EpicRequirement("designer-hosted-evidence")]
+    public async Task CodeInspectTool_ReportsProgressOnRequestAndFramesExcerptsAsThirdPartyText()
+    {
+        // Arrange
+        await using Fixture app = await Sut;
+        RecordImplementationUpdate assessment = await PrepareAssessmentAsync(app);
+        await using InMemoryMcpSession session = await StartToolsAsync(app);
+        // The client may hand notifications to the handler out of order, so the test compares them as a set.
+        var notifications = new ConcurrentQueue<string>();
+        await using IAsyncDisposable handler = session.Client.RegisterNotificationHandler(NotificationMethods.ProgressNotification, (notification, _) =>
+        {
+            notifications.Enqueue(notification.Params?["message"]?.GetValue<string>() ?? "");
+            return ValueTask.CompletedTask;
+        });
+        var arguments = new Dictionary<string, object?>
+        {
+            ["request"] = new InspectGitCode(assessment.WorkspaceId, assessment.GitRepositorySourceId, Main, Head, [new("src/Pricing.cs", 1, 2)])
+        };
+        Tool tool = (await session.Client.ListToolsAsync(cancellationToken: Cancellation)).Single(item => item.Name == "designer_git_code_inspect").ProtocolTool;
+
+        // Act
+        CallToolResult silent = await session.Client.CallToolAsync("designer_git_code_inspect", arguments, cancellationToken: Cancellation);
+        int afterSilent = notifications.Count;
+        CallToolResult reported = await session.Client.CallToolAsync("designer_git_code_inspect", arguments, new IgnoredProgress(),
+            cancellationToken: Cancellation);
+        await WaitForAsync(() => notifications.Count >= 4);
+
+        // Assert
+        await Assert.That(silent.IsError).IsNotEqualTo(true);
+        await Assert.That(afterSilent).IsEqualTo(0);
+        await Assert.That(notifications.ToArray()).IsEquivalentTo(new[]
+        {
+            "Checking access to the hosted repository.", "Reading the branch head.", "Reading the selected files.", "Read the selected ranges."
+        }, CollectionOrdering.Any);
+        await Assert.That(reported.IsError).IsNotEqualTo(true);
+        await Assert.That(ToolSurface.ResultProblems(tool, reported)).IsEmpty();
+        JsonProperty notice = reported.StructuredContent!.Value.EnumerateObject().First();
+        await Assert.That(notice.Name).IsEqualTo("dataNotice");
+        await Assert.That(notice.Value.GetString()).IsEqualTo(ThirdPartyText.Notice(CodeInspectionResult.Origin));
+        await Assert.That(tool.Description).EndsWith(ThirdPartyText.ToolDescription, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Returns what each provider-backed evidence tool declares: the recorded assessment and its direct read behind
+    /// the third-party notice, the history page, the requirement trace, the source list and the branch head.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-hosted-evidence")]
+    [EpicRequirement("designer-step-requirements")]
+    public async Task EvidenceTools_ReturnTheShapesTheyDeclare()
+    {
+        // Arrange
+        await using Fixture app = await Sut;
+        RecordImplementationUpdate assessment = await PrepareAssessmentAsync(app);
+        await using InMemoryMcpSession session = await StartToolsAsync(app);
+        var tools = (await session.Client.ListToolsAsync(cancellationToken: Cancellation))
+            .ToDictionary(item => item.Name, item => item.ProtocolTool, StringComparer.Ordinal);
+
+        // Act
+        (string Name, CallToolResult Result)[] results =
+        [
+            ("designer_implementation_update_record", await Call("designer_implementation_update_record", new() { ["request"] = assessment })),
+            ("designer_implementation_update_read", await Call("designer_implementation_update_read",
+                new() { ["workspaceId"] = assessment.WorkspaceId, ["updateId"] = assessment.UpdateId })),
+            ("designer_implementation_history", await Call("designer_implementation_history", new()
+            {
+                ["workspaceId"] = assessment.WorkspaceId, ["stepId"] = assessment.StepId, ["requirementId"] = assessment.RequirementId,
+                ["sourceId"] = assessment.GitRepositorySourceId, ["refName"] = Main
+            })),
+            ("designer_requirement_read", await Call("designer_requirement_read",
+                new() { ["workspaceId"] = assessment.WorkspaceId, ["requirementId"] = assessment.RequirementId })),
+            ("designer_git_source_list", await Call("designer_git_source_list", new() { ["workspaceId"] = assessment.WorkspaceId })),
+            ("designer_git_source_inspect", await Call("designer_git_source_inspect", new()
+            {
+                ["workspaceId"] = assessment.WorkspaceId, ["sourceId"] = assessment.GitRepositorySourceId, ["refName"] = Main
+            }))
+        ];
+
+        // Assert
+        foreach ((string name, CallToolResult result) in results)
+        {
+            await Assert.That(ToolSurface.ResultProblems(tools[name], result)).IsEmpty().Because(name);
+        }
+
+        await Assert.That(results[0].Result.StructuredContent!.Value.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+        await Assert.That(results[1].Result.StructuredContent!.Value.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+        await Assert.That(results[3].Result.StructuredContent!.Value.EnumerateObject().First().Name).IsEqualTo("dataNotice");
+
+        async Task<CallToolResult> Call(string name, Dictionary<string, object?> arguments) =>
+            await session.Client.CallToolAsync(name, arguments, cancellationToken: Cancellation);
+    }
+
+    /// <summary>
     /// Identifies a missing concept when the MCP caller supplies an explicit null source.
     /// </summary>
     [Test]
@@ -981,7 +1082,7 @@ public sealed class DesignerTests
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("Concept not found in this domain.");
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(app.Definitions.ReadDomain(s_workspace, domain.Id, Cancellation).Concepts).IsEmpty();
     }
 
@@ -1035,7 +1136,7 @@ public sealed class DesignerTests
         {
             await Assert.That(result.IsError).IsTrue();
             await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).IsEqualTo("MOD101: Workspace storage is temporarily unavailable.");
-            await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
+            await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
         }
 
         Task<CallToolResult> Call(string name, object arguments) =>
@@ -1320,7 +1421,7 @@ public sealed class DesignerTests
         // Assert
         await Assert.That(result.IsError).IsTrue();
         await Assert.That(((await Assert.That(result.Content.Single()).IsTypeOf<TextContentBlock>())!).Text).StartsWith(code, StringComparison.Ordinal);
-        await Assert.That(result.StructuredContent!.Value.GetProperty("writeOutcome").GetString()).IsEqualTo(outcome);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)?.ToString()).IsEqualTo(outcome);
         using var readback = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath));
         readback.Open();
         using SqliteCommand count = readback.CreateCommand();
@@ -1617,6 +1718,25 @@ public sealed class DesignerTests
             [new("src/Pricing.cs", 1, 2, "Saves it.")]);
     }
 
+    private static Task<InMemoryMcpSession> StartToolsAsync(Fixture app) => InMemoryMcpSession.StartAsync(new DesignerModule(), services =>
+    {
+        services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        services.AddSingleton<IAssessmentActor, HostAccountAssessmentActor>();
+        services.AddSingleton(app.Evidence);
+        services.AddSingleton(app.Sources);
+        services.AddSingleton(app.Traces);
+    }, Cancellation);
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(10));
+        while (!condition())
+        {
+            await Task.Delay(10, deadline.Token);
+        }
+    }
+
     private static DomainInput DomainInput() => new("Order acquisition", "Acquire customer orders.", null, null, null, "Draft");
 
     private static ScenarioNarrative Narrative() => new("Acquire an order", new(["Customer exists"], []),
@@ -1716,6 +1836,14 @@ public sealed class DesignerTests
         {
             await services.DisposeAsync();
             directory.Dispose();
+        }
+    }
+
+    // Asks for progress without consuming it; the notification handler of the test observes what arrives.
+    private sealed class IgnoredProgress : IProgress<ProgressNotificationValue>
+    {
+        public void Report(ProgressNotificationValue value)
+        {
         }
     }
 

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Epic.Reviews.Contracts.Issues;
 
@@ -50,9 +51,18 @@ public enum FindingIssueStatus
 /// <param name="Message">What the author should know about a rejected or uncertain attempt; otherwise <see langword="null"/>.</param>
 /// <param name="OpenedAt">When the provider acknowledged the issue; otherwise <see langword="null"/>.</param>
 /// <param name="RepositoryUrl">The provider-verified repository link retained before dispatch, or null on older attempts.</param>
-public sealed record FindingIssueReceipt(Guid OperationKey, string FindingId, string RevisionId, string Title, string Body,
-    RepositoryVisibility ConfirmedVisibility, FindingIssueStatus Status, IssueReferenceDto? Issue, string? Message, DateTimeOffset? OpenedAt,
-    Uri? RepositoryUrl = null);
+public sealed record FindingIssueReceipt(
+    [property: Description("The operation key of the attempt.")] Guid OperationKey,
+    [property: Description("Retained ID of the Finding.")] string FindingId,
+    [property: Description("ID of the evidence revision the issue describes.")] string RevisionId,
+    [property: Description("The title as it was sent.")] string Title,
+    [property: Description("The text as it was sent.")] string Body,
+    [property: Description("The repository visibility the person accepted.")] RepositoryVisibility ConfirmedVisibility,
+    [property: Description("Opened once the provider acknowledged the issue, Rejected when it refused it, Uncertain when the outcome is unknown and must be checked at the provider.")] FindingIssueStatus Status,
+    [property: Description("The created issue; null unless the status is Opened.")] IssueReferenceDto? Issue,
+    [property: Description("What to know about a rejected or uncertain attempt; otherwise null.")] string? Message,
+    [property: Description("When the provider acknowledged the issue, as an ISO 8601 time; otherwise null.")] DateTimeOffset? OpenedAt,
+    [property: Description("Address of the provider-verified repository, or null on older attempts.")] Uri? RepositoryUrl = null);
 
 /// <summary>
 /// Tells the author where the issue of a Finding would be opened and who could read it there.
@@ -61,7 +71,11 @@ public sealed record FindingIssueReceipt(Guid OperationKey, string FindingId, st
 /// <param name="WebUrl">The page of the repository on the provider's own host.</param>
 /// <param name="Visibility">Who can read an issue in this repository. The author confirms exactly this value.</param>
 /// <param name="AcceptsIssues"><see langword="false"/> when issues are switched off or the repository is read-only.</param>
-public sealed record FindingIssueTarget(string RepositoryName, Uri WebUrl, RepositoryVisibility Visibility, bool AcceptsIssues);
+public sealed record FindingIssueTarget(
+    [property: Description("Name of the repository in the workspace.")] string RepositoryName,
+    [property: Description("Address of the repository at its provider.")] Uri WebUrl,
+    [property: Description("Who can read an issue in this repository: Private, Internal or Public. Pass it as confirmedVisibility once the person accepts it.")] RepositoryVisibility Visibility,
+    [property: Description("False when issues are switched off or the repository is read-only.")] bool AcceptsIssues);
 
 /// <summary>
 /// Lets the app open an issue for a Finding without selecting provider APIs or supplying repository authority.

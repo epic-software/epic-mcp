@@ -199,7 +199,7 @@ test("selected commit comparisons and suggestions preserve repository scope and 
     async openLink() { return {} },
     async callServerTool(request, options) {
       calls.push([request, options?.signal])
-      return { content: [], structuredContent: request.name === "repository_commits_list" ? commits
+      return { content: [], structuredContent: request.name === "repository_commits_list" ? { commits }
         : request.name === "repository_changes_patch" ? { state: "empty", text: null } : changes }
     },
   }, "workspace")
@@ -235,8 +235,8 @@ test("review overview continuations detail reads and explicit verdicts preserve 
     async openLink() { throw new Error("Unexpected link") },
     async callServerTool(request, options) {
       requests.push(request)
-      if (request.name !== "workspace_flag_decide") assert.equal(options?.signal, controller.signal)
-      return { content: [], structuredContent: request.name === "workspace_findings_list" ? snapshot : request.name === "workspace_flag_decide" ? receipt
+      if (request.name !== "reviews_flag_decide") assert.equal(options?.signal, controller.signal)
+      return { content: [], structuredContent: request.name === "reviews_findings_list" ? snapshot : request.name === "reviews_flag_decide" ? receipt
         : request.name === "reviews_finding_detail" ? finding : flag }
     },
   }, "workspace")
@@ -245,10 +245,10 @@ test("review overview continuations detail reads and explicit verdicts preserve 
   assert.deepEqual(await gateway.readFlagDetail("flag", controller.signal), flag)
   assert.deepEqual(await gateway.decideFlag("flag", "Accepted", "reviewed-revision"), receipt)
   assert.deepEqual(requests, [
-    { name: "workspace_findings_list", arguments: { workspaceId: "workspace", pageSize: 2, findingCursor: 0, flagCursor: 50 } },
+    { name: "reviews_findings_list", arguments: { workspaceId: "workspace", pageSize: 2, findingCursor: 0, flagCursor: 50 } },
     { name: "reviews_finding_detail", arguments: { workspaceId: "workspace", findingId: "finding" } },
     { name: "reviews_flag_detail", arguments: { workspaceId: "workspace", flagId: "flag" } },
-    { name: "workspace_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted", expectedRevisionId: "reviewed-revision" } },
+    { name: "reviews_flag_decide", arguments: { workspaceId: "workspace", flagId: "flag", verdict: "Accepted", expectedRevisionId: "reviewed-revision" } },
   ])
 })
 
@@ -269,9 +269,9 @@ test("context linking keeps host identities explicit and distinguishes thread ov
   await gateway.linkWorkspaceContext("other", context, "thread", controller.signal, true)
   await gateway.unlinkWorkspaceContext(context, "thread", controller.signal)
   assert.deepEqual(calls, [
-    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread" } }, controller.signal],
-    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "project" } }, controller.signal],
-    [{ name: "workspace_context_link", arguments: { workspaceId: "other", context, scope: "thread", confirmed: true } }, controller.signal],
+    [{ name: "workspace_context_link_app", arguments: { workspaceId: "other", context, scope: "thread" } }, controller.signal],
+    [{ name: "workspace_context_link_app", arguments: { workspaceId: "other", context, scope: "project" } }, controller.signal],
+    [{ name: "workspace_context_link_app", arguments: { workspaceId: "other", context, scope: "thread", confirmed: true } }, controller.signal],
     [{ name: "workspace_context_unlink", arguments: { context, scope: "thread" } }, controller.signal],
   ])
 })
@@ -283,7 +283,7 @@ test("Finding comment publication forwards exact text placement operation key wo
     placement: { path: "src/file.cs", startLine: 3, endLine: 5, sourceRevision: "head" } }
   const receipt = { ...command, status: "Posted", comment: {
     pullRequest: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" }, reference: "number:7" },
-    kind: 1, commentId: "17", threadId: null,
+    kind: "File", commentId: "17", threadId: null,
   }, message: null, postedAt: "2026-11-14T10:00:00Z" }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected link") },

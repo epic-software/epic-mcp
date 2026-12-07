@@ -319,7 +319,7 @@ if (params.has("app")) {
         return { content: [], structuredContent: savedSetupWorkspace }
       }
     },
-    workspace_context_link: async (args) => {
+    workspace_context_link_app: async (args) => {
       contextLinks.push(args)
       document.body.dataset.contextLinks = JSON.stringify(contextLinks)
       if (heldLink !== undefined) {
@@ -364,7 +364,7 @@ if (params.has("app")) {
         workspaceId: alpha.id, source: "project", context: workspaceContext,
       } }
     },
-    workspace_findings_list: (args) => {
+    reviews_findings_list: (args) => {
       if (workspaceRoute) return { content: [], structuredContent: {
         findings: { items: showFinding ? [scopedFinding(args?.workspaceId).summary,
           ...(params.has("twoFindings") ? [scopedFinding(args?.workspaceId, secondFindingId).summary] : [])] : [], nextCursor: null }, flags: {
@@ -396,7 +396,7 @@ if (params.has("app")) {
     reviews_finding_issue_open: (args) => {
       if (params.has("publishIssue")) return { content: [], structuredContent: { ...openedIssue, ...args } }
     },
-    workspace_flag_decide: async () => {
+    reviews_flag_decide: async () => {
       if (decision !== undefined) {
         document.documentElement.dataset.heldFlagDecision = "true"
         await decision
@@ -582,6 +582,15 @@ if (params.has("app")) {
         indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
       } }
     },
+    index_sources: async (args) => {
+      if (uploadedSource && uploadRefresh !== undefined) {
+        document.documentElement.dataset.uploadCatalogPending = "true"
+        await uploadRefresh
+      }
+      const selected = uploadFixture && folder.workspaceId === args?.workspaceId && folder.indexKey === args?.shortKey
+      return { content: [], structuredContent: { folders: selected ? [folder] : [],
+        documents: selected && uploadedSource && uploadedVisible ? [uploaded] : [] } }
+    },
     designer_workspace_list: () => {
       const { repositories: _repositories, ...saved } = savedSetupWorkspace
       const discovered = discoveredSetup && workspaceLaunches.length
@@ -679,7 +688,7 @@ if (params.has("app")) {
         return activityTime === "malformed" ? malformed(reply) : reply
       }
     },
-    index_dossier_edit: () => {
+    index_dossier_draft_read: () => {
       if (params.has("foreignIndex")) return { content: [], structuredContent: { dossierId: dossier.id,
         revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title, description: "", executiveSummary: "Summary",
         mainPage: { id: "main-page", title: "Main page", markdown: "Text" }, subpages: [], sourceIds: [], statements: [] } }
@@ -752,7 +761,7 @@ if (params.has("app")) {
       : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
         canLinkWorkspaces, context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }
       : workspaceSetup ? { ...workspaceEntry, context: workspaceContext,
-        // create_workspace with exactly one registered workspace names it in the setup entry.
+        // workspace_create with exactly one registered workspace names it in the setup entry.
         ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
       : workspaceId === zulu.id ? { ...openZulu, context: workspaceContext, selectionSource: "explicit" } : undefined

@@ -24,7 +24,7 @@ namespace Epic.Reviews;
 /// <param name="clock">Supplies the time an acknowledged issue was opened.</param>
 /// <param name="identityStore">Pins the verified identity of a previously local-only checkout.</param>
 public sealed class FindingIssueService(IFindingPublicationTargetReader targets, IFindingIssuePublicationStorage publications,
-    IWorkspaceCatalogQueryService catalog, ReviewsWorkspaceAssignments assignments, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
+    IWorkspaceCatalogQueryService catalog, IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins, IRepositoryIssueService issues, TimeProvider clock,
     IWorkspaceRepositoryIdentityStore? identityStore = null)
     : IFindingIssueService
 {

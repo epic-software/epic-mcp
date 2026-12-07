@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Text.Json.Serialization;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Reviews.Contracts.Comments;
@@ -5,6 +7,8 @@ namespace Epic.Reviews.Contracts.Comments;
 /// <summary>
 /// Distinguishes application intent independently of native comment ID formats.
 /// </summary>
+/// <remarks>Written as its name on the MCP wire. Storage writes its own numeric form through a converter of its own.</remarks>
+[JsonConverter(typeof(JsonStringEnumConverter<CommentKind>))]
 public enum CommentKind
 {
     /// <summary>
@@ -20,4 +24,8 @@ public enum CommentKind
 /// <summary>
 /// Keeps native IDs opaque and scoped; a reference does not grant permission to mutate a comment.
 /// </summary>
-public sealed record CommentReferenceDto(PullRequestLocatorDto PullRequest, CommentKind Kind, string CommentId, string? ThreadId);
+public sealed record CommentReferenceDto(
+    [property: Description("The pull request the comment was posted on.")] PullRequestLocatorDto PullRequest,
+    [property: Description("General for a comment on the whole pull request, File for a comment on lines of a file.")] CommentKind Kind,
+    [property: Description("The provider's own ID of the comment.")] string CommentId,
+    [property: Description("The provider's ID of the discussion thread that holds the comment, or null when the provider has none.")] string? ThreadId);

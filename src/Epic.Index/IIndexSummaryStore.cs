@@ -10,7 +10,10 @@ public interface IIndexSummaryStore
     /// <summary>
     /// Reads the verified bytes tied to an active summary request.
     /// </summary>
-    byte[] ReadSummarySource(Guid requestId);
+    /// <param name="requestId">The identity of the reservation.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The original bytes of the reserved document.</returns>
+    Task<byte[]> ReadSummarySourceAsync(Guid requestId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Replaces a document's previous request with a new reservation.
@@ -20,7 +23,10 @@ public interface IIndexSummaryStore
     /// <summary>
     /// Reads the current status of a summary request.
     /// </summary>
-    IndexSummaryStatus SummaryStatus(Guid requestId);
+    /// <param name="requestId">The identity of the reservation.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>Whether the reservation completed, with the current document metadata.</returns>
+    Task<IndexSummaryStatus> SummaryStatusAsync(Guid requestId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Completes a request atomically or returns its previously committed summary.

@@ -32,7 +32,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
         RegisteredWorkspace[] workspaces = Catalog(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var firstWorkspace = workspaces.Length == 0;
-        RegisteredWorkspace? workspace = WorkspaceCatalogScope.ImplicitWorkspace(workspaces);
+        RegisteredWorkspace? workspace = Epic.Workspace.Contracts.WorkspaceCatalogScope.ImplicitWorkspace(workspaces);
         return canCreate && (create || firstWorkspace)
             ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
             : new("workspace", false, null, workspace, workspaces);

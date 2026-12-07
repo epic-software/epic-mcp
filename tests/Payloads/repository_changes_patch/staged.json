@@ -1,4 +1,11 @@
 {
   "state": "text",
-  "text": "diff --git a/both.txt b/both.txt\nnew file mode 100644\nindex 0000000..a71761e\n--- /dev/null\n+++ b/both.txt\n@@ -0,0 +1 @@\n+base line\r\n"
+  "text": "diff --git a/both.txt b/both.txt\nnew file mode 100644\nindex 0000000..a71761e\n--- /dev/null\n+++ b/both.txt\n@@ -0,0 +1 @@\n+base line\r\n",
+  "window": {
+    "offset": 0,
+    "length": 132,
+    "totalLength": 132,
+    "nextOffset": null,
+    "truncation": null
+  }
 }

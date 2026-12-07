@@ -17,21 +17,41 @@ namespace Epic.Index.Data.Sql;
 internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> factory, IWorkspaceCatalogQueryService catalog) : IIndexCatalogStore
 {
     /// <inheritdoc/>
-    public IndexCatalog Catalog()
+    public async Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken)
     {
         try
         {
-            using IndexDbContext db = factory.CreateDbContext();
-            using SqliteTransaction transaction = db.BeginDeferredTransaction();
-            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-            // These rows are not read through the catalog, so the operator's workspace limit is applied here.
-            IReadOnlyCollection<Guid>? permitted = catalog.Access.Workspaces;
-            var result = new IndexCatalog(
-                catalog.ListWorkspaces().Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray(),
-                new IndexStore(db).List(permitted),
-                new FolderStore(db).List(permitted),
-                new DocumentStore(db).List(permitted));
-            transaction.Commit();
+            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            // Index rows are read directly, so apply the workspace limit to their query as well.
+            IndexWorkspace[] workspaces = catalog.ListWorkspaces(cancellationToken: cancellationToken)
+                .Select(row => new IndexWorkspace(row.Id, row.Code, row.Name)).ToArray();
+            return new IndexCatalog(workspaces,
+                await new IndexStore(db).ListAsync(catalog.Access.Workspaces, cancellationToken).ConfigureAwait(false));
+        }
+        catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
+        {
+            throw translated;
+        }
+    }
+
+    /// <inheritdoc/>
+    public async Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken)
+    {
+        try
+        {
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
+            await using IndexDbContext db = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            await using SqliteTransaction transaction = await db.BeginDeferredTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await using IDbContextTransaction? enlistment = await db.Database.UseTransactionAsync(transaction, cancellationToken).ConfigureAwait(false);
+            if (!await new IndexStore(db).ExistsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false))
+            {
+                throw new ArgumentException("Choose an index in this workspace.");
+            }
+
+            var result = new IndexSources(
+                await new FolderStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false),
+                await new DocumentStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false));
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return result;
         }
         catch (Exception error) when (IndexStorageFailures.Translate(error) is { } translated)
@@ -49,7 +69,7 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
         {
             using IndexDbContext db = factory.CreateDbContext();
             using IDbContextTransaction transaction = db.Database.BeginTransaction();
-            Guid workspace = catalog.RequireWorkspace(index.WorkspaceId);
+            Guid workspace = catalog.RequireWorkspace(index.WorkspaceId, cancellationToken);
             var indexes = new IndexStore(db);
             if (indexes.Exists(workspace, index.ShortKey))
             {

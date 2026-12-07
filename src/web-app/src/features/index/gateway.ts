@@ -3,13 +3,14 @@ import { indexParsers, type IndexResults } from "./index-payloads.ts"
 
 const names = {
   catalog: "index_catalog",
+  sources: "index_sources",
   read: "index_document_read",
   dossiers: "index_dossier_list",
   dossier: "index_dossier_read",
   dossierActivity: "index_dossier_activity",
   dossierPage: "index_dossier_page_read",
   dossierSource: "index_dossier_source_read",
-  dossierEdit: "index_dossier_edit",
+  dossierEdit: "index_dossier_draft_read",
   dossierSave: "index_dossier_save",
   dossierUpload: "index_dossier_upload",
   create: "index_create",
@@ -42,7 +43,27 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
       if (dossier.id !== args.dossierId || dossier.revisionId !== args.uploadRevisionId)
         throw new Error("Epic returned a revision for a different dossier upload.")
     }
-    return parsed
+    return readRemaining(operation, args, parsed, signal)
+  }
+
+  async function readRemaining<K extends keyof IndexResults>(operation: K, args: Record<string, unknown>, first: IndexResults[K],
+    signal?: AbortSignal): Promise<IndexResults[K]> {
+    if (operation === "dossier") {
+      const view = first as IndexResults["dossier"]
+      const offset = view.mainPage.window?.nextOffset
+      if (offset == null) return first
+      const { workspaceId, shortKey, dossierId } = args
+      const rest = await call("dossierPage", { workspaceId, shortKey, dossierId, revisionId: view.dossier.revisionId,
+        pageId: view.mainPage.id, offset }, signal)
+      return { ...view, mainPage: { ...view.mainPage, markdown: view.mainPage.markdown + rest.markdown, window: rest.window } } as IndexResults[K]
+    }
+    if (operation !== "read" && operation !== "dossierPage" && operation !== "dossierSource") return first
+    const read: "read" | "dossierPage" | "dossierSource" = operation
+    const part = first as IndexResults[typeof read]
+    const offset = part.window?.nextOffset
+    if (offset == null) return first
+    const rest = await call(read, { ...args, offset }, signal)
+    return { ...part, markdown: part.markdown + rest.markdown, window: rest.window } as IndexResults[K]
   }
 
   async function requestSummary(args: Record<string, unknown>) {

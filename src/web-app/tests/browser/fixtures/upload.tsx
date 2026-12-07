@@ -6,7 +6,7 @@ import type { IndexLocation } from "../../../src/features/index/index-navigation
 import { catalog, index, workspace } from "./index-data"
 
 export interface UploadOptions {
-  /** The second catalog read fails. */
+  /** The first source read after a write fails. */
   failRead: boolean
   replay: string | null
 }
@@ -24,7 +24,7 @@ const uploadCatalog = { ...catalog, indexes: [index, otherIndex], folders: [prim
 
 // Counts what the Index app sends, so a test can tell a replayed upload from a new one.
 function createUploadFixture(options: UploadOptions) {
-  let catalogReads = 0
+  let failedReadback = false
   const requests: Record<string, unknown>[] = []
   let summaryRequests = 0
   let lastUploadId = ""
@@ -49,9 +49,14 @@ function createUploadFixture(options: UploadOptions) {
   })
   const uploadGateway = {
     async call(operation: string, args: Record<string, unknown> = {}) {
-      if (operation === "catalog") {
-        if (++catalogReads === 2 && options.failRead) throw new Error("Catalog unavailable")
-        return structuredClone(uploadCatalog)
+      if (operation === "catalog") return structuredClone(uploadCatalog)
+      if (operation === "sources") {
+        if (requests.length > 0 && options.failRead && !failedReadback) {
+          failedReadback = true
+          throw new Error("Catalog unavailable")
+        }
+        const folders = uploadCatalog.folders.filter(folder => folder.indexKey === args.shortKey)
+        return { folders, documents: uploadCatalog.documents.filter(document => folders.some(folder => folder.id === document.folderId)) }
       }
       if (operation === "dossiers") return { dossiers: [] }
       if (operation === "read") return { markdown: args.shortKey === otherIndex.shortKey ? "Foreign bytes" : "Source bytes" }
