@@ -4,11 +4,15 @@ import { useApp } from "@modelcontextprotocol/ext-apps/react"
 
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import { Button } from "@epic/web-ui/components/button"
+import { viewIds } from "@epic/web-ui/router"
+import { createScope, type Scope } from "@epic/web-ui/scope"
 import { EpicShell } from "./epic-shell"
 import { readEpicLaunch, toolError, type EpicLaunch } from "./launch"
+import { createShellScopes, type ShellScopes } from "./scopes"
 
 export function ConnectEpic() {
-  const [launch, setLaunch] = useState<{ entry: EpicLaunch; revision: number }>()
+  const [launch, setLaunch] = useState<{ entry: EpicLaunch; revision: number; scopes: ShellScopes }>()
+  const launchScope = useRef<Scope>(undefined)
   const [launchError, setLaunchError] = useState("")
   const [host, setHost] = useState<McpUiHostContext>()
   const [displayError, setDisplayError] = useState("")
@@ -20,11 +24,19 @@ export function ConnectEpic() {
     onAppCreated(app) {
       app.addEventListener("toolresult", result => {
         const entry = !result.isError && readEpicLaunch(result.structuredContent)
+        // A launch from the host replaces the shell, so it ends everything the previous launch held.
+        launchScope.current?.end()
+        launchScope.current = undefined
         if (!entry) {
           setLaunchError(result.isError ? toolError(result) : "Epic did not return an app entry.")
           return
         }
-        setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1 }))
+        const scope = createScope()
+        launchScope.current = scope
+        // The scopes below the launch are made here too. No render makes a scope, so neither StrictMode
+        // nor a retry after a render error can leave a second set behind.
+        const scopes = createShellScopes(scope, viewIds)
+        setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1, scopes }))
         setLaunchError("")
       })
     },
@@ -67,7 +79,7 @@ export function ConnectEpic() {
   }}>{nextMode === "fullscreen" ? "Fullscreen" : "Exit fullscreen"}</Button>
 
   return <ThemeProvider hostTheme={host?.theme}>
-    <EpicShell key={launch.revision} launch={launch.entry} bridge={app}
+    <EpicShell key={launch.revision} launch={launch.entry} scopes={launch.scopes} bridge={app}
       displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>} />
   </ThemeProvider>
 }

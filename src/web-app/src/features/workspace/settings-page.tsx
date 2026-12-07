@@ -1,11 +1,19 @@
+import type { Scope } from "@epic/web-ui/scope"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
+import { draftedSettingsPage } from "./settings-draft"
 import { SettingsPageForm } from "./settings-page-form"
 import type { WorkspaceSettingsGateway } from "./workspace-contracts"
 
-export function SettingsPage({ gateway }: { gateway: Pick<WorkspaceSettingsGateway, "listSettingsPages" | "getSettingsPage" | "saveSettingsPage"> }) {
-  const [requested, setSelected] = useState("")
+export function SettingsPage({ scope, href, gateway }: {
+  /** The launch scope: settings belong to no workspace. */
+  scope: Scope
+  href: string
+  gateway: Pick<WorkspaceSettingsGateway, "listSettingsPages" | "getSettingsPage" | "saveSettingsPage">
+}) {
+  // A return to Settings opens on the page that holds a draft.
+  const [requested, setSelected] = useState(() => draftedSettingsPage(scope) ?? "")
   const [saving, setSaving] = useState(false)
   const { data: pages, error, reload } = useToolRead(["settings_pages_list"], signal => gateway.listSettingsPages(signal))
   const selected = pages?.some(page => page.id === requested) ? requested : pages?.[0]?.id ?? ""
@@ -19,6 +27,6 @@ export function SettingsPage({ gateway }: { gateway: Pick<WorkspaceSettingsGatew
         <select aria-label="Settings page" className="h-10 rounded-md border bg-background px-3" value={selected} disabled={saving} onChange={event => setSelected(event.target.value)}>
           {pages.map(value => <option key={value.id} value={value.id}>{value.title}</option>)}
         </select></label>
-        {page && <SettingsPageForm key={page.id} page={page} gateway={gateway} onSavingChange={setSaving} />}</>}
+        {page && <SettingsPageForm key={page.id} page={page} scope={scope} href={href} gateway={gateway} onSavingChange={setSaving} />}</>}
   </section>
 }

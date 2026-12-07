@@ -18,8 +18,10 @@ function mergeWorkspaces(catalog: readonly WorkspaceIdentity[] | undefined, disc
 
 export function useWorkspaceLaunch({ launch, bridge, visited, visible, onCommit, guards }: {
   launch: EpicLaunch; bridge: EpicBridge; visited: boolean; visible: boolean
-  guards: () => readonly string[]
-  onCommit: (changed: boolean, discardDrafts: boolean, leavingSetup: boolean) => void
+  /** The labels of the drafts a workspace change would discard. `setup` is the draft id of the Workspace setup it would leave. */
+  guards: (setup?: string) => readonly string[]
+  /** `leftSetup` is the draft id of the Workspace setup that the commit leaves. */
+  onCommit: (changed: boolean, discardDrafts: boolean, leftSetup?: string) => void
 }) {
   const tools = useMemo(() => workspaceToolClient(bridge, launchParsers), [bridge])
   const gateway = useMemo(() => createWorkspaceLinkTools(bridge), [bridge])
@@ -36,15 +38,17 @@ export function useWorkspaceLaunch({ launch, bridge, visited, visible, onCommit,
   const catalog = entry?.workspaces ?? launch.workspaces
   const workspaces = useMemo(() => mergeWorkspaces(catalog, discovered), [catalog, discovered])
   const linkContext = entry?.context ?? context
+  // Every commit leaves Workspace setup. Its draft belongs to no workspace, so the shell is told which setup a change leaves.
+  const openSetup = () => !selection.opened && entry?.mode === "setup" ? entry.draftId : undefined
   const selection = useWorkspaceSelection({
     initial: { workspace: launch.workspaceEntry?.workspace ?? launch.workspaces?.find(item => item.id === launch.workspaceId),
       source: launch.workspaceEntry?.selectionSource ?? launch.selectionSource, opened: false, transition: { phase: "idle" } },
-    context: launch.canLinkWorkspaces ? linkContext : undefined, workspaces, gateway, guards,
+    context: launch.canLinkWorkspaces ? linkContext : undefined, workspaces, gateway, guards: () => guards(openSetup()),
     onCommit(changed, workspace, discardDrafts) {
-      const leavingSetup = !selection.opened && entry?.mode === "setup"
+      const leftSetup = openSetup()
       if (workspace && (launchError || workspace.repositories === undefined || hydrateId !== undefined)) setHydrateId(workspace.id)
       else if (!workspace && hydrateId !== undefined) setHydrateId(undefined)
-      onCommit(changed, discardDrafts, leavingSetup)
+      onCommit(changed, discardDrafts, leftSetup)
     },
   })
   const { adoptEntry } = selection
