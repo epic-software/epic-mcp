@@ -107,6 +107,42 @@ public sealed class ProviderResilienceTests
         await Assert.That(() => pending.WaitAsync(TimeSpan.FromSeconds(5), Cancellation)).Throws<OperationCanceledException>();
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Read_EndsWithTheTokenOfItsOwnRequestWhileTheOperationContinues(bool stallBody)
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var endpoint = new ScriptedEndpoint(async (_, _, token) =>
+        {
+            if (!stallBody)
+            {
+                started.SetResult();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
+
+            return Response(HttpStatusCode.OK);
+        });
+        using var sender = new HttpMessageInvoker(endpoint, false);
+        using var message = new HttpRequestMessage(HttpMethod.Get, s_gitHubApi);
+        using var operation = new ProviderOperation(TimeProvider.System, TimeSpan.FromSeconds(100), Cancellation);
+        using var request = CancellationTokenSource.CreateLinkedTokenSource(Cancellation);
+
+        async Task<HttpStatusCode> ReadBodyAsync(HttpResponseMessage response, CancellationToken token)
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            return response.StatusCode;
+        }
+
+        Task<HttpStatusCode> pending = ProviderRequest.ReadAsync(sender, message, operation, true, null, ReadBodyAsync, request.Token);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5), Cancellation);
+        await request.CancelAsync();
+
+        await Assert.That(() => pending.WaitAsync(TimeSpan.FromSeconds(5), Cancellation)).Throws<OperationCanceledException>();
+        await Assert.That(operation.Token.IsCancellationRequested).IsFalse();
+    }
+
     private sealed class ControlledBody(bool interrupt, TaskCompletionSource? started = null) : HttpContent
     {
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>

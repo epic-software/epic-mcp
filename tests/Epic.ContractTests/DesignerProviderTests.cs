@@ -1252,11 +1252,36 @@ public sealed class ProviderCompositionTests
         await Assert.That(failure.ToString()).DoesNotContain(sentinel, StringComparison.Ordinal);
     }
 
-    private static ServiceProvider HostedReads(Guid workspace, HttpMessageHandler endpoint, DesignerProviderTests.CapturedProviderLog log)
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task HostedRead_WithAnApprovedTokenThatCannotBeSent_IsRefusedBeforeSending()
+    {
+        var log = new DesignerProviderTests.CapturedProviderLog();
+        var workspace = Guid.NewGuid();
+        int sends = 0;
+        using var endpoint = new DesignerProviderTests.CallbackHandler(_ =>
+        {
+            Interlocked.Increment(ref sends);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        using ServiceProvider provider = HostedReads(workspace, endpoint, log, token: "invalid\ntoken");
+        var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "GitHub", new("https://github.com"));
+
+        WorkspaceProviderException failure = (await Assert.That(() => provider.GetRequiredService<IWorkspaceHostedRepositories>()
+            .ResolveAsync(connection, "owner/repository", Cancellation)).ThrowsExactly<WorkspaceProviderException>())!;
+
+        await Assert.That(failure.Failure).IsEqualTo(WorkspaceProviderFailure.Unavailable);
+        await Assert.That(failure.Message).IsEqualTo("The approved provider credential is invalid.");
+        await Assert.That(Volatile.Read(ref sends)).IsEqualTo(0);
+        await Assert.That(ProviderReadEntries(log)).IsEmpty();
+    }
+
+    private static ServiceProvider HostedReads(Guid workspace, HttpMessageHandler endpoint, DesignerProviderTests.CapturedProviderLog log,
+        string token = "synthetic-token")
     {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(log));
-        services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{workspace:D}=https://github.com", _ => "synthetic-token"));
+        services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{workspace:D}=https://github.com", _ => token));
         new WorkspaceModule().ConfigureServices(services);
         services.UseScriptedProvider(ProviderEndpoint.GitHub, () => endpoint);
         return services.BuildServiceProvider();

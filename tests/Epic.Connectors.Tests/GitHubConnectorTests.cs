@@ -37,12 +37,31 @@ public sealed class GitHubConnectorTests : IDisposable
     }
 
     [Test, Property("Requirement", "provider-credential-grants")]
-    public async Task WorkspaceRead_RefusesAnAddressOutsideTheApiOriginBeforeSending(CancellationToken cancellationToken)
+    [Arguments("https://example.test/probe")]
+    [Arguments("http://api.github.com/probe")]
+    [Arguments("https://api.github.com:8443/probe")]
+    public async Task WorkspaceRead_RefusesAnAddressOutsideTheApiOriginBeforeSending(string address, CancellationToken cancellationToken)
     {
         using var transport = new GitHubTransport(_api, TimeProvider.System);
         var credential = new ProviderCredential("GitHub", ProviderGrant.Workspace, "synthetic-token");
 
-        PullRequestAccessException failure = (await Assert.That(() => transport.ReadAsync(new Uri("https://example.test/probe"),
+        PullRequestAccessException failure = (await Assert.That(() => transport.ReadAsync(new Uri(address),
+            "/probe", "application/json", credential, TimeSpan.FromSeconds(10),
+            (response, _) => Task.FromResult(response.StatusCode), cancellationToken)).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+        await Assert.That(_api.Requests).IsEmpty();
+    }
+
+    [Test, Property("Requirement", "provider-credential-grants")]
+    [Arguments("https://user@api.github.com/probe")]
+    [Arguments("https://api.github.com/probe#part")]
+    public async Task WorkspaceRead_RefusesAnAddressWithUserInformationOrAFragmentBeforeSending(string address, CancellationToken cancellationToken)
+    {
+        using var transport = new GitHubTransport(_api, TimeProvider.System);
+        var credential = new ProviderCredential("GitHub", ProviderGrant.Workspace, "synthetic-token");
+
+        PullRequestAccessException failure = (await Assert.That(() => transport.ReadAsync(new Uri(address),
             "/probe", "application/json", credential, TimeSpan.FromSeconds(10),
             (response, _) => Task.FromResult(response.StatusCode), cancellationToken)).ThrowsExactly<PullRequestAccessException>())!;
 
