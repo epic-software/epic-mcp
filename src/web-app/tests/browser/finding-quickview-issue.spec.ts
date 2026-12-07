@@ -132,7 +132,7 @@ test("a changed audience cannot save a link or enable retry", async ({ page }) =
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("epic:issue-attempt:FND-001")!))).toEqual(original)
 })
 
-test("the same URL and audience cannot authorize retry to a different repository", async ({ page }) => {
+test("a replacement repository at the same URL requires a new draft and operation key", async ({ page }) => {
   const original = await retainLostIssue(page)
   await page.goto("/finding-quickview.html?noGithubProvider&issueRepositoryId=99" + finding)
   await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
@@ -145,6 +145,48 @@ test("the same URL and audience cannot authorize retry to a different repository
   await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
   expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("epic:issue-attempt:FND-001")!))).toEqual(original)
+
+  await dialog.getByRole("button", { name: "Start new draft" }).click()
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Linked")
+  await expect(page.getByLabel("Issue target reads")).toHaveText("2")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+  await expect(dialog.getByLabel("Issue title")).toBeFocused()
+  await expect(dialog.getByLabel("Issue title")).toHaveValue(original.title)
+  await expect(dialog.getByLabel("Description")).toHaveValue(original.body)
+  await dialog.getByRole("button", { name: "Publish issue" }).click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue #55 opened.")
+  const [replacement] = JSON.parse(await page.getByLabel("Issue requests").innerText()) as OpenFindingIssue[]
+  expect(replacement.operationKey).not.toBe(original.operationKey)
+  expect(replacement).toEqual({ ...original, operationKey: replacement.operationKey, confirmedRepositoryId: "99" })
+})
+
+test("a legacy attempt restores the text and asks for fresh public audience confirmation", async ({ page }) => {
+  const original = await retainLostIssue(page)
+  await page.evaluate(command => {
+    const saved: Partial<OpenFindingIssue> = { ...command }
+    delete saved.confirmedRepositoryId
+    sessionStorage.setItem("epic:issue-attempt:FND-001", JSON.stringify(saved))
+  }, original)
+  await page.goto("/finding-quickview.html?issueVisibility=Public" + finding)
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("alert")).toContainText("no verified repository ID")
+  await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await dialog.getByRole("button", { name: "Start new draft" }).click()
+  await expect(dialog.getByLabel("Issue title")).toHaveValue(original.title)
+  await expect(dialog.getByLabel("Description")).toHaveValue(original.body)
+  await expect(dialog).toContainText("Public repository. Everyone can read the issue.")
+  await expect(page.getByLabel("Issue target reads")).toHaveText("1")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+  const publish = dialog.getByRole("button", { name: "Publish issue" })
+  await expect(publish).toBeDisabled()
+  await dialog.getByRole("checkbox").check()
+  await publish.click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue #55 opened.")
+  const [replacement] = JSON.parse(await page.getByLabel("Issue requests").innerText()) as OpenFindingIssue[]
+  expect(replacement.operationKey).not.toBe(original.operationKey)
+  expect(replacement).toEqual({ ...original, operationKey: replacement.operationKey, confirmedVisibility: "Public" })
 })
 
 test("reopening a linked Finding after verification fails still requires verification", async ({ page }) => {

@@ -28,8 +28,10 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   const link = useExternalLink(props.openLink)
   const title = useRef<HTMLInputElement>(null)
   const result = useRef<HTMLParagraphElement>(null)
+  const checkAction = useRef<HTMLButtonElement>(null)
   const recoveryAction = useRef<HTMLButtonElement>(null)
-  const focusRecoveryAction = useRef(false)
+  const newDraftAction = useRef<HTMLButtonElement>(null)
+  const focusRecoveryAction = useRef<"retry" | "new-draft" | null>(null)
   // FindingDetailPage keys the dialog by Finding and revision so a refresh keeps the draft for the same evidence.
   const [draft] = useState(() => {
     const key = "epic:issue-attempt:" + detail.finding.id
@@ -61,18 +63,23 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
     : historyUnavailable ? "Check issue history"
     : detail.finding.hasLinkedGitHubRepository ? "Open issue" : "Verify repository link"
   useEffect(() => {
-    if (state.phase === "draft") title.current?.focus()
-    if (state.phase === "opened") { focusRecoveryAction.current = false; result.current?.focus() }
+    if (state.phase === "draft" || state.phase === "opened") {
+      focusRecoveryAction.current = null
+      if (state.phase === "draft") title.current?.focus()
+      else result.current?.focus()
+    }
   }, [state.phase])
   useEffect(() => {
     if (state.phase !== "uncertain" || !focusRecoveryAction.current) return
-    focusRecoveryAction.current = false
-    recoveryAction.current?.focus()
+    const action = focusRecoveryAction.current === "new-draft" ? newDraftAction.current : recoveryAction.current
+    const next = action ?? checkAction.current
+    focusRecoveryAction.current = null
+    next?.focus()
   }, [state])
   return <><DraftGuard label="Reviews issue" dirty={dirty} />
   <Dialog open={state.phase !== "closed"} onOpenChange={open => {
     if (open) { link.clear(); void draft.start(receipts, Boolean(existing || pending || historyUnavailable)) }
-    else { focusRecoveryAction.current = false; draft.close() }
+    else { focusRecoveryAction.current = null; draft.close() }
   }}>
     <DialogTrigger asChild><Button size="sm" variant={triggerLabel === "Verify repository link" ? "outline" : "default"}>{triggerLabel}</Button></DialogTrigger>
     <DialogContent showCloseButton={false} className="max-h-[90dvh] overflow-y-auto">
@@ -101,15 +108,19 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
         {historyUnavailable && (state.phase === "unavailable" || state.phase === "draft") &&
           <Button variant="outline" onClick={() => void draft.start(receipts, true)}>Retry issue history</Button>}
         {state.phase === "uncertain" && <>
-          <Button onClick={() => void draft.check()}>Check attempt</Button>
+          <Button ref={checkAction} onClick={() => void draft.check()}>Check attempt</Button>
           {draft.canVerifyRetryTarget() && <Button ref={recoveryAction} variant="outline" onClick={() => {
-            focusRecoveryAction.current = true
+            focusRecoveryAction.current = "retry"
             void draft.verifyRetryTarget()
           }}>Verify repository link</Button>}
           {draft.canRetry() && <Button ref={recoveryAction} variant="outline" onClick={() => {
-            focusRecoveryAction.current = true
+            focusRecoveryAction.current = "retry"
             void draft.retry()
           }}>Retry same attempt</Button>}
+          {draft.canStartNewDraft() && <Button ref={newDraftAction} variant="outline" onClick={() => {
+            focusRecoveryAction.current = "new-draft"
+            void draft.startNewDraft()
+          }}>Start new draft</Button>}
           {repositoryUrl && <Button variant="outline" onClick={() => void link.open(repositoryUrl)}>Open repository</Button>}
         </>}
         {state.phase === "opened" && state.issue &&

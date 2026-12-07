@@ -597,7 +597,7 @@ public sealed class IssuePublicationAcceptanceTests
     /// </summary>
     [Test]
     [EpicRequirement("BR-REVIEW-ISSUES")]
-    public async Task OpenAsync_OverlappingKeys_DispatchOnlyOnce()
+    public async Task OpenAsync_ClaimArrivesBeforeFreshDraft_DispatchesOnlyOnce()
     {
         // Arrange
         var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -608,13 +608,24 @@ public sealed class IssuePublicationAcceptanceTests
         string id = await RegisterAsync(scenario);
 
         // Act
-        Task<FindingIssueReceipt> first = OpenAsync(scenario, Command(id));
+        OpenFindingIssue original = Command(id);
+        Task<FindingIssueReceipt> first = OpenAsync(scenario, original);
 
         // Assert
         try
         {
             await reached.Task.WaitAsync(TimeSpan.FromSeconds(10), scenario.Token);
-            await Assert.That(() => OpenAsync(scenario, Command(id))).ThrowsExactly<ReviewConflictException>();
+            _probe.Visibility = RepositoryVisibility.Public;
+            FindingIssueTarget target = await scenario.ExecuteAsync<IFindingIssueService, FindingIssueTarget>((service, token) =>
+                service.GetTargetAsync(ReviewsScenario.Workspace, id, token));
+            OpenFindingIssue replacement = original with
+            {
+                OperationKey = Guid.NewGuid(),
+                Title = "Revised issue title",
+                ConfirmedVisibility = target.Visibility,
+                ConfirmedRepositoryId = target.NativeRepositoryId
+            };
+            await Assert.That(() => OpenAsync(scenario, replacement)).ThrowsExactly<ReviewConflictException>();
             await Assert.That(_probe.Created).HasSingleItem();
         }
         finally
@@ -717,6 +728,7 @@ public sealed class IssuePublicationAcceptanceTests
     {
         internal List<(string Origin, ProviderRepositoryDto Repository, RepositoryVisibility Confirmed, IssueDraftDto Draft)> Created { get; } = [];
         internal int TargetReads { get; private set; }
+        internal RepositoryVisibility Visibility { get; set; } = RepositoryVisibility.Internal;
         internal Exception? Failure { get; set; }
         internal Func<ProviderRepositoryDto, IssueReferenceDto>? Answer { get; set; }
         internal Task WaitForResponse { get; set; } = Task.CompletedTask;
@@ -731,7 +743,7 @@ public sealed class IssuePublicationAcceptanceTests
         public Task<IssueTargetDto> GetTargetAsync(string origin, ProviderRepositoryDto repository, CancellationToken cancellationToken)
         {
             TargetReads++;
-            return Task.FromResult(new IssueTargetDto(repository, RepositoryVisibility.Internal, true, new Uri("https://github.com/organization/repository")));
+            return Task.FromResult(new IssueTargetDto(repository, Visibility, true, new Uri("https://github.com/organization/repository")));
         }
 
         public async Task<IssueReferenceDto> CreateAsync(string origin, ProviderRepositoryDto repository, RepositoryVisibility confirmedVisibility,
