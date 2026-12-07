@@ -1,4 +1,5 @@
 using Epic.Database.Migrations;
+using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
@@ -68,6 +69,30 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         await Assert.That(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None)).IsFalse();
         retry.Paths[retryId] = ("C:/repo", "CHANGED");
         await Assert.That(store.TryRegister(retry.Workspace, retry.Paths, CancellationToken.None)).IsFalse();
+    }
+
+    [Test]
+    public async Task Registration_ReplaysAfterTheCheckoutMoves_WithoutAdmittingANewRequest(CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path, cancellationToken);
+        await using ServiceProvider provider = Sut;
+        var registration = new WorkspaceRegistration(provider.GetRequiredService<IWorkspaceRegistrationStorageService>(), new RepositoryFolderBrowser());
+        string checkout = Directory.CreateDirectory(Path.Combine(_directory.Path, "checkout")).FullName;
+        var input = new WorkspaceRepositoryInput(checkout, "Repository", "REPO");
+        var draft = Guid.NewGuid();
+        RegisteredWorkspace first = registration.Launch(draft, "Retained workspace", [input], cancellationToken);
+        Directory.Move(checkout, Path.Combine(_directory.Path, "moved-checkout"));
+
+        RegisteredWorkspace replay = registration.Launch(draft, "Retained workspace", [input], cancellationToken);
+
+        await Assert.That(replay.Id).IsEqualTo(first.Id);
+        await Assert.That(replay.Repositories).IsEquivalentTo(first.Repositories, CollectionOrdering.Matching);
+        await Assert.That(() => registration.Launch(draft, "Retained workspace", [input with { ShortKey = "OTHER" }], cancellationToken))
+            .ThrowsExactly<WorkspaceSetupException>();
+        await Assert.That(() => registration.Launch(Guid.NewGuid(), "New workspace", [input], cancellationToken))
+            .ThrowsExactly<WorkspaceSetupException>();
+        await Assert.That(registration.Catalog(cancellationToken)).HasSingleItem();
     }
 
     [Test]
@@ -209,7 +234,9 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         Func<bool> act = () => store.TryRegister(candidate.Workspace, candidate.Paths, CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<DbUpdateException>();
+        WorkspaceStorageException error = (await Assert.That(act).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(error.OutcomeUnknown).IsFalse();
+        await Assert.That(error.InnerException).IsTypeOf<DbUpdateException>();
         IWorkspaceCatalogQueryService catalog = new SqliteWorkspaceCatalogQueryService(path);
         await Assert.That(catalog.FindWorkspace(candidate.Workspace.Id)).IsNull();
         await Assert.That(catalog.FindRepository(candidate.Paths.Keys.Single(key => key != conflictId))).IsNull();

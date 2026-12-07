@@ -1,3 +1,5 @@
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { workspacePageContext } from "./model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { useState } from "react"
 import { AlertTriangle, Clock3, Ellipsis, ExternalLink, Folder, FolderGit2, GitPullRequest, Search, SlidersHorizontal } from "lucide-react"
@@ -129,6 +131,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, retrying, openLi
 }
 
 export function RepositoryReviews({ gateway, onOpenPullRequest }: { gateway: WorkspaceReviewGateway; onOpenPullRequest: (selection: PullRequestSelection) => void }) {
+  useModelContext("page", workspacePageContext({ pageId: "repositories" }))
   const [query, setQuery] = useState("")
   const [filter, setFilter] = useState<RepositoryReviewFilter>("all")
 

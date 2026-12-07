@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
 import { Page } from "@epic/web-ui/chrome/page"
 import { DraftGuard, usePageHome } from "@epic/web-ui/chrome/leave-guard"
 import type { EpicBridge as App, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { Scope } from "@epic/web-ui/scope"
 import { href, navigate, navigateHash } from "@epic/web-ui/router"
 import { callDesigner, DesignerRefreshContext, useDesignerData } from "./designer-gateway"
 import type { ContextDefinition } from "./designer-payloads"
@@ -13,12 +14,15 @@ import { ScenarioEditor } from "./scenario-editor"
 import { ScenarioDetail } from "./scenario-detail"
 import { ScenarioDiagramProvider } from "./scenario-diagram"
 import { scenarioSections, type Scenario, type ScenarioPlacement, type ScenarioScope, type ScenarioSection } from "./scenario-model"
+import { DesignerScope } from "./step-draft"
 import { useDeferredPage } from "../../lib/deferred-page"
 import { designerContext, designerScenario } from "./routes"
 
 type DesignerViewProps = {
   app: App
   workspace: WorkspaceIdentity
+  /** The scope of this workspace. The drafts that outlive a Designer page are held there. */
+  workspaceScope: Scope
   contextId?: string
   scenarioId?: string
 }
@@ -27,11 +31,11 @@ type ScenarioDraft = { id: string; scenario?: Scenario; placement?: ScenarioPlac
 
 export function DesignerView(props: DesignerViewProps) {
   const [refresh, setRefresh] = useState(0)
-  return <DesignerRefreshContext.Provider value={refresh}>
+  return <DesignerScope.Provider value={props.workspaceScope}><DesignerRefreshContext.Provider value={refresh}>
     <ScenarioDiagramProvider app={props.app}>
       <DesignerWorkspace {...props} onRefresh={() => setRefresh(revision => revision + 1)} />
     </ScenarioDiagramProvider>
-  </DesignerRefreshContext.Provider>
+  </DesignerRefreshContext.Provider></DesignerScope.Provider>
 }
 
 function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
@@ -44,6 +48,8 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
   if (editingContextId && !editing) setEditingContextId(undefined)
   const { value: shown } = useDeferredPage(JSON.stringify([routedId, scenarioId]), { contextId: routedId, scenarioId }, { hold: editing })
   const active = contexts.find(context => context.id === (editing ? shown.contextId : routedId))
+  const activeId = active?.id
+  const onEditing = useCallback((open: boolean) => setEditingContextId(open ? activeId : undefined), [activeId])
   usePageHome(editing ? () => setEditingContextId(undefined) : undefined)
   const layout: DesignerControls = {
     sidebarControl: { expanded: sidebarExpanded, onToggle: () => setSidebarExpanded(expanded => !expanded) },
@@ -64,7 +70,7 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
 
   if (active) return <><DraftGuard label="Designer" dirty={editing} /><DesignerContext key={active.id} app={app} context={active} scenarioId={editing ? shown.scenarioId : scenarioId}
     scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={refreshError}
-    onEditing={open => setEditingContextId(open ? active.id : undefined)} /></>
+    onEditing={onEditing} /></>
 
   const error = result?.error
   return <Page {...layout} title="Designer" sidebar={selector()}>

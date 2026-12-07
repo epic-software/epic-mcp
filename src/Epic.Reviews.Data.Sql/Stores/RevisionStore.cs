@@ -25,11 +25,12 @@ internal sealed class RevisionStore(ReviewsDbContext db)
     /// The lookup and the staged row are atomic only under the writer lock. An optimistic save calls
     /// this without the lock, and reports a lost race as a conflict when it saves.
     /// </remarks>
-    internal async Task<ContentRevisionRow> AdmitAsync(string repositoryId, ConcernContentRevision revision, CancellationToken cancellationToken)
+    internal ContentRevisionRow Admit(Guid repositoryId, ConcernContentRevision revision, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         string revisionId = revision.Reference.RevisionId.Value;
         // Find answers from the rows this operation already staged before it asks the database.
-        ContentRevisionRow? retained = await db.ContentRevisions.FindAsync([repositoryId, revisionId], cancellationToken).ConfigureAwait(false);
+        ContentRevisionRow? retained = db.ContentRevisions.Find(repositoryId, revisionId);
         if (retained is not null)
         {
             return RevisionRowMapper.ToRevision(retained).HasSameContent(revision)

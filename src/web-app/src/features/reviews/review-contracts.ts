@@ -129,7 +129,7 @@ export interface PostFindingComment {
 }
 export interface FindingCommentReceipt extends PostFindingComment {
   status: "Uncertain" | "Rejected" | "Posted"
-  comment: { pullRequest: { repository: { provider: string; organization: string; nativeRepositoryId: string }; reference: string }; kind: number; commentId: string; threadId: string | null } | null
+  comment: { pullRequest: { repository: { provider: string; organization: string; nativeRepositoryId: string }; reference: string }; kind: "General" | "File"; commentId: string; threadId: string | null } | null
   message: string | null
   postedAt: string | null
 }

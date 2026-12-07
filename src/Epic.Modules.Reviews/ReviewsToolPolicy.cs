@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Epic.Mcp;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
@@ -104,9 +103,14 @@ internal static class ReviewsToolPolicy
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
     /// <param name="operation">The application operation to await once.</param>
-    /// <returns>The operation result, or an error result for a denied capability and for a business failure.</returns>
+    /// <returns>
+    /// The operation result, or an error result for a denied capability, a spent operation or publishing budget
+    /// and a business failure. A spent budget states <see cref="WriteOutcome.Rejected"/> with the wait the budget
+    /// names, because nothing was attempted and the same call can be repeated after that wait.
+    /// </returns>
     internal static async Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation)
     {
+        bool write = actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish);
         try
         {
             foreach (string action in actions)
@@ -118,21 +122,21 @@ internal static class ReviewsToolPolicy
         }
         catch (CapabilityDeniedException)
         {
-            return FailureResult(DeniedMessage, ModuleFailure.Validation);
+            return FailureResult(DeniedMessage, ModuleFailure.Validation, write);
+        }
+        catch (Exception error) when (error is PublishBudgetExceededException or OperationBudgetExceededException)
+        {
+            // A spent budget refuses the call before it reaches a provider, so a retry after the stated wait is safe.
+            return ToolResults.Rejected(error.Message);
         }
         catch (Exception error) when (Classify(error) is { } failure)
         {
-            return FailureResult(failure.Message, failure.Failure);
+            return FailureResult(failure.Message, failure.Failure, write);
         }
     }
 
-    private static CallToolResult FailureResult(string message, ModuleFailure failure) => new()
-    {
-        IsError = true,
-        Content = [new TextContentBlock { Text = message }],
-        StructuredContent = JsonSerializer.SerializeToElement(new
-        {
-            writeOutcome = failure == ModuleFailure.OutcomeUnknown ? "Unknown" : "Rejected"
-        }, ModuleContract.Json)
-    };
+    private static CallToolResult FailureResult(string message, ModuleFailure failure, bool write) =>
+        write
+            ? ToolResults.Error(message, failure == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected)
+            : ToolResults.Error(message);
 }

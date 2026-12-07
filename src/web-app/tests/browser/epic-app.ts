@@ -233,6 +233,7 @@ if (params.has("app")) {
   window.addEventListener("register-first-workspace", () => { externalRegistration = true })
   let designerRejected = false
   window.addEventListener("reject-designer-read", () => { designerRejected = true })
+  window.addEventListener("restore-designer-read", () => { designerRejected = false })
   const workItemTool: Tool = async (args, name) => {
     if (workItemView && name.startsWith("designer_scenario_work_item_")) {
       if (args?.workspaceId !== zulu.id || args.domainId !== "pricing" || args.scenarioId !== "External order") {
@@ -272,8 +273,26 @@ if (params.has("app")) {
   const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
   const heldLaunch = params.has("holdWorkspaceLaunch") ? release("release-workspace-launch") : undefined
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
+  // allSettings: Settings has two pages. The values of the second page, as Epic saved them.
+  const adoSettings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/example", azureDevOpsCommentWritingStyle: "", azureDevOpsPatConfigured: true }
+  window.addEventListener("change-ado-organization", () => { adoSettings.azureDevOpsOrganizationUrl = "https://dev.azure.com/updated" })
+  // A page reads twice when it mounts or shows again in the development build, and only the second read counts.
+  // So these switches hold for every read until the case ends them, not for one read.
+  // Keep reads pending or failed until the fixture explicitly resumes them.
+  let heldSettingsRead: Promise<void> | undefined
+  window.addEventListener("hold-settings-read", () => { heldSettingsRead = release("release-settings-read") })
+  let failSettingsRead = false
+  window.addEventListener("fail-settings-read", () => { failSettingsRead = true })
+  window.addEventListener("restore-settings-read", () => { failSettingsRead = false })
+  // After fail-flow-read every read of process steps fails, until restore-flow-read.
+  let failFlowRead = false
+  let denyFlowRead = false
+  window.addEventListener("deny-flow-read", () => { denyFlowRead = true })
+  window.addEventListener("fail-flow-read", () => { failFlowRead = true })
+  window.addEventListener("restore-flow-read", () => { failFlowRead = false })
   const heldReorder = params.has("holdScenarioOrder") ? release("release-scenario-order") : undefined
   const heldScenarioSave = params.has("holdScenarioSave") ? release("release-scenario-save") : undefined
+  const heldFlowSave = params.has("holdFlowSave") ? release("release-flow-save") : undefined
   const decision = params.has("holdFlagDecision") ? release("release-flag-decision") : undefined
   const flag = decision !== undefined ? { ...archivedFlag, status: "Raised", decision: null } : archivedFlag
   let failWorkspaceRead = params.has("failWorkspaceRead")
@@ -295,15 +314,30 @@ if (params.has("app")) {
 
   const bridge = fakeHost({ tools: {
     settings_pages_list: () => ({ content: [], structuredContent: {
-      pages: settingsPages.pages.filter(page => page.id === "workspace.context"),
+      pages: settingsPages.pages.filter(page => params.has("allSettings") || page.id === "workspace.context"),
     } }),
-    settings_page_get: () => ({ content: [], structuredContent: settingsValues }),
+    settings_page_get: async (args) => {
+      if (failSettingsRead) {
+        document.documentElement.dataset.failedSettingsReads = String(Number(document.documentElement.dataset.failedSettingsReads ?? 0) + 1)
+        return { isError: true, content: [{ type: "text", text: "The settings could not be read." }] }
+      }
+      if (heldSettingsRead !== undefined) {
+        document.documentElement.dataset.heldSettingsRead = "true"
+        await heldSettingsRead
+        document.documentElement.dataset.heldSettingsRead = "false"
+      }
+      return { content: [], structuredContent: args?.pageId === "connector.ado" ? adoSettings : settingsValues }
+    },
     settings_page_save: async (args) => {
       if (heldSettings !== undefined) {
         document.documentElement.dataset.heldSettingsSave = "true"
         await heldSettings
       }
-      return { content: [], structuredContent: args?.values as Record<string, unknown> }
+      const values = args?.values as Record<string, unknown>
+      // Epic returns what it saved: the organization URL without a trailing slash, with the values the page cannot edit.
+      if (args?.pageId === "connector.ado") return { content: [], structuredContent: { ...adoSettings, ...values,
+        azureDevOpsOrganizationUrl: String(values.azureDevOpsOrganizationUrl ?? "").replace(/\/+$/, "") } }
+      return { content: [], structuredContent: values }
     },
     repository_changes_list: () => {
       if (params.has("unbornRepository") || discoveredSetup) return { content: [], structuredContent: unbornChanges }
@@ -318,10 +352,15 @@ if (params.has("app")) {
           throw new Error("Unexpected workspace launch destination.")
         workspaceLaunches.push(args)
         document.body.dataset.workspaceLaunches = JSON.stringify(workspaceLaunches)
+        if (params.has("launchUnreadableResult") && workspaceLaunches.length === 1)
+          return malformed({ content: [], structuredContent: { id: savedSetupWorkspace.id } })
+        if (params.has("launchReadbackFailure") && workspaceLaunches.length === 1)
+          return { isError: true, content: [{ type: "text", text: "Retry the same setup draft to recover it." }],
+            _meta: { "epic/writeOutcome": "Unknown" } }
         return { content: [], structuredContent: savedSetupWorkspace }
       }
     },
-    workspace_context_link: async (args) => {
+    workspace_context_link_app: async (args) => {
       contextLinks.push(args)
       document.body.dataset.contextLinks = JSON.stringify(contextLinks)
       if (heldLink !== undefined) {
@@ -366,7 +405,7 @@ if (params.has("app")) {
         workspaceId: alpha.id, source: "project", context: workspaceContext,
       } }
     },
-    workspace_findings_list: (args) => {
+    reviews_findings_list: (args) => {
       if (workspaceRoute) return { content: [], structuredContent: {
         findings: { items: showFinding ? [scopedFinding(args?.workspaceId).summary,
           ...(params.has("twoFindings") ? [scopedFinding(args?.workspaceId, secondFindingId).summary] : [])] : [], nextCursor: null }, flags: {
@@ -398,7 +437,7 @@ if (params.has("app")) {
     reviews_finding_issue_open: (args) => {
       if (params.has("publishIssue")) return { content: [], structuredContent: { ...openedIssue, ...args } }
     },
-    workspace_flag_decide: async () => {
+    reviews_flag_decide: async () => {
       if (decision !== undefined) {
         document.documentElement.dataset.heldFlagDecision = "true"
         await decision
@@ -494,6 +533,11 @@ if (params.has("app")) {
     },
     designer_flow_read: (args) => {
       if (designScenarios && typeof args?.flowId === "string") {
+        if (denyFlowRead) {
+          document.documentElement.dataset.deniedFlowRead = "true"
+          return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }] }
+        }
+        if (failFlowRead) return { isError: true, content: [{ type: "text", text: "MOD101: The process steps could not be read." }] }
         return { content: [], structuredContent: flows.get(args.flowId)! }
       }
     },
@@ -552,25 +596,25 @@ if (params.has("app")) {
         }] : [])] } }
       }
     },
-    designer_flow_save: (args) => {
+    designer_flow_save: async (args) => {
       if (designScenarios) {
         const request = args?.request as { id: string; expectedVersion: number; steps: Omit<TestStep, "retiredAtUtc">[] }
         const result = flows.get(request.id)!
         if (request.expectedVersion !== result.flow.structureVersion) throw new Error("Incorrect flow version.")
         const positions = [...result.directChildPositions, ...request.steps.map(step => step.position)]
         if (new Set(positions).size !== positions.length) throw new Error("Steps and child flows share one position order.")
+        document.documentElement.dataset.flowSaves = String(Number(document.documentElement.dataset.flowSaves ?? 0) + 1)
+        // A held save answers later with what it saved: a read in between still returns the steps from before.
+        if (heldFlowSave !== undefined) await heldFlowSave
         result.steps = request.steps.map(step => ({ ...step, retiredAtUtc: null }))
         result.flow.structureVersion++
+          document.documentElement.dataset.completedFlowSave = "true"
         return { content: [], structuredContent: result }
       }
     },
     index_catalog: async () => {
       if (params.has("invalidIndexCatalog")) {
-        return malformed({ content: [], structuredContent: { indexes, folders: [], documents: [] } })
-      }
-      if (uploadedSource && uploadRefresh !== undefined) {
-        document.documentElement.dataset.uploadCatalogPending = "true"
-        await uploadRefresh
+        return malformed({ content: [], structuredContent: { indexes } })
       }
       if (failIndexCatalog) {
         return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
@@ -579,9 +623,21 @@ if (params.has("app")) {
         document.documentElement.dataset.catalogRequested = "true"
         await catalogRelease
       }
+      return { content: [], structuredContent: { workspaces, indexes } }
+    },
+    index_sources: async (args) => {
+      if (!indexes.some(index => index.workspaceId === args?.workspaceId && index.shortKey === args?.shortKey))
+        throw new Error("Missing Index source scope.")
+      if (params.has("failedDossierSources") && document.body.dataset.allowDossierSources !== "true")
+        return { isError: true, content: [{ type: "text", text: "Index sources are temporarily unavailable." }] }
+      const uploadScope = args?.workspaceId === folder.workspaceId && args?.shortKey === folder.indexKey
+      if (uploadScope && uploadedSource && uploadRefresh !== undefined) {
+        document.documentElement.dataset.uploadCatalogPending = "true"
+        await uploadRefresh
+      }
       return { content: [], structuredContent: {
-        workspaces,
-        indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
+        folders: uploadScope && uploadFixture ? [folder] : [],
+        documents: uploadScope && uploadedSource && uploadedVisible ? [uploaded] : [],
       } }
     },
     designer_workspace_list: () => {
@@ -597,8 +653,7 @@ if (params.has("app")) {
         document.documentElement.dataset.lostDesignerRead = "true"
         throw new Error("The Designer host stopped responding.")
       }
-      if (designerRejected) return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }],
-        structuredContent: { writeOutcome: "Rejected" } }
+      if (designerRejected) return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }] }
       if (rejectCatalogRefresh) {
         rejectCatalogRefresh = false
         return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
@@ -651,7 +706,7 @@ if (params.has("app")) {
         if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
           || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
           return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-            structuredContent: { writeOutcome: "NotCommitted" } }
+            _meta: { "epic/writeOutcome": "NotCommitted" } }
         }
         if (args?.fileName === "Lost.md" && !firstForFile) return malformed({ content: [], structuredContent: { ...dossier, revisionId: null } })
         return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }
@@ -681,7 +736,7 @@ if (params.has("app")) {
         return activityTime === "malformed" ? malformed(reply) : reply
       }
     },
-    index_dossier_edit: () => {
+    index_dossier_draft_read: () => {
       if (params.has("foreignIndex")) return { content: [], structuredContent: { dossierId: dossier.id,
         revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title, description: "", executiveSummary: "Summary",
         mainPage: { id: "main-page", title: "Main page", markdown: "Text" }, subpages: [], sourceIds: [], statements: [] } }
@@ -754,7 +809,7 @@ if (params.has("app")) {
       : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
         canLinkWorkspaces, context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }
       : workspaceSetup ? { ...workspaceEntry, context: workspaceContext,
-        // create_workspace with exactly one registered workspace names it in the setup entry.
+        // workspace_create with exactly one registered workspace names it in the setup entry.
         ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
       : workspaceId === zulu.id ? { ...openZulu, context: workspaceContext, selectionSource: "explicit" } : undefined

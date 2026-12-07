@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
 using Epic.Workspace.Contracts;
@@ -22,6 +21,7 @@ internal static class DesignerToolPolicy
     /// </summary>
     internal static async Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, string[] actions, Func<Task<T>> operation)
     {
+        bool write = actions.Contains(DesignerActions.Write);
         try
         {
             foreach (string action in actions)
@@ -33,30 +33,26 @@ internal static class DesignerToolPolicy
         }
         catch (CapabilityDeniedException)
         {
-            return Failure("Designer access is not authorized.");
+            return Failure("Designer access is not authorized.", write);
         }
         catch (DesignerStorageException error)
         {
-            return StorageFailure(error.Message, error.OutcomeUnknown);
+            return StorageFailure(error.Message, error.OutcomeUnknown, write);
         }
         catch (WorkspaceStorageException error)
         {
-            return StorageFailure(error.Message, error.OutcomeUnknown);
+            return StorageFailure(error.Message, error.OutcomeUnknown, write);
         }
         catch (Exception error) when (error is DesignerValidationException or DesignerConflictException or DesignerNotFoundException or DesignerSourceException)
         {
-            return Failure(error.Message);
+            return Failure(error.Message, write);
         }
     }
 
-    private static CallToolResult StorageFailure(string message, bool outcomeUnknown) =>
+    private static CallToolResult StorageFailure(string message, bool outcomeUnknown, bool write) =>
         Failure((outcomeUnknown ? ModuleErrorCodes.OutcomeUnknown : ModuleErrorCodes.Unavailable) + ": " + message,
-            outcomeUnknown ? "Unknown" : "Rejected");
+            write, outcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
 
-    private static CallToolResult Failure(string message, string outcome = "Rejected") => new()
-    {
-        IsError = true,
-        Content = [new TextContentBlock { Text = message }],
-        StructuredContent = JsonSerializer.SerializeToElement(new { writeOutcome = outcome }, ModuleContract.Json)
-    };
+    private static CallToolResult Failure(string message, bool write, WriteOutcome outcome = WriteOutcome.Rejected) =>
+        write ? ToolResults.Error(message, outcome) : ToolResults.Error(message);
 }

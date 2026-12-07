@@ -1,5 +1,6 @@
 using System.Reflection;
 using Epic.Mcp;
+using Epic.Modules.Reviews.SchemaText;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
@@ -30,7 +31,8 @@ internal static class ReviewsToolSurface<TTool> where TTool : class
         server.WithTools(s_methods.Select(method =>
         {
             var tool = McpServerTool.Create(method,
-                context => ActivatorUtilities.CreateInstance<TTool>(context.Services!));
+                context => ActivatorUtilities.CreateInstance<TTool>(context.Services!),
+                new McpServerToolCreateOptions { SchemaCreateOptions = ReviewsSchemaText.Descriptions.SchemaOptions });
             if (resourceUri is not null)
             {
                 McpApps.SetAppUi(tool, new() { ResourceUri = resourceUri, Visibility = visibility });

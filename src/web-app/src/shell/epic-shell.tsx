@@ -1,32 +1,40 @@
 import { Activity, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { EpicBridge, FeatureRequirement, PageContext } from "@epic/web-ui/contracts"
-import { navigateHash, routeView, viewIds, type ViewId } from "@epic/web-ui/router"
+import { navigateHash, routeView, type ViewId } from "@epic/web-ui/router"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { Drafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { WorkspaceUnavailable } from "../lib/workspace-unavailable"
 import { Page, PageHeaderControls } from "@epic/web-ui/chrome/page"
+import { useModelContext } from "@epic/web-ui/components/model-context"
+import { epicModuleContext } from "../model-context"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 
-import { createViewDrafts } from "@epic/web-ui/chrome/drafts"
 import type { EpicLaunch } from "./launch"
 import { enabledViews } from "./registry"
 import { resolvePage, useEpicRoutes, type EpicView, type Resolution, type ViewFeature } from "./routes"
+import type { ShellScopes } from "./scopes"
 import { RegisterViewPicker, type ViewPicker } from "../lib/view-picker"
 import { AppSelector, WorkspaceControls, WorkspaceDialogs } from "./workspace-controls"
 import { settingsHref } from "../features/workspace/routes"
 import { useWorkspaceLaunch } from "./workspace-launch"
 
-export function EpicShell({ launch, bridge, displayControl }: { launch: EpicLaunch; bridge: EpicBridge; displayControl?: ReactNode }) {
+export function EpicShell({ launch, scopes, bridge, displayControl }: {
+  launch: EpicLaunch
+  /** The scopes of this launch. The handler of the launch result made them, and the handlers below end and replace them. */
+  scopes: ShellScopes
+  bridge: EpicBridge
+  displayControl?: ReactNode
+}) {
   const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable }), [launch.enabledModules, launch.reviewsAvailable])
   if (!launch.module || !views.length) return <p className="p-6" role="status">
     No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, or a comma-separated combination, then restart Epic.
   </p>
-  return <OpenedEpic launch={launch} bridge={bridge} initialView={launch.module} views={views} displayControl={displayControl} />
+  return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={launch.module} views={views} displayControl={displayControl} />
 }
 
-function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
-  launch: EpicLaunch; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; displayControl?: ReactNode
+function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl }: {
+  launch: EpicLaunch; scopes: ShellScopes; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; displayControl?: ReactNode
 }) {
   const routes = useEpicRoutes(initialView, views)
   // A new page in the same view starts at the top. A module switch leaves the scroll position alone.
@@ -34,9 +42,9 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   useLayoutEffect(() => {
     const shown = shownPage.current
     shownPage.current = { view: routes.active.id, hash: routes.pageHash }
+    scopes.show(routes.active.id)
     if (shown.view === routes.active.id && shown.hash !== routes.pageHash) window.scrollTo({ top: 0, left: 0 })
-  }, [routes.active.id, routes.pageHash])
-  const [drafts] = useState(() => new Map(viewIds.map(id => [id, createViewDrafts(() => shownPage.current.view === id)])))
+  }, [routes.active.id, routes.pageHash, scopes])
   const [workspaceRevision, setWorkspaceRevision] = useState(0)
   const [viewPicker, setViewPicker] = useState<ViewPicker>()
   const reopenHome = useRef<() => void>(undefined)
@@ -49,25 +57,26 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const { selection, linkContext, ...entryContext } = useWorkspaceLaunch({
     launch, bridge, visible: routes.active.usesWorkspaceEntry === true,
     visited: routes.active.usesWorkspaceEntry === true || (workspaceView !== undefined && routes.routes[workspaceView.id] !== undefined),
-    guards: () => [...new Set([...drafts.values()].flatMap(view => view.labels("workspace")))],
-    onCommit(changed, discardDrafts, leavingSetup) {
-      if (changed || discardDrafts) {
-        for (const draft of drafts.values()) draft.discard("workspace")
-        setWorkspaceRevision(revision => revision + 1)
-      }
+    guards: scopes.workspaceDrafts,
+    onCommit(changed, discardDrafts, leftSetup) {
+      if (scopes.commit({ changed, discardDrafts, leftSetup })) setWorkspaceRevision(revision => revision + 1)
       if (changed) {
         routes.changeWorkspace(workspaceDestinations.current)
         workspaceDestinations.current.clear()
       }
-      if (leavingSetup && routes.active.usesWorkspaceEntry) navigateHash(routes.active.home, true)
+      if (leftSetup !== undefined && routes.active.usesWorkspaceEntry) navigateHash(routes.active.home, true)
     },
   })
   const { transition } = selection
   const { workspace, workspaces: available } = entryContext
-  const [leaving, setLeaving] = useState<{ view: ViewId; apply: () => void; labels: readonly string[] }>()
+  useModelContext("module", epicModuleContext({
+    module: routes.active.id, workspace: viewPicker?.navigation?.current ?? workspace,
+    setup: routes.active.usesWorkspaceEntry && entryContext.workspaceEntry?.mode === "setup",
+  }))
+  const [leaving, setLeaving] = useState<{ view: ViewId; hash?: string; apply: () => void; labels: readonly string[] }>()
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const viewContext: Omit<PageContext, "active" | "leavePage"> = {
-    ...entryContext, services: { bridge }, setWorkspaceDestination,
+    ...entryContext, services: { bridge }, scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
     selectWorkspace: selection.select, holdWorkspaceSelection: selection.hold, openWithoutLinking: selection.openWithoutLinking,
   }
   const linking = transition.phase === "linking"
@@ -82,8 +91,9 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
   const navigation = !showNavigation ? [] : routes.active.features.flatMap(feature => !feature.enabled ? []
     : feature.pages.flatMap(({ nav }) => nav ? [{ ...nav, active: routes.pageHash === nav.href || routes.pageHash.startsWith(nav.href + "/") }] : []))
   const leaveViewPage = (view: ViewId, apply: () => void) => {
-    const labels = drafts.get(view)?.labels("page") ?? []
-    if (labels.length) setLeaving({ view, apply, labels })
+    const hash = view === routes.active.id ? routes.pageHash : routes.routes[view]
+    const labels = scopes.pageDrafts(view, hash)
+    if (labels.length) setLeaving({ view, hash, apply, labels })
     else apply()
   }
   const leavePage = (href: string) => {
@@ -99,7 +109,7 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
     ? { labels: transition.labels, action: "Switching workspaces", keep: selection.cancel, discard: selection.discard }
     : leaving && { labels: leaving.labels, action: "Leaving this page", keep: () => setLeaving(undefined), discard: () => {
       setLeaving(undefined)
-      drafts.get(leaving.view)?.discard("page")
+      scopes.discardPage(leaving.view, leaving.hash)
       setDiscarded(current => ({ ...current, [leaving.view]: (current[leaving.view] ?? 0) + 1 }))
       leaving.apply()
     } }
@@ -124,8 +134,8 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
         const resolution = resolvePage(view, hash)
         const context: PageContext = { ...viewContext, active, leavePage: apply => leaveViewPage(view.id, apply) }
         return <Activity key={view.id} mode={active ? "visible" : "hidden"}>
-          <Drafts.Provider value={drafts.get(view.id)}><DraftInteractionLocked.Provider value={switching}>
-            <div className="flex min-w-0 flex-1 flex-col" data-epic-module={view.id}
+          <Drafts.Provider value={scopes.view(view.id)}><DraftInteractionLocked.Provider value={switching}>
+            <div className="flex min-w-0 flex-1 flex-col" inert={switching} data-epic-module={view.id}
               data-workspace-id={workspace?.id} onClick={event => {
                 const target = event.target instanceof Element ? event.target.closest("a[href]") : null
                 if (!(target instanceof HTMLAnchorElement) || target.download || (target.target && target.target !== "_self")) return

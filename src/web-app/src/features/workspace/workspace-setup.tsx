@@ -1,6 +1,8 @@
-import { DraftMarker, useDraft } from "@epic/web-ui/chrome/leave-guard"
+import { DraftMarker } from "@epic/web-ui/chrome/leave-guard"
+import { useDraft, type Scope } from "@epic/web-ui/scope"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { href } from "@epic/web-ui/router"
+import { ToolError } from "@epic/web-ui/tools"
 import { changesRoute } from "./routes"
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { ArrowRight, ArrowUp, Folder, FolderPlus, X } from "lucide-react"
@@ -10,7 +12,7 @@ import { Card, CardContent } from "@epic/web-ui/components/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
-import type { WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { workspaceSetupDraft, type WorkspaceEntry, type WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { WorkspaceRepositoryDraft, WorkspaceSetupGateway } from "./workspace-tools"
 
 function WorkspaceFlask() {
@@ -81,8 +83,15 @@ function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetup
   )
 }
 
-export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace, onWorkspaceRegistered, onOpenWithoutLinking }: {
+type LaunchAttempt = { draftId: string; name: string; repositories: WorkspaceRepositoryDraft[] }
+type SetupDraft = { name: string; repositories: WorkspaceRepositoryDraft[]; pendingLaunch?: LaunchAttempt }
+
+const blank: SetupDraft = { name: "", repositories: [] }
+
+export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWorkspace, onWorkspaceRegistered, onOpenWithoutLinking }: {
   entry: Extract<WorkspaceEntry, { mode: "setup" }>
+  /** The launch scope. Setup belongs to no workspace, so a workspace is not what ends its draft. */
+  scope: Scope
   gateway: WorkspaceSetupGateway
   holdSelection: <T>(work: Promise<T>) => Promise<T>
   onOpenWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
@@ -94,10 +103,17 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
     visible.current = true
     return () => { visible.current = false }
   }, [])
-  const [name, setName] = useState("")
-  const [repositories, setRepositories] = useState<WorkspaceRepositoryDraft[]>([])
+  // The scope holds what is typed, so the shell reads it without a render, and it outlives this form. Blank input is no draft.
+  const [{ name, repositories, pendingLaunch }, setDraft, draft] = useDraft(scope, workspaceSetupDraft(entry.draftId), {
+    label: "Workspace setup", initial: blank, dirty: value => Boolean(value.name.trim() || value.repositories.length),
+  })
+  const setName = (name: string) => setDraft(current => ({ ...current, name }))
+  const setRepositories = (change: (current: WorkspaceRepositoryDraft[]) => WorkspaceRepositoryDraft[]) =>
+    setDraft(current => ({ ...current, repositories: change(current.repositories) }))
+  const setPendingLaunch = (pendingLaunch: LaunchAttempt | undefined) => setDraft(current => ({ ...current, pendingLaunch }))
   const [pickerOpen, setPickerOpen] = useState(false)
   const [launching, setLaunching] = useState(false)
+  const launchInFlight = useRef(false)
   const [savedWorkspace, setSavedWorkspace] = useState<WorkspaceIdentity>()
   const [error, setError] = useState("")
 
@@ -108,12 +124,12 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
       setError("That repository folder is already selected.")
       return
     }
-    setRepositories([...repositories, { path, name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? "", shortKey: "" }])
+    setRepositories(current => [...current, { path, name: path.split(/[\\/]/).filter(Boolean).at(-1) ?? "", shortKey: "" }])
   }
 
-  const hasDraft = !savedWorkspace && Boolean(name.trim() || repositories.length)
-  const setDraftActive = useDraft("Workspace setup", hasDraft)
+  const hasDraft = draft.dirty()
   const complete = Boolean(name.trim()) && repositories.every(repository => repository.name.trim() && repository.shortKey.trim())
+  const formLocked = launching || pendingLaunch !== undefined
 
   function updateRepository(path: string, change: Partial<Pick<WorkspaceRepositoryDraft, "name" | "shortKey">>) {
     setRepositories(current => current.map(repository => repository.path === path ? { ...repository, ...change } : repository))
@@ -121,20 +137,34 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
 
   async function launch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (launching || savedWorkspace || !complete) return
+    if (launchInFlight.current || savedWorkspace || (!pendingLaunch && !complete)) return
+    const attempt = pendingLaunch ?? {
+      draftId: entry.draftId, name: name.trim(), repositories: repositories.map(repository => ({
+        ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
+      })),
+    }
+    launchInFlight.current = true
+    setPendingLaunch(attempt)
     setLaunching(true)
     setError("")
+    let registrationConfirmed = false
     try {
-      const workspace = await holdSelection(gateway.launchWorkspace(entry.draftId, name.trim(), repositories.map(repository => ({
-        ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
-      }))))
-      setDraftActive(false)
+      const workspace = await holdSelection(gateway.launchWorkspace(attempt.draftId, attempt.name, attempt.repositories))
+      registrationConfirmed = true
+      draft.clear()
       setSavedWorkspace(workspace)
       onWorkspaceRegistered(workspace)
       if (visible.current) await onOpenWorkspace(workspace)
     } catch (failure) {
+      if (!registrationConfirmed) {
+        const outcome = failure instanceof ToolError ? failure.writeOutcome : undefined
+        // A refusal of a retry only describes that request. The earlier registration may still exist.
+        const canEdit = outcome === "NotCommitted" || (outcome === "Rejected" && !pendingLaunch)
+        setPendingLaunch(canEdit ? undefined : attempt)
+      }
       setError(failure instanceof Error ? failure.message : "Epic could not launch the workspace.")
     } finally {
+      launchInFlight.current = false
       setLaunching(false)
     }
   }
@@ -170,7 +200,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
                   <Label htmlFor="workspace-name" className="text-sm font-medium text-foreground">Workspace name</Label>
                   <Input id="workspace-name" type="text" placeholder="Epic Development" required maxLength={200}
                     className="h-12 rounded-lg border-input bg-background text-base text-foreground placeholder:text-muted-foreground md:text-base"
-                    value={name} onChange={(event) => setName(event.target.value)} disabled={launching} />
+                    value={name} onChange={(event) => setName(event.target.value)} disabled={formLocked} />
                 </div>
               </div>
               <ul aria-label="Repositories" className="border-t border-border">
@@ -179,7 +209,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
                     <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
                       <Folder aria-hidden="true" className="size-4 shrink-0" />
                       <span title={repository.path} className="min-w-0 flex-1 truncate">{repository.path}</span>
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${repository.path}`} disabled={launching}
+                      <Button type="button" variant="ghost" size="icon-sm" aria-label={`Remove ${repository.path}`} disabled={formLocked}
                         className="hover:bg-accent hover:text-foreground" onClick={() => { setRepositories(current => current.filter(item => item.path !== repository.path)); setError("") }}>
                         <X aria-hidden="true" />
                       </Button>
@@ -187,13 +217,13 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
                     <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_9rem]">
                       <div className="space-y-2">
                         <Label htmlFor={`repository-name-${index}`} className="text-sm font-medium text-foreground">Repository name</Label>
-                        <Input id={`repository-name-${index}`} required maxLength={100} value={repository.name} disabled={launching}
+                        <Input id={`repository-name-${index}`} required maxLength={100} value={repository.name} disabled={formLocked}
                           placeholder="Repository name" onChange={event => updateRepository(repository.path, { name: event.target.value })}
                           className="h-11 rounded-lg border-input bg-background text-foreground placeholder:text-muted-foreground" />
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor={`repository-key-${index}`} className="text-sm font-medium text-foreground">Short key</Label>
-                        <Input id={`repository-key-${index}`} required value={repository.shortKey} disabled={launching}
+                        <Input id={`repository-key-${index}`} required value={repository.shortKey} disabled={formLocked}
                           placeholder="e.g. API" onChange={event => updateRepository(repository.path, { shortKey: event.target.value })}
                           className="h-11 rounded-lg border-input bg-background font-mono text-foreground placeholder:font-sans placeholder:text-muted-foreground" />
                       </div>
@@ -202,7 +232,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
                 ))}
                 <li className="py-2">
                   <DialogTrigger asChild>
-                    <Button type="button" variant="ghost" className="h-12 w-full justify-start rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground" disabled={launching}>
+                    <Button type="button" variant="ghost" className="h-12 w-full justify-start rounded-lg px-2 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-foreground" disabled={formLocked}>
                       <FolderPlus aria-hidden="true" />
                       Add repository
                       <ArrowRight aria-hidden="true" className="ml-auto" />
@@ -214,8 +244,8 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
             </CardContent>
           </Card>
           <Button type="submit" size="lg" className="h-12 gap-3 rounded-xl bg-action text-base font-medium text-action-foreground shadow-lg shadow-action/15 hover:bg-action/90 has-[>svg]:px-7 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:bg-action/45 disabled:text-action-foreground/70 disabled:opacity-100"
-            disabled={launching || !complete}>
-            {launching ? "Launching workspace…" : "Launch workspace"}
+            disabled={launching || (!pendingLaunch && !complete)}>
+            {launching ? "Launching workspace…" : pendingLaunch ? "Check workspace registration" : "Launch workspace"}
             <ArrowRight aria-hidden="true" />
           </Button>
         </form>

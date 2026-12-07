@@ -130,7 +130,7 @@ const placement = shape<CommentPlacement>({ path: text, startLine: number, endLi
 type PostedComment = NonNullable<FindingCommentReceipt["comment"]>
 const commentReference = shape<PostedComment>({
   pullRequest: shape<PostedComment["pullRequest"]>({ repository: hostedRepository, reference: text }),
-  kind: number,
+  kind: oneOf("General", "File"),
   commentId: text,
   threadId: nullable(text),
 })

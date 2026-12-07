@@ -47,15 +47,19 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     set({ phase: "opened", issue: receipt.issue, title: suggested.title, body: suggested.body, confirmed: false, message: "" })
   }
   async function loadTarget(message = "") {
+    const recovering = state.phase === "uncertain"
     const current = ++generation
     set({ phase: "loading", confirmed: false, message })
     try {
       const target = await source.readTarget(source.findingId)
       if (current !== generation) return
-      set({ target, phase: target.acceptsIssues ? "draft" : "unavailable",
-        message: target.acceptsIssues ? message : "This repository does not accept issues." })
+      const refusal = !target.acceptsIssues ? "This repository does not accept issues."
+        : recovering && target.visibility !== attempt?.confirmedVisibility ? "Repository visibility changed since this attempt." : null
+      set({ target: refusal ? null : target, phase: recovering ? "uncertain" : refusal ? "unavailable" : "draft",
+        message: refusal ?? message })
     } catch (error) {
-      if (current === generation) set({ phase: "unavailable", message: error instanceof Error ? error.message : "Could not read the repository." })
+      if (current === generation) set({ phase: recovering ? "uncertain" : "unavailable",
+        message: error instanceof Error ? error.message : "Could not read the repository." })
     }
   }
   async function apply(receipt: FindingIssueReceipt, afterPublish = false) {
@@ -148,6 +152,9 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   async function retry() {
     if (state.phase === "uncertain" && attempt) await publish(attempt, true)
   }
+  async function verifyRetryTarget() {
+    if (state.phase === "uncertain" && attempt && !state.target) await loadTarget()
+  }
   async function publish(command: OpenFindingIssue, retrying = false) {
     set({ phase: "sending", message: "" })
     try {
@@ -178,7 +185,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   }
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
     snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null,
-    hasAttempt: () => attempt !== null || followedOperationKey !== null, start, check, retry, submit,
+    hasAttempt: () => attempt !== null || followedOperationKey !== null, start, check, verifyRetryTarget, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
     /** Whether the title, body or audience confirmation differ from the suggestion. */
     edited: () => state.title !== suggested.title || state.body !== suggested.body || state.confirmed,

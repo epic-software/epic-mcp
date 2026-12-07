@@ -34,7 +34,7 @@ internal sealed class FindingRow
     /// <summary>
     /// The stored identity of the catalog repository the Finding belongs to.
     /// </summary>
-    public required string RepositoryId { get; init; }
+    public required Guid RepositoryId { get; init; }
 
     /// <summary>
     /// The identity of the revision the Finding was established with. It never changes.

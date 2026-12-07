@@ -113,7 +113,7 @@ test("launch fixtures keep every value the shell reads", async t => {
       assertShellReads(raw, readEpicLaunch(raw), launchReaders, name)
     },
     workspace_open: assertStandaloneWorkspaceLaunch,
-    create_workspace: assertStandaloneWorkspaceLaunch,
+    workspace_create: assertStandaloneWorkspaceLaunch,
   }
   for (const [tool, check] of Object.entries(checks)) {
     const directory = new URL(`${tool}/`, payloadRoot)

@@ -44,8 +44,7 @@ public interface IWorkspaceCatalogQueryService : IWorkspaceRepositoryAssignments
     /// <param name="repositoryId">The catalog repository identity.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The registration and hosted remote inventory, or null when the repository is unknown.</returns>
-    /// <exception cref="WorkspaceStorageException">The repository registration could not be read from storage.</exception>
-    /// <exception cref="InvalidDataException">The retained repository registration contains invalid data.</exception>
+    /// <exception cref="WorkspaceStorageException">The repository registration could not be read or contains invalid data.</exception>
     RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default);
 
     /// <summary>

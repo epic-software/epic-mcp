@@ -17,7 +17,12 @@ internal static class SchemaUpgradeFixture
     internal const string BeforeWorkspaceIdentities = "20261203052522_AddFlagHostedSource";
 
     /// <summary>
-    /// Applies migrations through a known predecessor of the workspace identity upgrade.
+    /// Identifies the last schema that stored Index revision times as text.
+    /// </summary>
+    internal const string BeforeIndexTimestamps = "20261203152341_ScopeCallerIdentitiesToWorkspaces";
+
+    /// <summary>
+    /// Prepares the recorded legacy schema for an upgrade through the production path.
     /// </summary>
     internal static async Task PrepareAsync(string path, string target, CancellationToken cancellationToken)
     {
@@ -28,6 +33,14 @@ internal static class SchemaUpgradeFixture
         await db.Database.OpenConnectionAsync(cancellationToken);
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(
             db, migrations, Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id), cancellationToken);
-        await migrator.MigrateAsync(target, cancellationToken);
+        if (target == BeforeIndexTimestamps)
+        {
+            await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(
+                db, migrations, Array.IndexOf(migrations, BeforeIndexTimestamps), cancellationToken);
+        }
+        else
+        {
+            await migrator.MigrateAsync(target, cancellationToken);
+        }
     }
 }

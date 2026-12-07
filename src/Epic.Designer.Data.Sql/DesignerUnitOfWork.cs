@@ -1,110 +1,67 @@
 using System.Text.Json;
 using Epic.Designer.Contracts;
-using Microsoft.Data.Sqlite;
+using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Epic.Designer.Data.Sql;
 
 /// <summary>
-/// Holds one SQLite snapshot or immediate write transaction for a single application operation.
+/// Keeps Designer diagnostics and reconciliation messages at the storage boundary.
 /// </summary>
-/// <remarks>
-/// A storage failure reaches the caller as a Designer exception with a fixed message. The provider's own
-/// error, with its SQLite code and the name of a rejected index, is logged here, because nothing after
-/// this class reports it.
-/// </remarks>
-/// <param name="factory">Creates one context per operation.</param>
-/// <param name="logger">Receives the storage failures, or null to log nothing.</param>
 internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> factory, ILogger<DesignerUnitOfWork>? logger = null)
 {
-    // The extended result codes of a rejected primary key and a rejected unique index.
-    private const int SqliteConstraintPrimaryKey = 1555;
-    private const int SqliteConstraintUnique = 2067;
-
+    private readonly SqliteUnitOfWork<DesignerDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking, readOnly: true);
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
     /// <summary>
-    /// Reads in a read-only snapshot.
+    /// Reads Designer rows in a read-only snapshot.
     /// </summary>
-    internal T Read<T>(Func<DesignerDbContext, T> read, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        using DesignerDbContext db = factory.CreateDbContext();
-        try
-        {
-            var connection = new SqliteConnectionStringBuilder(db.Database.GetConnectionString())
-            {
-                Mode = SqliteOpenMode.ReadOnly,
-                Pooling = false
-            };
-            db.Database.SetConnectionString(connection.ToString());
-            db.ChangeTracker.QueryTrackingBehavior = QueryTrackingBehavior.NoTracking;
-            db.Database.OpenConnection();
-            using SqliteTransaction transaction = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
-            using IDbContextTransaction? enlistment = db.Database.UseTransaction(transaction);
-            T response = read(db);
-            cancellationToken.ThrowIfCancellationRequested();
-            transaction.Commit();
-            return response;
-        }
-        catch (Exception error) when (error is SqliteException or JsonException)
-        {
-            throw Unavailable(error);
-        }
-    }
+    internal T Read<T>(Func<DesignerDbContext, T> read, CancellationToken cancellationToken) =>
+        _work.Read(read, error => Translate(error, SqliteOperationPhase.BeforeCommit), cancellationToken);
 
     /// <summary>
-    /// Runs the edit under an immediate transaction and commits its result.
+    /// Runs the edit under the writer lock.
     /// </summary>
-    internal T Write<T>(Func<DesignerDbContext, T> write, CancellationToken cancellationToken)
+    internal T Write<T>(Func<DesignerDbContext, T> write, CancellationToken cancellationToken) =>
+        _work.Write(db =>
+        {
+            T result = write(db);
+            return new SqliteWrite<T>(result, db.ChangeTracker.HasChanges());
+        }, Translate, cancellationToken);
+
+    private Exception? Translate(Exception error, SqliteOperationPhase phase)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        using DesignerDbContext db = factory.CreateDbContext();
-        bool committing = false;
-        try
+        if (phase == SqliteOperationPhase.Commit)
         {
-            using IDbContextTransaction transaction = db.Database.BeginTransaction();
-            T response = write(db);
-            cancellationToken.ThrowIfCancellationRequested();
-            db.SaveChanges();
-            cancellationToken.ThrowIfCancellationRequested();
-            committing = true;
-            transaction.Commit();
-            return response;
+            if (!SqliteFailures.IsCommitFailure(error))
+            {
+                return null;
+            }
+
+            DesignerStorageLog.CommitUnknown(_logger, error);
+            return new DesignerStorageException("The Designer commit could not be confirmed. Read the stored state before retrying.", true, error);
         }
-        catch (DbUpdateConcurrencyException)
+
+        if (SqliteFailures.IsConcurrencyConflict(error))
         {
-            throw new DesignerConflictException("The model changed. Reload it before editing.");
+            return new DesignerConflictException("The model changed. Reload it before editing.", error);
         }
-        catch (DbUpdateException error) when (IsDuplicate(error))
+
+        if (error is DbUpdateException && SqliteFailures.IsUniqueConstraint(error))
         {
             DesignerStorageLog.Duplicate(_logger, error);
-            throw new DesignerConflictException("The Designer record conflicts with retained data.");
+            return new DesignerConflictException("The Designer record conflicts with retained data.", error);
         }
-        catch (SqliteException error) when (committing)
-        {
-            DesignerStorageLog.CommitUnknown(_logger, error);
-            throw new DesignerStorageException("The Designer commit could not be confirmed. Read the stored state before retrying.", true, error);
-        }
-        catch (Exception error) when (error is SqliteException || error is DbUpdateException { InnerException: SqliteException })
-        {
-            throw Unavailable(error);
-        }
-    }
 
-    // Only a duplicate key or name is a conflict with retained data. Any other rejected constraint is a fault.
-    private static bool IsDuplicate(DbUpdateException error) => error.InnerException is SqliteException
-    {
-        SqliteExtendedErrorCode: SqliteConstraintPrimaryKey or SqliteConstraintUnique
-    };
+        if (!SqliteFailures.IsStorageFailure(error) && error is not JsonException)
+        {
+            return null;
+        }
 
-    private DesignerStorageException Unavailable(Exception cause)
-    {
-        DesignerStorageLog.Unavailable(_logger, cause);
-        return new("Designer storage is temporarily unavailable.", false, cause);
+        DesignerStorageLog.Unavailable(_logger, error);
+        return new DesignerStorageException("Designer storage is temporarily unavailable.", false, error);
     }
 }
 

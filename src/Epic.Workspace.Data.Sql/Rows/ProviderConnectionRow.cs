@@ -1,3 +1,5 @@
+using Epic.Workspace.Domain;
+
 
 namespace Epic.Workspace.Data.Sql.Rows;
 
@@ -20,7 +22,7 @@ internal sealed class ProviderConnectionRow
     /// <summary>
     /// The provider. Stored under frozen names.
     /// </summary>
-    public required string Provider { get; init; }
+    public required RemoteProvider Provider { get; init; }
 
     /// <summary>
     /// The address of the provider service. Unique per organization and provider.

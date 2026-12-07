@@ -189,7 +189,7 @@ function Quickview() {
     }
     const receipt: FindingCommentReceipt = posted.get(command.operationKey) ?? { ...command, status: params.has("uncertain") ? "Uncertain" : "Posted",
       comment: params.has("uncertain") ? null : { pullRequest: { repository: { provider: params.get("provider") ?? "github", organization: "example", nativeRepositoryId: "commerce-api" }, reference: "number:248" },
-        kind: command.placement ? 1 : 0, commentId: "17", threadId: "23" }, message: params.has("uncertain") ? "Posting may have completed." : null, postedAt: new Date().toISOString() }
+        kind: command.placement ? "File" : "General", commentId: "17", threadId: "23" }, message: params.has("uncertain") ? "Posting may have completed." : null, postedAt: new Date().toISOString() }
     posted.set(command.operationKey, receipt)
     if (params.has("responseLost") && !requests.length) throw new Error("Response lost")
     setPublications(current => [...current.filter(item => item.operationKey !== command.operationKey), receipt])
@@ -210,6 +210,7 @@ function Quickview() {
   async function openIssue(command: OpenFindingIssue): Promise<FindingIssueReceipt> {
     const first = issueWrites.current++ === 0
     setIssueRequests(current => [...current, structuredClone(command)])
+    if (first && params.has("issueRequestLostBeforeDispatch")) throw new Error("Request lost before dispatch")
     if (params.has("issueDelayed")) await new Promise(resolve => setTimeout(resolve, 1000))
     if (params.has("issueReject") || (params.has("issueStale") && first))
       return { ...command, status: "Rejected", issue: null, message: "The GitHub token lacks permission for this operation.", openedAt: null }

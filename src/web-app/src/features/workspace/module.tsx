@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react"
 import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href } from "@epic/web-ui/router"
+import { useModelContext } from "@epic/web-ui/components/model-context"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
 import { createWorkspaceTools } from "./workspace-tools"
@@ -17,13 +18,14 @@ function WorkspacePage({ context, showSettings }: { context: PageContext; showSe
   const { workspace, workspaceEntry, services, workspaceError, workspacePending, workspaces } = context
   const gateway = useMemo(() => createWorkspaceTools(services.bridge, workspace?.id), [services.bridge, workspace?.id])
   const settings = useMemo(() => createSettingsTools(services.bridge), [services.bridge])
+  useModelContext("page", showSettings && workspaceEntry?.mode !== "setup" ? { view: "Settings" } : undefined)
   if (workspaceEntry?.mode === "setup") return <Page title="Workspace setup" crumbs={[]}>
     <WorkspaceSetup key={workspaceEntry.draftId} entry={workspaceEntry}
-      gateway={gateway} holdSelection={context.holdWorkspaceSelection} onOpenWorkspace={context.selectWorkspace}
+      scope={context.scopes.launch} gateway={gateway} holdSelection={context.holdWorkspaceSelection} onOpenWorkspace={context.selectWorkspace}
       onWorkspaceRegistered={context.addWorkspace}
       onOpenWithoutLinking={context.openWithoutLinking} />
   </Page>
-  if (showSettings) return <Page title="Settings"><SettingsPage gateway={settings} /></Page>
+  if (showSettings) return <Page title="Settings"><SettingsPage scope={context.scopes.launch} href={settingsHref} gateway={settings} /></Page>
   if (workspaceError) return <Page title="Workspace"><div className="space-y-3 p-6">
     <p role="alert">{workspaceError}</p>
     {context.retryWorkspace && <Button variant="outline" onClick={context.retryWorkspace}>Try again</Button>}

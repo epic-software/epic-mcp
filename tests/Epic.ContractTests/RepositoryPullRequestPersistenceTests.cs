@@ -248,7 +248,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         var probe = new CommentProbe();
         var publisher = new FindingCommentService(host.GetRequiredService<IFindingPublicationTargetReader>(),
             host.GetRequiredService<IFindingCommentPublicationStorage>(), host.GetRequiredService<IWorkspaceCatalogQueryService>(),
-            host.GetRequiredService<ReviewsWorkspaceAssignments>(), new Origin(), probe, TimeProvider.System);
+            host.GetRequiredService<IWorkspaceRepositoryAssignments>(), new Origin(), probe, TimeProvider.System);
         var command = new PostFindingComment(workspace, finding.Id, "transfer-revision", Guid.NewGuid(), "Original comment");
 
         // Act
@@ -452,14 +452,14 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
 
     private sealed class ReviewSession(string database, IGitOriginQueryService origin, IPullRequestQueryService source)
     {
-        private readonly RepositoryPullRequests _browsing = new(new ReviewsWorkspaceAssignments(new SqliteWorkspaceCatalogQueryService(database)), origin, source);
+        private readonly RepositoryPullRequests _browsing = new(new SqliteWorkspaceCatalogQueryService(database), origin, source);
         private readonly SqlitePullRequestReviewStorageService _store = CreateReviewStore(database);
-        public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => _browsing.ListAsync(workspaceId, token);
+        public Task<RepositoryPullRequestCatalog[]> ListAsync(Guid workspaceId, CancellationToken token) => _browsing.ListAsync(workspaceId, null, token);
         public Task<PullRequestReviewReference[]> ReviewsAsync(Guid workspaceId) => _store.ListAsync(workspaceId, CancellationToken.None);
         public Task<PullRequestSummary> ReviewAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
-            new PullRequestReviews(new ReviewsWorkspaceAssignments(new SqliteWorkspaceCatalogQueryService(database)), _store, origin, source).ReviewAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
+            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), _store, origin, source).ReviewAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
         public Task<RepositoryPullRequestDetail> DetailAsync(Guid workspaceId, string repositoryId, PullRequestLocatorDto identity, CancellationToken token) =>
-            new PullRequestReviews(new ReviewsWorkspaceAssignments(new SqliteWorkspaceCatalogQueryService(database)), _store, origin, source).DetailAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
+            new PullRequestReviews(new SqliteWorkspaceCatalogQueryService(database), _store, origin, source).DetailAsync(workspaceId, Guid.Parse(repositoryId), identity, token);
     }
 
     private sealed class Origin : IGitOriginQueryService
@@ -525,6 +525,6 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
     private static SqlitePullRequestReviewStorageService CreateReviewStore(string database)
     {
         var catalog = new SqliteWorkspaceCatalogQueryService(database);
-        return new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), catalog, new(catalog));
+        return new SqlitePullRequestReviewStorageService(ReviewAdapters.UnitOfWork(database), catalog, catalog);
     }
 }

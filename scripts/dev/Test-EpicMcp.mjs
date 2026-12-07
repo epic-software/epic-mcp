@@ -71,9 +71,14 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
 
     const { tools } = await request("tools/list")
     const byName = new Map(tools.map(tool => [tool.name, tool]))
-    for (const name of ["workspace_open", "create_workspace", "open_work_item", "settings_pages_list", "settings_page_get",
-      "settings_page_save", ...(reviewsEnabled ? ["findings_register", "flags_register", "workspace_findings_list"] : []),
-      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_open", "index_catalog"] : [])]) {
+    const retained = !verifyPackagedAssets && !byName.has("workspace_create")
+    const createName = retained ? "create_workspace" : "workspace_create"
+    const workItemName = retained ? "open_work_item" : "workspace_work_item_read"
+    const reviewNames = retained ? ["findings_register", "flags_register", "workspace_findings_list"]
+      : ["reviews_finding_register", "reviews_flag_register", "reviews_findings_list"]
+    for (const name of ["workspace_open", createName, workItemName, "settings_pages_list", "settings_page_get",
+      "settings_page_save", ...(reviewsEnabled ? reviewNames : []),
+      ...(catalogEnabled ? ["workspace_catalog"] : []), ...(indexEnabled ? ["index_catalog"] : [])]) {
       assert(byName.has(name), "Missing packaged tool " + name)
     }
     const epicOpen = byName.get("epic_open")
@@ -88,11 +93,11 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       assert(isThreadEntrypoint(workspaceOpen), "Workspace must expose its legacy thread entrypoint.")
     }
 
-    const create = byName.get("create_workspace")
+    const create = byName.get(createName)
     assert.equal(create?._meta?.ui?.resourceUri, workspace)
     assert(create?._meta?.ui?.visibility?.includes("model"), "Workspace setup must be available to the agent.")
     if (!epicOpen && workspaceEnabled) assert(isThreadEntrypoint(create), "Workspace setup must expose its legacy thread entrypoint.")
-    assert(init.instructions?.includes("create_workspace") && init.instructions?.includes("open_work_item"),
+    assert(init.instructions?.includes(createName) && init.instructions?.includes(workItemName),
       "Epic must advertise its agent tool selection instructions.")
 
     if (designerEnabled) {
@@ -119,15 +124,20 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
         assert.equal(indexApp, "ui://epic/index/app.html", "The standalone Index app must own its resource.")
         if (!epicOpen) assert(isThreadEntrypoint(indexOpen), "Index must expose its thread entrypoint.")
       } else {
-        assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
-        assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
+        if (retained) {
+          assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
+          assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
+        } else {
+          assert.equal(indexOpen, undefined, "Index opens through the shared Epic app.")
+        }
+        if (verifyPackagedAssets) assert(byName.has("index_sources"), "Missing packaged tool index_sources.")
       }
       for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")
         assert.equal(tool._meta?.["openai/outputTemplate"], undefined, tool.name + " must not attach a UI template.")
         assert.equal(tool._meta?.["openai/ui"], undefined, tool.name + " must not be a native entrypoint.")
       }
-      for (const name of ["index_create", "index_folder_create", "index_upload", "index_dossier_edit", "index_dossier_upload"]) {
+      for (const name of ["index_create", "index_folder_create", "index_upload", retained ? "index_dossier_edit" : "index_dossier_draft_read", "index_dossier_upload"]) {
         assert.deepEqual(byName.get(name)?._meta?.ui?.visibility, ["model", "app"],
           name + " must be available directly to the agent and the open app.")
       }
@@ -192,7 +202,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       }
     }
     if (indexEnabled) {
-      assert.equal((await call("index_open"))?.opened, Boolean(indexApp))
+      if (indexOpen) assert.equal((await call("index_open"))?.opened, Boolean(indexApp))
       assert(Array.isArray((await call("index_catalog"))?.workspaces), "Index could not read its catalog.")
     }
     if (reviewsEnabled) {

@@ -21,7 +21,7 @@ internal static class RevisionRowMapper
     /// <param name="repositoryId">The stored identity of the catalog repository that owns the row.</param>
     /// <param name="revision">The immutable evidence.</param>
     /// <returns>A new row with the documents, the digest and the summary columns.</returns>
-    internal static ContentRevisionRow ToRow(string repositoryId, ConcernContentRevision revision) => new()
+    internal static ContentRevisionRow ToRow(Guid repositoryId, ConcernContentRevision revision) => new()
     {
         RepositoryId = repositoryId,
         RevisionId = revision.Reference.RevisionId.Value,

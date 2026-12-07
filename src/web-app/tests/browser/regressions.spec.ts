@@ -35,6 +35,21 @@ test("Index preserves the Mermaid viewBox around a thick node outline", async ({
   await expect(diagram.locator("rect")).toHaveAttribute("stroke-width", "15")
 })
 
+test("an unacknowledged dossier save retries its exact frozen draft", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostSave")
+  await page.getByRole("button", { name: "Design", exact: false }).click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  const title = page.getByLabel("Dossier title")
+  await title.fill("Pending revision")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("Dossier save could not be confirmed")
+  await expect(title).toBeDisabled()
+  await page.getByRole("button", { name: "Retry exact save" }).click()
+  await expect(page.getByRole("heading", { name: "Pending revision" })).toBeVisible()
+  await page.getByRole("button", { name: "Inspect saves" }).click()
+  expect(JSON.parse(await page.getByLabel("Saved baselines").innerText())).toHaveLength(1)
+})
+
 test("saved dossier survives a failed read and the next edit uses its new baseline", async ({ page }) => {
   await page.goto("/?mode=dossier")
   await page.getByRole("button", { name: "Design", exact: true }).click()
@@ -52,6 +67,23 @@ test("saved dossier survives a failed read and the next edit uses its new baseli
   const baselines = JSON.parse(await page.getByLabel("Saved baselines").innerText()) as string[]
   expect(baselines).toHaveLength(2)
   expect(baselines[0]).not.toBe(baselines[1])
+})
+
+test("an older dossier row opens the current revision during post-save list refresh", async ({ page }) => {
+  await page.goto("/?mode=dossier&holdSavedRefresh")
+  const oldRow = page.getByRole("button", { name: "Design", exact: true })
+  await oldRow.click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  await page.getByLabel("Dossier title").fill("Design revised")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("alert")).toContainText("Dossier saved. Read unavailable")
+  await expect(page.locator("body")).toHaveAttribute("data-dossier-refresh", "pending")
+  await oldRow.click()
+  const currentTitle = page.getByRole("heading", { name: "Design revised", exact: true })
+  await expect(currentTitle).toBeVisible()
+  await page.getByRole("button", { name: "Resume dossier list refresh" }).click()
+  await expect(page.locator("body")).toHaveAttribute("data-dossier-refresh", "complete")
+  await expect(currentTitle).toBeVisible()
 })
 
 test("Markdown edits, undo and redo keep the claim at its passage using raw offsets", async ({ page }) => {
@@ -223,7 +255,7 @@ test("rendered review hook completes Finding navigation started during a Flag de
   await expect(page.getByLabel("Finding title")).toHaveText("Concern")
 })
 
-for (const failRead of [false, true]) test("upload replay retains authoritative metadata and foreign IDs, catalog read failure " + failRead, async ({ page }) => {
+for (const failRead of [false, true]) test("upload replay retains authoritative metadata and foreign IDs, source read failure " + failRead, async ({ page }) => {
   await page.goto("/?mode=upload" + (failRead ? "&failRead" : ""))
   await page.getByRole("button", { name: "Sources", exact: true }).first().click()
   await page.getByRole("button", { name: "Upload", exact: true }).click()
@@ -231,7 +263,7 @@ for (const failRead of [false, true]) test("upload replay retains authoritative 
   await page.getByRole("button", { name: "Upload Markdown", exact: true }).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
   if (failRead) {
-    await expect(page.getByText("Markdown uploaded. Catalog unavailable", { exact: true })).toBeVisible()
+    await expect(page.getByText("Markdown uploaded. Sources unavailable", { exact: true })).toBeVisible()
     await page.getByRole("button", { name: "Refresh uploaded document" }).click()
   }
   await expect(page.getByRole("heading", { name: "Current title", exact: true })).toBeVisible()
@@ -239,12 +271,47 @@ for (const failRead of [false, true]) test("upload replay retains authoritative 
   const operations = JSON.parse(await page.getByLabel("Upload operations").innerText())
   expect(operations.writes).toBe(1)
   expect(operations.summaries).toBe(0)
+  expect(operations.catalogReads).toBe(1)
+  expect(operations.sourceReads).toEqual(Array(failRead ? 3 : 2).fill({ workspaceId: "workspace", shortKey: "KB" }))
   expect(operations.uploadId).toMatch(/^[a-f0-9-]{36}$/)
   await page.getByRole("button", { name: "Other index", exact: true }).click()
   await page.getByRole("button", { name: "Sources", exact: true }).click()
   await page.getByRole("button", { name: "Foreign.md", exact: true }).click()
   await expect(page.getByRole("heading", { name: "Foreign title", exact: true })).toBeVisible()
   await expect(page.getByRole("article")).toContainText("Foreign bytes")
+})
+
+test("a late background source read leaves both receipts recoverable without resending either upload", async ({ page }) => {
+  await page.goto("/?mode=upload&overlapReads")
+  await page.getByRole("button", { name: "Sources", exact: true }).first().click()
+  async function upload(name: string) {
+    await page.getByRole("button", { name: "Upload", exact: true }).click()
+    await page.getByLabel("Markdown file", { exact: true }).setInputFiles({
+      name, mimeType: "text/markdown", buffer: Buffer.from(name),
+    })
+    await page.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+    await expect(page.getByRole("dialog")).toHaveCount(0)
+  }
+  async function inspect() {
+    await page.getByRole("button", { name: "Inspect uploads" }).click()
+    return JSON.parse(await page.getByLabel("Upload operations").innerText())
+  }
+  await upload("First.md")
+  await expect(page.getByText("Markdown uploaded. Sources unavailable", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Knowledge", exact: true }).first().click()
+  await page.getByRole("button", { name: "Sources", exact: true }).click()
+  await expect.poll(async () => (await inspect()).sourceReads.length).toBe(3)
+  await upload("Second.md")
+  await expect(page.getByText("Markdown uploaded. Sources unavailable", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Release earlier source read" }).click()
+  const retry = page.getByRole("button", { name: "Refresh uploaded document" })
+  await retry.click()
+  await expect(page.getByRole("heading", { name: "Second.md", exact: true })).toBeVisible()
+  await expect(retry).toHaveCount(0)
+  const operations = await inspect()
+  expect(operations.writes).toBe(2)
+  expect(operations.catalogReads).toBe(1)
+  expect(operations.sourceReads).toEqual(Array(5).fill({ workspaceId: "workspace", shortKey: "KB" }))
 })
 
 for (const replay of ["committed", "conflict", "size"]) {
@@ -299,4 +366,93 @@ test("native IME composition preserves mixed endings and groups undo into one ra
   await editor.press("ControlOrMeta+z")
   await expect(page.getByLabel("Raw Markdown")).toHaveText('"A\\r\\n\\nB"')
   await session.detach()
+})
+
+for (const kind of ["create", "edit"]) test("reloading a lost dossier " + kind + " updates the reader", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostSave")
+  if (kind === "create") {
+    await page.getByRole("button", { name: "Create dossier", exact: true }).click()
+    await page.getByLabel("Executive summary").fill("Confirmed summary")
+    await page.getByLabel("Page title").fill("Overview")
+  } else {
+    await page.getByRole("button", { name: "Design", exact: true }).click()
+    await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  }
+  await page.getByLabel("Dossier title").fill("Confirmed after reload")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await page.getByRole("button", { name: "Reload saved dossier" }).click()
+  await expect(page.getByLabel("Dossier title")).toHaveValue("Confirmed after reload")
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Confirmed after reload", exact: true })).toBeVisible()
+})
+
+test("a scoped reload unlocks a refused first dossier save when no dossier exists", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostRefusal")
+  await page.getByRole("button", { name: "Create dossier", exact: true }).click()
+  const title = page.getByLabel("Dossier title")
+  await title.fill("Refused draft")
+  await page.getByLabel("Executive summary").fill("Keep this summary")
+  await page.getByLabel("Page title").fill("Overview")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(title).toBeDisabled()
+  await page.getByRole("button", { name: "Retry exact save" }).click()
+  await expect(page.getByRole("alert")).toContainText("Title was refused")
+  await page.getByRole("button", { name: "Reload saved dossier" }).click()
+  await expect(title).toBeEditable()
+  await expect(title).toHaveValue("Refused draft")
+  await expect(page.getByLabel("Executive summary")).toHaveValue("Keep this summary")
+  await title.fill("Corrected draft")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Corrected draft", exact: true })).toBeVisible()
+})
+
+test("reloading an unchanged saved dossier keeps the edited title and narrative", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostRefusal")
+  await page.getByRole("button", { name: "Design", exact: true }).click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  const title = page.getByLabel("Dossier title")
+  await title.fill("Refused draft")
+  await page.getByLabel("Executive summary").fill("Keep this edited summary")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await page.getByRole("button", { name: "Reload saved dossier" }).click()
+
+  await expect(title).toBeEditable()
+  await expect(title).toHaveValue("Refused draft")
+  await expect(page.getByLabel("Executive summary")).toHaveValue("Keep this edited summary")
+  await title.fill("Revised draft")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("heading", { name: "Revised draft", exact: true })).toBeVisible()
+})
+
+test("reloading a concurrent dossier revision requires a choice before replacing edits", async ({ page }) => {
+  await page.goto("/?mode=dossier&concurrentSave")
+  await page.getByRole("button", { name: "Design", exact: true }).click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  const title = page.getByLabel("Dossier title")
+  await title.fill("Retained draft")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  const reload = page.getByRole("button", { name: "Reload saved dossier" })
+  await reload.click()
+  await page.getByRole("button", { name: "Keep my draft" }).click()
+  await expect(title).toHaveValue("Retained draft")
+  await reload.click()
+  await expect(page.getByRole("button", { name: "Discard draft and load saved revision" })).toBeVisible()
+  await page.getByRole("button", { name: "Save another revision" }).click()
+  await page.getByRole("button", { name: "Discard draft and load saved revision" }).click()
+
+  await expect(title).toHaveValue("Newest saved revision")
+  await expect(title).toBeEditable()
+})
+
+test("replaying a dossier save opens the current revision when the receipt is historical", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostSave")
+  await page.getByRole("button", { name: "Design", exact: true }).click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  await page.getByLabel("Dossier title").fill("Confirmed historical attempt")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Retry exact save" })).toBeEnabled()
+  await page.getByRole("button", { name: "Save another revision" }).click()
+  await page.getByRole("button", { name: "Retry exact save" }).click()
+
+  await expect(page.getByRole("heading", { name: "Newest saved revision", exact: true })).toBeVisible()
 })

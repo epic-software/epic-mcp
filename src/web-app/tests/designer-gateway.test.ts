@@ -163,7 +163,7 @@ test("an unreadable result of a Designer write is an invalid response", async ()
 
 test("a Designer rejection keeps the tool's message and missing data identifies the invalid tool response", async () => {
   const rejected = call("designer_scenario_save", { isError: true, content: [{ type: "text", text: "The scenario changed." }],
-    structuredContent: { writeOutcome: "Rejected" } })
+    _meta: { "epic/writeOutcome": "Rejected" } })
   await assert.rejects(rejected, error => {
     assert.ok(error instanceof Error)
     assert.ok(error instanceof ToolError)

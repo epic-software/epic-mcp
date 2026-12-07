@@ -53,7 +53,7 @@ export function WorkspaceDialogs({ draftGuard, selection, hasProject }: {
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Discard drafts?</DialogTitle>
-          <DialogDescription>{draftGuard?.action} discards the open draft in {draftGuard?.labels.join(", ")}.</DialogDescription>
+          <DialogDescription>{draftGuard?.action} discards {draftGuard?.labels.length === 1 ? "the open draft" : "the open drafts"} in {draftGuard?.labels.join(", ")}.</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button variant="outline" onClick={draftGuard?.keep}>Keep drafts</Button>

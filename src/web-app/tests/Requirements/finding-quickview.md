@@ -2,6 +2,8 @@
 
 - In the Findings table, show severity below the Finding ID. Keep Quickview, Comment when applicable, and Details visible while other columns scroll horizontally. Omit Category draft from the table and column picker. Show the saved excerpt path and lines from the overview, before opening details, and include the displayed path in search.
 - Offer the Comment action and suggested comment sections only when the Finding has a retained pull request. Keep revision navigation, source evidence, event chains, reproduction and verification available in Quickview and Details for the initial and current revisions. Moving from Comment to a Finding without a PR opens its evidence view. Label the originating Flag in the Finding record as Source Flag and show its ID.
+- An accepted Finding opened from an archived Flag retains Archive in the breadcrumb and as the return destination after a workspace switch.
+
 - Keep the comment controls beside the captured code so reviewers can assess placement and text together.
 - Offer Open finding, supplied initial and current versions, Advanced details, Lines, Include and Post to PR. Omit Side and Reviewed revision.
 - Name versions Initial version and Current version because the read contract supplies two snapshots without a complete revision sequence. Disable unavailable version directions.
@@ -42,6 +44,7 @@
 - Show the provider-confirmed owner, repository, visibility and audience. Internal repositories are visible to enterprise members.
 - Suggest the Finding title, description and rationale. The author may edit the exact title and body. Require explicit public audience confirmation.
 - Check issue history and retained attempts without resolving a publication target, including when a repository is unlinked during the check. Show the recovered status and leave repository verification to its explicit action. Keep confirmed issue links across revision changes and pagination even when the new issue history is unavailable. A confirmed Opened receipt supersedes earlier or late nonterminal results for the same operation. Closing the issue dialog cancels history reads. The app derives availability from each history and ignores any availability marker supplied in the tool reply.
+- A pending local attempt without a linked repository or cached target offers explicit repository verification. Keep the saved request and operation key through verification. Offer an explicit retry once verification confirms the repository accepts issues at the saved visibility.
 - Lock the command during dispatch. A lost response retains its key, revision, title, body and audience. Check the recorded attempt with a read.
 - A definitive rejection reopens editing after refreshing the target. A fresh submit gets a new operation key even when the text is unchanged. The saved key is reserved for retrying the same unresolved send. A rejection of an exact resend retains the original uncertain attempt until its receipt establishes an outcome. A successful issue links to GitHub. An uncertain claim blocks another write.
 - Return focus to the opener after closing. Focus the title when editing starts and the result after publication.
@@ -50,7 +53,7 @@
 | Verification | Coverage |
 | --- | --- |
 | [Draft](../finding-issue-draft.test.ts) and [text](../finding-issue.test.ts) | Confirmation, exact payload, ambiguity, refusal and suggested text |
-| [Browser](../browser/finding-quickview-issue.spec.ts) | Detail entry, unavailable GitHub links, retained issue links, keyboard, focus, result, lost response and the workspace switch guard for edited and untouched drafts |
+| [Browser](../browser/finding-quickview-issue.spec.ts) | Detail entry, unavailable GitHub links, retained issue links, explicit repository verification and retry, keyboard, focus, result, lost response and the workspace switch guard for edited and untouched drafts |
 | [Gateway](../mcp-workspace-gateway.test.ts) and [feed](../review-feed.test.ts) | Scoped reads, exact command and shared in-flight writes |
 
 - A posted comment requires its provider reference. A success reply without that reference leaves the attempt unresolved. The provider owns current thread status. The inventory labels the last observed PR metadata with the observation time.

@@ -32,9 +32,25 @@ public enum FindingCommentStatus
 /// <summary>
 /// Retains exact published text and coordinates independently of immutable Finding evidence.
 /// </summary>
-public sealed record FindingCommentReceipt(Guid OperationKey, string FindingId, string RevisionId, string Body,
-    CommentAnchorDto? Placement, FindingCommentStatus Status, CommentReferenceDto? Comment,
-    string? Message, DateTimeOffset? PostedAt);
+/// <param name="OperationKey">The operation key of the attempt.</param>
+/// <param name="FindingId">Retained ID of the Finding.</param>
+/// <param name="RevisionId">ID of the evidence revision the comment cites.</param>
+/// <param name="Body">The comment text as it was sent.</param>
+/// <param name="Placement">The file and lines the comment is attached to, or null for a general comment.</param>
+/// <param name="Status">Posted once the provider acknowledged the comment, Rejected when it refused it, Uncertain when the outcome is unknown and must be checked at the provider.</param>
+/// <param name="Comment">The posted comment at its provider; null unless the status is Posted.</param>
+/// <param name="Message">What to know about a rejected or uncertain attempt; otherwise null.</param>
+/// <param name="PostedAt">When the provider acknowledged the comment, as an ISO 8601 time; otherwise null.</param>
+public sealed record FindingCommentReceipt(
+    Guid OperationKey,
+    string FindingId,
+    string RevisionId,
+    string Body,
+    CommentAnchorDto? Placement,
+    FindingCommentStatus Status,
+    CommentReferenceDto? Comment,
+    string? Message,
+    DateTimeOffset? PostedAt);
 
 /// <summary>
 /// Lets the app publish through Reviews without selecting provider APIs or supplying repository authority.

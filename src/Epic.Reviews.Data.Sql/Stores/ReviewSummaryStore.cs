@@ -31,18 +31,20 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     /// <param name="size">The largest number of rows to read; at least one.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>At most <paramref name="size"/> rows, newest first. Empty when nothing in scope is left.</returns>
-    internal async Task<ReviewPage<FindingSummary>> FindingsPageAsync(IReadOnlyDictionary<string, string> labels, long? before, int size, CancellationToken cancellationToken)
+    internal ReviewPage<FindingSummary> FindingsPage(IReadOnlyDictionary<Guid, string> labels, long? before, int size, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IOrderedQueryable<FindingRow> numbered = NumberedFindings([.. labels.Keys])
             .Where(finding => before == null || finding.DisplayNumber!.Number < before)
             .OrderByDescending(finding => finding.DisplayNumber!.Number);
-        List<FindingSummaryResult> rows = await Summaries(numbered.Take(size))
+        var rows = Summaries(numbered.Take(size))
             .OrderByDescending(row => row.Number)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+            .ToList();
+        cancellationToken.ThrowIfCancellationRequested();
         long? lookAheadNumber = rows.Count == size
-            ? await numbered.Skip(size)
+            ? numbered.Skip(size)
                 .Select(finding => (long?)finding.DisplayNumber!.Number)
-                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+                .FirstOrDefault()
             : null;
         return new ReviewPage<FindingSummary>([.. rows.Select(row => ToFindingSummary(row, labels))], lookAheadNumber.HasValue ? rows[^1].Number : null);
     }
@@ -54,10 +56,11 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     /// <param name="labels">Repository names keyed by their stored identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The summary row, or null when no numbered Finding in scope has this identity.</returns>
-    internal async Task<FindingSummary?> FindFindingAsync(string findingId, IReadOnlyDictionary<string, string> labels, CancellationToken cancellationToken)
+    internal FindingSummary? FindFinding(string findingId, IReadOnlyDictionary<Guid, string> labels, CancellationToken cancellationToken)
     {
-        FindingSummaryResult? result = await Summaries(NumberedFindings([.. labels.Keys]).Where(finding => finding.FindingId == findingId))
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        FindingSummaryResult? result = Summaries(NumberedFindings([.. labels.Keys]).Where(finding => finding.FindingId == findingId))
+            .SingleOrDefault();
         return result is null ? null : ToFindingSummary(result, labels);
     }
 
@@ -69,18 +72,20 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     /// <param name="size">The largest number of rows to read; at least one.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>At most <paramref name="size"/> rows, newest first. Empty when nothing in scope is left.</returns>
-    internal async Task<ReviewPage<FlagSummary>> FlagsPageAsync(IReadOnlyDictionary<string, string> labels, long? before, int size, CancellationToken cancellationToken)
+    internal ReviewPage<FlagSummary> FlagsPage(IReadOnlyDictionary<Guid, string> labels, long? before, int size, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IOrderedQueryable<FlagRow> numbered = NumberedFlags([.. labels.Keys])
             .Where(flag => before == null || flag.DisplayNumber!.Number < before)
             .OrderByDescending(flag => flag.DisplayNumber!.Number);
-        List<FlagSummaryResult> rows = await Summaries(numbered.Take(size))
+        var rows = Summaries(numbered.Take(size))
             .OrderByDescending(row => row.Number)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
+            .ToList();
+        cancellationToken.ThrowIfCancellationRequested();
         long? lookAheadNumber = rows.Count == size
-            ? await numbered.Skip(size)
+            ? numbered.Skip(size)
                 .Select(flag => (long?)flag.DisplayNumber!.Number)
-                .FirstOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+                .FirstOrDefault()
             : null;
         return new ReviewPage<FlagSummary>([.. rows.Select(row => ToFlagSummary(row, labels))], lookAheadNumber.HasValue ? rows[^1].Number : null);
     }
@@ -92,18 +97,19 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     /// <param name="labels">Repository names keyed by their stored identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The summary row, or null when no numbered Flag in scope has this identity.</returns>
-    internal async Task<FlagSummary?> FindFlagAsync(string flagId, IReadOnlyDictionary<string, string> labels, CancellationToken cancellationToken)
+    internal FlagSummary? FindFlag(string flagId, IReadOnlyDictionary<Guid, string> labels, CancellationToken cancellationToken)
     {
-        FlagSummaryResult? result = await Summaries(NumberedFlags([.. labels.Keys]).Where(flag => flag.FlagId == flagId))
-            .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        FlagSummaryResult? result = Summaries(NumberedFlags([.. labels.Keys]).Where(flag => flag.FlagId == flagId))
+            .SingleOrDefault();
         return result is null ? null : ToFlagSummary(result, labels);
     }
 
     // The display number names and orders a summary, so a row without one is not part of the inventory.
-    private IQueryable<FindingRow> NumberedFindings(string[] repositories) =>
+    private IQueryable<FindingRow> NumberedFindings(Guid[] repositories) =>
         db.Findings.Where(finding => repositories.Contains(finding.RepositoryId) && finding.DisplayNumber != null);
 
-    private IQueryable<FlagRow> NumberedFlags(string[] repositories) =>
+    private IQueryable<FlagRow> NumberedFlags(Guid[] repositories) =>
         db.Flags.Where(flag => repositories.Contains(flag.RepositoryId) && flag.DisplayNumber != null);
 
     // Everything here is joined to the rows it is given, so the caller decides how many rows that is. The source
@@ -189,7 +195,7 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     /// <param name="labels">The display label of each repository of the workspace, by stored repository identity.</param>
     /// <returns>The published summary. Whether a comment was posted is filled in by the caller.</returns>
     /// <exception cref="InvalidDataException">The row names an invalid repository.</exception>
-    private static FindingSummary ToFindingSummary(FindingSummaryResult row, IReadOnlyDictionary<string, string> labels)
+    private static FindingSummary ToFindingSummary(FindingSummaryResult row, IReadOnlyDictionary<Guid, string> labels)
     {
         FlagAttribution? raisedBy = row is
         {
@@ -219,7 +225,7 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     /// <param name="labels">The display label of each repository of the workspace, by stored repository identity.</param>
     /// <returns>The published summary with the verdict, when the Flag has one.</returns>
     /// <exception cref="InvalidDataException">The row names an invalid repository or holds an invalid state.</exception>
-    private FlagSummary ToFlagSummary(FlagSummaryResult row, IReadOnlyDictionary<string, string> labels)
+    private FlagSummary ToFlagSummary(FlagSummaryResult row, IReadOnlyDictionary<Guid, string> labels)
     {
         FlagStatus status = StoredFlagState.Read(row.State) switch
         {
@@ -268,8 +274,8 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     [LoggerMessage(Level = LogLevel.Warning, Message = "Could not read the hosted commit link for Flag {FlagId}. Storage failure {FailureType}.")]
     private static partial void HostedLinkUnreadable(ILogger logger, string flagId, string failureType);
 
-    private static ReviewScope Scope(SummaryResult row, IReadOnlyDictionary<string, string> labels) => new(
-        StoredRepositoryId.Read(row.RepositoryId),
+    private static ReviewScope Scope(SummaryResult row, IReadOnlyDictionary<Guid, string> labels) => new(
+        row.RepositoryId,
         labels.GetValueOrDefault(row.RepositoryId),
         row.PullRequestId is null ? null : new PullRequestScope(row.PullNumber, row.PullUrl, row.Branch) { ObservedAtUtc = row.ObservedAtUtc });
 
@@ -292,7 +298,7 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
     {
         public required string Id { get; init; }
         public required long Number { get; init; }
-        public required string RepositoryId { get; init; }
+        public required Guid RepositoryId { get; init; }
         public string? PullRequestId { get; init; }
         public required RevisionColumns Revision { get; init; }
         public long? PullNumber { get; init; }

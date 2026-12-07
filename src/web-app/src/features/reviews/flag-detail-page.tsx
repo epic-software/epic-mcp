@@ -39,12 +39,13 @@ function FlagCommit({ source, openLink }: {
   )
 }
 
-export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink }: {
+export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink, fromArchive = false }: {
   flag: ReviewRowViewModel
   detailStatus: ReadStatus
   attempt?: Readonly<FlagDecisionAttempt>
   onDecide: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
   openLink: (url: string) => Promise<void>
+  fromArchive?: boolean
 }) {
   const [saving, setSaving] = useState(false)
   const [decisionError, setDecisionError] = useState("")
@@ -102,7 +103,7 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
             <p className="grow text-sm text-muted-foreground">
               {decision.verdict} by {decision.decidedBy} at {formatReviewTimestamp(decision.decidedAt) ?? "an unrecorded time"}.
             </p>
-            {decision.findingId && <Button asChild size="sm" variant="outline"><a href={findingHref(decision.findingId)}>Open accepted Finding</a></Button>}
+            {decision.findingId && <Button asChild size="sm" variant="outline"><a href={findingHref(decision.findingId, fromArchive)}>Open accepted Finding</a></Button>}
           </div>}
         </CardContent>
       </Card>

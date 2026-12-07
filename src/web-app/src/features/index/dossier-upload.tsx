@@ -8,16 +8,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@epic/web-ui/components/textarea"
 
 import type { DossierScope } from "./dossier-model"
-import type { IndexGateway } from "./gateway"
+import type { IndexGateway, IndexRequests } from "./gateway"
 import type { IndexFolder } from "./index-navigation"
 import { MarkdownDropzone, prepareMarkdownUpload } from "./markdown-upload"
 import { attemptUpload } from "./upload-attempt"
 
-type UploadRequest = DossierScope & Awaited<ReturnType<typeof prepareMarkdownUpload>> & {
-  uploadRevisionId: string
-  folderId: string | null
-  executiveSummary: string | null
-}
+type UploadRequest = IndexRequests["dossierUpload"]
 type QueuedFile = { file: File; revision: string; request?: UploadRequest }
 export type DossierUploadDraft = {
   mode: "drop" | "browse"

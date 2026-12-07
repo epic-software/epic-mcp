@@ -3,21 +3,32 @@ namespace Epic.Designer.Contracts;
 /// <summary>
 /// Presents provider metadata only when the work item can be read.
 /// </summary>
+/// <param name="ExternalId">The provider's ID of the work item.</param>
+/// <param name="DisplayKey">Short key a person recognizes the work item by.</param>
+/// <param name="Title">Title of the work item, as written at the provider.</param>
+/// <param name="Url">Web address of the work item at the provider.</param>
+/// <param name="Organization">Organization or owner at the provider.</param>
 public sealed record WorkItemSummary(string ExternalId, string DisplayKey, string Title, Uri Url, string Organization);
 
 /// <summary>
 /// Keeps a local unlink target even when provider metadata is unavailable.
 /// </summary>
+/// <param name="ReferenceId">Reference ID.</param>
+/// <param name="Item">The work item as the provider reports it now; null when the caller cannot read it.</param>
 public sealed record WorkItemLinkDetail(Guid ReferenceId, WorkItemSummary? Item);
 
 /// <summary>
 /// Groups links returned for one scenario or requirement.
 /// </summary>
+/// <param name="References">The linked work items.</param>
 public sealed record WorkItemLinks(WorkItemLinkDetail[] References);
 
 /// <summary>
 /// Supplies a provider verified against a workspace before linking.
 /// </summary>
+/// <param name="Id">Provider connection ID.</param>
+/// <param name="Provider">The provider, such as GitHub or AzureDevOps.</param>
+/// <param name="ServiceUrl">Base URL of the provider.</param>
 public sealed record WorkItemProviderConnection(Guid Id, string Provider, Uri ServiceUrl);
 
 /// <summary>

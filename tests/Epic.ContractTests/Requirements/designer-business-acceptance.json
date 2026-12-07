@@ -10,7 +10,7 @@
     },
     "designer-workspace-discovery": {
       "suite": "contract",
-      "description": "Designer workspace and domain discovery report unavailable Workspace storage as MOD101 with a Rejected outcome."
+      "description": "Designer workspace and domain discovery report unavailable Workspace storage as MOD101 without a write outcome."
     },
     "designer-complete-hosted-reads": {
       "suite": "contract",
@@ -46,7 +46,7 @@
     },
     "designer-update-replay": {
       "suite": "contract",
-      "description": "Implementation update IDs are unique within a workspace. The same ID can be used independently in another workspace. A repeated accessible update ID with the same request returns the retained receipt, including an update stored before workspace scoping. A different request for that ID conflicts before the replacement scope is looked up. Replay still requires access to the retained source. Direct reads give the same response for missing updates and updates with an inaccessible source while preserving source outages. The request fingerprint is a frozen layout that leaves out the preview ID. The caller must supply an assessment. Admission and responses map assessment names independently of their enum ordinals. If an overlapping call reaches a capture conflict after the same update has committed, it returns the matching receipt. Without a matching receipt it reports the capture conflict."
+      "description": "Implementation update IDs are unique within a workspace. The same ID can be used independently in another workspace. A repeated accessible update ID with the same request returns the retained receipt, including an update stored before workspace scoping. A different request for that ID conflicts before the replacement scope is looked up. Replay still requires access to the retained source. Direct reads give the same response for missing updates and updates with an inaccessible source while preserving source outages. The request fingerprint is a frozen layout that leaves out the preview ID. The caller must supply an assessment. Admission and responses map assessment names independently of their enum ordinals. SQLite retains the frozen names Implemented, Partial and NoImplementationFound and reports an unknown stored name as unavailable. If an overlapping call reaches a capture conflict after the same update has committed, it returns the matching receipt. Without a matching receipt it reports the capture conflict."
     },
     "designer-scoped-credentials": {
       "suite": "contract",
@@ -106,11 +106,11 @@
     },
     "designer-browser-module-navigation": {
       "suite": "browser",
-      "description": "Designer uses Epic's shared view selector, workspace selector and page chrome. Its selector lists the active workspace's context definitions and selects the sole definition automatically. When no workspace is available, Designer reports that state, withholds workspace-dependent controls and offers a permission-checked refresh to discover newly registered workspaces. Choosing a discovered workspace loads its repositories when opening Workspace. A read-only host permits local workspace selection without writing a link. When no context is available, Designer identifies the context creation tool and the refresh action. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
+      "description": "Designer shares the Epic module selector and the Index breadcrumb layout. Its selector lists the active workspace's context definitions and selects the sole definition automatically. When no workspace is available, Designer explains how to create one in Workspace using the same database. When no context is available, Designer identifies the context creation tool and the refresh action. If a launch requests an unavailable workspace, Designer requires an explicit workspace selection before showing editable content."
     },
     "designer-browser-refresh-layout": {
       "suite": "browser",
-      "description": "Designer supplies a page refresh action and Epic supplies the theme control in its shared header. It reloads Designer data and retains the current workspace, context, scenario and tab when available. The sidebar button collapses the full Designer sidebar and restores it on desktop and mobile. The main view uses the space freed by the collapsed sidebar. A temporary Designer data outage reports the error and keeps the selected Process subtab and its workspace, context and scenario. A successful retry removes the error. A definitive access or workspace rejection clears the editable scope."
+      "description": "Refresh sits beside the theme control. It reloads Designer data and retains the current workspace, context, scenario and tab when available. The sidebar button collapses the full Designer sidebar and restores it on desktop and mobile. The main view uses the space freed by the collapsed sidebar. A temporary catalog outage reports the error and keeps the selected Process subtab and its workspace, context and scenario. A temporary context-definition outage also keeps the active editor and its draft. A successful retry removes the error."
     },
     "designer-browser-edit-workflows": {
       "suite": "browser",
@@ -126,7 +126,7 @@
     },
     "designer-browser-scenario-order": {
       "suite": "browser",
-      "description": "Authors can drag the scenario row or focus it and press Alt with an up or down arrow to change its position. Clicking a row opens its scenario. Top-level scenarios can move above or below a group in their section. Grouped scenarios can move among their siblings. The new order survives reload, and failed saves report the problem and reload the current order. A reorder reply preserves a scenario edit saved in another section while it was pending. When the route names no scenario, reordering keeps the scenario on screen."
+      "description": "Authors can drag the scenario row or focus it and press Alt with an up or down arrow to change its position. Clicking a row opens its scenario. Top-level scenarios can move above or below a group in their section. Grouped scenarios can move among their siblings. The new order survives reload, and failed saves report the problem and reload the current order."
     },
     "designer-browser-process-views": {
       "suite": "browser",
@@ -146,7 +146,7 @@
     },
     "designer-browser-draft-retention": {
       "suite": "browser",
-      "description": "Switching modules retains a scenario editor and its values. Temporary host and response failures retain the last context data, while an authorization rejection clears it. Designer breadcrumbs, page actions, sidebar and underlying detail are inert while editing. The shared workspace picker remains available. Designer home shows refresh failures beside retained context choices. Back keeps the editor on screen, and a save returns to the saved scenario if Designer is visible. A late save in a hidden or replaced workspace does not navigate. Browser Back and Forward retain the open process step editor and its text. A workspace change from another view still asks before discarding those edits."
+      "description": "Switching modules retains a scenario editor and its values. Temporary host and response failures retain the last context data, while an authorization rejection clears it. Designer breadcrumbs, page actions, sidebar and underlying detail are inert while editing. The shared workspace picker remains available. Designer home shows refresh failures beside retained context choices. Back keeps the editor on screen, and a save returns to the saved scenario if Designer is visible. A late save in a hidden or replaced workspace does not navigate. Browser Back and Forward retain the open process step editor and its text. A workspace change from another view still asks before discarding those edits. Switching to and from Designer retains unsaved Workspace and Index dossier drafts. The Index dossier editor disables workspace and index navigation until the author saves or cancels the draft. A workspace scope selected outside Index takes effect after the draft closes."
     }
   }
 }
