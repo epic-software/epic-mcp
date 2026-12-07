@@ -58,11 +58,15 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       if (current === generation) set({ phase: "unavailable", message: error instanceof Error ? error.message : "Could not read the repository." })
     }
   }
-  async function apply(receipt: FindingIssueReceipt) {
+  async function apply(receipt: FindingIssueReceipt, verifyTarget = true) {
     if (receipt.status === "Opened") return opened(receipt)
     if (receipt.status === "Rejected") {
       followedOperationKey = null
       remember(null)
+      if (!verifyTarget) {
+        set({ phase: "unavailable", target: null, message: receipt.message ?? "The attempt was refused. Verify the repository before opening an issue." })
+        return
+      }
       return loadTarget(receipt.message ?? "GitHub refused the issue. Review the destination and try again.")
     }
     if (receipt.operationKey !== attempt?.operationKey) {
@@ -96,16 +100,17 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       if (current === generation) set({ phase: "unavailable", message: "Issue history is unavailable. Try again before opening an issue." })
     }
   }
-  async function start(receipts: readonly FindingIssueReceipt[], historyUnavailable = false) {
+  async function start(receipts: readonly FindingIssueReceipt[], historyUnavailable = false, verifyTarget = true) {
     const success = receipts.find(receipt => receipt.status === "Opened")
     if (success) return opened(success)
     const pending = receipts.find(receipt => receipt.status === "Uncertain")
+    if (!verifyTarget) set({ target: null })
     if (pending) await apply(pending)
     if (!attempt && !followedOperationKey) return historyUnavailable ? reloadIssueHistory() : loadTarget()
     if (attempt) set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
     else if (!pending) set({ phase: "uncertain", message: unknown })
-    await check()
-    if (state.phase === "uncertain" && !state.target && !state.repositoryUrl) {
+    await check(verifyTarget)
+    if (verifyTarget && state.phase === "uncertain" && !state.target && !state.repositoryUrl) {
       const current = generation
       try {
         const target = await source.readTarget(source.findingId)
@@ -113,7 +118,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       } catch { /* The receipt can still be checked while the provider is unavailable. */ }
     }
   }
-  async function check() {
+  async function check(verifyTarget = true) {
     const operationKey = followedOperationKey ?? attempt?.operationKey
     if (!operationKey || state.phase !== "uncertain") return
     const current = ++generation
@@ -122,7 +127,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       const receipts = await readHistory()
       if (current !== generation) return
       const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.operationKey === operationKey)
-      if (receipt) return apply(receipt)
+      if (receipt) return apply(receipt, verifyTarget)
       const message = attempt
         ? "No receipt is available yet. You can retry this exact attempt without opening a duplicate."
         : "No receipt is available yet."

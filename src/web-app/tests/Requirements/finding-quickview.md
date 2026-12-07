@@ -38,7 +38,7 @@
 
 ## Finding detail issue publication
 
-- Offer issue creation from full Finding detail after the selected revision loads and its assigned repository has a verified GitHub link. An unlinked checkout can verify its repository from that detail. If hosted metadata fails, keep the attached evidence readable and preserve the actions to view a confirmed issue or check an existing attempt. Keep issue publication callbacks scoped to Finding detail because Flag details have no issue action.
+- Offer issue creation from full Finding detail after the selected revision loads and its assigned repository has a verified GitHub link. An unlinked checkout can verify its repository from that detail. If hosted metadata fails, keep the evidence readable, a confirmed issue viewable, and an existing attempt checkable without trying to verify the repository. Keep issue publication callbacks scoped to Finding detail because Flag details have no issue action.
 - Show the provider-confirmed owner, repository, visibility and audience. Internal repositories are visible to enterprise members.
 - Suggest the Finding title, description and rationale. The author may edit the exact title and body. Require explicit public audience confirmation.
 - When issue history is missing or unreadable, keep the Finding visible and check history before offering a new issue. Keep confirmed issue links across revision changes and pagination even when the new issue history is unavailable. A confirmed Opened receipt supersedes earlier or late nonterminal results for the same operation. Closing the issue dialog cancels history reads. The app derives availability from each history and ignores any availability marker supplied in the tool reply.

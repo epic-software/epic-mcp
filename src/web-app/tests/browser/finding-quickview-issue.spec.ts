@@ -51,7 +51,9 @@ test("an uncertain attempt can be checked when hosted metadata is unavailable", 
   const dialog = page.getByRole("dialog")
   await expect(dialog.getByRole("button", { name: "Check attempt", exact: true })).toBeVisible()
   await dialog.getByRole("button", { name: "Check attempt", exact: true }).click()
+  await expect(dialog.getByRole("button", { name: "Check attempt", exact: true })).toBeVisible()
   await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
 })
 
