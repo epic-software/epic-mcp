@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using Epic.Reviews.Contracts.PullRequests;
 
 namespace Epic.Reviews.Contracts;

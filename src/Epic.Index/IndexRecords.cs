@@ -1,5 +1,3 @@
-using System.ComponentModel;
-
 namespace Epic.Index;
 
 /// <summary>
