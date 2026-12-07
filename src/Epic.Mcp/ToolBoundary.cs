@@ -62,16 +62,24 @@ public static partial class ToolBoundary
                 Tool? tool = FindTool(context);
                 CallToolResult? refusal = Refuse(context, tool);
                 CallToolResult result = refusal ?? await next(context, cancellationToken).ConfigureAwait(false);
-                bool readError = refusal is null && result.IsError == true && tool?.Annotations?.ReadOnlyHint == true;
-                if (readError && result.Meta is { } meta && meta.Remove(ToolResults.WriteOutcomeKey) && meta.Count == 0)
+                if (result.IsError == true && ToolResults.FailureOf(result) is { } failure)
                 {
-                    result.Meta = null;
-                }
+                    // A classified read failure has a server-side cause. Refusals before dispatch keep their outcome.
+                    if (failure is { Cause: not null, Outcome: not null } && tool?.Annotations?.ReadOnlyHint == true
+                        && result.Meta is { } meta && meta.Remove(ToolResults.WriteOutcomeKey))
+                    {
+                        if (meta.Count == 0)
+                        {
+                            result.Meta = null;
+                        }
 
-                if (result.IsError == true && ToolResults.FailureOf(result) is { } failure
-                    && ToolLogger(context.Services ?? context.Server.Services) is { } logger)
-                {
-                    LogFailure(logger, readError ? failure with { Outcome = null } : failure);
+                        failure = failure with { Outcome = null };
+                    }
+
+                    if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
+                    {
+                        LogFailure(logger, failure);
+                    }
                 }
 
                 return result;

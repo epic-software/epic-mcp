@@ -60,12 +60,13 @@ internal static class GitDiffCommand
     /// <param name="limit">The maximum standard-output byte count.</param>
     /// <param name="acceptedExitCodes">Exit codes that the caller expects, or null to accept only zero.</param>
     /// <param name="cancellationToken">Cancels the process and its output reads; the process tree is stopped on exit.</param>
+    /// <param name="allowTruncation">True when reaching the byte limit is an expected result for the caller.</param>
     /// <returns>The exit code, bounded output and classified failure if Git returned an unexpected exit code.</returns>
     /// <exception cref="RepositoryChangesException">The marker is absent, Git cannot start or read, or the command exceeds ten seconds.</exception>
     /// <exception cref="OperationCanceledException">The caller requests cancellation.</exception>
     internal static Task<GitDiffResult> RunAsync(GitCheckout checkout, IReadOnlyList<string> arguments, int limit,
-        IReadOnlySet<int>? acceptedExitCodes, CancellationToken cancellationToken) =>
-        ExecuteAsync(checkout.Path, arguments, checkout.Overrides, limit, acceptedExitCodes, ChangesFailure, cancellationToken);
+        IReadOnlySet<int>? acceptedExitCodes, CancellationToken cancellationToken, bool allowTruncation = false) =>
+        ExecuteAsync(checkout.Path, arguments, checkout.Overrides, limit, acceptedExitCodes, ChangesFailure, cancellationToken, allowTruncation);
 
     /// <summary>
     /// Resolves an origin with the same bounded pipes and process settings used for checkout reads.
@@ -85,7 +86,7 @@ internal static class GitDiffCommand
 
     private static async Task<GitDiffResult> ExecuteAsync(string checkout, IReadOnlyList<string> arguments,
         IReadOnlyList<KeyValuePair<string, string>> overrides, int limit, IReadOnlySet<int>? acceptedExitCodes,
-        Func<GitFailureReason, Exception> failure, CancellationToken cancellationToken)
+        Func<GitFailureReason, Exception> failure, CancellationToken cancellationToken, bool allowTruncation = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using Activity? activity = GitDiagnostics.Start(arguments[0]);
@@ -125,8 +126,14 @@ internal static class GitDiffCommand
                 int exitCode = process.ExitCode;
                 if (truncated)
                 {
-                    // The output reader stopped Git at the caller's limit. That exit code is not a Git failure.
-                    return new(exitCode, text, true, GitFailureReason.None);
+                    // The output reader stopped Git. Its exit code cannot explain why the caller could not use the output.
+                    GitFailureReason truncation = allowTruncation ? GitFailureReason.None : GitFailureReason.OutputLimit;
+                    if (!allowTruncation)
+                    {
+                        GitDiagnostics.RecordFailure(activity, truncation);
+                    }
+
+                    return new(exitCode, text, true, truncation);
                 }
 
                 string standardError = await error.ConfigureAwait(false);

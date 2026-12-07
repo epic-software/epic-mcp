@@ -74,6 +74,31 @@ public sealed class GitFailureTracingTests
     }
 
     [Test]
+    public async Task Origin_WhenOutputExceedsItsLimit_ReportsTheLimit(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        await fixture.GitAsync(["init", "--template=", "-b", "main"], cancellationToken);
+        await fixture.GitAsync(["config", "remote.origin.url", "https://example.test/" + new string('x', 8192)], cancellationToken);
+        var recorded = new ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == "Epic.Infra.Git",
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+            ActivityStopped = recorded.Enqueue
+        };
+        ActivitySource.AddActivityListener(listener);
+        using Activity trace = new Activity("Git origin limit test").SetIdFormat(ActivityIdFormat.W3C).Start();
+
+        await Assert.That(() => new GitOriginQueryService().GetOriginAsync(fixture.Path, cancellationToken))
+            .ThrowsExactly<PullRequestAccessException>();
+
+        Activity origin = await Assert.That(recorded.Where(activity => activity.TraceId == trace.TraceId && activity.DisplayName == "git remote"))
+            .HasSingleItem();
+        await Assert.That(origin.Status).IsEqualTo(ActivityStatusCode.Error);
+        await Assert.That(origin.GetTagItem("epic.git.reason")).IsEqualTo("OutputLimit");
+    }
+
+    [Test]
     [Arguments("fatal: detected dubious ownership in repository at '/checkout'", "DubiousOwnership")]
     [Arguments("fatal: not a git repository", "NotRepository")]
     [Arguments("fatal: bad revision 'typo'", "UnknownRevision")]

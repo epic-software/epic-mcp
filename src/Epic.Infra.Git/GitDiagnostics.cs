@@ -112,5 +112,6 @@ internal enum GitFailureReason
     NoOrigin,
     Timeout,
     NotStarted,
+    OutputLimit,
     Other
 }

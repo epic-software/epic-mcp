@@ -55,7 +55,7 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
             : ["diff", .. DiffOptions, "--patch", "--unified=3", .. endpoints, "--", .. paths];
         GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
         GitDiffResult result = await GitDiffCommand.RunAsync(repository, arguments, PatchLimit,
-            untracked ? s_untrackedPatchExitCodes : null, cancellationToken);
+            untracked ? s_untrackedPatchExitCodes : null, cancellationToken, allowTruncation: true);
         if (result.Truncated)
         {
             return new("tooLarge");
