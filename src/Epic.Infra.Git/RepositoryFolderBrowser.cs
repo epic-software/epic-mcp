@@ -60,9 +60,13 @@ public sealed class RepositoryFolderBrowser : IRepositoryFolders
         }
     }
     /// <inheritdoc/>
+    public string NormalizeFolderPath(string path) =>
+        RequireHostFolder(path, "Select an absolute repository folder.", "Select a host folder. Direct network and device paths are unsupported.");
+
+    /// <inheritdoc/>
     public string NormalizeExistingFolder(string path)
     {
-        var normalized = RequireHostFolder(path, "Select an absolute repository folder.", "Select a host folder. Direct network and device paths are unsupported.");
+        var normalized = NormalizeFolderPath(path);
         if (!Directory.Exists(normalized))
         {
             throw new WorkspaceSetupException("A selected repository folder is no longer available.");

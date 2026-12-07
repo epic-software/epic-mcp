@@ -63,7 +63,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
     /// <returns>The authoritative catalog result, including persisted repository IDs on a replay.</returns>
     /// <exception cref="WorkspaceSetupException">Metadata or folders are invalid, or the draft identity was already used for a different registration.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
-    /// <remarks>Folder admission requires existing directories. It does not verify Git metadata or clone repositories.</remarks>
+    /// <remarks>New registrations require existing directories. Replays compare the normalized request with the retained checkout identities.</remarks>
     public RegisteredWorkspace Launch(Guid draftId, string name, WorkspaceRepositoryInput[] repositories, CancellationToken cancellationToken)
     {
         WorkspaceAggregate workspace;
@@ -75,7 +75,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             foreach (WorkspaceRepositoryInput input in repositories)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var path = folders.NormalizeExistingFolder(input.Path);
+                var path = folders.NormalizeFolderPath(input.Path);
                 if (!uniqueFolders.Add(path))
                 {
                     throw new WorkspaceSetupException("Each repository folder can only be added once.");
@@ -104,7 +104,27 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             throw new WorkspaceSetupException(error.Message);
         }
 
-        if (!store.TryRegister(workspace, checkouts, cancellationToken))
+        bool retained = false;
+        try
+        {
+            foreach (string path in checkouts.Values.Select(checkout => checkout.Path))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                folders.NormalizeExistingFolder(path);
+            }
+        }
+        catch (WorkspaceSetupException)
+        {
+            // A missing checkout can prevent a new launch while an exact prior registration remains recoverable.
+            if (!store.MatchesRegistration(workspace, checkouts, cancellationToken))
+            {
+                throw;
+            }
+
+            retained = true;
+        }
+
+        if (!retained && !store.TryRegister(workspace, checkouts, cancellationToken))
         {
             throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
         }

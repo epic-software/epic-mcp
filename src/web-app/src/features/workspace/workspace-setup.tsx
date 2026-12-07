@@ -99,6 +99,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
   const [repositories, setRepositories] = useState<WorkspaceRepositoryDraft[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [launching, setLaunching] = useState(false)
+  const launchInFlight = useRef(false)
   const [pendingLaunch, setPendingLaunch] = useState<{ draftId: string; name: string; repositories: WorkspaceRepositoryDraft[] }>()
   const [savedWorkspace, setSavedWorkspace] = useState<WorkspaceIdentity>()
   const [error, setError] = useState("")
@@ -124,12 +125,14 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
 
   async function launch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (launching || savedWorkspace || (!pendingLaunch && !complete)) return
+    if (launchInFlight.current || savedWorkspace || (!pendingLaunch && !complete)) return
     const attempt = pendingLaunch ?? {
       draftId: entry.draftId, name: name.trim(), repositories: repositories.map(repository => ({
         ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
       })),
     }
+    launchInFlight.current = true
+    setPendingLaunch(attempt)
     setLaunching(true)
     setError("")
     let registrationConfirmed = false
@@ -150,6 +153,7 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
       }
       setError(failure instanceof Error ? failure.message : "Epic could not launch the workspace.")
     } finally {
+      launchInFlight.current = false
       setLaunching(false)
     }
   }

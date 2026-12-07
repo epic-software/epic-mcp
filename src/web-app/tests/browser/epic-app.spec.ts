@@ -89,7 +89,11 @@ for (const [failure, preset] of [["a failed result read", "launchReadbackFailure
     const app = page.frameLocator("iframe[title=Epic]")
     const name = app.getByRole("textbox", { name: "Workspace name" })
     await name.fill("Saved workspace")
-    await app.getByRole("button", { name: "Launch workspace" }).click()
+    await app.getByRole("button", { name: "Launch workspace" }).evaluate(element => {
+      const button = element as HTMLButtonElement
+      button.form?.requestSubmit(button)
+      button.form?.requestSubmit(button)
+    })
     if (preset === "launchUnreadableResult") await expect(app.getByRole("alert")).toContainText("code must be text")
     const check = app.getByRole("button", { name: "Check workspace registration" })
     await expect(check).toBeEnabled()

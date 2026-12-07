@@ -267,3 +267,18 @@ test("cancel drops an update that was not sent yet", async () => {
 
   assert.equal(sent.length, 0)
 })
+
+test("returning to the previous context resends it after an unconfirmed update", async () => {
+  const { reporter, sent, settle, refuse, accept } = recordingHost()
+  reporter.set("module", { view: "Index" })
+  await settle()
+
+  refuse()
+  reporter.set("module", { view: "Workspace" })
+  await settle()
+  accept()
+  reporter.set("module", { view: "Index" })
+  await settle()
+
+  assert.deepEqual(sent.map(update => update.structuredContent!.view), ["Index", "Workspace", "Index"])
+})

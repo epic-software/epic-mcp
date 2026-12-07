@@ -49,9 +49,9 @@
 
 ## Frontend recovery
 
-- Workspace setup replays the same launch draft when registration may have committed, including when its reply is unreadable. The app keeps the inputs fixed while the original registration is uncertain.
+- Workspace setup fixes the launch inputs before dispatch and replays the same draft when registration may have committed, including when its reply is unreadable. The store recognizes an identical retained registration after its checkout moves. A new registration still requires an existing checkout.
 - Changes reads every window of a patch against the first window's digest. If the file changes between reads, the app discards the partial patch and asks the reader to select the file again.
-- An unavailable Index source lookup offers retry while dossier evidence stays visible. The model context reporter retries one transient failure and remembers only acknowledged contexts.
+- An unavailable Index source lookup offers retry while dossier evidence stays visible. The model context reporter retries one transient failure and resends the selected context when a later update leaves the host's context uncertain.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index catalog load clears a previous failure when the module becomes active again. An older response cannot replace a newer catalog, and the upload refresh remains available until the catalog contains the confirmed document. Browser tests cover the upload lock and retry when readback omits the document. The guard for overlapping catalog reads is verified by inspection.

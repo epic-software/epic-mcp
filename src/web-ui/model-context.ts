@@ -108,6 +108,8 @@ export function createModelContextReporter(host: ModelContextHost, options: { de
     const serialized = JSON.stringify(update)
     if (serialized === lastSent) return
     const currentGeneration = generation
+    // The host may apply this update even if its acknowledgement is lost.
+    lastSent = ""
     sending = true
     try {
       await host.updateModelContext(update)

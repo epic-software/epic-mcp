@@ -300,8 +300,13 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That((await query.ReadAsync(new ReviewQuery(arranged.Permitted), CancellationToken.None)).Flags.Items.Single().Id)
             .IsEqualTo("assigned");
         await Assert.That(await query.FindFlagAsync(arranged.Hidden, "assigned", CancellationToken.None)).IsNull();
+        await Assert.That((await query.ReadAsync(new ReviewQuery(arranged.Hidden), CancellationToken.None)).Flags.Items).IsEmpty();
         await Assert.That(() => issues.GetTargetAsync(arranged.Hidden, retained.Id, CancellationToken.None))
             .ThrowsExactly<ReviewNotFoundException>();
+        await Assert.That(() => issues.OpenAsync(new(arranged.Hidden, retained.Id, "revision-follow-up", Guid.NewGuid(),
+            "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None))
+            .ThrowsExactly<ReviewNotFoundException>();
+        await Assert.That(provider.Dispatches).IsEqualTo(0);
 
         FindingIssueTarget target = await issues.GetTargetAsync(arranged.Permitted, retained.Id, CancellationToken.None);
         await Assert.That(target.WebUrl).IsEqualTo(provider.Url);

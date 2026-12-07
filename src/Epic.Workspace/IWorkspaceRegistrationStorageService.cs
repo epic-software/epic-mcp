@@ -20,6 +20,16 @@ public interface IWorkspaceRegistrationStorageService
     RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Checks the draft identity and normalized request against a retained registration without creating one.
+    /// </summary>
+    /// <param name="workspace">The candidate workspace and repository assignments.</param>
+    /// <param name="checkouts">Paths and labels keyed by candidate repository identity.</param>
+    /// <param name="cancellationToken">Cancels the retained registration read.</param>
+    /// <returns>True when the retained registration matches the candidate.</returns>
+    bool MatchesRegistration(Epic.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Commits the aggregate and checkout paths together and reconciles an identical retry.
     /// </summary>
     /// <returns>True for a new commit or identical retained request; false when the workspace identity belongs to a different request.</returns>
