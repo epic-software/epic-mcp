@@ -153,12 +153,21 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, gateway
     if (refreshed.status === "rejected") setError(message(refreshed.reason))
   }
 
+  const sourceFeedback = sources.status === "failed"
+    ? <Alert variant="destructive" role="alert">
+      <AlertDescription>{sources.error?.message ?? "Could not load Index sources."}</AlertDescription>
+      <Button type="button" size="sm" variant="outline" onClick={sources.reload}>Retry sources</Button>
+    </Alert>
+    : sources.data === undefined && <p role="status" className="text-sm text-muted-foreground">Loading Index sources…</p>
+
   if (draft) return <IndexLayout
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
-    <section className="mx-auto max-w-4xl px-5 py-6">
+    <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
+      {sourceFeedback}
       <DossierEditor initial={draft.value} focusPageId={draft.focusPageId} documents={sources.data?.documents ?? []}
-        onSave={(next) => save(draft.index, next)} onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
+        sourcesAvailable={sources.data !== undefined} onSave={(next) => save(draft.index, next)}
+        onSaved={(receipt) => saved(draft.index, receipt)} onCancel={() => setDraft(undefined)} />
     </section>
   </IndexLayout>
 
@@ -168,6 +177,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, gateway
     const uploadKey = indexKey(index) + "/" + view.dossier.id
     return <DossierReader key={uploadKey} view={view} indexTitle={index.title} scope={scope(index, view.dossier.id)}
       folders={folders} documents={documents} gateway={gateway} busy={busy} error={error}
+      sourceFeedback={sourceFeedback}
       upload={uploads.get(uploadKey)} onUploadChange={(draft) => onUploadChange(uploadKey, draft)} uploadSignal={uploadSignal}
       onBack={() => onIndex(index)}
       onEdit={() => void edit(index, view.dossier)} onNewPage={(parent) => void edit(index, view.dossier, parent)}

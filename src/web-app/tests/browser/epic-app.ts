@@ -316,6 +316,9 @@ if (params.has("app")) {
           throw new Error("Unexpected workspace launch destination.")
         workspaceLaunches.push(args)
         document.body.dataset.workspaceLaunches = JSON.stringify(workspaceLaunches)
+        if (params.has("launchReadbackFailure") && workspaceLaunches.length === 1)
+          return { isError: true, content: [{ type: "text", text: "Retry the same setup draft to recover it." }],
+            _meta: { "epic/writeOutcome": "Unknown" } }
         return { content: [], structuredContent: savedSetupWorkspace }
       }
     },
@@ -583,6 +586,8 @@ if (params.has("app")) {
       } }
     },
     index_sources: async (args) => {
+      if (params.has("failedDossierSources") && document.body.dataset.allowDossierSources !== "true")
+        return { isError: true, content: [{ type: "text", text: "Index sources are temporarily unavailable." }] }
       if (uploadedSource && uploadRefresh !== undefined) {
         document.documentElement.dataset.uploadCatalogPending = "true"
         await uploadRefresh
@@ -605,7 +610,7 @@ if (params.has("app")) {
         throw new Error("The Designer host stopped responding.")
       }
       if (designerRejected) return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }],
-        structuredContent: { writeOutcome: "Rejected" } }
+        _meta: { "epic/writeOutcome": "Rejected" } }
       if (rejectCatalogRefresh) {
         rejectCatalogRefresh = false
         return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
@@ -658,7 +663,7 @@ if (params.has("app")) {
         if (args?.fileName === "Duplicate.md" || firstForFile && (firstForFile.uploadRevisionId !== args?.uploadRevisionId
           || args?.fileName === "Lost.md" && params.has("conflictOnReplay"))) {
           return { isError: true, content: [{ type: "text", text: "A document with that filename already exists in this folder." }],
-            structuredContent: { writeOutcome: "NotCommitted" } }
+            _meta: { "epic/writeOutcome": "NotCommitted" } }
         }
         if (args?.fileName === "Lost.md" && !firstForFile) return malformed({ content: [], structuredContent: { ...dossier, revisionId: null } })
         return { content: [], structuredContent: { ...dossier, revisionId: args?.uploadRevisionId } }

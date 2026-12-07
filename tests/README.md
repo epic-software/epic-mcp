@@ -49,6 +49,9 @@
 
 ## Frontend recovery
 
+- Workspace setup replays the same launch draft when the committed result cannot be read. The app keeps the inputs fixed until the registration can be recovered.
+- An unavailable Index source lookup offers retry while dossier evidence stays visible. The model context reporter retries one transient failure and remembers only acknowledged contexts.
+
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index catalog load clears a previous failure when the module becomes active again. An older response cannot replace a newer catalog, and the upload refresh remains available until the catalog contains the confirmed document. Browser tests cover the upload lock and retry when readback omits the document. The guard for overlapping catalog reads is verified by inspection.
 - After Workspace setup saves a workspace, a failed or cancelled link offers retry and an option to open the saved workspace directly. The setup footer follows the configured home route.

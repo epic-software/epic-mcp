@@ -109,7 +109,16 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
         }
         // A successful retry may have built new in-memory IDs. Only the catalog owns the persisted IDs.
-        return Catalog(CancellationToken.None).Single(item => item.Id == workspace.Id);
+        try
+        {
+            return Catalog(CancellationToken.None).SingleOrDefault(item => item.Id == workspace.Id)
+                ?? throw new WorkspaceStorageException(outcomeUnknown: true);
+        }
+        catch (WorkspaceStorageException error) when (!error.OutcomeUnknown)
+        {
+            // Registration succeeded. A failed result read must keep recovery tied to the same draft.
+            throw new WorkspaceStorageException(outcomeUnknown: true, error);
+        }
     }
 }
 
