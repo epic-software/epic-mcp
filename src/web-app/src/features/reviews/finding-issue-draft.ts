@@ -58,13 +58,13 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       if (current === generation) set({ phase: "unavailable", message: error instanceof Error ? error.message : "Could not read the repository." })
     }
   }
-  async function apply(receipt: FindingIssueReceipt, verifyTarget = true) {
+  async function apply(receipt: FindingIssueReceipt, afterPublish = false) {
     if (receipt.status === "Opened") return opened(receipt)
     if (receipt.status === "Rejected") {
       followedOperationKey = null
       remember(null)
-      if (!verifyTarget) {
-        set({ phase: "unavailable", target: null, message: receipt.message ?? "The attempt was refused. Verify the repository before opening an issue." })
+      if (!afterPublish) {
+        set({ phase: "unavailable", target: null, message: receipt.message ?? "The attempt was refused. Close this dialog to start a new issue." })
         return
       }
       return loadTarget(receipt.message ?? "GitHub refused the issue. Review the destination and try again.")
@@ -97,31 +97,23 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       const receipts = await readHistory()
       if (current !== generation) return
       const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.status === "Uncertain")
-      if (receipt) await apply(receipt, false)
+      if (receipt) await apply(receipt)
       else set({ phase: "history-checked" })
     } catch {
       if (current === generation) set({ phase: "unavailable", message: "Issue history is unavailable. Try again before opening an issue." })
     }
   }
-  async function start(receipts: readonly FindingIssueReceipt[], historyUnavailable = false, verifyTarget = true) {
+  async function start(receipts: readonly FindingIssueReceipt[], statusOnly = false) {
     const success = receipts.find(receipt => receipt.status === "Opened")
     if (success) return opened(success)
     const pending = receipts.find(receipt => receipt.status === "Uncertain")
-    if (!verifyTarget) set({ target: null })
     if (pending) await apply(pending)
-    if (!attempt && !followedOperationKey) return historyUnavailable ? reloadIssueHistory() : loadTarget()
+    if (!attempt && !followedOperationKey) return statusOnly ? reloadIssueHistory() : loadTarget()
     if (attempt) set({ phase: "uncertain", title: attempt.title, body: attempt.body, message: unknown })
     else if (!pending) set({ phase: "uncertain", message: unknown })
-    await check(verifyTarget)
-    if (verifyTarget && state.phase === "uncertain" && !state.target && !state.repositoryUrl) {
-      const current = generation
-      try {
-        const target = await source.readTarget(source.findingId)
-        if (current === generation && state.phase === "uncertain") set({ target })
-      } catch { /* The receipt can still be checked while the provider is unavailable. */ }
-    }
+    await check()
   }
-  async function check(verifyTarget = true) {
+  async function check() {
     const operationKey = followedOperationKey ?? attempt?.operationKey
     if (!operationKey || state.phase !== "uncertain") return
     const current = ++generation
@@ -130,7 +122,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
       const receipts = await readHistory()
       if (current !== generation) return
       const receipt = receipts.find(item => item.status === "Opened") ?? receipts.find(item => item.operationKey === operationKey)
-      if (receipt) return apply(receipt, verifyTarget)
+      if (receipt) return apply(receipt)
       const message = attempt
         ? "No receipt is available yet. You can retry this exact attempt without opening a duplicate."
         : "No receipt is available yet."
@@ -159,7 +151,7 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
   async function publish(command: OpenFindingIssue, retrying = false) {
     set({ phase: "sending", message: "" })
     try {
-      await apply(await source.publish(command))
+      await apply(await source.publish(command), true)
     } catch (error) {
       if (error instanceof ReviewWriteRejected) {
         try {

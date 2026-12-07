@@ -62,6 +62,9 @@ const heldCommentWrite = params.has("heldCommentRefusal")
 const heldCommentReceipt = params.has("heldCommentReceipt")
   ? new Promise<void>(resolve => window.addEventListener("release-comment-receipt", () => resolve(), { once: true }))
   : undefined
+const heldIssueStatus = params.has("holdIssueStatus")
+  ? new Promise<void>(resolve => window.addEventListener("release-issue-status", () => resolve(), { once: true }))
+  : undefined
 function subscribeToRoute(onChange: () => void) {
   window.addEventListener("hashchange", onChange)
   return () => window.removeEventListener("hashchange", onChange)
@@ -100,6 +103,12 @@ function Quickview() {
   }, [])
   const [commentHistoryAvailable, setCommentHistoryAvailable] = useState(!params.has("missingCommentHistory"))
   const [issueHistoryAvailable, setIssueHistoryAvailable] = useState(!params.has("missingIssueHistory"))
+  const [githubRepositoryLinked, setGithubRepositoryLinked] = useState(!params.has("noGithubProvider"))
+  useEffect(() => {
+    const unlink = () => setGithubRepositoryLinked(false)
+    window.addEventListener("unlink-issue-repository", unlink)
+    return () => window.removeEventListener("unlink-issue-repository", unlink)
+  }, [])
   const commentHistoryReads = useRef(0)
   const issueHistoryReads = useRef(0)
   const [newEvidence, setNewEvidence] = useState(false)
@@ -150,6 +159,7 @@ function Quickview() {
     return (read > 1 || !params.has("missingCommentHistory") && !params.has("historyMissingOnOpen")) ? [...posted.values()] : undefined
   }, [posted])
   async function readIssueAttempts() {
+    if (heldIssueStatus !== undefined) await heldIssueStatus
     if (!issueHistoryAvailable && ++issueHistoryReads.current === 1) throw new Error("Issue history is unavailable.")
     setIssueHistoryAvailable(true)
     return issues
@@ -219,6 +229,7 @@ function Quickview() {
         ? { ...content, title: "Refreshed Finding evidence" } : content) : model.contentRevisions,
     findings: model.findings.map(finding => finding.id === "FND-001" ? {
       ...finding,
+      hasLinkedGitHubRepository: githubRepositoryLinked,
       detailLoaded: revisionState !== "summary",
       currentContentRevisionId: revisionState !== "initial" ? refreshed.id : retiredCommentEvidence ? nextRevision.id : current.id,
       ...(!commentHistoryAvailable || !issueHistoryAvailable
@@ -236,6 +247,7 @@ function Quickview() {
       openLink={async url => { if (params.has("blockedLink")) throw new Error("Blocked"); setUrl(url) }} />
     <output aria-label="Issue requests">{JSON.stringify(issueRequests)}</output>
     <output aria-label="Issue target reads">{issueTargetReadCount}</output>
+    <output aria-label="Issue repository link">{githubRepositoryLinked ? "Linked" : "Unlinked"}</output>
     <output aria-label="Opened source URL">{url}</output>
     <output aria-label="Comment requests">{JSON.stringify(requests)}</output>
     <output aria-label="External comment writes">{posted.size}</output>

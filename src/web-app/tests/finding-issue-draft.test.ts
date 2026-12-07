@@ -28,6 +28,13 @@ function scenario(answer: (command: OpenFindingIssue) => FindingIssueReceipt = o
   return { draft, commands, saved: () => saved, setReceipts: (next: FindingIssueReceipt[]) => { receipts = next } }
 }
 
+test("a status-only entry with no attempt keeps repository verification separate", async () => {
+  const { draft } = scenario()
+  await draft.start([], true)
+  assert.equal(draft.snapshot().phase, "history-checked")
+  assert.equal(draft.snapshot().target, null)
+})
+
 test("public confirmation gates the exact edited command", async () => {
   const { draft, commands } = scenario(opened, "Public")
   await draft.start([])
@@ -184,8 +191,12 @@ for (const publishReturnsReceipt of [true, false]) {
     setReceipts([{ ...pending, status: "Rejected", message: "GitHub refused the other attempt." }])
     await draft.check()
 
-    assert.equal(draft.snapshot().phase, "draft")
+    assert.equal(draft.snapshot().phase, "unavailable")
+    assert.equal(draft.snapshot().target, null)
     assert.equal(draft.snapshot().message, "GitHub refused the other attempt.")
+    draft.close()
+    await draft.start([])
+    assert.equal(draft.snapshot().phase, "draft")
     assert.equal(draft.snapshot().title, "My title")
     assert.equal(draft.snapshot().body, "My text")
     assert.equal(saved(), null)

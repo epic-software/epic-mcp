@@ -89,7 +89,7 @@ function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
               ? `PR #${finding.owner.pullRequestNumber}`
               : finding.owner.hasPullRequest ? "Pull request" : "Repository review"}
           </RecordField>
-          <RecordField label="Relative path">
+          <RecordField label="Current relative path">
             <span className="font-mono text-[11px]">
               {remark?.path ?? primaryCodeExcerpt(content)?.path ?? "Not supplied"}
             </span>

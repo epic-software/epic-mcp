@@ -57,6 +57,21 @@ test("an uncertain attempt can be checked when hosted metadata is unavailable", 
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
 })
 
+test("an attempt status check stays read-only if its repository is unlinked mid-read", async ({ page }) => {
+  await page.goto("/finding-quickview.html?issueEarlierUncertain&holdIssueStatus#/workspace/review/findings/FND-001")
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Linked")
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("alert")).toHaveText("Checking the recorded attempt...")
+  await page.evaluate(() => window.dispatchEvent(new Event("unlink-issue-repository")))
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Unlinked")
+  await page.evaluate(() => window.dispatchEvent(new Event("release-issue-status")))
+  await expect(dialog.getByRole("button", { name: "Check attempt", exact: true })).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+})
+
 test("recovering issue history stays read-only until repository verification is requested", async ({ page }) => {
   await page.goto("/finding-quickview.html?missingIssueHistory&noGithubProvider#/workspace/review/findings/FND-001")
   await expect(page.getByRole("article")).toBeVisible()
