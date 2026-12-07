@@ -31,11 +31,8 @@ internal sealed class IssuePublicationStore(ReviewsDbContext db)
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The attempts in no particular order. Empty when there are none.</returns>
-    internal List<FindingIssuePublicationRow> ListForFinding(string findingId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return db.FindingIssuePublications.Where(publication => publication.FindingId == findingId).ToList();
-    }
+    internal List<FindingIssuePublicationRow> ListForFinding(string findingId, CancellationToken cancellationToken) =>
+        ReviewsUnitOfWork.ReadRows(db.FindingIssuePublications.Where(publication => publication.FindingId == findingId), cancellationToken);
 
     /// <summary>
     /// Checks for an acknowledged issue or a claim whose outcome is still unknown.

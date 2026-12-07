@@ -28,6 +28,9 @@
 
 ## Compatibility notes
 
+- Rebuild .NET consumers against the new `DesignerConflictException(message, innerException)` and `WorkspaceStorageException(outcomeUnknown, innerException, readFailure)` constructors. The new arguments are optional for recompiled callers. Workspace repository lookup reports unreadable and invalid retained data through `WorkspaceStorageException`.
+- Custom SQLite contexts call `SqliteStorageConventions.Configure(configurationBuilder)` in `ConfigureConventions` so GUIDs use canonical text and supported timestamps use UTC ticks. Replace `SqliteGuidConverter.ConfigureIdentities` with `KeepSuppliedIdentities` in `OnModelCreating` where application-assigned IDs must bypass generation.
+
 - The `epic_open` result carries host capabilities at the top level and returns the selected workspace as `workspaceId` with `selectionSource`. The catalog can report a distinct `catalogError` when storage is unavailable.
 
 - Azure DevOps reporting contracts live in [`Epic.Workspace.Contracts.WorkItems`](../src/Epic.Workspace.Contracts/WorkItems), not the former `Epic.Reviews.Contracts.WorkItems` namespace.

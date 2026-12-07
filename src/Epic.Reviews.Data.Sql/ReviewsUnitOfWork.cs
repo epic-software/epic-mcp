@@ -17,6 +17,22 @@ public sealed class ReviewsUnitOfWork(IDbContextFactory<ReviewsDbContext> factor
         CompleteAsync(() => _work.Read(read, ReviewStorageFailures.Translate, cancellationToken));
 
     /// <summary>
+    /// Stops materializing rows as soon as a caller releases its snapshot.
+    /// </summary>
+    internal static List<T> ReadRows<T>(IEnumerable<T> rows, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = new List<T>();
+        foreach (T row in rows)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            result.Add(row);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// Serializes the admission decision with the write that follows it.
     /// </summary>
     internal Task<T> WriteAsync<T>(Func<ReviewsDbContext, SqliteWrite<T>> write, string uncertainMessage, CancellationToken cancellationToken) =>

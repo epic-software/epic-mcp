@@ -173,24 +173,46 @@ internal static partial class IndexTimestampUpgrade
     private static bool ReferencesRebuiltTable(string sql)
     {
         string[] tokens = SchemaTokens(sql);
+        var sourceLists = new Stack<bool>();
+        bool inSourceList = false;
+        bool expectTable = false;
         for (int i = 0; i < tokens.Length; i++)
         {
-            string token = tokens[i];
-            if (token[0] == '\'')
+            string token = tokens[i].ToUpperInvariant();
+            if (token == "(")
             {
-                // SQLite also accepts a single-quoted identifier where a table name is required.
-                int previous = i >= 3 && tokens[i - 1] == "." ? i - 3 : i - 1;
-                if (previous < 0 || tokens[previous].ToUpperInvariant() is not ("FROM" or "JOIN" or "INTO" or "UPDATE"))
+                sourceLists.Push(inSourceList);
+                inSourceList = expectTable && inSourceList;
+                continue;
+            }
+            if (token == ")")
+            {
+                inSourceList = sourceLists.Pop();
+                expectTable = false;
+                continue;
+            }
+            if (expectTable && token is not ("OR" or "ROLLBACK" or "ABORT" or "REPLACE" or "FAIL" or "IGNORE"))
+            {
+                if (i + 2 < tokens.Length && tokens[i + 1] == ".")
                 {
-                    continue;
+                    i += 2;
+                }
+                string name = tokens[i];
+                if (name.Length > 1 && name[0] is '\'' or '"' or '[' or '`')
+                {
+                    name = name[1..^1];
+                }
+                if (RebuiltTables.Contains(name, StringComparer.OrdinalIgnoreCase))
+                {
+                    return true;
                 }
             }
 
-            string name = token.Length > 1 && token[0] is '\'' or '"' or '[' or '`' ? token[1..^1] : token;
-            if (RebuiltTables.Contains(name, StringComparer.OrdinalIgnoreCase))
-            {
-                return true;
-            }
+            bool from = token == "FROM" && !(i > 0 && tokens[i - 1].Equals("DISTINCT", StringComparison.OrdinalIgnoreCase));
+            inSourceList = from || (inSourceList && token is not ("WHERE" or "GROUP" or "HAVING" or "WINDOW" or "ORDER"
+                or "LIMIT" or "UNION" or "EXCEPT" or "INTERSECT" or "RETURNING" or ";"));
+            expectTable = from || token is "JOIN" or "INTO" or "UPDATE"
+                || (inSourceList && token == ",") || (expectTable && token is "OR" or "ROLLBACK" or "ABORT" or "REPLACE" or "FAIL" or "IGNORE");
         }
 
         return false;

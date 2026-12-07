@@ -32,11 +32,8 @@ internal sealed class PublicationStore(ReviewsDbContext db)
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The attempts in no particular order. Empty when there are none.</returns>
-    internal List<FindingCommentPublicationRow> ListForFinding(string findingId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return db.FindingCommentPublications.Where(publication => publication.FindingId == findingId).ToList();
-    }
+    internal List<FindingCommentPublicationRow> ListForFinding(string findingId, CancellationToken cancellationToken) =>
+        ReviewsUnitOfWork.ReadRows(db.FindingCommentPublications.Where(publication => publication.FindingId == findingId), cancellationToken);
 
     /// <summary>
     /// Tells which of a set of Findings have a comment that the provider acknowledged.

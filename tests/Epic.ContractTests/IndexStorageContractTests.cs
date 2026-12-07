@@ -330,7 +330,7 @@ public sealed class IndexStorageContractTests : IDisposable
         await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(legacy, migrations,
             Array.IndexOf(migrations, SchemaUpgradeFixture.BeforeIndexTimestamps), cancellationToken);
         await legacy.Database.ExecuteSqlRawAsync("""
-            CREATE VIEW RevisionLabel AS SELECT 1 AS Id, 'IndexDossierRevisions' AS Label;
+            CREATE VIEW RevisionLabel AS SELECT 1 AS IndexDossierRevisions, 'IndexDossierRevisions' AS Label;
             CREATE TRIGGER RevisionLabelTrigger AFTER UPDATE ON IndexRecordings
             BEGIN
                 -- IndexRecordingRevisions
@@ -373,6 +373,8 @@ public sealed class IndexStorageContractTests : IDisposable
     [Arguments("index")]
     [Arguments("trigger")]
     [Arguments("view")]
+    [Arguments("view-qualified")]
+    [Arguments("view-comma")]
     public async Task IndexTimestampUpgrade_RefusalPreservesSourceAndHistory(string failure, CancellationToken cancellationToken)
     {
         await SchemaUpgradeFixture.PrepareAsync(Database, SchemaUpgradeFixture.BeforeWorkspaceIdentities, cancellationToken);
@@ -398,6 +400,8 @@ public sealed class IndexStorageContractTests : IDisposable
                 BEGIN UPDATE IndexRecordingRevisions SET Title = Title; END;
                 """,
             "view" => "CREATE VIEW ExtraRevisionView AS SELECT Title FROM IndexRecordingRevisions;",
+            "view-qualified" => "CREATE VIEW ExtraRevisionView AS SELECT Title FROM main.[IndexRecordingRevisions];",
+            "view-comma" => "CREATE VIEW ExtraRevisionView AS SELECT revisions.Title FROM IndexRecordings, IndexRecordingRevisions AS revisions;",
             _ => throw new ArgumentOutOfRangeException(nameof(failure))
         };
         await legacy.Database.ExecuteSqlRawAsync(setup, cancellationToken);
@@ -418,6 +422,56 @@ public sealed class IndexStorageContractTests : IDisposable
         await Assert.That(await StoredAsync(Database,
             "SELECT type AS Value FROM pragma_table_info('IndexRecordingRevisions') WHERE name = 'CreatedAtUtc'"))
             .IsEqualTo("TEXT");
+    }
+
+    /// <summary>
+    /// Lets an admitted migration outlive the preparation deadline and still honor caller cancellation.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IndexTimestampUpgrade_AfterWriterAdmission_OnlyCallerCancellationStopsTheRebuild(
+        bool cancelCaller, CancellationToken cancellationToken)
+    {
+        await SchemaUpgradeFixture.PrepareAsync(Database, SchemaUpgradeFixture.BeforeIndexTimestamps, cancellationToken);
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var preparationTimeout = new CancellationTokenSource();
+        CancellationTokenSource signal = cancelCaller ? caller : preparationTimeout;
+        var interceptor = new CancelDuringIndexRebuild(signal);
+        DbContextOptionsBuilder<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>(EpicDbContextFactory.Options(Database))
+            .AddInterceptors(interceptor);
+        await using var db = new EpicDbContext(options.Options);
+
+        if (cancelCaller)
+        {
+            await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(db, caller.Token, preparationTimeout.Token).AsTask())
+                .Throws<OperationCanceledException>();
+        }
+        else
+        {
+            await EpicDatabaseMigrator.ApplyAsync(db, caller.Token, preparationTimeout.Token);
+        }
+
+        await Assert.That(signal.IsCancellationRequested).IsTrue();
+        string expectedMigration = cancelCaller ? SchemaUpgradeFixture.BeforeIndexTimestamps : db.Database.GetMigrations().Last();
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(expectedMigration);
+        await Assert.That(await StoredAsync(Database,
+            "SELECT type AS Value FROM pragma_table_info('IndexRecordingRevisions') WHERE name = 'CreatedAtUtc'"))
+            .IsEqualTo(cancelCaller ? "TEXT" : "INTEGER");
+    }
+
+    private sealed class CancelDuringIndexRebuild(CancellationTokenSource signal) : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command,
+            CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.StartsWith("CREATE TABLE \"ef_temp_Index", StringComparison.Ordinal))
+            {
+                signal.Cancel();
+            }
+
+            return ValueTask.FromResult(result);
+        }
     }
 
     private sealed class PrepareBeforeIndexWriter(string path) : DbTransactionInterceptor

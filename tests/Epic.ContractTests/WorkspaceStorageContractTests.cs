@@ -395,6 +395,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
     [Arguments("workspace_launch", "commit")]
     [Arguments("workspace_launch", "readback")]
     [Arguments("workspace_context_link", "save")]
+    [Arguments("workspace_context_link", "before-write")]
     [Arguments("workspace_context_link", "commit")]
     [Arguments("workspace_context_link", "readback")]
     [Arguments("workspace_context_unlink", "save")]
@@ -437,11 +438,14 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             acknowledgement.AttachTo(services);
             acknowledgement.Arm();
         }
-        else if (phase == "readback")
+        else if (phase is "readback" or "before-write")
         {
-            var readback = new RejectReadback();
+            var readback = new RejectReadback { Armed = phase == "before-write" };
             LostSqliteCommitAcknowledgement.AttachTo(services, readback);
-            LostSqliteCommitAcknowledgement.AttachTo(services, new ObserveCommit(() => readback.Armed = true));
+            if (phase == "readback")
+            {
+                LostSqliteCommitAcknowledgement.AttachTo(services, new ObserveCommit(() => readback.Armed = true));
+            }
         }
 
         await using ServiceProvider faulted = services.BuildServiceProvider();
@@ -472,7 +476,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         }
 
         await using ServiceProvider reopened = Sut;
-        bool committed = phase != "save";
+        bool committed = phase is "commit" or "readback";
         if (launch)
         {
             await Assert.That(savedReference.GetProperty("draftId").GetGuid()).IsEqualTo(draft);
@@ -500,7 +504,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
 
         public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result) =>
-            Armed ? throw new IOException("The test caller could not read back the committed Workspace write.") : result;
+            Armed ? throw new IOException("The test caller could not read Workspace storage.") : result;
     }
 
     private sealed class ObserveCommit(Action committed) : DbTransactionInterceptor

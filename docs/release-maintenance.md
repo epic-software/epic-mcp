@@ -31,5 +31,7 @@ Store `RELEASE_APP_PRIVATE_KEY` as a secret of the `production` environment, not
 ## Recovery
 
 - The Index timestamp upgrade stores revision times as UTC ticks. Earlier Epic binaries cannot read the upgraded Index timestamps. To roll back, restore the pre-upgrade database backup with the previous package. [Installer recovery](../scripts/README.md#update-guarantees-and-recovery)
+- Preparation has 45 seconds to reach the Index rebuild's writer transaction. Once admitted, the rebuild and final checks can take longer on large databases. Explicit caller cancellation still applies.
+- The Index timestamp migration refuses schema objects that depend on the tables it rebuilds. The older Workspace identity rebuild checks for extra columns on its rebuilt tables. Use an Epic release schema for preparation.
 
 Keep the previous verified package with its matching database backup. Stop users of the database before restoring it, especially when an upgrade cannot be reversed. See the [recovery reference](../scripts/README.md#update-guarantees-and-recovery).

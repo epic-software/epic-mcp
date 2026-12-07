@@ -42,6 +42,7 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
         Envelope.RunAsync(authorization, WorkspaceActions.Write, async () =>
         {
             WorkspaceContextInput current = Required(requestContext, context);
+            var reference = new { context = current, scope, workspaceId };
             try
             {
                 WorkspaceContextSelection selection = links.Resolve(current, cancellationToken);
@@ -53,12 +54,20 @@ internal sealed class WorkspaceContextTools(WorkspaceContextLinks links, Workspa
                 {
                     return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current, true, workspaceId));
                 }
-                selection = links.Link(workspaceId, current, scope, cancellationToken);
+            }
+            catch (WorkspaceStorageException error)
+            {
+                return WorkspaceToolEnvelope.WriteFailure(error, reference, readBeforeWrite: true);
+            }
+
+            try
+            {
+                WorkspaceContextSelection selection = links.Link(workspaceId, current, scope, cancellationToken);
                 return ToolResults.Ok(new WorkspaceContextLinkResult(selection.WorkspaceId, selection.Source, current));
             }
             catch (WorkspaceStorageException error)
             {
-                return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope, workspaceId });
+                return WorkspaceToolEnvelope.WriteFailure(error, reference);
             }
         });
 
