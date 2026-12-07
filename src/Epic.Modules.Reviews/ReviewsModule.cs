@@ -1,6 +1,7 @@
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Reviews.SchemaText;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Git;
@@ -10,7 +11,6 @@ using Epic.Reviews.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Epic.Modules.Reviews.SchemaText;
 
 namespace Epic.Modules.Reviews;
 

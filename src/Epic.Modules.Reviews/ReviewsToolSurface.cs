@@ -1,9 +1,9 @@
 using System.Reflection;
 using Epic.Mcp;
+using Epic.Modules.Reviews.SchemaText;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
-using Epic.Modules.Reviews.SchemaText;
 
 namespace Epic.Modules.Reviews;
 

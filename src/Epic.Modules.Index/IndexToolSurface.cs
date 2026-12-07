@@ -1,10 +1,10 @@
 using System.Reflection;
 using Epic.Index;
 using Epic.Mcp;
+using Epic.Modules.Index.SchemaText;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
-using Epic.Modules.Index.SchemaText;
 
 namespace Epic.Modules.Index;
 

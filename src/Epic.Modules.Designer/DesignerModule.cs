@@ -3,10 +3,10 @@ using Epic.Designer.Contracts;
 using Epic.Designer.Data.Sql;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Designer.SchemaText;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Epic.Modules.Designer.SchemaText;
 
 namespace Epic.Modules.Designer;
 

@@ -1,5 +1,5 @@
-using Epic.Reviews;
 using Epic.Mcp;
+using Epic.Reviews;
 
 namespace Epic.Modules.Reviews.SchemaText;
 
