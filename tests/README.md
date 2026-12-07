@@ -51,7 +51,7 @@
 
 - Review lists and details resolve against one indexed snapshot. Archive lists resolved Flags. Finding comments use the selected revision and its captured excerpt.
 
-- Dossier saves with unconfirmed outcomes keep the exact draft through failed reloads. A successful scoped list that confirms a first save is absent restores editing. When reload finds a saved revision, it updates the editor, reader and list together.
+- Dossier saves with unconfirmed outcomes keep the exact draft through failed reloads. A scoped reload restores editing if it confirms the first save is absent or the prior revision is still current. Finding the attempted revision confirms it in the editor, reader, and list. A different saved revision needs an explicit discard before replacing the edits.
 - Retaining a pull request can navigate only the workspace and repository list visit that started the write.
 - Retaining an external pull request is a separate action from loading its details. Detail retries use the identity returned by retention.
 - An issue receipt with a durable uncertain status is checked through history. Exact resend requires an available history with no receipt for the unacknowledged attempt.

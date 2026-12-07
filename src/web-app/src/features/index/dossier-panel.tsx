@@ -5,7 +5,7 @@ import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 
 import { saveDossier } from "./dossier-save"
-import { DossierEditor } from "./dossier-editor"
+import { DossierEditor, type DossierReloadResult } from "./dossier-editor"
 import { DossierReader } from "./dossier-reader"
 import type { DossierUploadDraft } from "./dossier-upload"
 import { IndexLayout } from "./index-layout"
@@ -187,7 +187,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     }
   }
 
-  async function reloadDraft(index: KnowledgeIndex, attempt: DossierDraft) {
+  async function reloadDraft(index: KnowledgeIndex, attempt: DossierDraft): Promise<DossierReloadResult> {
     if (attempt.expectedRevisionId === null) {
       const { dossiers } = await call("dossiers", { workspaceId: index.workspaceId, shortKey: index.shortKey })
       if (!dossiers.some(dossier => dossier.id === attempt.dossierId)) return "absent" as const
@@ -197,10 +197,15 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     const view = await call("dossier", { ...target, revisionId: value.revisionId })
     if (value.dossierId !== target.dossierId || view.dossier.id !== target.dossierId || view.dossier.revisionId !== value.revisionId)
       throw new Error("Epic returned a different dossier revision. Try loading it again.")
-    remember(index, view)
-    setDraft({ index, value })
-    setEditorVersion(version => version + 1)
-    return "loaded" as const
+    if (value.revisionId === attempt.expectedRevisionId) return "unchanged"
+    const loadSaved = () => {
+      remember(index, view)
+      setDraft({ index, value })
+      setEditorVersion(version => version + 1)
+    }
+    if (value.revisionId !== attempt.revisionId) return { loadSaved }
+    loadSaved()
+    return "loaded"
   }
 
   if (draft) return <IndexLayout

@@ -14,6 +14,7 @@ import { MarkdownTextarea } from "./markdown-textarea"
 import type { IndexDocument } from "./index-navigation"
 
 type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
+export type DossierReloadResult = "loaded" | "absent" | "unchanged" | { loadSaved: () => void }
 
 export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel, onReload }: {
   initial: DossierDraft
@@ -22,7 +23,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   onSave: (draft: DossierDraft) => Promise<DossierEntry>
   onSaved: (receipt: DossierEntry) => void
   onCancel: () => void
-  onReload?: (attempt: DossierDraft) => Promise<"loaded" | "absent">
+  onReload?: (attempt: DossierDraft) => Promise<DossierReloadResult>
 }) {
   const [title, setTitle] = useState(initial.title)
   const [description, setDescription] = useState(initial.description)
@@ -34,6 +35,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   const [receipt, setReceipt] = useState<DossierEntry>()
   const attempt = useRef<DossierDraft>(null)
   const [unconfirmed, setUnconfirmed] = useState(false)
+  const [concurrent, setConcurrent] = useState<{ loadSaved: () => void }>()
   const pinIdentities = useRef({ keys: new WeakMap<ClaimEmbed, number>(), next: 0 })
 
   function pinKey(embed: ClaimEmbed) {
@@ -79,6 +81,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
       revisionId: crypto.randomUUID(),
     }
     setError("")
+    setConcurrent(undefined)
     setSaving(true)
     let saved: DossierEntry
     try {
@@ -103,11 +106,17 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   async function reload() {
     if (!onReload || !attempt.current || saving) return
     setSaving(true)
+    setConcurrent(undefined)
     try {
-      if (await onReload(attempt.current) === "absent") {
+      const result = await onReload(attempt.current)
+      if (result === "absent" || result === "unchanged") {
         attempt.current = null
         setUnconfirmed(false)
-        setError("No saved dossier was found. Review the draft and submit it again.")
+        setError(result === "absent" ? "No saved dossier was found. Review the draft and submit it again."
+          : "The saved dossier is still at the original revision. Your draft is ready to edit and submit again.")
+      } else if (typeof result === "object") {
+        setError("")
+        setConcurrent(result)
       }
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not reload the saved dossier.")
@@ -212,6 +221,13 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
       </section>
     </fieldset>
     {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+    {concurrent && <Alert role="alert">
+      <AlertDescription>A different dossier revision is now saved. You can keep this draft or replace it with the saved revision.</AlertDescription>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" onClick={() => setConcurrent(undefined)}>Keep my draft</Button>
+        <Button type="button" variant="outline" onClick={concurrent.loadSaved}>Discard draft and load saved revision</Button>
+      </div>
+    </Alert>}
     <div className="flex flex-wrap gap-2">
       <Button type="submit" disabled={saving}>{saving ? "Saving…" : unconfirmed ? "Retry exact save" : "Save dossier"}</Button>
       {unconfirmed && onReload && <Button type="button" variant="outline" disabled={saving} onClick={() => void reload()}>Reload saved dossier</Button>}

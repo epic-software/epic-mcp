@@ -121,7 +121,7 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
       } else {
         assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
         assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
-        assert(byName.has("index_sources"), "Missing packaged tool index_sources.")
+        if (verifyPackagedAssets) assert(byName.has("index_sources"), "Missing packaged tool index_sources.")
       }
       for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")

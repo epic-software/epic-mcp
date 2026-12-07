@@ -13,7 +13,7 @@ export const initialDraft: DossierDraft = { ...emptyDraft, title: "Design", exec
 export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, revisionId: draft.revisionId, title: draft.title, description: draft.description })
 
 // One dossier whose first read after the first save fails.
-function createDossierFixture(lostSave: boolean, lostRefusal: boolean) {
+function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurrentSave: boolean) {
   const stored = new Map([[initialDraft.dossierId, initialDraft]])
   let failRead = false
   let lost = false
@@ -24,6 +24,11 @@ function createDossierFixture(lostSave: boolean, lostRefusal: boolean) {
       if (operation === "dossierSave") {
         const next = args.draft as DossierDraft
         const previous = stored.get(next.dossierId)
+        if (concurrentSave && previous && !lost) {
+          lost = true
+          stored.set(next.dossierId, { ...previous, revisionId: crypto.randomUUID(), title: "Concurrent revision" })
+          throw new Error("Save response was lost")
+        }
         if (lostRefusal && next.title === "Refused draft") {
           if (lost) throw new DossierWriteRejected("Title was refused")
           lost = true
@@ -55,8 +60,10 @@ function createDossierFixture(lostSave: boolean, lostRefusal: boolean) {
   return { gateway, saves }
 }
 
-export function Dossier({ lostSave = false, lostRefusal = false }: { lostSave?: boolean; lostRefusal?: boolean }) {
-  const [{ gateway, saves }] = useState(() => createDossierFixture(lostSave, lostRefusal))
+export function Dossier({ lostSave = false, lostRefusal = false, concurrentSave = false }: {
+  lostSave?: boolean; lostRefusal?: boolean; concurrentSave?: boolean
+}) {
+  const [{ gateway, saves }] = useState(() => createDossierFixture(lostSave, lostRefusal, concurrentSave))
   return <><DossierPanel sidebar={null} workspace={workspace}
     activeIndex={index} indexes={indexes} sources={new Map()} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
