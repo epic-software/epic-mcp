@@ -612,11 +612,7 @@ if (params.has("app")) {
     },
     index_catalog: async () => {
       if (params.has("invalidIndexCatalog")) {
-        return malformed({ content: [], structuredContent: { indexes, folders: [], documents: [] } })
-      }
-      if (uploadedSource && uploadRefresh !== undefined) {
-        document.documentElement.dataset.uploadCatalogPending = "true"
-        await uploadRefresh
+        return malformed({ content: [], structuredContent: { indexes } })
       }
       if (failIndexCatalog) {
         return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
@@ -625,21 +621,22 @@ if (params.has("app")) {
         document.documentElement.dataset.catalogRequested = "true"
         await catalogRelease
       }
-      return { content: [], structuredContent: {
-        workspaces,
-        indexes, folders: uploadFixture ? [folder] : [], documents: uploadedSource && uploadedVisible ? [uploaded] : [],
-      } }
+      return { content: [], structuredContent: { workspaces, indexes } }
     },
     index_sources: async (args) => {
+      if (!indexes.some(index => index.workspaceId === args?.workspaceId && index.shortKey === args?.shortKey))
+        throw new Error("Missing Index source scope.")
       if (params.has("failedDossierSources") && document.body.dataset.allowDossierSources !== "true")
         return { isError: true, content: [{ type: "text", text: "Index sources are temporarily unavailable." }] }
-      if (uploadedSource && uploadRefresh !== undefined) {
+      const uploadScope = args?.workspaceId === folder.workspaceId && args?.shortKey === folder.indexKey
+      if (uploadScope && uploadedSource && uploadRefresh !== undefined) {
         document.documentElement.dataset.uploadCatalogPending = "true"
         await uploadRefresh
       }
-      const selected = uploadFixture && folder.workspaceId === args?.workspaceId && folder.indexKey === args?.shortKey
-      return { content: [], structuredContent: { folders: selected ? [folder] : [],
-        documents: selected && uploadedSource && uploadedVisible ? [uploaded] : [] } }
+      return { content: [], structuredContent: {
+        folders: uploadScope && uploadFixture ? [folder] : [],
+        documents: uploadScope && uploadedSource && uploadedVisible ? [uploaded] : [],
+      } }
     },
     designer_workspace_list: () => {
       const { repositories: _repositories, ...saved } = savedSetupWorkspace

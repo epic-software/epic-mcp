@@ -159,4 +159,3 @@ internal sealed class FindingActions(IFindingService findings, ICapabilityAuthor
             : throw new ReviewValidationException($"Action input property '{property}' must be text.");
     }
 }
-

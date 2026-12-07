@@ -1,4 +1,4 @@
-import { DossierEditor } from "../../../src/features/index/dossier-editor.tsx"
+import { DossierEditor } from "../../src/features/index/dossier-editor.tsx"
 import { dossierEntry, initialDraft } from "./dossier"
 
 export function CallbackFailure() {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 
-import { startMcpApp } from "../../../scripts/browser/start-mcp-app.mjs"
+import { startMcpApp } from "../../../scripts/browser/start-mcp-app.mts"
 
 const viewUri = "ui://epic/app"
 
@@ -51,8 +51,9 @@ test("the browser launcher rejects a missing UI override before starting the hos
   const directory = await mkdtemp(join(tmpdir(), "epic-launcher-"))
   const uiPath = join(directory, "workspace.html")
   let hostConstructions = 0
-  class UnstartedClient {
+  class UnstartedClient extends FakeClient {
     constructor() {
+      super()
       hostConstructions++
       throw new Error("The host must not start")
     }

@@ -124,7 +124,13 @@ export async function verifyMcp({ command, args, cwd, env, verifyPackagedAssets 
         assert.equal(indexApp, "ui://epic/index/app.html", "The standalone Index app must own its resource.")
         if (!epicOpen) assert(isThreadEntrypoint(indexOpen), "Index must expose its thread entrypoint.")
       } else {
-        assert.equal(indexOpen, undefined, "Index opens through the shared Epic app.")
+        if (retained) {
+          assert.equal(indexOpen?._meta?.ui?.resourceUri, undefined, "Index opens through the shared Epic app.")
+          assert.equal(indexOpen?._meta?.["openai/ui"], undefined, "Index has no second entry point.")
+        } else {
+          assert.equal(indexOpen, undefined, "Index opens through the shared Epic app.")
+        }
+        if (verifyPackagedAssets) assert(byName.has("index_sources"), "Missing packaged tool index_sources.")
       }
       for (const tool of tools.filter(tool => tool.name.startsWith("index_") && tool.name !== "index_open")) {
         assert.equal(tool._meta?.ui?.resourceUri, undefined, tool.name + " must return data without opening Index.")

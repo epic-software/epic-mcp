@@ -56,8 +56,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   const sidebar = <DossierNavigation pages={view.subpages} selectedSection={selectedSection} selectedPage={selectedPage}
     disabled={navigationBusy} onSection={(section) => setTarget(section === "overview" ? undefined : { kind: section })}
     onPage={openPage} onNewPage={() => onNewPage(selectedPage ?? null)} />
-  const uploadBox = <div className="space-y-3">
-    {sourceFeedback}
+  const uploadBox = <div>
     <div hidden={Boolean(sourceFeedback && !upload)}>
       <DossierUpload scope={scope} folders={folders} gateway={gateway} needsSummary={!view.executiveSummary.trim()}
         disabled={busy} pending={upload} onPendingChange={onUploadChange} onUploaded={onUploaded} uploadSignal={uploadSignal} />
@@ -72,6 +71,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
     <div className="@container mx-auto w-full max-w-6xl space-y-6 px-5 py-6 sm:px-6">
       <h1 className="sr-only">{view.dossier.title}</h1>
       {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+      {sourceFeedback}
       {selectedSection === "activity" ? <DossierActivity scope={scope} gateway={gateway} />
         : selectedSection === "uploads" ? <section aria-labelledby="dossier-uploads-heading" className="space-y-4">
           <h2 id="dossier-uploads-heading" className="text-xl font-semibold">Uploads &amp; sources</h2>
@@ -224,8 +224,8 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
   const { data, error, reload } = useToolRead(["dossierContent", workspaceId, shortKey, dossierId, revisionId, pageId, documentId],
     async signal => {
       const args = { workspaceId, shortKey, dossierId, revisionId }
-      if (pageId) return { page: await call("dossierPage", { ...args, pageId }, signal) }
-      const result = await call("dossierSource", { ...args, documentId }, signal)
+      if (target.kind === "page") return { page: await call("dossierPage", { ...args, pageId: target.link.pageId }, signal) }
+      const result = await call("dossierSource", { ...args, documentId: target.source.id }, signal)
       return { markdown: result.markdown }
     })
   const { page, markdown } = data ?? {}
