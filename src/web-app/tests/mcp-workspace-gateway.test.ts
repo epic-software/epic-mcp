@@ -153,6 +153,29 @@ test("repository changes use repository tools and pass the list endpoints to the
   ])
 })
 
+test("repository patch continuations use one digest even when an edit preserves patch length", async () => {
+  const file = { path: "both.txt", layer: "staged", status: "M" } as const
+  const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
+  let continuationDigest = "original"
+  const gateway = createMcpWorkspaceGateway({
+    async callServerTool({ arguments: args }) {
+      if (args?.offset !== undefined) {
+        assert.equal(args.offset, 4)
+        assert.equal(args.patchDigest, "original")
+        return { content: [], structuredContent: { state: "text", text: "+b\n", patchDigest: continuationDigest,
+          window: { offset: 4, totalLength: 7, nextOffset: null } } }
+      }
+      return { content: [], structuredContent: { state: "text", text: "hdr\n", patchDigest: "original",
+        window: { offset: 0, totalLength: 7, nextOffset: 4 } } }
+    },
+    async openLink() { return {} },
+  }, "workspace")
+
+  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list), { state: "text", text: "hdr\n+b\n" })
+  continuationDigest = "edited"
+  await assert.rejects(gateway.readRepositoryPatch("repo", file, list), /The file changed while its patch was read/)
+})
+
 test("an unavailable Reviews membership read preserves provider browsing and exposes a separate review error", async () => {
   const repositories = [{ workspaceName: "Workspace", repositoryName: "Repository", shortName: null, checkoutPath: null, repositoryId: "repo", loadError: null, pullRequests: [{
     identity: { repository: { provider: "ado", organization: "team", nativeRepositoryId: "native" }, reference: "number:42" },

@@ -49,7 +49,8 @@
 
 ## Frontend recovery
 
-- Workspace setup replays the same launch draft when the committed result cannot be read. The app keeps the inputs fixed until the registration can be recovered.
+- Workspace setup replays the same launch draft when registration may have committed, including when its reply is unreadable. The app keeps the inputs fixed while the original registration is uncertain.
+- Changes reads every window of a patch against the first window's digest. If the file changes between reads, the app discards the partial patch and asks the reader to select the file again.
 - An unavailable Index source lookup offers retry while dossier evidence stays visible. The model context reporter retries one transient failure and remembers only acknowledged contexts.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
@@ -64,6 +65,8 @@
 - Reviews composition uses the Workspace catalog by default. An explicit singleton assignment reader can be registered before or after Reviews composition. Reviews resolves it behind its own workspace access guard.
 - Workspace registration stops advancing checkout rows when cancellation arrives. A restricted host offers no setup draft, and a committed context link or unlink returns its resulting selection even if the request is canceled after commit. Reviews uses caller-supplied assignments only within the host's workspace allowlist for registration, review queries, decisions, publication, and retained pull requests.
 - Designer and Index isolate caller identities by workspace. SQLite contract tests verify independent writes and retries across workspaces, database rejection of duplicate revision IDs within one workspace, and rejection of revisions assigned to a different workspace from their dossier. Schema upgrade tests adopt an equivalent checkout uniqueness key under a different name and preserve the existing checkout name. They reject a superseded baseline with a missing or incompatible key before replacing its history. They preserve dossier IDs, page pins, Designer updates and Index upload receipts, retry after a failed migration history write, preserve a later migration already committed by another preparer, and refuse a rebuild that would discard an extra populated column. [Deployment safeguards](../docs/security-configuration.md)
+
+- Document and dossier resources demand the same Index read capability as their matching tools. Both surfaces return a leading third-party notice and the same first window so resource clients can continue the read with the tool.
 
 ## Failure tracing
 

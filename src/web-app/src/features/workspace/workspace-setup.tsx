@@ -142,7 +142,12 @@ export function WorkspaceSetup({ entry, gateway, holdSelection, onOpenWorkspace,
       onWorkspaceRegistered(workspace)
       if (visible.current) await onOpenWorkspace(workspace)
     } catch (failure) {
-      if (!registrationConfirmed && failure instanceof ToolError && failure.writeOutcome === "Unknown") setPendingLaunch(attempt)
+      if (!registrationConfirmed) {
+        const outcome = failure instanceof ToolError ? failure.writeOutcome : undefined
+        // A refusal of a retry only describes that request. The earlier registration may still exist.
+        const canEdit = outcome === "NotCommitted" || (outcome === "Rejected" && !pendingLaunch)
+        setPendingLaunch(canEdit ? undefined : attempt)
+      }
       setError(failure instanceof Error ? failure.message : "Epic could not launch the workspace.")
     } finally {
       setLaunching(false)

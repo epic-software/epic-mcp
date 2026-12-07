@@ -24,7 +24,8 @@ namespace Epic.Modules.Index;
 /// model reads for the tool itself.
 /// </para>
 /// </remarks>
-internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers, ICapabilityAuthorization authorization)
+internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers,
+    ICapabilityAuthorization authorization, IndexReads reads)
 {
     /// <summary>
     /// Names the catalog operation used when the Index route opens.
@@ -93,8 +94,7 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
         [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
         [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
         CancellationToken cancellationToken = default) =>
-        ReadAsync(async () => DocumentTextResult.Read(
-            await documents.ReadMarkdownAsync(workspaceId, shortKey, documentId, cancellationToken), offset, limit));
+        ReadAsync(() => reads.DocumentAsync(workspaceId, shortKey, documentId, offset, limit, cancellationToken));
 
     /// <summary>
     /// Lists registered workspaces and indexes for navigation.

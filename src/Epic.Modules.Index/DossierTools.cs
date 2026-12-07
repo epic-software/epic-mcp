@@ -76,8 +76,7 @@ internal sealed partial class IndexTools
         [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
         [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
         CancellationToken cancellationToken = default) =>
-        ReadAsync(async () => DossierReadResult.From(
-            await dossiers.ReadDossierAsync(workspaceId, shortKey, dossierId, revisionId, cancellationToken), offset, limit));
+        ReadAsync(() => reads.DossierAsync(workspaceId, shortKey, dossierId, revisionId, offset, limit, cancellationToken));
 
     /// <summary>
     /// Lets the reader inspect saved changes without fetching the authored page bodies.

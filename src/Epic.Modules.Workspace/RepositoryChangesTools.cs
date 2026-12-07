@@ -65,17 +65,19 @@ internal sealed partial class RepositoryChangesTools(RepositoryChanges changes, 
     /// <param name="commit">The commit the file list was read with for againstCommit; omit it otherwise.</param>
     /// <param name="offset">Character position in the patch to start at.</param>
     /// <param name="limit">Most characters of the patch to return.</param>
+    /// <param name="patchDigest">Digest from the first part, required when offset is greater than zero.</param>
     /// <returns>One part of the patch, or the state of a file without a text patch.</returns>
     [McpServerTool(Name = PatchName, Title = "Read a file patch", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(RepositoryPatchResult))]
-    [Description("Reads a file patch in parts. Pass the layer, path, comparison, commit, headCommit and baseCommit values from the list, and read on from window.nextOffset until it is null.")]
+    [Description("Reads a file patch in parts. Pass the layer, path, comparison, commit, headCommit and baseCommit values from the list. To continue, pass window.nextOffset and the first part's patchDigest.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Patch(Guid workspaceId, Guid repositoryId, ChangeLayer layer, string path,
         string? headCommit, string? baseCommit, RepositoryComparison comparison, CancellationToken cancellationToken, string? commit = null,
         [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
-        [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit) =>
+        [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
+        string? patchDigest = null) =>
         Read(async () => RepositoryPatchResult.From(await changes.PatchAsync(workspaceId, repositoryId, LayerName(layer), path, headCommit, baseCommit,
-            ComparisonName(comparison), commit, cancellationToken), offset, limit));
+            ComparisonName(comparison), commit, cancellationToken), offset, limit, patchDigest));
 
     /// <summary>
     /// Suggests commits by message or SHA from locally available history.

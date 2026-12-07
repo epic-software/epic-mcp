@@ -91,9 +91,10 @@ internal sealed class WorkspaceWire : IAsyncDisposable
     /// <param name="apps">True to declare MCP Apps support, so app-only tools are offered.</param>
     /// <param name="askBeforeLinking">The installation's linking preference.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
+    /// <param name="diffReader">Overrides the reader for a test that changes the patch between calls.</param>
     /// <returns>A started fixture the caller disposes.</returns>
     internal static async Task<WorkspaceWire> StartAsync(string protocolVersion = PerRequest, string? answer = null, bool apps = false,
-        bool askBeforeLinking = false, CancellationToken cancellationToken = default)
+        bool askBeforeLinking = false, CancellationToken cancellationToken = default, FixedDiffReader? diffReader = null)
     {
         var storage = new TemporaryDirectory();
         string path = Path.Combine(storage.Path, "workspace.db");
@@ -114,7 +115,7 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         builder.Services.AddSingleton<WorkspaceRegistration>();
         builder.Services.AddSingleton<WorkspaceContextLinks>();
         builder.Services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
-        builder.Services.AddSingleton<IRepositoryDiffReader, FixedDiffReader>();
+        builder.Services.AddSingleton<IRepositoryDiffReader>(diffReader ?? new FixedDiffReader());
         builder.Services.AddSingleton<RepositoryChanges>();
         builder.Services.AddSingleton(new WorkItemReports(new FixedWorkItems()));
         new WorkspaceModule().ConfigureMcp(mcp);
@@ -207,6 +208,11 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         /// </summary>
         internal static readonly string PatchText = string.Concat(Enumerable.Range(0, 60).Select(line => new string((char)('a' + (line % 26)), 999) + "\n"));
 
+        /// <summary>
+        /// Supplies the patch text for the next read.
+        /// </summary>
+        internal string Text { get; set; } = PatchText;
+
         public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken) =>
             Task.FromResult(new RepositoryChangeList("main", Head, null, null, [new RepositoryChangedFile("unstaged", "M", "src/api.cs")], comparison, commit));
 
@@ -214,7 +220,7 @@ internal sealed class WorkspaceWire : IAsyncDisposable
             Task.FromResult<RepositoryCommit[]>([new RepositoryCommit(Head, Head[..7], "Change the API", "Author", "2026-12-01T10:00:00+01:00")]);
 
         public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken) =>
-            Task.FromResult(new RepositoryPatch("text", PatchText));
+            Task.FromResult(new RepositoryPatch("text", Text));
     }
 
     /// <summary>

@@ -1,4 +1,6 @@
 using System.ComponentModel;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Serialization;
 using Epic.Mcp;
 using Epic.Workspace;
@@ -53,10 +55,12 @@ internal sealed record RepositoryChangedFileResult(
 /// <param name="State">What the patch is.</param>
 /// <param name="Text">The patch text of this part.</param>
 /// <param name="Window">Where this part sits in the whole patch.</param>
+/// <param name="PatchDigest">Identifies the complete patch across its windows.</param>
 internal sealed record RepositoryPatchResult(
     [property: Description("text for a text patch; binary, conflict, tooLarge, empty or directory when there is no text patch to show.")] string State,
     [property: Description("Unified diff text of this part of the patch; null when state is not text.")] string? Text,
-    [property: Description("Where this part sits in the whole patch and how to read the next part; null when state is not text.")] TextWindow? Window)
+    [property: Description("Where this part sits in the whole patch and how to read the next part; null when state is not text.")] TextWindow? Window,
+    [property: Description("Digest of the complete patch. Pass it as patchDigest to read another part; null when state is not text.")] string? PatchDigest)
 {
     /// <summary>
     /// Projects one window of a patch, or the state of a patch without text.
@@ -64,16 +68,28 @@ internal sealed record RepositoryPatchResult(
     /// <param name="patch">The patch Git produced.</param>
     /// <param name="offset">Character position to start the window at.</param>
     /// <param name="limit">Most characters to return.</param>
+    /// <param name="patchDigest">Digest received when the first part was read.</param>
     /// <returns>The part of the patch that was asked for.</returns>
-    internal static RepositoryPatchResult From(RepositoryPatch patch, int offset, int limit)
+    internal static RepositoryPatchResult From(RepositoryPatch patch, int offset, int limit, string? patchDigest)
     {
+        string? actualDigest = patch.Text is null ? null : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(patch.Text)));
+        if (offset > 0 && patchDigest is null)
+        {
+            throw new RepositoryChangesException("Read the first part of the patch to get its digest before requesting a continuation.");
+        }
+
+        if (patchDigest is not null && !string.Equals(patchDigest, actualDigest, StringComparison.Ordinal))
+        {
+            throw new RepositoryChangesException("The file changed while its patch was read. Select the file again.");
+        }
+
         if (patch.Text is null)
         {
-            return new(patch.State, null, null);
+            return new(patch.State, null, null, null);
         }
 
         var window = TextWindow.Read(patch.Text, offset, limit);
-        return new(patch.State, window.Text, window);
+        return new(patch.State, window.Text, window, actualDigest);
     }
 }
 
