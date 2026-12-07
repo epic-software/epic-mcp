@@ -61,13 +61,13 @@
 - An invalid nested Workspace launch leaves the enabled module switcher available so users can open Index.
 - Workspace setup fixes the launch inputs before dispatch and replays the same draft when registration may have committed, including when its reply is unreadable. The store recognizes an identical retained registration after its checkout moves. A new registration still requires an existing checkout.
 - Changes reads every window of a patch against the first window's digest. If the file changes between reads, the app discards the partial patch and asks the reader to select the file again.
-- An unavailable Index source lookup offers retry while dossier evidence stays visible. The model context reporter retries one transient failure and resends the selected context when a later update leaves the host's context uncertain.
+- The model context reporter retries one transient failure and resends the selected context when a later update leaves the host's context uncertain.
 
 - A confirmed PR comment receipt survives stale detail and write responses. Definite tool rejection shows the reason and leaves the draft editable.
 - A successful Index navigation load clears a previous failure when the module becomes active again. The navigation tool returns workspace and index metadata. Opening sources or recovering an upload lists folders and document metadata only for the selected workspace and index.
 - Each source upload receipt remains recoverable until an accepted read finds the document in that receipt's workspace, index, and folder. Newer reads and confirmed writes supersede earlier reads in the same index. Readback retries reuse the receipt, and automatic summarization follows the original creation outcome.
 - A successful scoped source refresh clears that index's earlier error. Folder creation reconciles by folder ID when a refresh already saw the folder.
-- Dossiers open from their saved summary and pinned evidence if source metadata is unavailable. Source-dependent controls offer a retry. Editors show cached sources immediately and refresh the same index without replacing draft selections.
+- Dossiers open from their saved summary and pinned evidence if source metadata is unavailable. A failed source lookup displays one alert with a scoped retry. Editors show cached sources immediately and refresh the same index without replacing draft selections.
 - The dossier dashboard renders each index as its list finishes. A failed group retries its own list while the other groups keep their results and pending requests.
 - After Workspace setup saves a workspace, a failed or cancelled link offers retry and an option to open the saved workspace directly. The setup footer follows the configured home route.
 
