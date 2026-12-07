@@ -419,8 +419,23 @@ test("reloading a concurrent dossier revision requires a choice before replacing
   await page.getByRole("button", { name: "Keep my draft" }).click()
   await expect(title).toHaveValue("Retained draft")
   await reload.click()
+  await expect(page.getByRole("button", { name: "Discard draft and load saved revision" })).toBeVisible()
+  await page.getByRole("button", { name: "Save another revision" }).click()
   await page.getByRole("button", { name: "Discard draft and load saved revision" }).click()
 
-  await expect(title).toHaveValue("Concurrent revision")
+  await expect(title).toHaveValue("Newest saved revision")
   await expect(title).toBeEditable()
+})
+
+test("replaying a dossier save opens the current revision when the receipt is historical", async ({ page }) => {
+  await page.goto("/?mode=dossier&lostSave")
+  await page.getByRole("button", { name: "Design", exact: true }).click()
+  await page.getByRole("button", { name: "Edit dossier", exact: true }).click()
+  await page.getByLabel("Dossier title").fill("Confirmed historical attempt")
+  await page.getByRole("button", { name: "Save dossier", exact: true }).click()
+  await expect(page.getByRole("button", { name: "Retry exact save" })).toBeEnabled()
+  await page.getByRole("button", { name: "Save another revision" }).click()
+  await page.getByRole("button", { name: "Retry exact save" }).click()
+
+  await expect(page.getByRole("heading", { name: "Newest saved revision", exact: true })).toBeVisible()
 })

@@ -15,9 +15,18 @@ export const dossierEntry = (draft: DossierDraft) => ({ id: draft.dossierId, rev
 // One dossier whose first read after the first save fails.
 function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurrentSave: boolean) {
   const stored = new Map([[initialDraft.dossierId, initialDraft]])
+  const revisions = new Map([[initialDraft.revisionId, initialDraft]])
   let failRead = false
   let lost = false
   const saves: (string | null)[] = []
+  function record(draft: DossierDraft) {
+    stored.set(draft.dossierId, draft)
+    revisions.set(draft.revisionId, draft)
+  }
+  function advance() {
+    const current = stored.get(initialDraft.dossierId)
+    if (current) record({ ...current, revisionId: crypto.randomUUID(), title: "Newest saved revision" })
+  }
   const gateway = {
     async call(operation: string, args: Record<string, unknown> = {}) {
       if (operation === "dossiers") return { dossiers: [...stored.values()].map(dossierEntry) }
@@ -26,7 +35,7 @@ function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurren
         const previous = stored.get(next.dossierId)
         if (concurrentSave && previous && !lost) {
           lost = true
-          stored.set(next.dossierId, { ...previous, revisionId: crypto.randomUUID(), title: "Concurrent revision" })
+          record({ ...previous, revisionId: crypto.randomUUID(), title: "Concurrent revision" })
           throw new Error("Save response was lost")
         }
         if (lostRefusal && next.title === "Refused draft") {
@@ -34,19 +43,20 @@ function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurren
           lost = true
           throw new Error("Save response was lost")
         }
-        if (lostSave && previous && next.revisionId === previous.revisionId) {
-          if (JSON.stringify(next) !== JSON.stringify(previous)) throw new Error("Retry changed the pending draft.")
-          return dossierEntry(previous)
+        const replay = revisions.get(next.revisionId)
+        if (lostSave && replay) {
+          if (JSON.stringify(next) !== JSON.stringify(replay)) throw new Error("Retry changed the pending draft.")
+          return dossierEntry(replay)
         }
         if (next.expectedRevisionId !== (previous?.revisionId ?? null)) throw new Error("Stale revision")
         saves.push(next.expectedRevisionId)
-        stored.set(next.dossierId, next)
+        record(next)
         if (lostSave && saves.length === 1) throw new Error("Save response was lost")
         failRead = !lostSave && !lostRefusal && saves.length === 1
         return dossierEntry(next)
       }
-      const draft = stored.get(String(args.dossierId))
-      if (!draft) throw new Error("Dossier is unavailable")
+      const draft = typeof args.revisionId === "string" ? revisions.get(args.revisionId) : stored.get(String(args.dossierId))
+      if (!draft || draft.dossierId !== args.dossierId) throw new Error("Dossier is unavailable")
       if (operation === "dossierEdit") return { ...draft, expectedRevisionId: draft.revisionId }
       if (operation === "dossier") {
         if (failRead) { failRead = false; throw new Error("Read unavailable") }
@@ -57,17 +67,18 @@ function createDossierFixture(lostSave: boolean, lostRefusal: boolean, concurren
     },
     canMessage: false, requestSummary: async () => {}, openLink: async () => {},
   } as unknown as IndexGateway
-  return { gateway, saves }
+  return { gateway, saves, advance }
 }
 
 export function Dossier({ lostSave = false, lostRefusal = false, concurrentSave = false }: {
   lostSave?: boolean; lostRefusal?: boolean; concurrentSave?: boolean
 }) {
-  const [{ gateway, saves }] = useState(() => createDossierFixture(lostSave, lostRefusal, concurrentSave))
+  const [{ gateway, saves, advance }] = useState(() => createDossierFixture(lostSave, lostRefusal, concurrentSave))
   return <><DossierPanel sidebar={null} workspace={workspace}
     activeIndex={index} indexes={indexes} sources={new Map()} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
     onIndex={() => {}} onSources={() => {}} refreshSources={async () => {}} />
+    {(lostSave || concurrentSave) && <button type="button" onClick={advance}>Save another revision</button>}
     <button type="button" onClick={() => document.querySelector("output")!.textContent = JSON.stringify(saves)}>Inspect saves</button>
     <output aria-label="Saved baselines" /></>
 }

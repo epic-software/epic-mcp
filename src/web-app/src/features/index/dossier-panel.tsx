@@ -143,7 +143,6 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   }
 
   function saved(index: KnowledgeIndex, receipt: DossierEntry) {
-    rememberEntry(index, receipt)
     setDraft(undefined)
     setOpened(undefined)
     void readSaved(index, receipt)
@@ -152,10 +151,12 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   async function readSaved(index: KnowledgeIndex, receipt: DossierEntry) {
     setBusy(true)
     try {
-      const view = await call("dossier", { ...scope(index, receipt.id), revisionId: receipt.revisionId })
+      const view = await call("dossier", scope(index, receipt.id))
+      if (view.dossier.id !== receipt.id) throw new Error("Epic returned a different dossier. Try opening it again.")
       remember(index, view)
     } catch (failure) {
       setError("Dossier saved. " + message(failure))
+      void readGroup(index)
     } finally {
       setBusy(false)
     }
@@ -194,18 +195,21 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     }
     const target = scope(index, attempt.dossierId)
     const value = await call("dossierEdit", target)
-    const view = await call("dossier", { ...target, revisionId: value.revisionId })
-    if (value.dossierId !== target.dossierId || view.dossier.id !== target.dossierId || view.dossier.revisionId !== value.revisionId)
-      throw new Error("Epic returned a different dossier revision. Try loading it again.")
+    if (value.dossierId !== target.dossierId) throw new Error("Epic returned a different dossier. Try loading it again.")
     if (value.revisionId === attempt.expectedRevisionId) return "unchanged"
-    const loadSaved = () => {
-      remember(index, view)
-      setDraft({ index, value })
-      setEditorVersion(version => version + 1)
-    }
-    if (value.revisionId !== attempt.revisionId) return { loadSaved }
-    loadSaved()
+    if (value.revisionId !== attempt.revisionId) return { loadSaved: () => loadCurrentDraft(index, target) }
+    await loadCurrentDraft(index, target, value)
     return "loaded"
+  }
+
+  async function loadCurrentDraft(index: KnowledgeIndex, target: DossierScope, knownDraft?: DossierDraft) {
+    const value = knownDraft ?? await call("dossierEdit", target)
+    const view = await call("dossier", target)
+    if (value.dossierId !== target.dossierId || view.dossier.id !== target.dossierId || view.dossier.revisionId !== value.revisionId)
+      throw new Error("The current dossier revision changed. Try loading it again.")
+    remember(index, view)
+    setDraft({ index, value })
+    setEditorVersion(version => version + 1)
   }
 
   if (draft) return <IndexLayout

@@ -14,7 +14,7 @@ import { MarkdownTextarea } from "./markdown-textarea"
 import type { IndexDocument } from "./index-navigation"
 
 type ClaimEmbed = PageLinkDraft["page"]["embeds"][number]
-export type DossierReloadResult = "loaded" | "absent" | "unchanged" | { loadSaved: () => void }
+export type DossierReloadResult = "loaded" | "absent" | "unchanged" | { loadSaved: () => Promise<void> }
 
 export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved, onCancel, onReload }: {
   initial: DossierDraft
@@ -35,7 +35,7 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
   const [receipt, setReceipt] = useState<DossierEntry>()
   const attempt = useRef<DossierDraft>(null)
   const [unconfirmed, setUnconfirmed] = useState(false)
-  const [concurrent, setConcurrent] = useState<{ loadSaved: () => void }>()
+  const [concurrent, setConcurrent] = useState<Extract<DossierReloadResult, object>>()
   const pinIdentities = useRef({ keys: new WeakMap<ClaimEmbed, number>(), next: 0 })
 
   function pinKey(embed: ClaimEmbed) {
@@ -118,6 +118,17 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
         setError("")
         setConcurrent(result)
       }
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : "Could not reload the saved dossier.")
+    } finally { setSaving(false) }
+  }
+
+  async function discardAndReload() {
+    if (!concurrent || saving) return
+    setSaving(true)
+    setError("")
+    try {
+      await concurrent.loadSaved()
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "Could not reload the saved dossier.")
     } finally { setSaving(false) }
@@ -224,8 +235,8 @@ export function DossierEditor({ initial, focusPageId, documents, onSave, onSaved
     {concurrent && <Alert role="alert">
       <AlertDescription>A different dossier revision is now saved. You can keep this draft or replace it with the saved revision.</AlertDescription>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={() => setConcurrent(undefined)}>Keep my draft</Button>
-        <Button type="button" variant="outline" onClick={concurrent.loadSaved}>Discard draft and load saved revision</Button>
+        <Button type="button" variant="outline" disabled={saving} onClick={() => setConcurrent(undefined)}>Keep my draft</Button>
+        <Button type="button" variant="outline" disabled={saving} onClick={() => void discardAndReload()}>Discard draft and load saved revision</Button>
       </div>
     </Alert>}
     <div className="flex flex-wrap gap-2">
