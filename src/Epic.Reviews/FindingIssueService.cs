@@ -164,19 +164,10 @@ public sealed class FindingIssueService(IFindingPublicationTargetReader targets,
         catalog.FindReviewRepository(checkout, cancellationToken)
             ?? throw new ReviewValidationException("The repository is not registered in this workspace.");
 
-    private static ProviderRepositoryDto RequirePinnedIdentity(RepositoryRegistration registration)
-    {
-        ProviderRepositoryDto[] identities = registration.HostedRepositories
-            .Select(hosted => hosted.Identity)
-            .OfType<ProviderRepositoryDto>()
-            .Distinct()
-            .Take(2)
-            .ToArray();
-        return identities.Length == 1
-            ? identities[0]
-            : throw new ReviewValidationException(
-                "This repository has no single resolved provider identity. Resolve its hosted repository before opening an issue.");
-    }
+    private static ProviderRepositoryDto RequirePinnedIdentity(RepositoryRegistration registration) =>
+        RepositoryAdmission.SingleHostedIdentity(registration)
+        ?? throw new ReviewValidationException(
+            "This repository has no single resolved provider identity. Resolve its hosted repository before opening an issue.");
 
     private static FindingId Validate(OpenFindingIssue command)
     {

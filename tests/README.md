@@ -55,6 +55,7 @@
 
 ## Host and workspace contracts
 
+- Review summaries project the first retained excerpt path and authored lines from the current revision. The list can show and search them without pulling excerpt text or report bytes. The persisted-evidence contract and the published wire fixtures cover this projection.
 - The HTTP UI uses the single loopback endpoint selected by its host setting. Published tests cover inherited listener configuration.
 - The registered Workspace open and create tools pass request cancellation through to registration storage.
 - Workspace catalog access reports database read failures as unavailable and identifies invalid retained registrations separately. Reviews translates both to its unavailable outcome.

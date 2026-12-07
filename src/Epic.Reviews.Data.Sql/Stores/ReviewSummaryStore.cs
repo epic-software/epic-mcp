@@ -130,7 +130,9 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
                 Severity = finding.CurrentRevision!.Severity,
                 ReporterName = StoredJson.Text(finding.CurrentRevision!.ContentJson, StoredDocuments.ReporterDisplayNamePath),
                 ReporterInitials = StoredJson.Text(finding.CurrentRevision!.ContentJson, StoredDocuments.ReporterInitialsPath),
-                ReporterSubject = StoredJson.Text(finding.CurrentRevision!.ContentJson, StoredDocuments.ReporterSubjectPath)
+                ReporterSubject = StoredJson.Text(finding.CurrentRevision!.ContentJson, StoredDocuments.ReporterSubjectPath),
+                LocationPath = StoredJson.Text(finding.CurrentRevision!.ContentJson, StoredDocuments.FirstExcerptPath),
+                LocationLines = StoredJson.Text(finding.CurrentRevision!.ContentJson, StoredDocuments.FirstExcerptLinesPath)
             },
             PullNumber = finding.PullRequest!.Number,
             PullUrl = finding.PullRequest!.WebUrl,
@@ -160,7 +162,9 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
             Severity = flag.Revision!.Severity,
             ReporterName = StoredJson.Text(flag.Revision!.ContentJson, StoredDocuments.ReporterDisplayNamePath),
             ReporterInitials = StoredJson.Text(flag.Revision!.ContentJson, StoredDocuments.ReporterInitialsPath),
-            ReporterSubject = StoredJson.Text(flag.Revision!.ContentJson, StoredDocuments.ReporterSubjectPath)
+            ReporterSubject = StoredJson.Text(flag.Revision!.ContentJson, StoredDocuments.ReporterSubjectPath),
+            LocationPath = StoredJson.Text(flag.Revision!.ContentJson, StoredDocuments.FirstExcerptPath),
+            LocationLines = StoredJson.Text(flag.Revision!.ContentJson, StoredDocuments.FirstExcerptLinesPath)
         },
         PullNumber = flag.PullRequest!.Number,
         PullUrl = flag.PullRequest!.WebUrl,
@@ -277,7 +281,12 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
         EvidenceRevisionMapper.Severity(row.Revision.Severity),
         row.Revision.ReporterName is null
             ? null
-            : new Reporter(row.Revision.ReporterName, row.Revision.ReporterInitials, row.Revision.ReporterSubject));
+            : new Reporter(row.Revision.ReporterName, row.Revision.ReporterInitials, row.Revision.ReporterSubject))
+    {
+        Location = row.Revision.LocationPath is { Length: > 0 } path
+            ? new RevisionLocation(path, row.Revision.LocationLines)
+            : null
+    };
 
     private abstract class SummaryResult
     {
@@ -331,5 +340,7 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
         public string? ReporterName { get; init; }
         public string? ReporterInitials { get; init; }
         public string? ReporterSubject { get; init; }
+        public string? LocationPath { get; init; }
+        public string? LocationLines { get; init; }
     }
 }

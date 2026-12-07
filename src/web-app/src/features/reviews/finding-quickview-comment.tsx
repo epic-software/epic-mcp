@@ -105,9 +105,8 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
   const failureMessage = !posted && (outcome || uncertain)
     ? (settlement ? undefined : attempt?.error) ?? outcome?.message : undefined
   const canEditRecovered = canResend && attempt?.resendRefused && !request && !backendUncertain
-  const hasPullRequest = row.owner.pullRequestNumber !== null
   const needsHistory = row.publicationHistoryUnavailable?.comments && !posted && !uncertain
-  const canPost = hasPullRequest && !request && !posted && !backendUncertain
+  const canPost = !request && !posted && !backendUncertain
     && (Boolean(localUncertain) || (!needsHistory && !lineError && Boolean(commentText.trim()) && body.length <= 65000))
 
   const dirty = !posted && (commentText !== (savedDraft?.text ?? defaultText)
@@ -269,7 +268,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
       The previous comment was posted to the PR.
     </p>}
     <p id={postingId} role={posted ? "status" : undefined} className="text-xs text-muted-foreground">
-      {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : !hasPullRequest ? "This Finding has no pull request." : backendUncertain
+      {posted ? "Comment posted to PR. This receipt records publication. Open the pull request for current thread status." : backendUncertain
         ? "Posting may have completed. Check the pull request for this exact comment. Epic cannot confirm this attempt automatically and will not send it again."
         : canResend ? "No receipt was found. You can resend this exact comment."
         : uncertain ? "Publication is unconfirmed. Check for the saved receipt before sending another comment."
@@ -280,7 +279,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
       setAttempt(current => current?.command.operationKey === attempt?.command.operationKey ? undefined : current)
       setEditing(true)
     }}>Edit recovered draft</Button>}
-    {hasPullRequest && needsHistory && <Button type="button" variant="outline" disabled={checkingHistory} onClick={() => {
+    {needsHistory && <Button type="button" variant="outline" disabled={checkingHistory} onClick={() => {
       setHistoryReadFailed(false)
       checkHistory(async () => {
         try { await onCheckComment() } catch { setHistoryReadFailed(true) }

@@ -146,7 +146,7 @@
     },
     "designer-browser-draft-retention": {
       "suite": "browser",
-      "description": "Switching modules retains a scenario editor and its values. Temporary host and response failures retain the last context data, while an authorization rejection clears it. The page header, sidebar and underlying detail are inert while editing. Designer home shows refresh failures beside retained context choices. Back keeps the editor on screen, and a save returns to the saved scenario if Designer is visible. A late save in a hidden or replaced workspace does not navigate. Browser Back and Forward retain the open process step editor and its text. A workspace change from another view still asks before discarding those edits."
+      "description": "Switching modules retains a scenario editor and its values. Temporary host and response failures retain the last context data, while an authorization rejection clears it. Designer breadcrumbs, page actions, sidebar and underlying detail are inert while editing. The shared workspace picker remains available. Designer home shows refresh failures beside retained context choices. Back keeps the editor on screen, and a save returns to the saved scenario if Designer is visible. A late save in a hidden or replaced workspace does not navigate. Browser Back and Forward retain the open process step editor and its text. A workspace change from another view still asks before discarding those edits."
     }
   }
 }

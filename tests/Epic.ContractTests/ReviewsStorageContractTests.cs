@@ -99,6 +99,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
         ReviewSnapshot snapshot = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
         await Assert.That((snapshot.Findings.Items.Single()).Scope.PullRequest!.ObservedAtUtc).IsEqualTo(Golden().PullRequest!.ObservedAtUtc);
         await Assert.That((snapshot.Findings.Items.Single()).Revision.Reporter).IsEqualTo(new Epic.Reviews.Contracts.Reporter("Reporter name", "RN", "subject-1"));
+        CodeLocationPayload reference = Golden().OptionalEvidence!.CodeExcerpts![0].Reference;
+        await Assert.That(snapshot.Findings.Items.Single().Revision.Location).IsEqualTo(new RevisionLocation(reference.Path, reference.Lines));
     }
 
     [Test, Property("Requirement", "review-stored-formats")]
@@ -807,7 +809,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
             Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, new(catalog));
             Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
             Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
-            Query = new SqliteReviewQueryService(UnitOfWork, new(catalog));
+            Query = new SqliteReviewQueryService(UnitOfWork, new(catalog), catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
             Flags = new FlagRegistrationService(FlagStorage, new(catalog), clock, LocalOnlyHostedCommitVerifier.Instance);
             Decisions = new FlagDecisionService(DecisionStorage, clock);

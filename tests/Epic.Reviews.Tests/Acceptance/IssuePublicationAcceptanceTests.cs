@@ -67,6 +67,30 @@ public sealed class IssuePublicationAcceptanceTests
 
     [Test]
     [EpicRequirement("BR-REVIEW-ISSUES")]
+    public async Task FindFindingAsync_AdvertisesTheLinkedGitHubRepositoryWithoutCallingTheProvider()
+    {
+        await using ReviewsScenario scenario = await Sut;
+        string id = await RegisterAsync(scenario);
+        HostedRepository linked = scenario.Catalog.HostedRepositories.Single();
+
+        Contracts.FindingDetail? github = await scenario.FindingAsync(id);
+        scenario.Catalog.HostedRepositories = [linked with { Identity = s_identity with { Provider = "azure-devops" } }];
+        Contracts.FindingDetail? otherProvider = await scenario.FindingAsync(id);
+        scenario.Catalog.HostedRepositories = [linked with { Identity = null }];
+        Contracts.FindingDetail? unresolved = await scenario.FindingAsync(id);
+        scenario.Catalog.HostedRepositories = [];
+        Contracts.FindingDetail? unlinked = await scenario.FindingAsync(id);
+
+        await Assert.That(github!.HasLinkedGitHubRepository).IsTrue();
+        await Assert.That(github.Summary.Scope.PullRequest).IsNull();
+        await Assert.That(otherProvider!.HasLinkedGitHubRepository).IsFalse();
+        await Assert.That(unresolved!.HasLinkedGitHubRepository).IsFalse();
+        await Assert.That(unlinked!.HasLinkedGitHubRepository).IsFalse();
+        await Assert.That(_probe.TargetReads).IsEqualTo(0);
+    }
+
+    [Test]
+    [EpicRequirement("BR-REVIEW-ISSUES")]
     public async Task OpenAsync_OwnerTransfer_ReplaysTheOriginalReceiptAndDispatchesNewIssuesToTheCurrentOwner()
     {
         // Arrange

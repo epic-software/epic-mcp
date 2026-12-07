@@ -85,9 +85,9 @@ function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
         </h2>
         <dl className="grid min-w-0 gap-5 sm:grid-cols-2 md:grid-cols-1">
           <RecordField label="Owner">
-            {finding.owner.pullRequestNumber === null
-              ? "Repository review"
-              : `PR #${finding.owner.pullRequestNumber}`}
+            {finding.owner.pullRequestNumber !== null
+              ? `PR #${finding.owner.pullRequestNumber}`
+              : finding.owner.hasPullRequest ? "Pull request" : "Repository review"}
           </RecordField>
           <RecordField label="Relative path">
             <span className="font-mono text-[11px]">
@@ -109,11 +109,11 @@ function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
             <RecordField label="Finding ID">
               <span className="min-w-0 wrap-anywhere font-mono">{finding.displayId ?? finding.id}</span>
             </RecordField>
-            <RecordField label="Origin">
-              {finding.origin.kind === "Direct"
-                ? "Direct creation"
-                : `Accepted Flag: ${finding.raisedBy?.flagDisplayId ?? finding.origin.flagId}`}
-            </RecordField>
+            {finding.origin.kind === "Direct" ? (
+              <RecordField label="Origin">Direct creation</RecordField>
+            ) : (
+              <RecordField label="Source Flag">{finding.raisedBy?.flagDisplayId ?? finding.origin.flagId}</RecordField>
+            )}
             <RecordField label="Initial content revision">
               <span className="font-mono">
                 {finding.initialContentRevisionId}
@@ -173,6 +173,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
   const [tab, setTab] = useState("overview")
   const { finding, content, remark } = detail
   const primaryCode = primaryCodeExcerpt(content)
+  const showIssueAction = finding.hasLinkedGitHubRepository || actions.receipts.some(receipt => receipt.status === "Opened")
   return (
     <article aria-labelledby="finding-title" className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
       <header className="pb-8 sm:pb-10">
@@ -183,7 +184,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
             <span className="min-w-0 wrap-anywhere font-mono text-foreground">{finding.displayId ?? finding.id}</span>
           </p>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
-            <FindingIssueDialog key={detail.finding.id + ":" + content.id} detail={detail} openLink={openLink} {...actions} />
+            {showIssueAction && <FindingIssueDialog key={finding.id + ":" + content.id} detail={detail} openLink={openLink} {...actions} />}
             <Button size="sm" variant="outline" onClick={() => setTab("code")}>
               <FileCode2 />
               Open reviewed code
@@ -246,7 +247,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
           <div className="min-w-0">
             <TabsContent value="overview" className="space-y-8">
               <ConcernSummary content={content} />
-              <section className="space-y-5 border-t pt-7">
+              {finding.owner.hasPullRequest && <section className="space-y-5 border-t pt-7">
                 <h2 className="text-base font-semibold">Review comment</h2>
                 {primaryCode ? (
                   <>
@@ -269,7 +270,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
                   key={finding.id}
                   remark={remark}
                 />
-              </section>
+              </section>}
             </TabsContent>
             <TabsContent value="chain" className="space-y-6">
               <FindingSectionTitle number="02">Chain of events</FindingSectionTitle>

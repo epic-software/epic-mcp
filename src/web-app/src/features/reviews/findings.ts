@@ -1,5 +1,5 @@
 import type { Immutable } from "./review-state.ts"
-import type { FindingCommentReceipt, FindingIssueReceipt, ReproductionEvidence, FlagDecisionReceipt, FlagSummary, PublicationHistoryUnavailable } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingIssueReceipt, ReproductionEvidence, FlagDecisionReceipt, FlagSummary, PublicationHistoryUnavailable, RevisionLocation } from "./review-contracts.ts"
 // Presentation contracts describe evidence without establishing domain policy.
 export type ReviewCollection = "flags" | "findings" | "archive"
 export type SeverityTone = "critical" | "high" | "medium" | "low" | "neutral"
@@ -10,6 +10,7 @@ export interface ReviewOwnerViewModel {
   repositoryName: string
   branch: string | null
   commit: string | null
+  hasPullRequest: boolean
   pullRequestObservedAt?: string | null
   pullRequestNumber: number | null
   pullRequestUrl: string | null
@@ -36,6 +37,7 @@ export interface ConcernContentRevisionViewModel {
   severity: { label: string; tone: SeverityTone }
   reporter: { name: string; role: string } | null
   evidenceLoaded?: boolean
+  location?: RevisionLocation
   claimAssessment?: string | null
   claimRationale: string | null
   likelihood: string | null
@@ -67,6 +69,7 @@ interface FlagAttribution {
 
 interface FindingViewModel {
   detailLoaded?: boolean
+  hasLinkedGitHubRepository?: boolean
   hasPostedComment?: boolean
   publicationHistoryUnavailable?: PublicationHistoryUnavailable
   id: string

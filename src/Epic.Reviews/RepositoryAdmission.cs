@@ -4,11 +4,11 @@ using Epic.Workspace.Contracts;
 namespace Epic.Reviews;
 
 /// <summary>
-/// Decides which pull request may be retained for which catalog repository.
+/// Matches review targets to verified catalog repository identities.
 /// </summary>
 /// <remarks>
-/// This is the one place the rule lives. The registration use case applies it before it writes, and the
-/// review storage applies it again inside the transaction that admits a review.
+/// The registration use case checks pull request admission before it writes, and review storage
+/// checks again inside the transaction that admits a review.
 /// </remarks>
 public static class RepositoryAdmission
 {
@@ -33,6 +33,20 @@ public static class RepositoryAdmission
                 && identity.Provider == target.Provider
                 && identity.Organization == target.Organization
                 && identity.NativeRepositoryId == target.NativeRepositoryId);
+    }
+
+    /// <summary>
+    /// Returns the single resolved identity an issue can target. Multiple locators may name the same identity.
+    /// </summary>
+    public static ProviderRepositoryDto? SingleHostedIdentity(RepositoryRegistration? registration)
+    {
+        if (registration is null)
+        {
+            return null;
+        }
+
+        return registration.HostedRepositories.Select(hosted => hosted.Identity)
+            .OfType<ProviderRepositoryDto>().Distinct().Take(2).ToArray() is [var identity] ? identity : null;
     }
 
     /// <summary>

@@ -20,7 +20,8 @@ const model: ReviewWorkspaceViewModel = {
   ...reviewFindings,
   findings: reviewFindings.findings.map(finding => ({
     ...finding,
-    owner: { ...finding.owner, pullRequestNumber: params.has("noPR") ? null : 248, pullRequestUrl: params.has("noPR") ? null
+    hasLinkedGitHubRepository: !params.has("noGithubProvider"),
+    owner: { ...finding.owner, hasPullRequest: !params.has("noPR"), pullRequestNumber: params.has("noPR") ? null : 248, pullRequestUrl: params.has("noPR") ? null
       : params.get("provider") === "ado" ? "https://dev.azure.com/example/project/_git/commerce-api/pullrequest/248" : "https://github.com/example/commerce-api/pull/248" },
     currentContentRevisionId: finding.id === "FND-001" ? current.id : finding.currentContentRevisionId,
   })),

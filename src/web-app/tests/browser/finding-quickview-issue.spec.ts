@@ -26,6 +26,15 @@ test("publish from Finding detail with the keyboard and see the linked result", 
   await expect(page.getByRole("button", { name: "View issue #55" })).toBeFocused()
 })
 
+test("an opened issue stays viewable without a GitHub repository link", async ({ page }) => {
+  await page.goto("/finding-quickview.html?issueExists&noGithubProvider#/workspace/review/findings/FND-001")
+  await page.getByRole("button", { name: "View issue #55", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("button", { name: "View issue #55", exact: true })).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Publish issue", exact: true })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+})
+
 test("missing issue history keeps the Finding visible and retries before offering the issue form", async ({ page }) => {
   await page.goto("/finding-quickview.html?missingIssueHistory#/workspace/review/findings/FND-001")
   await expect(page.getByRole("article")).toBeVisible()

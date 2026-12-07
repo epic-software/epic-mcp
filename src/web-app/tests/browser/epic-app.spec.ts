@@ -14,6 +14,60 @@ const designerScenarios = (views = "workspace,index,designer") =>
   `/epic-app.html?view=designer&views=${views}&twoWorkspaces&linked=zulu&scenarios`
 const reviewsRoute = "/epic-app.html?view=workspace&reviews&twoWorkspaces"
 
+for (const width of [375, 1100]) {
+  test(`the Epic header keeps navigation and app controls in order at ${width}px`, { tag: "@requirement:epic-shell-browser-header-navigation" }, async ({ page }) => {
+    await page.setViewportSize({ width, height: 812 })
+    await page.goto(`${reviewsRoute}&views=workspace,index,designer`)
+    const app = page.frameLocator("iframe[title=Epic]")
+    const header = app.getByRole("banner")
+    const menu = header.getByRole("navigation", { name: "Epic pages" })
+    await expect(menu.getByRole("link")).toHaveText(["Repositories", "Reviews", "Changes"])
+    const logo = await header.getByRole("link", { name: "Epic home" }).boundingBox()
+    const menuBox = await menu.boundingBox()
+    if (!logo || !menuBox) throw new Error("The logo and page menu are not visible.")
+    if (width >= 640) expect(menuBox.x - (logo.x + logo.width)).toBeGreaterThanOrEqual(60)
+    else expect(menuBox.y).toBeGreaterThan(logo.y)
+
+    const selector = header.getByRole("combobox", { name: "Epic module" })
+    const settings = header.getByRole("link", { name: "Settings", exact: true })
+    const theme = header.getByRole("button", { name: /Switch to .* theme/ })
+    const [selectorBox, settingsBox, themeBox] = await Promise.all([selector.boundingBox(), settings.boundingBox(), theme.boundingBox()])
+    if (!selectorBox || !settingsBox || !themeBox) throw new Error("The header controls are not all visible.")
+    expect(selectorBox.x + selectorBox.width).toBeLessThanOrEqual(settingsBox.x)
+    expect(settingsBox.x + settingsBox.width).toBeLessThanOrEqual(themeBox.x)
+    expect(selectorBox.y).toBeCloseTo(settingsBox.y, 0)
+    expect(settingsBox.y).toBeCloseTo(themeBox.y, 0)
+
+    await selector.selectOption("index")
+    await expect(app.getByRole("button", { name: "Create index" })).toBeVisible()
+    await settings.click()
+    await expect(app.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
+    await expect(settings).toHaveAttribute("aria-current", "page")
+  })
+}
+
+test("the workspace picker starts the page breadcrumb", { tag: "@requirement:epic-shell-browser-workspace-breadcrumb" }, async ({ page }) => {
+  await page.goto("/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&initial=zulu")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click()
+  const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
+  const picker = breadcrumb.getByRole("combobox", { name: "Switch workspace" })
+  const currentPage = breadcrumb.getByRole("link", { name: "Settings", exact: true })
+  await expect(breadcrumb).toHaveCount(1)
+  await expect(picker).toHaveText("Zulu")
+  await expect(picker.locator("svg")).toHaveClass(/lucide-chevron-down/)
+  await expect(breadcrumb.locator('[data-slot="breadcrumb-item"] + [data-slot="breadcrumb-separator"] > svg'))
+    .toHaveClass(/lucide-chevron-right/)
+  await expect(currentPage).toHaveAttribute("aria-current", "page")
+
+  await picker.click()
+  const options = app.getByRole("listbox")
+  await expect(options.getByRole("option")).toHaveText(["Alpha", "Zulu"])
+  await options.getByRole("option", { name: "Alpha", exact: true }).click()
+  await expect(picker).toHaveText("Alpha")
+  await expect(currentPage).toBeVisible()
+})
+
 async function openEpicHomeWhileCatalogLoads(page: Page) {
   const app = page.frameLocator("iframe")
   await expect(page.locator("html")).toHaveAttribute("data-catalog-requested", "true")
@@ -167,7 +221,7 @@ test("a workspace switch after setup keeps the Settings route", async ({ page })
   await picker.click()
   await app.getByRole("option", { name: "Alpha" }).click()
   await expect(app.getByRole("heading", { name: "Changes", exact: true })).toBeVisible()
-  await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Settings" }).click()
+  await app.getByRole("banner").getByRole("link", { name: "Settings", exact: true }).click()
   await expect(app.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
   await picker.click()
   await app.getByRole("option", { name: "Zulu" }).click()
@@ -411,6 +465,7 @@ test("Index-only opens Index with its own controls and no module switcher", asyn
   const app = page.frameLocator("iframe")
   await expect(app.getByRole("button", { name: "Create index" })).toBeEnabled()
   await expect(app.getByRole("combobox", { name: "Epic module" })).toHaveCount(0)
+  await expect(app.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0)
   await app.getByRole("button", { name: "Create index" }).click()
   await expect(app.getByRole("dialog", { name: "Create index" })).toBeVisible()
 })
@@ -439,6 +494,7 @@ test("Designer uses the shared module selector and follows the active workspace"
   await expect(designer.getByRole("heading", { name: "GES Pricing" })).toBeVisible()
   await expect(context).toHaveText("GES Pricing")
   await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Zulu")
+  await expect(breadcrumb.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Zulu")
   await expect(breadcrumb.getByText("GES Pricing")).toBeVisible()
   await expect(designer).toHaveAttribute("data-workspace-id", "workspace-2")
   await expect(modules).toBeVisible()
@@ -1415,9 +1471,12 @@ test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ pa
   await app.getByRole("button", { name: "Sources" }).click()
   await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
   await expect(app.getByRole("combobox", { name: "Epic module" })).toBeVisible()
-  await app.getByRole("combobox", { name: "Switch workspace" }).click()
+  const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
+  const picker = breadcrumb.getByRole("combobox", { name: "Switch workspace" })
+  await expect(breadcrumb).toHaveCount(1)
+  await picker.click()
   await app.getByRole("option", { name: "Operations" }).click()
-  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Operations")
+  await expect(picker).toHaveText("Operations")
 })
 
 test("Epic home clicked while the catalog loads keeps the overview and Create index in Zulu", async ({ page }) => {
@@ -1607,6 +1666,7 @@ test("Workspace setup shows no page links that would leave its draft", { tag: "@
   await name.fill("Unfinished workspace")
   await expect(app.getByRole("main")).toHaveCount(1)
   await expect(app.getByRole("navigation", { name: "Epic pages" })).toHaveCount(0)
+  await expect(app.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0)
   await app.getByRole("link", { name: "Epic home", exact: true }).click()
   await expect(app.getByRole("dialog")).toHaveCount(0)
   await expect(name).toHaveValue("Unfinished workspace")
@@ -1734,7 +1794,7 @@ test("unknown Epic routes offer home and an unavailable Reviews route offers its
   await expect(app.getByRole("heading", { name: "Changes" })).toBeVisible()
   await page.goto(`${reviewsRoute}&noReviews&page=${encodeURIComponent("#/workspace/review/flags")}`)
   await expect(app.getByText("Enable the Reviews module to open this page.")).toBeVisible()
-  await expect(app.getByRole("link", { name: "Review", exact: true })).toHaveCount(0)
+  await expect(app.getByRole("link", { name: "Reviews", exact: true })).toHaveCount(0)
 })
 
 test("a saved workspace stays in the picker after switching away", async ({ page }) => {
@@ -1761,7 +1821,8 @@ test("a workspace link pauses editing and commits on the current view", async ({
   await app.getByRole("option", { name: /^Alpha\b/ }).click()
   await expect(page.locator("html")).toHaveAttribute("data-held-workspace-link", "true")
   await module.selectOption("index")
-  await expect(app.locator('[data-epic-module="index"]')).toHaveAttribute("inert", "")
+  await expect(app.locator('[data-epic-module="index"] [inert] [data-epic-page-content]')).toHaveCount(1)
+  await expect(picker).toBeDisabled()
   expect(await app.getByRole("button", { name: "Create index" }).evaluate(button => {
     button.focus()
     return button === document.activeElement
@@ -1804,7 +1865,7 @@ test("Settings can be saved again after interrupting a save with a view change",
 test("Reviews keeps a pending Flag decision and the search after a Settings discard", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
   await page.goto(`${reviewsRoute}&findingDraft&holdFlagDecision`)
   const app = page.frameLocator("iframe")
-  const review = app.getByRole("link", { name: "Review", exact: true })
+  const review = app.getByRole("link", { name: "Reviews", exact: true })
   const changes = app.getByRole("link", { name: "Changes", exact: true })
   const search = app.getByRole("searchbox", { name: "Search findings" })
   await search.fill("Zulu")
@@ -1833,6 +1894,22 @@ test("Reviews keeps a pending Flag decision and the search after a Settings disc
   await expect(accept).toBeDisabled()
   await expect(app.getByRole("button", { name: "Check decision status", exact: true })).toBeVisible()
   await page.evaluate(() => window.dispatchEvent(new Event("release-flag-decision")))
+})
+
+test("a Finding with a PR and no GitHub link shows comments and keeps the source Flag ID", async ({ page }) => {
+  await page.goto(reviewsRoute + "&findingDraft&noGithubProvider")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("button", { name: "Quickview FND-1", exact: true }).click()
+  const quickview = app.getByRole("dialog")
+  await expect(quickview.getByRole("heading", { name: "Suggested comment:", exact: true })).toBeVisible()
+  await quickview.getByRole("link", { name: "Open finding", exact: true }).click()
+  await expect(app.getByRole("heading", { name: "Review comment", exact: true })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Open issue", exact: true })).toHaveCount(0)
+  const record = app.getByRole("complementary", { name: "Finding record" })
+  await record.getByRole("button", { name: "Record details", exact: true }).click()
+  await expect(record.getByText("Source Flag", { exact: true })).toBeVisible()
+  await expect(record.getByText("FLG-0042", { exact: true })).toBeVisible()
+  await expect(record.getByText(/Accepted Flag/)).toHaveCount(0)
 })
 
 test("a Finding opened from a scrolled list starts at the top and keeps its record navigation in view", async ({ page }) => {
@@ -1957,7 +2034,39 @@ test("Designer retains a scenario editor through an internal host error on re-sh
   await modules.selectOption("designer")
   await expect(page.locator("html")).toHaveAttribute("data-lost-designer-read", "true")
   await expect(draft.getByLabel("Title", { exact: true })).toHaveValue("Keep this title")
-  await expect(app.locator("header[inert]").getByRole("button", { name: "Refresh Designer" })).toHaveCount(1)
+  const refresh = app.getByRole("button", { name: "Refresh Designer" })
+  await expect(refresh).toBeVisible()
+  expect(await refresh.evaluate(button => {
+    button.focus()
+    return button === document.activeElement
+  })).toBe(false)
+  await expect(app.getByRole("navigation", { name: "breadcrumb", exact: true })
+    .getByRole("combobox", { name: "Switch workspace" })).toBeEnabled()
+})
+
+test("the Findings list shows retained locations and pins every action on narrow screens", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(reviewsRoute + "&findingDraft&findingLocations")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("link", { name: "Reviews", exact: true }).click()
+  const table = app.getByRole("table", { name: "Findings", exact: true })
+  const row = table.getByRole("row").filter({ has: app.getByRole("link", { name: "FND-1", exact: true }) })
+  await expect(row.getByRole("cell").first()).toContainText("Low")
+  await expect(row.getByText("src/Orders/Queue.cs", { exact: true })).toBeVisible()
+  await expect(row.getByText("Lines 3-4", { exact: true })).toBeVisible()
+  await expect(table.getByRole("columnheader", { name: "Category draft" })).toHaveCount(0)
+
+  const quickview = row.getByRole("button", { name: "Quickview FND-1" })
+  const comment = row.getByRole("button", { name: "Comment FND-1" })
+  const details = row.getByRole("link", { name: "Details FND-1" })
+  for (const action of [quickview, comment, details]) await expect(action).toBeInViewport({ ratio: 0.99 })
+  const scroller = app.getByRole("region", { name: "Findings table, scroll horizontally for all columns" })
+  expect(await scroller.evaluate(element => element.scrollLeft)).toBe(0)
+  await app.getByRole("button", { name: "View", exact: true }).click()
+  await expect(app.getByRole("menuitemcheckbox", { name: "Category draft" })).toHaveCount(0)
+  await page.keyboard.press("Escape")
+  await quickview.click()
+  await expect(app.getByRole("dialog")).toBeVisible()
 })
 
 test("Open finding asks only for an edited quickview comment", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
@@ -1970,7 +2079,7 @@ test("Open finding asks only for an edited quickview comment", { tag: "@requirem
   await open.click()
   await expect(app.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
   await expect(guard).toHaveCount(0)
-  await app.getByRole("link", { name: "Review", exact: true }).click()
+  await app.getByRole("link", { name: "Reviews", exact: true }).click()
   await app.getByRole("button", { name: "Comment FND-1" }).click()
   await app.getByRole("button", { name: "Edit comment", exact: true }).click()
   const comment = app.getByRole("textbox", { name: "Comment text" })

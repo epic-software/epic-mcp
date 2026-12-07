@@ -187,6 +187,7 @@ export function filterReviewRows(
       row.content.reporter?.role,
       row.raisedBy?.name,
       row.remark?.categoryDraft,
+      row.content.location?.path,
       ...(row.content.codeExcerpts?.map((excerpt) => excerpt.path) ?? []),
       row.remark?.path,
     ]

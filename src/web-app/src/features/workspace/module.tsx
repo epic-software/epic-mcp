@@ -9,19 +9,20 @@ import { ChangesPage } from "./changes-page"
 import { changesBreadcrumbs, type ChangesNavigation } from "./repository-changes"
 import { SettingsPage } from "./settings-page"
 import { WorkspaceSetup } from "./workspace-setup"
-import { changesRoute, settingsRoute } from "./routes"
+import { changesRoute, settingsHref, settingsRoute } from "./routes"
 
 const home = href(changesRoute, {})
-const settings = href(settingsRoute, {})
 
 function WorkspacePage({ context, showSettings }: { context: PageContext; showSettings?: boolean }) {
   const { workspace, workspaceEntry, services, workspaceError, workspacePending, workspaces } = context
   const gateway = useMemo(() => createWorkspaceTools(services.bridge, workspace?.id), [services.bridge, workspace?.id])
   const settings = useMemo(() => createSettingsTools(services.bridge), [services.bridge])
-  if (workspaceEntry?.mode === "setup") return <WorkspaceSetup key={workspaceEntry.draftId} entry={workspaceEntry}
-    gateway={gateway} holdSelection={context.holdWorkspaceSelection} onOpenWorkspace={context.selectWorkspace}
-    onWorkspaceRegistered={context.addWorkspace}
-    onOpenWithoutLinking={context.openWithoutLinking} />
+  if (workspaceEntry?.mode === "setup") return <Page title="Workspace setup" crumbs={[]}>
+    <WorkspaceSetup key={workspaceEntry.draftId} entry={workspaceEntry}
+      gateway={gateway} holdSelection={context.holdWorkspaceSelection} onOpenWorkspace={context.selectWorkspace}
+      onWorkspaceRegistered={context.addWorkspace}
+      onOpenWithoutLinking={context.openWithoutLinking} />
+  </Page>
   if (showSettings) return <Page title="Settings"><SettingsPage gateway={settings} /></Page>
   if (workspaceError) return <Page title="Workspace"><div className="space-y-3 p-6">
     <p role="alert">{workspaceError}</p>
@@ -46,6 +47,6 @@ export const workspaceFeature: EpicFeature = {
   showsNavigation: context => context.workspaceEntry?.mode !== "setup",
   pages: [
     page(changesRoute, { nav: { label: "Changes", href: home } }, (_, context) => <WorkspacePage context={context} />),
-    page(settingsRoute, { nav: { label: "Settings", href: settings }, workspaceDestination: settings }, (_, context) => <WorkspacePage context={context} showSettings />),
+    page(settingsRoute, { workspaceDestination: settingsHref }, (_, context) => <WorkspacePage context={context} showSettings />),
   ],
 }

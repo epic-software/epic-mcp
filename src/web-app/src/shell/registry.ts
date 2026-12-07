@@ -6,7 +6,7 @@ import type { ViewId } from "@epic/web-ui/router"
 import type { EpicFeature, FeatureRequirement } from "@epic/web-ui/contracts"
 import type { EpicView } from "./routes"
 
-const features: readonly EpicFeature[] = [workspaceFeature, reviewsFeature, designerFeature, indexFeature]
+const features: readonly EpicFeature[] = [reviewsFeature, workspaceFeature, designerFeature, indexFeature]
 
 /** Each feature's availability is decided here once; page resolution, navigation and scopes read it. */
 export function enabledViews(enabled: readonly ViewId[], available: Readonly<Record<FeatureRequirement, boolean>>): EpicView[] {

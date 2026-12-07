@@ -41,8 +41,11 @@ internal static class ReviewAdapters
     /// <summary>
     /// Uses the same published catalog boundary as the real module composition.
     /// </summary>
-    internal static SqliteReviewQueryService Query(IDbContextFactory<ReviewsDbContext> factory) =>
-        new(new ReviewsUnitOfWork(factory), new ReviewsWorkspaceAssignments(Catalog(factory)));
+    internal static SqliteReviewQueryService Query(IDbContextFactory<ReviewsDbContext> factory)
+    {
+        SqliteWorkspaceCatalogQueryService catalog = Catalog(factory);
+        return new SqliteReviewQueryService(new ReviewsUnitOfWork(factory), new(catalog), catalog);
+    }
 
     /// <summary>
     /// Composes decision storage without sharing another owner's context.

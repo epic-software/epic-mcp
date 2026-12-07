@@ -66,6 +66,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@epic/web-ui/components/tabs"
 import { ConcernSummary } from "./finding-detail-page"
 import {
+  CodeExcerpt,
   PublicationBadge,
   SeverityBadge,
   SeverityIcon,
@@ -161,7 +162,6 @@ export function FindingsPage({
 }) {
   const [columns, setColumns] = useState({
     location: true,
-    category: true,
     reporter: true,
   })
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
@@ -183,6 +183,8 @@ export function FindingsPage({
   // A publication status change can filter the row out while its quickview still needs the history retry.
   const selectedRow = quickview ? rows.find(row => row.kind === "Finding" && row.id === quickview.id) : undefined
   const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
+  const repositoryExcerpt = selectedDetail && !selectedDetail.finding.owner.hasPullRequest
+    ? primaryCodeExcerpt(selectedDetail.content) : undefined
   const selectedId = selectedRow?.id
   const missingRevision = selectedRow && !selectedDetail ? selectedRow.content.id : undefined
   const { error: detailError, retryDetail, retryEvidence } = useQuickviewDetail(selectedId, missingRevision, onReadDetail)
@@ -384,7 +386,6 @@ export function FindingsPage({
                   {(
                     [
                       ["location", "Location"],
-                      ["category", "Category draft"],
                       ["reporter", "Reporter"],
                     ] as const
                   ).map(([key, label]) => (
@@ -456,7 +457,7 @@ export function FindingsPage({
           ) : (
             <Table
               aria-label={collectionLabel}
-              className="min-w-[1040px] table-fixed"
+              className="min-w-[56rem] table-fixed"
               containerProps={{
                 role: "region",
                 "aria-label": `${collectionLabel} table, scroll horizontally for all columns`,
@@ -473,13 +474,10 @@ export function FindingsPage({
                     {columns.location && (
                       <TableHead className="w-44">Location</TableHead>
                     )}
-                    {columns.category && (
-                      <TableHead className="w-36">Category draft</TableHead>
-                    )}
                     {columns.reporter && (
                       <TableHead className="w-36">Reporter</TableHead>
                     )}
-                    <TableHead className="w-32 text-right pr-4">
+                    <TableHead className="sticky right-0 z-10 w-32 border-l bg-card pr-4 text-right">
                       Actions
                     </TableHead>
                   </TableRow>
@@ -527,7 +525,10 @@ export function FindingsPage({
                       group.rows.map((row) => {
                         const href = row.kind === "Flag" ? flagHref(row.id) : findingHref(row.id)
                         const excerpt = primaryCodeExcerpt(row.content)
-                        const lines = excerpt?.highlightedLineLabel || excerpt?.sourceLines || row.remark?.lineLabel
+                        const location = row.content.location
+                        const path = excerpt?.path ?? location?.path ?? row.remark?.path
+                        const lines = excerpt ? excerpt.highlightedLineLabel || excerpt.sourceLines
+                          : location ? location.sourceLines : row.remark?.lineLabel
                         return <TableRow
                           key={`${row.kind}:${row.id}`}
                           className="hover:bg-muted/20"
@@ -542,6 +543,7 @@ export function FindingsPage({
                                 <a href={href} onClick={followPage(navigate, href)}>{row.displayId ?? row.id}</a>
                               </Button>
                             </div>
+                            <SeverityBadge severity={row.content.severity} />
                             {reviewPublicationStatus(row) !== "Not posted" && (
                               <PublicationBadge
                                 status={reviewPublicationStatus(row)}
@@ -568,7 +570,6 @@ export function FindingsPage({
                                   {row.content.title}
                                 </a>
                               </Button>
-                              <SeverityBadge severity={row.content.severity} />
                             </div>
                             <p className="text-xs leading-6 text-muted-foreground">
                               {row.content.shortDescription}
@@ -589,17 +590,11 @@ export function FindingsPage({
                           {columns.location && (
                             <TableCell className="space-y-1 py-5 whitespace-normal">
                               <p className="break-all font-mono text-[10px] leading-5">
-                                {excerpt?.path ?? row.remark?.path ??
-                                  "Not supplied"}
+                                {path ?? "Not supplied"}
                               </p>
                               <p className="text-[10px] text-muted-foreground">
                                 {lines ? `Lines ${lines}` : "No line placement"}
                               </p>
-                            </TableCell>
-                          )}
-                          {columns.category && (
-                            <TableCell className="py-5">
-                              <span className="text-xs text-muted-foreground">{row.remark?.categoryDraft || "Unassigned"}</span>
                             </TableCell>
                           )}
                           {columns.reporter && (
@@ -612,7 +607,7 @@ export function FindingsPage({
                               </p>
                             </TableCell>
                           )}
-                          <TableCell className="pr-4">
+                          <TableCell className="sticky right-0 z-10 border-l bg-card pr-4">
                             <div className="flex justify-end gap-1">
                               {row.kind === "Finding" && <>
                                 <Button
@@ -623,16 +618,16 @@ export function FindingsPage({
                                 >
                                   <Eye />
                                 </Button>
-                                <Button
-                                  size="icon-sm"
-                                  variant="ghost"
-                                  aria-label={`Comment ${row.displayId ?? row.id}`}
-                                  onClick={() =>
-                                    setQuickview({ id: row.id, mode: "comment" })
-                                  }
-                                >
-                                  <MessageSquare />
-                                </Button>
+                                {row.owner.hasPullRequest && (
+                                  <Button
+                                    size="icon-sm"
+                                    variant="ghost"
+                                    aria-label={`Comment ${row.displayId ?? row.id}`}
+                                    onClick={() => setQuickview({ id: row.id, mode: "comment" })}
+                                  >
+                                    <MessageSquare />
+                                  </Button>
+                                )}
                               </>}
                               <Button asChild size="icon-sm" variant="outline">
                                 <a href={href} onClick={followPage(navigate, href)} aria-label={`Details ${row.displayId ?? row.id}`}>
@@ -713,7 +708,8 @@ export function FindingsPage({
               </div>}
               {!selectedDetail && !detailError && <p role="status">Loading evidence...</p>}
               {quickview?.mode !== "comment" && <ConcernSummary content={selectedRow.content} compact />}
-              {selectedDetail && <FindingQuickviewComment
+              {repositoryExcerpt && <CodeExcerpt excerpt={repositoryExcerpt} />}
+              {selectedDetail?.finding.owner.hasPullRequest && <FindingQuickviewComment
                 key={`${selectedRow.id}:${selectedRow.content.id}`}
                 row={selectedRow} initialContent={selectedDetail.initialContent} openLink={openLink} onPostComment={onPostComment}
                 onCheckComment={retryDetail} onDirtyChange={setCommentDirty} attempt={commentAttempts.get(selectedRow.id)} setAttempt={setCommentAttempt} />}

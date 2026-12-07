@@ -323,11 +323,24 @@ test("a confirmed receipt unlocks a pending lookup and ignores its late failure"
   await expect(page.getByLabel("External comment writes", { exact: true })).toHaveText("1")
 })
 
-test("missing PRs and unsupported line ranges cannot dispatch a comment", async ({ page }) => {
+test("a Finding without a PR keeps its evidence and omits the comment controls", async ({ page }) => {
   await page.goto("/finding-quickview.html?noPR")
-  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toBeDisabled()
-  await expect(page.getByText("This Finding has no pull request.", { exact: true })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Details FND-001", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Comment FND-001", exact: true })).toHaveCount(0)
+  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("region", { name: /^Source code:/ })).toBeVisible()
+  await expect(sheet.getByLabel("Suggested comment preview")).toHaveCount(0)
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
+  await sheet.getByRole("link", { name: "Open finding", exact: true }).click()
+  await expect(page.getByRole("article")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Review comment", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Open reviewed code", exact: true }).click()
+  await expect(page.getByRole("region", { name: /^Source code:/ }).first()).toBeVisible()
+})
+
+test("unsupported line ranges cannot dispatch a comment", async ({ page }) => {
   await page.goto("/finding-quickview.html")
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
   for (const range of ["46, 49", "1-999"]) {

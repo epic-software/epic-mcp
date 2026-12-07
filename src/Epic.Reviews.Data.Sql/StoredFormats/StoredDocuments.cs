@@ -28,6 +28,16 @@ internal static class StoredDocuments
     /// </summary>
     internal const string ReporterSubjectPath = "$.Reporter.ExternalSubject";
 
+    /// <summary>
+    /// Allows the inventory to read a retained path without loading excerpt text.
+    /// </summary>
+    internal const string FirstExcerptPath = "$.CodeExcerpts[0].CodeReference.Path";
+
+    /// <summary>
+    /// Keeps the authored coordinates beside the path in the inventory.
+    /// </summary>
+    internal const string FirstExcerptLinesPath = "$.CodeExcerpts[0].CodeReference.Lines.Value";
+
     private static readonly JsonSerializerOptions s_options = CreateOptions();
 
     /// <summary>
