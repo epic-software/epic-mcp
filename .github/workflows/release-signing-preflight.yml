@@ -2,23 +2,16 @@ name: Verify Epic release signing
 
 on:
   workflow_dispatch:
-    inputs:
-      target:
-        description: Signing environment
-        type: choice
-        required: true
-        default: sandbox-signing
-        options: [sandbox-signing, production-signing]
 
 permissions:
   contents: read
 
 jobs:
   preflight:
-    if: github.ref == 'refs/heads/main' && (inputs.target == 'sandbox-signing' || inputs.target == 'production-signing')
-    environment: ${{ inputs.target }}
+    if: github.ref == 'refs/heads/main'
+    environment: sandbox-signing
     runs-on:
-      group: ${{ inputs.target == 'production-signing' && 'epic-release-signing-prd' || 'epic-release-signing-sandbox' }}
+      group: epic-release-signing-sandbox
     permissions:
       contents: read
       id-token: write
@@ -42,13 +35,8 @@ jobs:
         env:
           SHA: ${{ github.sha }}
           RELEASE_KEY_ID: ${{ vars.RELEASE_KEY_ID }}
-          SANDBOX_RELEASE_PUBLIC_KEY: ${{ inputs.target == 'sandbox-signing' && vars.SANDBOX_RELEASE_PUBLIC_KEY || '' }}
-          SANDBOX_UNASSIGNED_KEY_ID: ${{ inputs.target == 'sandbox-signing' && vars.SANDBOX_UNASSIGNED_KEY_ID || '' }}
-          SIGNING_TARGET: ${{ inputs.target }}
+          SANDBOX_RELEASE_PUBLIC_KEY: ${{ vars.SANDBOX_RELEASE_PUBLIC_KEY }}
+          SANDBOX_UNASSIGNED_KEY_ID: ${{ vars.SANDBOX_UNASSIGNED_KEY_ID }}
         run: |
-          if [[ "$SIGNING_TARGET" == sandbox-signing ]]; then
-            bash scripts/release/preflight-signing.sh --sandbox
-            bash scripts/release/check-sandbox-signer.sh
-          else
-            bash scripts/release/preflight-signing.sh
-          fi
+          bash scripts/release/preflight-signing.sh --sandbox
+          bash scripts/release/check-sandbox-signer.sh

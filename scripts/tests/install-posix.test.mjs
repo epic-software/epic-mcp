@@ -297,6 +297,13 @@ try {
   writeText(join(current, "marker"), "previous\n")
   const previousHash = hash(database)
   state.version = "v0.0.2"
+  if (/^manifest_policy=rollout$/m.test(rolloutInstaller)) {
+    const validHash = state.hash
+    state.hash = "0".repeat(64)
+    run({}, /Checksum verification failed/, [], rolloutInstaller)
+    preserved(previousHash)
+    state.hash = validHash
+  }
   const pair = ["epic-release.json", "epic-release.json.sig"]
   state.signingKey = fixtureKey(foreignKey)
   manifestRefusal(/not signed by the Epic release key/, previousHash, state.version, pair)

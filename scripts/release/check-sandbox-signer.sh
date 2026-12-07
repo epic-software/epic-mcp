@@ -18,8 +18,13 @@ expect_forbidden() {
     echo "$check unexpectedly succeeded." >&2
     exit 1
   fi
-  if [[ "$response" != *Forbidden* ]]; then
-    printf '%s did not return a Key Vault authorization denial.\n%s\n' "$check" "$response" >&2
+  # Azure CLI wraps the Key Vault response body in the HTTP reason. The inner code distinguishes RBAC from a network denial.
+  if ! jq -eRs '
+    capture("(?s)Forbidden\\(\\s*(?<body>\\{.*\\})\\s*\\)\\s*$").body
+    | fromjson | .error
+    | .code == "Forbidden" and .innererror.code == "ForbiddenByRbac"
+  ' <<< "$response" >/dev/null; then
+    printf '%s did not return a Key Vault RBAC denial.\n' "$check" >&2
     exit 1
   fi
 }

@@ -259,6 +259,13 @@ try {
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
+  if ([IO.File]::ReadAllText($rolloutInstaller) -cmatch '(?m)^\$manifestPolicy = ''rollout''') {
+    $validHash = $fixtureState.Hash
+    $fixtureState.Hash = '0' * 64
+    Assert-Failure 'Checksum verification failed' { & $rolloutInstaller }
+    Assert-Preserved $databaseHash
+    $fixtureState.Hash = $validHash
+  }
   $pair = @('epic-release.json', 'epic-release.json.sig')
   $fixtureState.ForeignSignature = $true
   Assert-ManifestRefusal 'not signed by the Epic release key' $databaseHash 'v0.0.2' $pair
