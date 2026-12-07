@@ -16,12 +16,13 @@ const initial = { ...reviewFindings.contentRevisions[0], codeExcerpts: reviewFin
   citations: reviewFindings.contentRevisions[0].citations?.map(citation => ({ ...citation, url: params.get("citationUrl") })) ?? null }
 const current = { ...initial, id: "current-revision" }
 const refreshed = { ...current, id: "refreshed-revision", title: "Refreshed Finding evidence" }
+const withoutPullRequest = (id: string) => params.has("noPR") || (params.has("mixedPullRequests") && id !== "FND-001")
 const model: ReviewWorkspaceViewModel = {
   ...reviewFindings,
   findings: reviewFindings.findings.map(finding => ({
     ...finding,
     hasLinkedGitHubRepository: !params.has("noGithubProvider"),
-    owner: { ...finding.owner, hasPullRequest: !params.has("noPR"), pullRequestNumber: params.has("noPR") ? null : 248, pullRequestUrl: params.has("noPR") ? null
+    owner: { ...finding.owner, hasPullRequest: !withoutPullRequest(finding.id), pullRequestNumber: withoutPullRequest(finding.id) ? null : 248, pullRequestUrl: withoutPullRequest(finding.id) ? null
       : params.get("provider") === "ado" ? "https://dev.azure.com/example/project/_git/commerce-api/pullrequest/248" : "https://github.com/example/commerce-api/pull/248" },
     currentContentRevisionId: finding.id === "FND-001" ? current.id : finding.currentContentRevisionId,
   })),

@@ -97,13 +97,29 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
                 {
                     Comments = comments,
                     Issues = issues,
-                    HasLinkedGitHubRepository = RepositoryAdmission.SingleHostedIdentity(
-                        catalog.FindAssignedRepository(checkouts.Single(checkout => checkout.RepositoryId == summary.Scope.RepositoryId), cancellationToken))
-                        is { Provider: "github" }
+                    HasLinkedGitHubRepository = HasLinkedGitHubRepository(
+                        checkouts.Single(checkout => checkout.RepositoryId == summary.Scope.RepositoryId), cancellationToken)
                 };
             },
             cancellationToken);
     }
+
+    private bool HasLinkedGitHubRepository(RepositoryCheckout checkout, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return RepositoryAdmission.SingleHostedIdentity(catalog.FindAssignedRepository(checkout, cancellationToken))
+                is { Provider: "github" };
+        }
+        catch (Exception error) when (error is WorkspaceStorageException or InvalidDataException)
+        {
+            HostedRepositoryUnreadable(_logger, checkout.RepositoryId, error.GetType().Name);
+            return false;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Repository {RepositoryId} has unreadable hosted metadata ({FailureType}).")]
+    private static partial void HostedRepositoryUnreadable(ILogger logger, Guid repositoryId, string failureType);
 
     /// <inheritdoc/>
     public Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken)

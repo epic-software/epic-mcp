@@ -53,6 +53,11 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
   const dirty = sending || (!state.issue && draft.edited())
   const historyUnavailable = detail.finding.publicationHistoryUnavailable?.issues === true
   const existing = receipts.find(item => item.status === "Opened")?.issue ?? state.issue
+  const pending = draft.hasAttempt() || receipts.some(item => item.status === "Uncertain")
+  const triggerLabel = existing ? "View issue #" + existing.number
+    : pending ? "Check issue attempt"
+    : historyUnavailable ? "Check issue history"
+    : detail.finding.hasLinkedGitHubRepository ? "Open issue" : "Verify repository link"
   useEffect(() => {
     if (state.phase === "draft") title.current?.focus()
     if (state.phase === "opened") result.current?.focus()
@@ -62,7 +67,7 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
     if (open) { link.clear(); void draft.start(receipts, historyUnavailable) }
     else draft.close()
   }}>
-    <DialogTrigger asChild><Button size="sm">{existing ? "View issue #" + existing.number : historyUnavailable ? "Check issue history" : "Open issue"}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size="sm" variant={triggerLabel === "Verify repository link" ? "outline" : "default"}>{triggerLabel}</Button></DialogTrigger>
     <DialogContent showCloseButton={false} className="max-h-[90dvh] overflow-y-auto">
       <DialogTitle>GitHub issue</DialogTitle>
       <WorkspaceDialogSelect />
@@ -82,7 +87,8 @@ export function FindingIssueDialog(props: FindingIssueActions & { detail: Findin
       {historyUnavailable && (state.phase === "unavailable" || state.phase === "draft") &&
         <Button variant="outline" onClick={() => void draft.start(receipts, historyUnavailable)}>Retry issue history</Button>}
       {state.phase === "uncertain" && <><Button onClick={() => void draft.check()}>Check attempt</Button>
-        {draft.canRetry() && <Button variant="outline" onClick={() => void draft.retry()}>Retry same attempt</Button>}
+        {(detail.finding.hasLinkedGitHubRepository || state.target) && draft.canRetry() &&
+          <Button variant="outline" onClick={() => void draft.retry()}>Retry same attempt</Button>}
         {repositoryUrl && <Button variant="outline" onClick={() => void link.open(repositoryUrl)}>Open repository</Button>}</>}
       {state.phase === "opened" && state.issue && <><p tabIndex={-1} ref={result} role="status">Issue #{state.issue.number} opened.</p>
         <Button onClick={() => void link.open(state.issue!.webUrl)}>View issue #{state.issue.number}</Button></>}

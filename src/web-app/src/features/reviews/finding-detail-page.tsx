@@ -173,7 +173,6 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
   const [tab, setTab] = useState("overview")
   const { finding, content, remark } = detail
   const primaryCode = primaryCodeExcerpt(content)
-  const showIssueAction = finding.hasLinkedGitHubRepository || actions.receipts.some(receipt => receipt.status === "Opened")
   return (
     <article aria-labelledby="finding-title" className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
       <header className="pb-8 sm:pb-10">
@@ -184,7 +183,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
             <span className="min-w-0 wrap-anywhere font-mono text-foreground">{finding.displayId ?? finding.id}</span>
           </p>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
-            {showIssueAction && <FindingIssueDialog key={finding.id + ":" + content.id} detail={detail} openLink={openLink} {...actions} />}
+            <FindingIssueDialog key={finding.id + ":" + content.id} detail={detail} openLink={openLink} {...actions} />
             <Button size="sm" variant="outline" onClick={() => setTab("code")}>
               <FileCode2 />
               Open reviewed code

@@ -177,7 +177,8 @@ export function createFindingIssueDraft(source: IssueDraftSource) {
     }
   }
   return { subscribe(listener: () => void) { listeners.add(listener); return () => { listeners.delete(listener) } },
-    snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null, start, check, retry, submit,
+    snapshot: () => state, canSubmit, canRetry: () => state.phase === "uncertain" && attempt !== null,
+    hasAttempt: () => attempt !== null || followedOperationKey !== null, start, check, retry, submit,
     edit(next: Partial<Pick<State, "title" | "body" | "confirmed">>) { if (state.phase === "draft") set(next) },
     /** Whether the title, body or audience confirmation differ from the suggestion. */
     edited: () => state.title !== suggested.title || state.body !== suggested.body || state.confirmed,

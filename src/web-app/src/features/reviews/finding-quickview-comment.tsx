@@ -40,9 +40,24 @@ export function FindingQuickviewComment({ row, initialContent, openLink, onPostC
   const isInitial = showInitial && hasPreviousVersion
   const content = isInitial ? initialContent : row.content
   const retiredRevision = revisionId !== undefined && revisionId !== row.content.id && revisionId !== initialContent?.id
+  const versionLabel = isInitial ? "Initial version" : "Current version"
+  if (!row.owner.hasPullRequest) return <section aria-label="Finding evidence" className="space-y-5">
+    <nav aria-label="Evidence versions" className="flex items-center gap-2">
+      <Button type="button" variant="outline" size="icon-sm" aria-label="Previous evidence version"
+        disabled={isInitial || !hasPreviousVersion} onClick={() => setShowInitial(true)}><ChevronLeft aria-hidden="true" /></Button>
+      <span role="status" className="text-xs text-muted-foreground">{versionLabel}</span>
+      <Button type="button" variant="outline" size="icon-sm" aria-label="Next evidence version"
+        disabled={!isInitial} onClick={() => setShowInitial(false)}><ChevronRight aria-hidden="true" /></Button>
+    </nav>
+    {content.codeExcerpts?.map((excerpt, index) => <CodeExcerpt key={index} excerpt={excerpt} />)}
+    <section className="space-y-3 border-t pt-4">
+      <h4 className="text-sm font-semibold">Sources</h4>
+      <CitationDetails content={content} openLink={openLink} />
+    </section>
+  </section>
   return <FindingCommentVersion key={content.id} row={row} content={content} retiredRevision={retiredRevision} openLink={openLink}
     onPostComment={onPostComment} onCheckComment={onCheckComment} onDirtyChange={onDirtyChange} attempt={attempt} setAttempt={setAttempt}
-    versionLabel={isInitial ? "Initial version" : "Current version"}
+    versionLabel={versionLabel}
     previousDisabled={isInitial || !hasPreviousVersion}
     nextDisabled={!isInitial}
     onPrevious={() => setShowInitial(true)} onNext={() => setShowInitial(false)} />

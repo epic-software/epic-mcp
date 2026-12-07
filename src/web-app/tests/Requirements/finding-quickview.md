@@ -1,7 +1,7 @@
 # Finding quickview
 
 - In the Findings table, show severity below the Finding ID. Keep Quickview, Comment when applicable, and Details visible while other columns scroll horizontally. Omit Category draft from the table and column picker. Show the saved excerpt path and lines from the overview, before opening details, and include the displayed path in search.
-- Offer the Comment action and suggested comment sections only when the Finding has a retained pull request. Keep evidence available in Quickview and Details. Label the originating Flag in the Finding record as Source Flag and show its ID.
+- Offer the Comment action and suggested comment sections only when the Finding has a retained pull request. Keep revision navigation and source evidence available in Quickview and Details. Moving from Comment to a Finding without a PR opens its evidence view. Label the originating Flag in the Finding record as Source Flag and show its ID.
 - Keep the comment controls beside the captured code so reviewers can assess placement and text together.
 - Offer Open finding, supplied initial and current versions, Advanced details, Lines, Include and Post to PR. Omit Side and Reviewed revision.
 - Name versions Initial version and Current version because the read contract supplies two snapshots without a complete revision sequence. Disable unavailable version directions.
@@ -38,14 +38,14 @@
 
 ## Finding detail issue publication
 
-- Offer issue creation from full Finding detail after the selected revision loads and its assigned repository has a resolved GitHub link. Keep confirmed issue links available if that link is removed. Keep issue publication callbacks scoped to Finding detail because Flag details have no issue action.
+- Offer issue creation from full Finding detail after the selected revision loads and its assigned repository has a verified GitHub link. An unlinked checkout can verify its repository from that detail. If hosted metadata fails, keep the attached evidence readable and preserve the actions to view a confirmed issue or check an existing attempt. Keep issue publication callbacks scoped to Finding detail because Flag details have no issue action.
 - Show the provider-confirmed owner, repository, visibility and audience. Internal repositories are visible to enterprise members.
 - Suggest the Finding title, description and rationale. The author may edit the exact title and body. Require explicit public audience confirmation.
 - When issue history is missing or unreadable, keep the Finding visible and check history before offering a new issue. Keep confirmed issue links across revision changes and pagination even when the new issue history is unavailable. A confirmed Opened receipt supersedes earlier or late nonterminal results for the same operation. Closing the issue dialog cancels history reads. The app derives availability from each history and ignores any availability marker supplied in the tool reply.
 - Lock the command during dispatch. A lost response retains its key, revision, title, body and audience. Check the recorded attempt with a read.
 - A definitive rejection reopens editing after refreshing the target. A fresh submit gets a new operation key even when the text is unchanged. The saved key is reserved for retrying the same unresolved send. A rejection of an exact resend retains the original uncertain attempt until its receipt establishes an outcome. A successful issue links to GitHub. An uncertain claim blocks another write.
 - Return focus to the opener after closing. Focus the title when editing starts and the result after publication.
-- An edited title or body asks before a page or workspace switch discards it, also behind a closed dialog, until the issue opens. So does an audience confirmation in the open form. The untouched suggestion and a published issue ask nothing.
+- An edited title or body asks before a page or workspace switch discards it, also behind a closed dialog, until the issue opens. Opening Settings from Index asks if it replaces the saved Workspace Finding route. An audience confirmation also counts as a draft. The untouched suggestion and a published issue ask nothing.
 
 | Verification | Coverage |
 | --- | --- |

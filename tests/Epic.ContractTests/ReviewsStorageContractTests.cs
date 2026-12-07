@@ -49,6 +49,21 @@ public sealed class ReviewsStorageContractTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    [Test, Property("Requirement", "review-read-side")]
+    public async Task FindFindingAsync_UnavailableHostedMetadata_PreservesAssignedFindingEvidence()
+    {
+        Store store = await Sut;
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        await using ReviewsDbContext context = store.CreateContext();
+        var catalog = new SqliteWorkspaceCatalogQueryService(context.Database.GetDbConnection().DataSource);
+        var query = new SqliteReviewQueryService(store.UnitOfWork, new(catalog), new UnreadableCatalog());
+
+        FindingDetail? detail = await query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token);
+
+        await Assert.That(detail!.CurrentRevision.Id).IsEqualTo("golden-r1");
+        await Assert.That(detail.HasLinkedGitHubRepository).IsFalse();
+    }
+
     [Test, Property("Requirement", "review-stored-formats")]
     public async Task RegisterAsync_FullEvidence_StoresTheFrozenDocumentsAndColumns()
     {
@@ -891,7 +906,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
 
         public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default) => throw Locked();
 
-        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => throw Locked();
+        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) =>
+            throw new WorkspaceStorageException(false, Locked());
 
         private static SqliteException Locked() => new("database is locked", 5);
     }

@@ -66,7 +66,6 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@epic/web-ui/components/tabs"
 import { ConcernSummary } from "./finding-detail-page"
 import {
-  CodeExcerpt,
   PublicationBadge,
   SeverityBadge,
   SeverityIcon,
@@ -183,8 +182,6 @@ export function FindingsPage({
   // A publication status change can filter the row out while its quickview still needs the history retry.
   const selectedRow = quickview ? rows.find(row => row.kind === "Finding" && row.id === quickview.id) : undefined
   const selectedDetail = selectedRow ? findingDetail(model, selectedRow.id) : null
-  const repositoryExcerpt = selectedDetail && !selectedDetail.finding.owner.hasPullRequest
-    ? primaryCodeExcerpt(selectedDetail.content) : undefined
   const selectedId = selectedRow?.id
   const missingRevision = selectedRow && !selectedDetail ? selectedRow.content.id : undefined
   const { error: detailError, retryDetail, retryEvidence } = useQuickviewDetail(selectedId, missingRevision, onReadDetail)
@@ -203,6 +200,10 @@ export function FindingsPage({
   const selectedPosition = selectedId ? navigationIds.indexOf(selectedId) : -1
   const previousId = selectedPosition > 0 ? navigationIds[selectedPosition - 1] : undefined
   const nextId = selectedPosition >= 0 ? navigationIds[selectedPosition + 1] : undefined
+  function navigateQuickview(id: string) {
+    const finding = rows.find(row => row.kind === "Finding" && row.id === id)
+    if (finding) setQuickview({ id, mode: finding.owner.hasPullRequest && quickview?.mode === "comment" ? "comment" : "summary" })
+  }
   const activeFilters = [
     filters.severity,
     filters.repositoryId,
@@ -672,7 +673,7 @@ export function FindingsPage({
             {selectedPosition >= 0 && (
               <nav aria-label="Finding navigation" className="flex flex-wrap items-center justify-between gap-2 border-b pb-4">
                 <Button size="sm" variant="outline" disabled={!previousId}
-                  onClick={() => previousId && setQuickview({ id: previousId, mode: quickview?.mode ?? "summary" })}>
+                  onClick={() => previousId && navigateQuickview(previousId)}>
                   <ChevronLeft />
                   Previous finding
                 </Button>
@@ -680,7 +681,7 @@ export function FindingsPage({
                   {selectedPosition + 1} of {navigationIds.length} findings
                 </span>
                 <Button size="sm" variant="outline" disabled={!nextId}
-                  onClick={() => nextId && setQuickview({ id: nextId, mode: quickview?.mode ?? "summary" })}>
+                  onClick={() => nextId && navigateQuickview(nextId)}>
                   Next finding
                   <ChevronRight />
                 </Button>
@@ -707,9 +708,8 @@ export function FindingsPage({
                 <Button type="button" variant="outline" onClick={retryEvidence}>Retry evidence</Button>
               </div>}
               {!selectedDetail && !detailError && <p role="status">Loading evidence...</p>}
-              {quickview?.mode !== "comment" && <ConcernSummary content={selectedRow.content} compact />}
-              {repositoryExcerpt && <CodeExcerpt excerpt={repositoryExcerpt} />}
-              {selectedDetail?.finding.owner.hasPullRequest && <FindingQuickviewComment
+              {(quickview?.mode !== "comment" || !selectedRow.owner.hasPullRequest) && <ConcernSummary content={selectedRow.content} compact />}
+              {selectedDetail && <FindingQuickviewComment
                 key={`${selectedRow.id}:${selectedRow.content.id}`}
                 row={selectedRow} initialContent={selectedDetail.initialContent} openLink={openLink} onPostComment={onPostComment}
                 onCheckComment={retryDetail} onDirtyChange={setCommentDirty} attempt={commentAttempts.get(selectedRow.id)} setAttempt={setCommentAttempt} />}

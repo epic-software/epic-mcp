@@ -91,7 +91,8 @@ function OpenedEpic({ launch, bridge, initialView, views, displayControl }: {
       if (href === routes.active.home && reopenHome.current) leaveViewPage(routes.active.id, reopenHome.current)
       return
     }
-    if (routeView(href) === routes.active.id) leaveViewPage(routes.active.id, () => navigateHash(href))
+    const target = routeView(href)
+    if (target && routes.routes[target] !== href) leaveViewPage(target, () => navigateHash(href))
     else navigateHash(href)
   }
   const draftGuard = transition.phase === "guarding"

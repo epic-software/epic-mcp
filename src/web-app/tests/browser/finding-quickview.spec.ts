@@ -1,5 +1,28 @@
 import { expect, test } from "@playwright/test"
 
+test("repository-only findings show source evidence and revisions without a comment composer", async ({ page }) => {
+  await page.goto("/finding-quickview.html?noPR")
+  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("heading", { name: "Sources", exact: true })).toBeVisible()
+  await expect(sheet.getByRole("region", { name: "Source code: src/Orders/SubmitOrderHandler.cs", exact: true })).toBeVisible()
+  await sheet.getByRole("button", { name: "Previous evidence version" }).click()
+  await expect(sheet.getByText("Initial version", { exact: true })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR" })).toHaveCount(0)
+})
+
+test("Next finding leaves comment mode when the next finding has no pull request", async ({ page }) => {
+  await page.goto("/finding-quickview.html?mixedPullRequests")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("button", { name: "Post to PR" })).toBeVisible()
+
+  await sheet.getByRole("button", { name: "Next finding" }).click()
+
+  await expect(sheet.getByRole("region", { name: "Finding evidence" })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR" })).toHaveCount(0)
+})
+
 for (const provider of ["ado", "github"]) for (const general of [false, true]) test(`${provider} posts exact edited comment with ${general ? "general" : "source line"} placement and retains success`, async ({ page }) => {
   await page.goto(`/finding-quickview.html?provider=${provider}`)
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()

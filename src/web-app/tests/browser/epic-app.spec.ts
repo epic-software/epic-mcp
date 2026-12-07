@@ -2092,7 +2092,7 @@ test("Open finding asks only for an edited quickview comment", { tag: "@requirem
   await expect(app.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
 })
 
-test("a closed issue editor retains its text through a module round trip", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+for (const fromIndex of [false, true]) test(`a closed issue editor guards Settings ${fromIndex ? "from Index" : "after a module round trip"}`, { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
   const finding = encodeURIComponent("#/workspace/review/findings/scoped-finding")
   await page.goto(reviewsRoute + "&findingDraft&views=workspace,index&page=" + finding)
   const app = page.frameLocator("iframe")
@@ -2104,11 +2104,12 @@ test("a closed issue editor retains its text through a module round trip", { tag
   await app.getByRole("button", { name: "Close", exact: true }).click()
   await modules.selectOption("index")
   await expect(app.getByRole("button", { name: "Create index" })).toBeVisible()
-  await modules.selectOption("workspace")
+  if (!fromIndex) await modules.selectOption("workspace")
   await app.getByRole("link", { name: "Settings", exact: true }).click()
   const guard = app.getByRole("dialog", { name: "Discard drafts?" })
   await expect(guard).toContainText("Reviews issue")
   await guard.getByRole("button", { name: "Keep drafts" }).click()
+  if (fromIndex) await modules.selectOption("workspace")
   await issue.click()
   await expect(title).toHaveValue("Retain this closed draft")
 })
