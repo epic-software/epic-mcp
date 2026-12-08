@@ -47,6 +47,19 @@
 - The beta workflow adds `install.ps1` and `install.sh` with `.sha256` files, copied from the released commit, to each beta. Promotion copies them to the stable release. Older releases have none, so the bootstrap commands keep downloading from `main` until a stable release carries them.
 - The Linux installer gives only the current user access to its installation directory, the database and the retained database backups. It also removes group and other access from an existing installation directory, database and `<database>.previous-*` backups. It leaves the mode of an existing database directory unchanged.
 
+## Test an Epic package with a shared runtime
+
+The regular public release still bundles .NET. To build a package that uses the system runtime, publish for your platform without `-SelfContained`. For example, on Linux x64:
+
+```bash
+pwsh -NoLogo -NoProfile -File ./epic.ps1 publish -Runtime linux-x64 -Output artifacts/shared-runtime
+DOTNET_ROOT=/path/to/aspnetcore-runtime node scripts/release/smoke-package.mjs artifacts/shared-runtime
+```
+
+For this Linux x64 example, point the root at an ASP.NET Core Runtime 11 x64 installation. An SDK is not required to run the package. Match the runtime architecture to the package. The installer probes the signed and verified package before it starts a database upgrade. On Windows and Linux with a suitable configured apt feed, an interactive installer can offer to install the prerequisite. Without a terminal, an available package, or on other platforms, install it yourself from [Microsoft's .NET downloads](https://dotnet.microsoft.com/download/dotnet/11.0) before continuing.
+
+For Windows, Linux, and Apple Silicon package artifacts, the beta workflow's manual **shared_runtime** input builds the alternative format without publishing a release. Pushes to main still use the self-contained format. Validate the package and client launch on each supported platform before changing the public default.
+
 ## Update guarantees and recovery
 
 - Download, checksum and bundle validation finish before activation.

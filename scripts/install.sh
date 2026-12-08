@@ -68,6 +68,46 @@ print(expected)
 PYTHON
 }
 
+ensure_shared_runtime() {
+  package_dir=$1
+  marker=$package_dir/ASP.NET-CORE-RUNTIME
+  [ -f "$marker" ] || return 0
+  required_runtime=$(cat "$marker")
+  [ "$required_runtime" = 11.0 ] || { echo "Unsupported runtime requirement: $required_runtime." >&2; return 1; }
+
+  # Ask the apphost, not a dotnet executable on PATH: it may resolve a different runtime.
+  probe=$package_dir/Epic.Database.Migrations
+  if diagnostic=$("$probe" --check-runtime 2>&1); then return 0; else status=$?; fi
+  # The .NET apphost uses 131 for a missing host library and 150 for a missing framework.
+  case "$status" in
+    131|150) ;;
+    *) printf 'Epic could not start: %s\n' "$diagnostic" >&2; return 1 ;;
+  esac
+
+  package=aspnetcore-runtime-11.0
+  manual='Install the x64 ASP.NET Core Runtime 11 and run this installer again: https://dotnet.microsoft.com/download/dotnet/11.0'
+  if [ -n "${CI:-}" ] || [ ! -t 0 ] || [ ! -t 1 ] || ! command -v apt-get >/dev/null 2>&1 ||
+     ! command -v apt-cache >/dev/null 2>&1 || ! apt-cache show "$package" >/dev/null 2>&1; then
+    printf '%s\n' "$manual" >&2
+    return 1
+  fi
+  printf 'Epic needs ASP.NET Core Runtime 11. Install it with apt? [y/N] '
+  IFS= read -r answer || answer=
+  case "$answer" in
+    y|Y|yes|YES) ;;
+    *) printf '%s\n' "$manual" >&2; return 1 ;;
+  esac
+  if [ "$(id -u)" -eq 0 ]; then
+    apt-get install "$package" || { printf '%s\n' "$manual" >&2; return 1; }
+  elif command -v sudo >/dev/null 2>&1; then
+    sudo apt-get install "$package" || { printf '%s\n' "$manual" >&2; return 1; }
+  else
+    printf '%s\n' "$manual" >&2
+    return 1
+  fi
+  "$probe" --check-runtime || { printf '%s\n' "$manual" >&2; return 1; }
+}
+
 version=
 beta=0
 client=
@@ -157,6 +197,7 @@ elif [ -z "$version" ]; then
 fi
 if [ -f "$current/VERSION" ] && [ "$(tr -d '\r\n' < "$current/VERSION")" = "$version" ] &&
    [ -f "$current/DATABASE" ] && [ "$(tr -d '\r\n' < "$current/DATABASE")" = "$database" ] && [ -f "$database" ]; then
+  ensure_shared_runtime "$current"
   printf 'Already installed: %s\n' "$version"
 else
   printf '[2/4] Downloading and verifying %s...\n' "$version"
@@ -188,6 +229,7 @@ else
     [ -f "$contents/Epic.Modules.$module.dll" ] || { echo "Invalid release bundle: missing $module module." >&2; exit 1; }
   done
   chmod u+x "$contents/Epic.Mcp.Host" "$contents/Epic.Database.Migrations"
+  ensure_shared_runtime "$contents"
   printf '%s\r\n' "$version" > "$contents/VERSION"
   printf '%s\r\n' "$database" > "$contents/DATABASE"
   echo '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
