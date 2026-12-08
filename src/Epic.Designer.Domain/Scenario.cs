@@ -16,6 +16,16 @@ public sealed record Scenario(Guid WorkspaceId, string DomainId, string Id, stri
     ScenarioPlacement? Placement, Guid? ProcessFlowId, long Version)
 {
     /// <summary>
+    /// Maximum length of a new scenario's stable identity.
+    /// </summary>
+    public const int MaximumIdLength = 200;
+
+    /// <summary>
+    /// Maximum length of a scenario title.
+    /// </summary>
+    public const int MaximumTitleLength = 500;
+
+    /// <summary>
     /// Creates a scenario, or revises the retained one while keeping its identity and its flow.
     /// </summary>
     /// <param name="previous">The retained scenario with this ID, or null when there is none.</param>
@@ -33,9 +43,9 @@ public sealed record Scenario(Guid WorkspaceId, string DomainId, string Id, stri
         ScenarioNarrative narrative, ScenarioPlacement? placement, long? expectedVersion)
     {
         RequireVersion(expectedVersion, previous?.Version);
-        string admittedTitle = DefinitionRules.Text(title, "Scenario title", 500, required: true);
+        string admittedTitle = DefinitionRules.Text(title, "Scenario title", MaximumTitleLength, required: true);
         return previous is null
-            ? new(workspaceId, domainId, DefinitionRules.Text(id, "Scenario ID", 200, required: true), admittedTitle, narrative, placement, null, 0)
+            ? new(workspaceId, domainId, DefinitionRules.Text(id, "Scenario ID", MaximumIdLength, required: true), admittedTitle, narrative, placement, null, 0)
             : previous with { Title = admittedTitle, Narrative = narrative, Placement = placement, Version = checked(previous.Version + 1) };
     }
 

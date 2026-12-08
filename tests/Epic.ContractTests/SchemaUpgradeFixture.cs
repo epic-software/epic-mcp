@@ -29,7 +29,7 @@ internal static class SchemaUpgradeFixture
     /// <summary>
     /// Identifies the last schema whose Designer names used SQLite's ASCII collation.
     /// </summary>
-    internal const string BeforeDesignerNames = "20261207073539_ScopeProviderConnectionsToWorkspaces";
+    internal const string BeforeDesignerNames = "20261207230241_RecordScenarioCreations";
 
     /// <summary>
     /// Prepares the recorded legacy schema for an upgrade through the production path.

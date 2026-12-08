@@ -1392,6 +1392,28 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Startup requires the newest Designer migration even when all of its mapped columns are present.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-domain-definitions")]
+    public async Task VerifySchema_CanonicalNameMigrationMissingFromHistory_RefusesDesignerStartup(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "designer-readiness.db");
+        await TestDatabase.CreateAsync(path, cancellationToken);
+        await DesignerPersistence.VerifySchemaAsync(path, null, cancellationToken);
+
+        await using (EpicDbContext database = EpicDbContextFactory.Create(path))
+        {
+            string migration = database.Database.GetMigrations().Single(id => id.EndsWith("_CanonicalDesignerNames", StringComparison.Ordinal));
+            await database.Database.ExecuteSqlAsync($"DELETE FROM __EFMigrationsHistory WHERE MigrationId = {migration}", cancellationToken);
+        }
+
+        await Assert.That(() => DesignerPersistence.VerifySchemaAsync(path, null, cancellationToken).AsTask())
+            .ThrowsExactly<SqliteSchemaException>();
+    }
+
+    /// <summary>
     /// Checks stored Unicode uniqueness for concepts and fields after upgrading a populated database, and that
     /// colliding concept names are reported by name while the previous schema stays in place.
     /// </summary>

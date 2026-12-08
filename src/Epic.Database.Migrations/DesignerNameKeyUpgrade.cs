@@ -20,9 +20,9 @@ internal static class DesignerNameKeyUpgrade
     {
         // Frozen with the migration: retained rows keep the key of the build that upgraded them, whatever the
         // Designer domain writes later.
-        connection.CreateFunction<string, string>(_20261208070336_CanonicalDesignerNames.NameKeyFunction,
+        connection.CreateFunction<string, string>(_20261208113123_CanonicalDesignerNames.NameKeyFunction,
             static name => name.ToUpperInvariant(), isDeterministic: true);
-        connection.CreateFunction<string, string, string, long>(_20261208070336_CanonicalDesignerNames.NameCollisionFunction,
+        connection.CreateFunction<string, string, string, long>(_20261208113123_CanonicalDesignerNames.NameCollisionFunction,
             static (owner, first, second) => throw new InvalidDataException(
                 $"Designer names '{first}' and '{second}' in {owner} differ only by case. Rename one of them, then prepare the database again."));
     }
@@ -33,7 +33,7 @@ internal static class DesignerNameKeyUpgrade
     /// <param name="connection">The connection given to <see cref="Register"/>.</param>
     internal static void Remove(SqliteConnection connection)
     {
-        connection.CreateFunction<string, string>(_20261208070336_CanonicalDesignerNames.NameKeyFunction, null);
-        connection.CreateFunction<string, string, string, long>(_20261208070336_CanonicalDesignerNames.NameCollisionFunction, null);
+        connection.CreateFunction<string, string>(_20261208113123_CanonicalDesignerNames.NameKeyFunction, null);
+        connection.CreateFunction<string, string, string, long>(_20261208113123_CanonicalDesignerNames.NameCollisionFunction, null);
     }
 }

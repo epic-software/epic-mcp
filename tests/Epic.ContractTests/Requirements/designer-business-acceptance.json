@@ -2,7 +2,7 @@
   "requirements": {
     "designer-domain-definitions": {
       "suite": "contract",
-      "description": "Every context definition belongs to one Epic workspace. Its concepts, fields and relationships remain inside its aggregate. Definition reads and writes and scenario and flow references must use the owning workspace. Concept and field names reject embedded null characters and are unique within their own scopes using the same invariant Unicode keys in the aggregate and the deployed database. The keys are stored values that the Designer adapter writes, so no connection needs a custom function to read or change the database. The upgrade retains authored names and ownership. If existing names collide under the new rule it names them and leaves the previous schema intact. A field is removed, and a relationship is replaced or removed, only at the version the caller read. Relationship edits use the same role after trimming surrounding whitespace. Recreating a removed role requires omitting the version and cannot reuse a removed version. Removing a relationship advances the domain version. Field writes require an explicit true or false. Reclassification preserves containment rules and leaves References links intact. A missing required concept ID yields a validation error, including when an MCP caller supplies null."
+      "description": "Every context definition belongs to one Epic workspace. Its concepts, fields and relationships remain inside its aggregate. Definition reads and writes and scenario and flow references must use the owning workspace. Concept and field names reject embedded null characters and are unique within their own scopes using the same invariant Unicode keys in the aggregate and the deployed database. The keys are stored values that the Designer adapter writes, so no connection needs a custom function to read or change the database. The upgrade retains authored names and ownership. Designer startup requires the canonical-name migration in the applied history. If existing names collide under the new rule it names them and leaves the previous schema intact. A field is removed, and a relationship is replaced or removed, only at the version the caller read. Relationship edits use the same role after trimming surrounding whitespace. Recreating a removed role requires omitting the version and cannot reuse a removed version. Removing a relationship advances the domain version. Field writes require an explicit true or false. Reclassification preserves containment rules and leaves References links intact. A missing required concept ID yields a validation error, including when an MCP caller supplies null."
     },
     "designer-tool-annotations": {
       "suite": "contract",
@@ -95,6 +95,14 @@
     "designer-linked-workspace": {
       "suite": "process",
       "description": "Opening Designer in an existing thread returns the linked workspace for that opening."
+    },
+    "designer-atomic-scenario-create": {
+      "suite": "contract",
+      "description": "The authoring prompt ends review-only requests after returning the preview and gates writes on explicit save intent. Scenario preview validates one new catalogue entry, its proposed process structure and links without persisting it, and returns wording versions to carry into an approved save. Create revalidates the current placement, references and supplied requirement wording versions. Missing step or subprocess positions reject the input. A null plan returns a validation error, with a rejected outcome for create. The scenario, flow tree, steps, links and replay receipt commit together. A failure rolls back the change. Exact replay returns the original receipt from the frozen request fingerprint and stored receipt format. An existing scenario ID or a key used for different content rejects the write."
+    },
+    "designer-scenario-create-process": {
+      "suite": "process",
+      "description": "The published Designer tools preview a scenario without saving it. Each creation returns one peer scenario and its saved root and step IDs. Six separately requested peers are read back in the requested section order with six distinct roots, and their returned IDs match the saved catalogue entries and flow steps."
     },
     "designer-process-workflow": {
       "suite": "process",

@@ -9,7 +9,7 @@ namespace Epic.Designer.Data.Sql;
 /// </summary>
 internal sealed class DesignerRequirementsSession(DesignerDbContext db) : IDesignerRequirementWriter
 {
-    private readonly DesignerProcessesSession _processes = new(db);
+
 
     /// <inheritdoc />
     public Requirement[] Requirements(Guid workspaceId, string[]? ids = null)
@@ -67,5 +67,5 @@ internal sealed class DesignerRequirementsSession(DesignerDbContext db) : IDesig
 
     /// <inheritdoc />
     public ProcessStep? FindStep(Guid workspaceId, Guid stepId) =>
-        _processes.FindStep(workspaceId, stepId);
+        DesignerRows.FindStep(db, workspaceId, stepId);
 }

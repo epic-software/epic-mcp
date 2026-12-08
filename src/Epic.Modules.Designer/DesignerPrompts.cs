@@ -68,7 +68,7 @@ internal sealed class DesignerPrompts
     /// <param name="context">The context definition as the person named it, or null.</param>
     /// <returns>The instructions for the workflow.</returns>
     [McpServerPrompt(Name = AuthorScenarioName, Title = "Author a scenario")]
-    [Description("Turns a description of a business process into a Designer scenario with a purpose, starting facts, an interaction, outcomes and open questions, and saves it after the person confirms it.")]
+    [Description("Plans or saves a Designer scenario with its catalogue placement, narrative, process steps and existing requirement bindings.")]
     public static string AuthorScenario(
         [Description("What the scenario should cover, in the person's own words: who does what, when and why.")] string description,
         [Description("The workspace for the scenario: its name or ID. Leave empty when there is only one.")] string? workspace = null,
@@ -79,12 +79,12 @@ internal sealed class DesignerPrompts
 
         Workspace: {Given(workspace)}. Context definition: {Given(context)}.
 
-        1. Find the IDs. Call {DesignerDefinitionTools.WorkspaceListName} and {DesignerDefinitionTools.DomainListName} and match the names above. Never invent an ID; ask when a name matches more than one entry or none.
-        2. Call {DesignerProcessTools.ScenarioListName} to see the scenarios that exist, their sections and groups. If one already covers the description, propose to edit it instead of creating a duplicate.
-        3. Draft the narrative from the description only: the business purpose, preconditions and assumptions (keep unconfirmed facts as assumptions), the participant, the trigger, the information used, the actions in order, the successful outcome, alternative outcomes and open questions with the decision each blocks. Do not add facts the person did not give; put what is missing in the open questions.
-        4. Propose a short stable scenario ID, a title and a placement in an existing section, and show the draft to the person.
-        5. When the person confirms, call {DesignerProcessTools.ScenarioSaveName}. For a new scenario omit expectedVersion; to give it a process flow, pass a new UUID as newProcessFlowId. For an existing one pass its current version. If the save reports that the model changed, read the scenario again and merge before you retry.
-        6. Report the saved scenario ID and version.
+        1. Resolve the workspace and context using {DesignerDefinitionTools.WorkspaceListName} and {DesignerDefinitionTools.DomainListName}. Ask a focused question if the destination remains ambiguous.
+        2. Read {DesignerProcessTools.ScenarioListName} for scenario IDs, section and group placement. Reuse an existing scenario when the person intends to edit it. Identify each independent actor, trigger and outcome. A subprocess belongs inside its containing flow. If the person names peers, keep their exact count, ordered titles and placement. Ask about hierarchy only when it would change the saved shape.
+        3. Draft the purpose, facts, assumptions, interaction, success and alternative outcomes, and questions with the decisions they block. Base facts on the person's description and identified sources. Keep unconfirmed details in assumptions or open questions. For a new scenario, use a short stable ID and local references for new flows and steps. Resolve existing requirements with {DesignerRequirementTools.RequirementListName} and bind each to the step that applies it. Carry the wording version when the person reviewed the requirement text.
+        4. When asked to review, call {DesignerScenarioCreationTools.PreviewName} for an intended creation. Show the placement, hierarchy and exact links. For each reviewed binding, keep the preview's requirement descriptionVersion as expectedDescriptionVersion in the creation plan. For a preview-only request, stop after showing the preview and wait for an explicit save request. Incorporate corrections and review any changed requirement wording before saving.
+        5. Only when the person explicitly asks to save and the scope and inputs are resolved, write the agreed changes. For each requested new scenario, call {DesignerScenarioCreationTools.CreateName} with its own plan and a new UUID as idempotencyKey. Each call commits one scenario separately. Keep requests for an atomic set of peers at preview and explain the write boundary. After an uncertain response, retry the same plan and key. For an existing scenario narrative, call {DesignerProcessTools.ScenarioSaveName} with the version from the latest read.
+        6. Read {DesignerProcessTools.ScenarioListName} and {DesignerTraceTools.ScenarioTraceName} to verify the scenario IDs, placement, roots, steps and requirement links. Report the saved shape and identify any requested creation that did not complete.
         """;
 
     private static string Given(string? value) => string.IsNullOrWhiteSpace(value) ? "not given" : $"\"{value.Trim()}\"";

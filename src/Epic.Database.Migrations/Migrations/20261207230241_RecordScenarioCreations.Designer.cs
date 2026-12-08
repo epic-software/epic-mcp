@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Epic.Database.Migrations.Migrations;
 
 [DbContext(typeof(EpicDbContext))]
-[Migration("20261208070336_CanonicalDesignerNames")]
-partial class _20261208070336_CanonicalDesignerNames
+[Migration("20261207230241_RecordScenarioCreations")]
+partial class _20261207230241_RecordScenarioCreations
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -118,10 +118,6 @@ partial class _20261208070336_CanonicalDesignerNames
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
-                b.Property<string>("NameKey")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -136,7 +132,7 @@ partial class _20261208070336_CanonicalDesignerNames
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "NameKey")
+                b.HasIndex("DomainId", "Name")
                     .IsUnique();
 
                 b.ToTable("DesignerConcepts");
@@ -208,10 +204,6 @@ partial class _20261208070336_CanonicalDesignerNames
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
-                b.Property<string>("NameKey")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -225,7 +217,7 @@ partial class _20261208070336_CanonicalDesignerNames
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "ConceptId", "NameKey")
+                b.HasIndex("DomainId", "ConceptId", "Name")
                     .IsUnique();
 
                 b.ToTable("DesignerFields");
@@ -374,6 +366,36 @@ partial class _20261208070336_CanonicalDesignerNames
                 b.HasIndex("WorkspaceId", "WorkItemReferenceId");
 
                 b.ToTable("DesignerRequirementWorkItems");
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DomainId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IdempotencyKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Receipt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ScenarioId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "DomainId", "IdempotencyKey");
+
+                b.HasIndex("WorkspaceId", "DomainId", "ScenarioId");
+
+                b.ToTable("DesignerScenarioCreations");
             });
 
         modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioRow", b =>
@@ -1910,6 +1932,15 @@ partial class _20261208070336_CanonicalDesignerNames
                 b.HasOne("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "WorkItemReferenceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.HasOne("Epic.Designer.Data.Sql.Rows.ScenarioRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "DomainId", "ScenarioId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

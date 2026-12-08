@@ -73,7 +73,7 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     /// <returns>The saved scenario, or an error result.</returns>
     [McpServerTool(Name = ScenarioSaveName, Title = "Save a scenario", ReadOnly = false, Destructive = true, Idempotent = false,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ScenarioDetail))]
-    [Description("Creates or replaces a scenario's title and narrative under its stable ID. Supply the current version when editing. Supply a new flow ID to create and attach its root flow in the same operation.")]
+    [Description("Saves the title and narrative of one catalogue scenario. Supply the current version for an existing scenario. For a new scenario with steps and requirement links, use designer_scenario_create. Supply an unused flow ID here to create and attach an empty root.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> SaveScenario(SaveScenario request, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
@@ -101,7 +101,7 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     /// <returns>The scenario with its new flow reference, or an error result.</returns>
     [McpServerTool(Name = ScenarioFlowSetName, Title = "Set a scenario's root flow", ReadOnly = false, Destructive = false, Idempotent = false,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ScenarioDetail))]
-    [Description("Assigns an existing root flow to a scenario, or clears its flow. The flow itself is not changed.")]
+    [Description("Assigns an existing parentless root in the same context to one scenario, or clears the root reference. Use designer_flow_save to reparent a flow.")]
     public partial Task<CallToolResult> SetScenarioFlow(SetScenarioFlow request, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
             service.SetScenarioFlow(request, cancellationToken));
@@ -144,7 +144,7 @@ internal sealed partial class DesignerProcessTools(IDesignerProcesses service, I
     /// <returns>The saved flow with its steps, or an error result.</returns>
     [McpServerTool(Name = FlowSaveName, Title = "Save a process flow", ReadOnly = false, Destructive = true, Idempotent = false,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ProcessFlowResult))]
-    [Description("Creates or edits one flow and its supplied step changes. Supply current structure versions when editing.")]
+    [Description("Saves one existing or new flow and its supplied step and child-position edits. Omitted steps stay as they are. Active steps and direct child flows share the same positions. Supply the latest structure versions for the flow and affected parents. This operation creates no catalogue scenario.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> SaveFlow(SaveProcessFlow request, CancellationToken cancellationToken) =>
         DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>

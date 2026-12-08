@@ -20,6 +20,7 @@ internal static class DesignerSchemaText
         ImplementationEvidenceSchemaText.Descriptions,
         RequirementsSchemaText.Descriptions,
         WorkflowsSchemaText.Descriptions,
+        ScenarioCreationSchemaText.Descriptions,
         WorkItemsSchemaText.Descriptions
     };
 }

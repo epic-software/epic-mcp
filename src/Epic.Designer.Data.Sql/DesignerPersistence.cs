@@ -21,6 +21,7 @@ public static class DesignerPersistence
         services.AddSingleton<DesignerUnitOfWork>();
         Register<IDesignerDefinitionReader, IDesignerDefinitionWriter>(services, db => new DesignerDefinitionsSession(db));
         Register<IDesignerProcessReader, IDesignerProcessWriter>(services, db => new DesignerProcessesSession(db));
+        Register<IDesignerScenarioCreationReader, IDesignerScenarioCreationWriter>(services, db => new DesignerProcessesSession(db));
         Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
         Register<IDesignerSourceReader, IDesignerSourceWriter>(services, db => new DesignerSourcesSession(db));
         Register<IDesignerEvidenceReader, IDesignerEvidenceWriter>(services, db => new DesignerEvidenceSession(db));

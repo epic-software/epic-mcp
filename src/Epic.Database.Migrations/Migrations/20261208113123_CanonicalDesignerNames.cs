@@ -14,12 +14,12 @@ namespace Epic.Database.Migrations.Migrations;
 /// the retained rows get their keys from a function that schema preparation registers on its own connection
 /// for the duration of this migration. No table, index or trigger refers to that function afterwards.
 /// </remarks>
-public partial class _20261208070336_CanonicalDesignerNames : Migration
+public partial class _20261208113123_CanonicalDesignerNames : Migration
 {
     /// <summary>
     /// Names this migration in the guarded production path.
     /// </summary>
-    internal const string Id = "20261208070336_CanonicalDesignerNames";
+    internal const string Id = "20261208113123_CanonicalDesignerNames";
 
     /// <summary>
     /// Names the function that writes the key of a retained name.

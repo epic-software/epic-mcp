@@ -9,7 +9,7 @@ namespace Epic.Designer.Data.Sql;
 /// <summary>
 /// Serves the processes port inside one operation context.
 /// </summary>
-internal sealed class DesignerProcessesSession(DesignerDbContext db) : IDesignerProcessWriter
+internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : IDesignerProcessWriter, IDesignerScenarioCreationWriter
 {
     /// <inheritdoc />
     public bool DomainExists(Guid workspaceId, string id) =>
@@ -54,7 +54,7 @@ internal sealed class DesignerProcessesSession(DesignerDbContext db) : IDesigner
 
     /// <inheritdoc />
     public ProcessStep? FindStep(Guid workspaceId, Guid stepId) =>
-        db.Set<StepRow>().Find(workspaceId, stepId) is { } row ? DesignerRows.ToStep(row) : null;
+        DesignerRows.FindStep(db, workspaceId, stepId);
 
     /// <inheritdoc />
     public void Save(Scenario value) => DesignerRows.Put(db, new ScenarioRow

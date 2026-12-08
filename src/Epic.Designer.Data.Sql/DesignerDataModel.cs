@@ -20,6 +20,7 @@ public static class DesignerDataModel
         model.ApplyConfiguration(new FieldConfiguration());
         model.ApplyConfiguration(new RelationshipConfiguration());
         model.ApplyConfiguration(new ScenarioConfiguration());
+        model.ApplyConfiguration(new ScenarioCreationConfiguration());
         model.ApplyConfiguration(new FlowConfiguration());
         model.ApplyConfiguration(new StepConfiguration());
         model.ApplyConfiguration(new RequirementConfiguration());

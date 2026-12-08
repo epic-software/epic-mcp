@@ -293,7 +293,7 @@ public static class EpicDatabaseMigrator
     private static async Task ApplyRemainingMigrationsAsync(EpicDbContext db, string[] applied, string[] migrations,
         CancellationToken cancellationToken)
     {
-        if (applied.Length > Array.IndexOf(migrations, _20261208070336_CanonicalDesignerNames.Id))
+        if (applied.Length > Array.IndexOf(migrations, _20261208113123_CanonicalDesignerNames.Id))
         {
             await db.Database.MigrateAsync(cancellationToken);
             return;
