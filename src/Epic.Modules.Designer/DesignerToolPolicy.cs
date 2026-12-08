@@ -10,6 +10,8 @@ namespace Epic.Modules.Designer;
 /// </summary>
 internal static class DesignerToolPolicy
 {
+    private static readonly ToolEnvelope s_envelope = new("Designer access is not authorized.", Classify);
+
     /// <summary>
     /// Applies the same authorization and errors to a local operation.
     /// </summary>
@@ -20,8 +22,8 @@ internal static class DesignerToolPolicy
     /// Demands capabilities before invoking the application and reporting its declared failures.
     /// </summary>
     internal static Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, string[] actions, Func<Task<T>> operation) =>
-        ToolEnvelope.RunClassifiedAsync(authorization, actions, async () => ToolResults.Ok(await operation().ConfigureAwait(false)),
-            "Designer access is not authorized.", Classify, actions.Contains(DesignerActions.Write));
+        s_envelope.RunAsync(authorization, actions, actions.Contains(DesignerActions.Write),
+            async () => ToolResults.Ok(await operation().ConfigureAwait(false))).AsTask();
 
     private static ModuleOperationException? Classify(Exception error) => error switch
     {

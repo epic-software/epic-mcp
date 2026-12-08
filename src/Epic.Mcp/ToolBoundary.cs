@@ -65,15 +65,10 @@ public static partial class ToolBoundary
                 if (result.IsError == true && ToolResults.FailureOf(result) is { } failure)
                 {
                     // A classified read failure has a server-side cause. Refusals before dispatch keep their outcome.
-                    if (failure is { Cause: not null, Outcome: not null } && tool?.Annotations?.ReadOnlyHint == true
-                        && result.Meta is { } meta && meta.Remove(ToolResults.WriteOutcomeKey))
+                    if (failure is { Cause: not null, Failure.WriteOutcome: not null } && tool?.Annotations?.ReadOnlyHint == true)
                     {
-                        if (meta[ToolResults.FailureKey] is JsonObject details)
-                        {
-                            details["writeOutcome"] = null;
-                        }
-
-                        failure = failure with { Outcome = null };
+                        failure = failure with { Failure = failure.Failure with { WriteOutcome = null } };
+                        ToolResults.State(result, failure);
                     }
 
                     if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
@@ -92,10 +87,12 @@ public static partial class ToolBoundary
 
     private static void LogFailure(ILogger logger, ToolFailureRecord failure)
     {
-        LogLevel level = failure.Outcome == WriteOutcome.Unknown ? LogLevel.Error
+        WriteOutcome? outcome = failure.Failure.WriteOutcome;
+        string message = failure.Failure.Message;
+        LogLevel level = outcome == WriteOutcome.Unknown ? LogLevel.Error
             : failure.Cause is not null ? LogLevel.Warning
             : LogLevel.Information;
-        ToolFailed(logger, level, failure.Outcome, failure.Message[..Math.Min(failure.Message.Length, 512)], failure.Cause);
+        ToolFailed(logger, level, outcome, message[..Math.Min(message.Length, 512)], failure.Cause);
     }
 
     [LoggerMessage(EventId = 3101, Message = "Tool call failed: {Outcome}. {Message}")]
@@ -124,13 +121,14 @@ public static partial class ToolBoundary
 
         if (AppToolVisibility.IsAppOnly(tool) && !McpAppDisplay.IsAvailable(context.Server.ClientCapabilities))
         {
-            return ToolResults.Rejected($"'{tool.Name}' is available only inside the Epic app view. " +
-                "This client did not declare MCP Apps support, so the tool is not offered here.");
+            return ToolResults.Error(ModuleFailure.Forbidden, $"'{tool.Name}' is available only inside the Epic app view. " +
+                "This client did not declare MCP Apps support, so the tool is not offered here.", WriteOutcome.Rejected);
         }
 
         IReadOnlyList<string> problems = ToolArguments.Validate(tool.InputSchema, context.Params?.Arguments);
         return problems.Count == 0
             ? null
-            : ToolResults.Rejected($"Invalid arguments for '{tool.Name}'. {string.Join(" ", problems)} Correct the arguments and call the tool again.");
+            : ToolResults.Error(ModuleFailure.Validation,
+                $"Invalid arguments for '{tool.Name}'. {string.Join(" ", problems)} Correct the arguments and call the tool again.", WriteOutcome.Rejected);
     }
 }

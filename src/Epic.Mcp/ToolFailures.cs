@@ -104,17 +104,42 @@ public static class ModuleErrorCodes
     public const string OutcomeUnknown = "MOD102";
 
     /// <summary>
+    /// The caller's input or request state is invalid.
+    /// </summary>
+    public const string Validation = "MOD103";
+
+    /// <summary>
+    /// The addressed entity does not exist in the selected scope.
+    /// </summary>
+    public const string NotFound = "MOD104";
+
+    /// <summary>
+    /// The request conflicts with retained state.
+    /// </summary>
+    public const string Conflict = "MOD105";
+
+    /// <summary>
+    /// The caller is not allowed to invoke the requested action.
+    /// </summary>
+    public const string Forbidden = "MOD106";
+
+    /// <summary>
+    /// The operation or publication budget refused the attempt before dispatch.
+    /// </summary>
+    public const string Throttled = "MOD107";
+
+    /// <summary>
     /// Derives the external code from the typed failure independently of its message.
     /// </summary>
     public static string For(ModuleFailure failure) => failure switch
     {
         ModuleFailure.Unavailable => Unavailable,
         ModuleFailure.OutcomeUnknown => OutcomeUnknown,
-        ModuleFailure.Validation => "MOD103",
-        ModuleFailure.NotFound => "MOD104",
-        ModuleFailure.Conflict => "MOD105",
-        ModuleFailure.Forbidden => "MOD106",
-        ModuleFailure.Throttled => "MOD107",
+        ModuleFailure.Validation => Validation,
+        ModuleFailure.NotFound => NotFound,
+        ModuleFailure.Conflict => Conflict,
+        ModuleFailure.Forbidden => Forbidden,
+        ModuleFailure.Throttled => Throttled,
         _ => throw new ArgumentOutOfRangeException(nameof(failure))
     };
 }

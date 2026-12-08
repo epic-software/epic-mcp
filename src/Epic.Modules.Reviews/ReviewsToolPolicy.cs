@@ -22,6 +22,8 @@ internal static class ReviewsToolPolicy
     /// </summary>
     internal const string DeniedMessage = "Reviews access is not authorized.";
 
+    private static readonly ToolEnvelope s_envelope = new(DeniedMessage, Classify);
+
     /// <summary>
     /// Classifies a failure the caller may be told about.
     /// </summary>
@@ -109,6 +111,6 @@ internal static class ReviewsToolPolicy
     /// names, because nothing was attempted and the same call can be repeated after that wait.
     /// </returns>
     internal static Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation) =>
-        ToolEnvelope.RunClassifiedAsync(authorization, actions, operation, DeniedMessage, Classify,
-            actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish));
+        s_envelope.RunAsync(authorization, actions, actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish),
+            async () => await operation().ConfigureAwait(false)).AsTask();
 }

@@ -84,7 +84,7 @@ public sealed class ToolResultsTests
         const string message = "The write did not complete.";
 
         // Act
-        CallToolResult actual = ToolResults.Error(message, outcome);
+        CallToolResult actual = ToolResults.Error(ModuleFailure.Unavailable, message, outcome);
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();
@@ -97,19 +97,30 @@ public sealed class ToolResultsTests
     }
 
     /// <summary>
-    /// A refusal is the failure that states the attempt was rejected.
+    /// The classification a caller of the factory states selects the code a client matches on.
     /// </summary>
+    /// <param name="failure">The classification the failure states.</param>
+    /// <param name="code">The stable code on the wire.</param>
     [Test]
-    public async Task Rejected_Message_StatesTheRejectedOutcome()
+    [Arguments(ModuleFailure.Unavailable, "MOD101")]
+    [Arguments(ModuleFailure.OutcomeUnknown, "MOD102")]
+    [Arguments(ModuleFailure.Validation, "MOD103")]
+    [Arguments(ModuleFailure.NotFound, "MOD104")]
+    [Arguments(ModuleFailure.Conflict, "MOD105")]
+    [Arguments(ModuleFailure.Forbidden, "MOD106")]
+    [Arguments(ModuleFailure.Throttled, "MOD107")]
+    public async Task Error_Classification_SelectsTheCode(ModuleFailure failure, string code)
     {
         // Arrange
 
         // Act
-        CallToolResult actual = ToolResults.Rejected("Not allowed.");
+        CallToolResult actual = ToolResults.Error(failure, "Not allowed.", WriteOutcome.Rejected);
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(actual.StructuredContent).IsNull();
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(code);
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["failure"]?.GetValue<string>()).IsEqualTo(failure.ToString());
         await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(WriteOutcome.Rejected);
     }
 
@@ -122,7 +133,7 @@ public sealed class ToolResultsTests
         // Arrange
 
         // Act
-        CallToolResult actual = ToolResults.Error("Something failed.");
+        CallToolResult actual = ToolResults.Error(ModuleFailure.Validation, "Something failed.");
 
         // Assert
         await Assert.That(actual.IsError).IsTrue();

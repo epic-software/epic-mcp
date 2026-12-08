@@ -301,7 +301,7 @@ public sealed class AdoSettingsTests
             await page.SaveValuesAsync(document.RootElement, CancellationToken.None);
 
         // Assert
-        ArgumentException error = (await Assert.That(act).ThrowsExactly<ConfigurationRequestException>())!;
+        ConfigurationRequestException error = (await Assert.That(act).ThrowsExactly<ConfigurationRequestException>())!;
 
         await Assert.That(error.Message).IsEqualTo(message);
         await Assert.That(storage.Saves).IsEqualTo(0);
@@ -325,7 +325,7 @@ public sealed class AdoSettingsTests
             await page.SaveValuesAsync(document.RootElement, CancellationToken.None);
 
         // Assert
-        ArgumentException error = (await Assert.That(act).ThrowsExactly<ConfigurationRequestException>())!;
+        ConfigurationRequestException error = (await Assert.That(act).ThrowsExactly<ConfigurationRequestException>())!;
 
         await Assert.That(error.Message).StartsWith("Use https://dev.azure.com/{organization} or https://{organization}.visualstudio.com.", StringComparison.Ordinal);
         await Assert.That(storage.Saves).IsEqualTo(0);

@@ -93,8 +93,7 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
             return ToolResults.Error(ModuleFailure.NotFound, error.Message, write ? WriteOutcome.Rejected : null);
         }
 
-        CallToolResult result = await WorkspaceToolEnvelope.Instance.RunAsync(authorization, write ? definition.SaveAction : definition.ReadAction,
+        return await WorkspaceToolEnvelope.Instance.RunAsync(authorization, [write ? definition.SaveAction : definition.ReadAction], write,
             async () => ToolResults.Ok(await operation(service)));
-        return write ? WorkspaceToolEnvelope.Write(result) : result;
     }
 }
