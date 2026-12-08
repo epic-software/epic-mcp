@@ -33,6 +33,26 @@ public sealed class McpWireTests(ReviewsWireHost host)
 {
     private McpClient Sut => host.Fixture.Client;
 
+    /// <summary>
+    /// An incoherent evidence payload produces a classified rejection through the registered write tool.
+    /// </summary>
+    [Test, Property("Requirement", "BR-REVIEW-EVIDENCE")]
+    [Arguments("""{"codeExcerpts":[{"reference":null,"text":"retry();"}]}""")]
+    [Arguments("""{"citations":[null]}""")]
+    [Arguments("""{"reproductionReport":{"plan":"Run the queue test.","executionRuns":[{"outcome":"Passed"}]}}""")]
+    public async Task RegisterFinding_InvalidEvidence_ReportsValidationAndRejected(string evidence)
+    {
+        JsonObject request = JsonSerializer.SerializeToNode(Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register")["request"], ModuleContract.Json)!.AsObject();
+        request["operationKey"] = Guid.NewGuid().ToString("D");
+        request["optionalEvidence"] = JsonNode.Parse(evidence);
+
+        CallToolResult result = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request });
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+    }
+
     [Test, Property("Requirement", "mcp-wire")]
     public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult()
     {

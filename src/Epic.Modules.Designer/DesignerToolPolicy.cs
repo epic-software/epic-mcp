@@ -25,7 +25,7 @@ internal static class DesignerToolPolicy
         s_envelope.RunAsync(authorization, actions, actions.Contains(DesignerActions.Write),
             async () => ToolResults.Ok(await operation().ConfigureAwait(false))).AsTask();
 
-    private static ModuleOperationException? Classify(Exception error) => error switch
+    private static ModuleOperationFailure? Classify(Exception error) => error switch
     {
         DesignerValidationException => new(ModuleFailure.Validation, error.Message),
         DesignerConflictException => new(ModuleFailure.Conflict, error.Message),
@@ -36,7 +36,7 @@ internal static class DesignerToolPolicy
         _ => null
     };
 
-    private static ModuleOperationException StorageFailure(Exception error, bool outcomeUnknown)
+    private static ModuleOperationFailure StorageFailure(Exception error, bool outcomeUnknown)
     {
         ModuleFailure kind = outcomeUnknown ? ModuleFailure.OutcomeUnknown : ModuleFailure.Unavailable;
         return new(kind, ModuleErrorCodes.For(kind) + ": " + error.Message, error);

@@ -1533,7 +1533,9 @@ public sealed class DesignerTests
                 INSERT INTO DesignerConcepts (Id, DomainId, Name, Definition, Notes, ReviewStatus, Version)
                 VALUES ('record', {domain}, 'Résumé', 'A retained concept.', '', 'Draft', 0);
                 INSERT INTO DesignerFields (Id, DomainId, ConceptId, Name, DataType, Required, Notes, Version)
-                VALUES ('size', {domain}, 'record', 'Größe', 'Text', 0, '', 0), ('plain', {domain}, 'record', 'amount', 'Text', 0, '', 0);
+                VALUES ('size', {domain}, 'record', 'Größe', 'Text', 0, '', 0),
+                       ('size-capital', {domain}, 'record', 'GRÖẞE', 'Text', 0, '', 0),
+                       ('plain', {domain}, 'record', 'amount', 'Text', 0, '', 0);
                 """, Cancellation);
         }
 
@@ -1551,7 +1553,10 @@ public sealed class DesignerTests
         }
 
         await Assert.That(Scalar("SELECT NameKey FROM DesignerConcepts WHERE Id = 'record'")).IsEqualTo("RÉSUMÉ");
+        await Assert.That(Scalar("SELECT Name FROM DesignerFields WHERE Id = 'size'")).IsEqualTo("Größe");
         await Assert.That(Scalar("SELECT NameKey FROM DesignerFields WHERE Id = 'size'")).IsEqualTo("GRÖßE");
+        await Assert.That(Scalar("SELECT Name FROM DesignerFields WHERE Id = 'size-capital'")).IsEqualTo("GRÖẞE");
+        await Assert.That(Scalar("SELECT NameKey FROM DesignerFields WHERE Id = 'size-capital'")).IsEqualTo("GRÖẞE");
         await Assert.That(Scalar("SELECT NameKey FROM DesignerFields WHERE Id = 'plain'")).IsEqualTo("AMOUNT");
         // No table, index or trigger keeps a reference to a function of the upgrade.
         await Assert.That(Scalar("SELECT count(*) FROM sqlite_schema WHERE instr(sql, 'epic_migration_') > 0 OR instr(sql, 'epic_name_key') > 0"))

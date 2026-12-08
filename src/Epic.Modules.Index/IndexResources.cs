@@ -68,5 +68,5 @@ internal sealed class IndexResources(IndexReads reads, ICapabilityAuthorization 
 
     private ValueTask<string> ReadAsync<T>(Func<Task<T>> query) where T : IThirdPartyTextResult =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read],
-            async () => JsonSerializer.Serialize(await query(), ModuleContract.Json), failure => throw new McpException(failure.Message));
+            async () => JsonSerializer.Serialize(await query(), ModuleContract.Json), (failure, _) => throw new McpException(failure.Message));
 }

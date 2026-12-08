@@ -173,6 +173,10 @@ public sealed class IndexQueryTests : IDisposable
     {
         byte[] bytes = Encoding.UTF8.GetBytes(fileName);
         var document = MarkdownDocument.Create(new DocumentId(documentId), fileName, bytes.Length, null, null);
-        store.UploadDossierSource(workspace, "research", dossierId, Guid.NewGuid(), null, document, bytes, null, CancellationToken.None);
+        if (store.UploadDossierSource(workspace, "research", dossierId, Guid.NewGuid(), null, document, bytes, null, CancellationToken.None)
+            is not UploadStoreResult<DossierEntry>.Committed)
+        {
+            throw new InvalidOperationException("The query fixture could not attach its draft source.");
+        }
     }
 }

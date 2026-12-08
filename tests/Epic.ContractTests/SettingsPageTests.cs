@@ -4,6 +4,7 @@ using Epic.Connectors.Ado;
 using Epic.Connectors.Ado.Settings;
 using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
+using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
@@ -133,6 +134,30 @@ public sealed class SettingsPageTests : IDisposable
         await Assert.That(saved.OrganizationUrl).IsEqualTo(new Uri("https://dev.azure.com/contoso"));
         await Assert.That(saved.CommentWritingStyle).IsEqualTo("Short sentences.");
         await Assert.That(services.GetRequiredService<IWorkItemReportService>()).IsSameReferenceAs(services.GetRequiredService<AdoConnector>().WorkItems);
+    }
+
+    /// <summary>
+    /// A registered connector replacement can use the same validation contract as the default service.
+    /// </summary>
+    [Test]
+    public async Task Save_ReplacementAdoServiceRejectsValuesWithClassifiedOutcome()
+    {
+        var registrations = new ServiceCollection();
+        registrations.AddSingleton<IConfigurationStorage>(Sut);
+        registrations.AddSingleton<IAdoSettingsService>(new RejectingAdoSettings());
+        new WorkspaceModule().ConfigureServices(registrations);
+        using ServiceProvider services = registrations.BuildServiceProvider();
+        var tools = new SettingsTools(services.GetRequiredService<ConfigurationCatalog>(), new CapabilityAuthorization(null));
+
+        CallToolResult result = await tools.Save("connector.ado", JsonSerializer.SerializeToElement(new
+        {
+            azureDevOpsOrganizationUrl = "https://dev.azure.com/contoso",
+            azureDevOpsCommentWritingStyle = "Short sentences."
+        }), CancellationToken.None);
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
     }
 
     [Test]
@@ -431,6 +456,13 @@ public sealed class SettingsPageTests : IDisposable
         await Assert.That((await writer.Save("workspace", edit, CancellationToken.None)).IsError).IsTrue();
         await Assert.That((await writer.Save("workspace", edit, CancellationToken.None, workspace)).IsError == true).IsFalse();
         await Assert.That(page.Workspaces).IsEquivalentTo(new[] { workspace, workspace }, CollectionOrdering.Matching);
+    }
+
+    private sealed class RejectingAdoSettings : IAdoSettingsService
+    {
+        public ValueTask<AdoSettings> GetSettingsAsync(CancellationToken cancellationToken) => ValueTask.FromResult(new AdoSettings());
+        public ValueTask<AdoSettings> SaveSettingsAsync(Uri? organizationUrl, string commentWritingStyle, CancellationToken cancellationToken) =>
+            ValueTask.FromException<AdoSettings>(new ConfigurationRequestException("This organization is unavailable for editing."));
     }
 
     private sealed class Page(string id, string title = "Title", ConfigurationField? field = null, string value = "saved",

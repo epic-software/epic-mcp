@@ -211,6 +211,10 @@ public sealed class IndexToolTests : IDisposable
     [Arguments("readMissingIndex", ModuleFailure.NotFound, "MOD104", null)]
     [Arguments("readMissingDocument", ModuleFailure.NotFound, "MOD104", null)]
     [Arguments("writeMissingIndex", ModuleFailure.NotFound, "MOD104", WriteOutcome.Rejected)]
+    [Arguments("uploadMissingWorkspace", ModuleFailure.NotFound, "MOD104", WriteOutcome.Rejected)]
+    [Arguments("uploadMissingIndex", ModuleFailure.NotFound, "MOD104", WriteOutcome.NotCommitted)]
+    [Arguments("uploadMissingFolder", ModuleFailure.NotFound, "MOD104", WriteOutcome.NotCommitted)]
+    [Arguments("uploadMissingDossier", ModuleFailure.NotFound, "MOD104", WriteOutcome.NotCommitted)]
     [Arguments("readInvalidDocumentId", ModuleFailure.Validation, "MOD103", null)]
     [Arguments("writeInvalidFolderName", ModuleFailure.Validation, "MOD103", WriteOutcome.Rejected)]
     public async Task Call_MissingScopeOrBrokenRule_ReportsItsClassification(string scenario, ModuleFailure failure, string code,
@@ -218,6 +222,10 @@ public sealed class IndexToolTests : IDisposable
     {
         // Arrange
         IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        var uploadId = Guid.NewGuid();
+        var missingFolder = Guid.NewGuid();
+        var missingWorkspace = Guid.NewGuid();
+        const string content = "SGVsbG8=";
 
         // Act
         CallToolResult actual = scenario switch
@@ -225,6 +233,10 @@ public sealed class IndexToolTests : IDisposable
             "readMissingIndex" => tools.Sources(s_workspace, "absent"),
             "readMissingDocument" => tools.Read(s_workspace, Index, "abcdefgh"),
             "writeMissingIndex" => tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = "absent", name = "Sources" }),
+            "uploadMissingWorkspace" => tools.Upload(uploadId, missingWorkspace, Index, missingFolder, "Source.md", content, null, null, CancellationToken.None),
+            "uploadMissingIndex" => tools.Upload(uploadId, s_workspace, "absent", missingFolder, "Source.md", content, null, null, CancellationToken.None),
+            "uploadMissingFolder" => tools.Upload(uploadId, s_workspace, Index, missingFolder, "Source.md", content, null, null, CancellationToken.None),
+            "uploadMissingDossier" => tools.UploadDossierSource(s_workspace, Index, Guid.NewGuid(), uploadId, "Source.md", content),
             "readInvalidDocumentId" => tools.Read(s_workspace, Index, "NOT-AN-ID"),
             _ => tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources/Nested" })
         };
@@ -233,6 +245,34 @@ public sealed class IndexToolTests : IDisposable
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(actual.Meta?[ToolResults.FailureKey]?["failure"]?.GetValue<string>()).IsEqualTo(failure.ToString());
         await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(code);
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(outcome);
+        await Assert.That((await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None)).Documents).IsEmpty();
+    }
+
+    /// <summary>
+    /// Rejects null document identifiers before they can become internal exceptions or uncertain writes.
+    /// </summary>
+    [Test]
+    [Arguments("index_document_read", null)]
+    [Arguments("index_document_summary_request", WriteOutcome.Rejected)]
+    [Arguments("index_dossier_source_read", null)]
+    [Arguments("index_dossier_save", WriteOutcome.Rejected)]
+    public async Task Call_NullDocumentIdentity_ReportsValidation(string tool, WriteOutcome? outcome)
+    {
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        DossierDraft draft = Draft("abcdefgh") with { SourceIds = [null!] };
+        object args = tool switch
+        {
+            "index_document_read" => new { workspaceId = s_workspace, shortKey = Index, documentId = (string?)null },
+            "index_document_summary_request" => new { workspaceId = s_workspace, shortKey = Index, documentId = (string?)null, suggestTitle = false },
+            "index_dossier_source_read" => new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId, revisionId = draft.RevisionId, documentId = (string?)null },
+            _ => new { workspaceId = s_workspace, shortKey = Index, draft }
+        };
+
+        CallToolResult actual = tools.Call(tool, args);
+
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
         await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(outcome);
     }
 

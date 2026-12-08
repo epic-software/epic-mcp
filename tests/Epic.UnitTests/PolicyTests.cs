@@ -102,14 +102,14 @@ public sealed class PolicyTests
         using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), new LimiterDouble(false));
         var envelope = new ToolEnvelope("Access denied", _ => null);
         var called = false;
-        ModuleOperationException? refusal = null;
+        ToolFailure? refusal = null;
 
         // Act
         string result = await envelope.RunAsync(authorization, ["index.write"], () =>
         {
             called = true;
             return ValueTask.FromResult("done");
-        }, failure =>
+        }, (failure, _) =>
         {
             refusal = failure;
             return failure.Message;
@@ -118,6 +118,8 @@ public sealed class PolicyTests
         // Assert
         await Assert.That(called).IsFalse();
         await Assert.That(refusal?.Failure).IsEqualTo(ModuleFailure.Throttled);
+        await Assert.That(refusal?.Code).IsEqualTo(ModuleErrorCodes.Throttled);
+        await Assert.That(refusal?.WriteOutcome).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(result).IsEqualTo(OperationBudgetExceededException.Text);
     }
 
@@ -195,7 +197,7 @@ public sealed class PolicyTests
         // Arrange
         var authorization = new CapabilityAuthorization("*");
         var envelope = new ToolEnvelope("Access denied", error =>
-            error is FormatException ? new ModuleOperationException(failure, "Known: " + error.Message, error) : null);
+            error is FormatException ? new ModuleOperationFailure(failure, "Known: " + error.Message, error) : null);
 
         // Act
         CallToolResult result = envelope.Run(authorization, ["index.write"], writes, () => throw new FormatException("broken"));
@@ -217,7 +219,7 @@ public sealed class PolicyTests
         // Arrange
         var authorization = new CapabilityAuthorization("*");
         var envelope = new ToolEnvelope("Access denied", error =>
-            error is InvalidOperationException ? null : new ModuleOperationException(ModuleFailure.Validation, error.Message));
+            error is InvalidOperationException ? null : new ModuleOperationFailure(ModuleFailure.Validation, error.Message));
 
         // Act
         Func<Task<CallToolResult?>> unclassified = async () =>

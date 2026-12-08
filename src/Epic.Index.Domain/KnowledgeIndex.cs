@@ -50,7 +50,7 @@ public sealed class KnowledgeIndex
     /// <param name="shortKey">One to 20 lowercase ASCII letters, digits or hyphens, excluding Windows device names.</param>
     /// <param name="title">A nonblank display title.</param>
     /// <param name="description">A non-null description; an empty value is allowed.</param>
-    /// <exception cref="ArgumentNullException">A required string is null.</exception>
+    /// <exception cref="ArgumentNullException">The description is null.</exception>
     /// <exception cref="IndexRuleException">The workspace identity, key or title is invalid.</exception>
     public KnowledgeIndex(Guid workspaceId, string shortKey, string title, string description)
     {
@@ -79,7 +79,7 @@ public sealed class KnowledgeIndex
     /// <summary>
     /// Restores a complete catalog inside its owner's transaction so admission sees retained state.
     /// </summary>
-    /// <exception cref="ArgumentNullException">A required string, sequence or folder entry is null.</exception>
+    /// <exception cref="ArgumentNullException">The description, a required sequence or a folder entry is null.</exception>
     /// <exception cref="IndexRuleException">Metadata or retained identities and membership are invalid.</exception>
     public static KnowledgeIndex Restore(Guid workspaceId, string shortKey, string title, string description,
         IEnumerable<Folder> folders, IEnumerable<Guid> dossierIds)
@@ -126,8 +126,7 @@ public sealed class KnowledgeIndex
     /// </summary>
     /// <param name="name">A nonblank Windows-safe name without surrounding whitespace or a trailing period.</param>
     /// <returns>The new folder, already added to this index.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-    /// <exception cref="IndexRuleException">The name contains invalid characters or uses a reserved device name.</exception>
+    /// <exception cref="IndexRuleException">The name is missing, blank, contains invalid characters or uses a reserved device name.</exception>
     /// <exception cref="IndexConflictException">The name already exists, compared without case.</exception>
     public Folder CreateFolder(string name)
     {
@@ -148,8 +147,8 @@ public sealed class KnowledgeIndex
     /// <param name="description">A non-null description; an empty value is allowed.</param>
     /// <param name="executiveSummary">A nonblank summary, trimmed before storage.</param>
     /// <returns>A separate dossier aggregate whose identity is registered in <see cref="DossierIds"/>.</returns>
-    /// <exception cref="ArgumentNullException">The title, description or executive summary is null.</exception>
-    /// <exception cref="IndexRuleException">The title or executive summary is blank.</exception>
+    /// <exception cref="ArgumentNullException">The description or executive summary is null.</exception>
+    /// <exception cref="IndexRuleException">The title is missing or blank, or the executive summary is blank.</exception>
     public Dossier CreateDossier(string title, string description, string executiveSummary)
     {
         var dossier = new Dossier(title, description, executiveSummary);
@@ -167,7 +166,7 @@ public sealed class KnowledgeIndex
     /// <param name="title">A nonblank title, or null to use the filename without its extension.</param>
     /// <param name="description">A description, or null to store an empty string.</param>
     /// <returns>The metadata registered in the owning folder. No payload bytes are written.</returns>
-    /// <exception cref="ArgumentNullException">The document identity or filename is null.</exception>
+    /// <exception cref="ArgumentNullException">The document identity is null.</exception>
     /// <exception cref="IndexRuleException">The folder is unknown, or a supplied name or title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the allowed byte range.</exception>
     /// <exception cref="IndexConflictException">The document identity or folder-local filename is already registered.</exception>
@@ -180,7 +179,7 @@ public sealed class KnowledgeIndex
     /// Leaves membership unchanged on an identity collision so callers can retry a candidate.
     /// </summary>
     /// <returns>The registered metadata, or null when the identity already belongs to this index.</returns>
-    /// <exception cref="ArgumentNullException">The document identity or filename is null.</exception>
+    /// <exception cref="ArgumentNullException">The document identity is null.</exception>
     /// <exception cref="IndexRuleException">The folder, filename or supplied title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the permitted byte range.</exception>
     /// <exception cref="IndexConflictException">The folder-local filename already exists.</exception>

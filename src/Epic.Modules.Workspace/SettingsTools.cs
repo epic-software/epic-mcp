@@ -84,6 +84,11 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
     // The page's own actions are demanded before its owner is asked, so a page that is unknown reads the same for every caller.
     private async Task<CallToolResult> Run(string pageId, bool write, Func<ValueTask<JsonElement>> operation, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(pageId))
+        {
+            return ToolResults.Error(ModuleFailure.Validation, "Supply a settings page ID.", write ? WriteOutcome.Rejected : null);
+        }
+
         ConfigurationSpec definition;
         try
         {

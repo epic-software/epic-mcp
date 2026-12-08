@@ -1,3 +1,5 @@
+using Epic.Configuration;
+
 namespace Epic.Connectors.Ado.Settings;
 
 /// <summary>
@@ -23,7 +25,7 @@ public interface IAdoSettingsService
     /// <param name="commentWritingStyle">The instructions for writing comments. Empty for none.</param>
     /// <param name="cancellationToken">Cancels the save on behalf of the caller.</param>
     /// <returns>The preferences as they are saved now.</returns>
-    /// <exception cref="ArgumentException">
+    /// <exception cref="ConfigurationRequestException">
     /// <paramref name="organizationUrl"/> is no Azure DevOps Services organization address, or
     /// <paramref name="commentWritingStyle"/> is longer than
     /// <see cref="AdoSettings.MaximumCommentWritingStyleLength"/> characters.

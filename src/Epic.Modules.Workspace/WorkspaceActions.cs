@@ -27,7 +27,7 @@ internal static class WorkspaceToolEnvelope
     /// </summary>
     /// <param name="error">The failure of an application operation.</param>
     /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
-    internal static ModuleOperationException? Classify(Exception error) => error switch
+    internal static ModuleOperationFailure? Classify(Exception error) => error switch
     {
         WorkspaceStorageException storage => new(StorageFailure(storage), error.Message, error),
         WorkspaceProviderException { Failure: WorkspaceProviderFailure.InvalidRequest } => new(ModuleFailure.Validation, error.Message),

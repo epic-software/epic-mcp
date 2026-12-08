@@ -35,9 +35,11 @@ internal static class IndexToolEnvelope
     /// </summary>
     /// <param name="error">The failure of an application operation.</param>
     /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
-    internal static ModuleOperationException? Classify(Exception error) => error switch
+    internal static ModuleOperationFailure? Classify(Exception error) => error switch
     {
         IndexRuleException => new(ModuleFailure.Validation, error.Message),
+        UploadDestinationNotFoundException => new(ModuleFailure.NotFound, error.Message) { WriteOutcome = WriteOutcome.NotCommitted },
+        UploadConflictException => new(ModuleFailure.Conflict, error.Message) { WriteOutcome = WriteOutcome.NotCommitted },
         IndexNotFoundException => new(ModuleFailure.NotFound, error.Message),
         IndexConflictException => new(ModuleFailure.Conflict, error.Message),
         // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.

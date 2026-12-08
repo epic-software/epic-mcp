@@ -3,6 +3,7 @@ namespace Epic.Reviews.Domain.Flag;
 /// <summary>
 /// Preserves the hosted repository observation that qualified a <see cref="Flag"/> at registration.
 /// </summary>
+/// <exception cref="ArgumentNullException">The service URL is null.</exception>
 /// <exception cref="ReviewRuleException">An identity component is absent, the endpoint is invalid, or the commit URL is outside the verified service or contains credentials, a query or a fragment.</exception>
 public sealed record FlagHostedRepository(string Provider, string Organization, string NativeRepositoryId, Uri ServiceUrl, Uri? CommitUrl)
 {

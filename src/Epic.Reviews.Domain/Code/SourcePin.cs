@@ -25,8 +25,8 @@ public sealed record SourcePin
     /// <param name="repositoryKey">Repository containing the examined source.</param>
     /// <param name="commit">Nonblank exact source revision; no hash format is imposed.</param>
     /// <param name="codeReference">Optional placement, which must match the repository and commit.</param>
-    /// <exception cref="ArgumentNullException">The repository or commit is null.</exception>
-    /// <exception cref="ReviewRuleException">The commit is blank or the placement names a different repository or commit.</exception>
+    /// <exception cref="ArgumentNullException">The repository is null.</exception>
+    /// <exception cref="ReviewRuleException">The commit is missing or blank, or the placement names a different repository or commit.</exception>
     public SourcePin(RepositoryKey repositoryKey, string commit, CodeReference? codeReference = null)
     {
         RepositoryKey = repositoryKey ?? throw new ArgumentNullException(nameof(repositoryKey));

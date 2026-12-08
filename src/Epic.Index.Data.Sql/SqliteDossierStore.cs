@@ -43,9 +43,14 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             Dossier subject = revision.Dossier;
             var documents = new DocumentStore(db);
             var revisions = new DossierRevisionStore(db, documents);
-            if (revisions.FindReplay(workspace, shortKey, subject.Id, revision.RevisionId, requestHash,
-                    static () => new IndexConflictException("This dossier revision ID was already used for a different draft."),
-                    retained => IndexRequestFingerprint.MatchesUnversionedDossier(retained, revision)) is { } replay)
+            (DossierEntry? replay, bool conflictingRequest) = revisions.FindReplay(workspace, shortKey, subject.Id,
+                revision.RevisionId, requestHash, retained => IndexRequestFingerprint.MatchesUnversionedDossier(retained, revision));
+            if (conflictingRequest)
+            {
+                throw new IndexConflictException("This dossier revision ID was already used for a different draft.");
+            }
+
+            if (replay is not null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 return new(replay, HasWrite: false);
@@ -155,49 +160,65 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
 
     /// <inheritdoc/>
     /// <remarks>Callers must not mutate the request buffer during the operation.</remarks>
-    public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
+    public UploadStoreResult<DossierEntry> UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, MarkdownDocument document, byte[] bytes, string? executiveSummary,
         CancellationToken cancellationToken) =>
-        _work.Write<DossierEntry>(db =>
+        _work.Write<UploadStoreResult<DossierEntry>>(db =>
         {
             Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
             var digest = IndexRequestFingerprint.Digest(bytes);
             var requestHash = IndexRequestFingerprint.DossierSource(folderId, document, digest, executiveSummary);
             var documents = new DocumentStore(db);
             var revisions = new DossierRevisionStore(db, documents);
-            if (revisions.FindReplay(workspace, shortKey, dossierId, uploadRevisionId, requestHash,
-                    static () => new UploadConflictException("This dossier revision ID was already used for a different request.")) is { } replay)
+            (DossierEntry? replay, bool conflictingRequest) =
+                revisions.FindReplay(workspace, shortKey, dossierId, uploadRevisionId, requestHash);
+            if (conflictingRequest)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                return new(replay, HasWrite: false);
+                return RefuseSource(new UploadRejection.Conflict("This dossier revision ID was already used for a different request."));
             }
 
-            SavedDossier head = revisions.Find(workspace, shortKey, dossierId, null)
-                ?? throw new UploadConflictException("This dossier is unavailable in the selected index.");
+            if (replay is not null)
+            {
+                return new(new UploadStoreResult<DossierEntry>.Committed(replay), HasWrite: false);
+            }
+
+            if (revisions.Find(workspace, shortKey, dossierId, null) is not { } head)
+            {
+                return RefuseSource(new UploadRejection.DestinationMissing("This dossier is unavailable in the selected index."));
+            }
+
             DossierRevisionRow previous = head.Revision;
             var summary = previous.ExecutiveSummary;
             if (string.IsNullOrWhiteSpace(summary))
             {
-                summary = executiveSummary ?? throw new UploadConflictException("Add an executive summary to upload dossier sources.");
+                if (executiveSummary is null)
+                {
+                    return RefuseSource(new UploadRejection.Conflict("Add an executive summary to upload dossier sources."));
+                }
+
+                summary = executiveSummary;
             }
             else if (executiveSummary is not null && summary != executiveSummary)
             {
-                throw new UploadConflictException("The dossier already has a different executive summary. Reopen it before uploading.");
+                return RefuseSource(new UploadRejection.Conflict("The dossier already has a different executive summary. Reopen it before uploading."));
             }
 
             Guid destination = folderId ?? new FolderStore(db).FindOrAdd(workspace, shortKey, DefaultSourceFolder);
-            if (!documents.TryAdd(workspace, shortKey, destination, document, bytes, digest))
+            if (documents.StageUpload(workspace, shortKey, destination, document, bytes, digest) is { } refusal)
             {
-                throw new UploadConflictException("Epic could not reserve a document ID. Retry the upload.");
+                return RefuseSource(refusal);
             }
 
             // The new revision repeats every pin of its predecessor and attaches the upload.
             Guid revisionRowId = revisions.AddSuccessor(previous, uploadRevisionId, summary, requestHash, clock.GetUtcNow());
             revisions.AddSources(revisionRowId, workspace, shortKey, [document.Id.Value]);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(head.Entry with { RevisionId = uploadRevisionId }, HasWrite: true);
+            return new(new UploadStoreResult<DossierEntry>.Committed(head.Entry with { RevisionId = uploadRevisionId }), HasWrite: true);
         }, (error, phase) => IndexStorageFailures.Translate(error, phase,
             $"The Index commit could not be confirmed. Retry dossier {dossierId} source upload with revision {uploadRevisionId} and the same request."), cancellationToken);
+
+    private static SqliteWrite<UploadStoreResult<DossierEntry>> RefuseSource(UploadRejection reason) =>
+        new(new UploadStoreResult<DossierEntry>.Refused(reason), HasWrite: false);
 
     /// <inheritdoc/>
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>

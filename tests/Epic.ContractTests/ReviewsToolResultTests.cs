@@ -297,7 +297,8 @@ public sealed class ReviewsToolResultTests
 
         public ValueTask<FindingResponse> RegisterAsync(RegisterFindingRequest request, CancellationToken cancellationToken) => ValueTask.FromResult(Finding());
 
-        public ValueTask<FindingResponse?> GetAsync(string id, CancellationToken cancellationToken) => ValueTask.FromResult(Missing ? null : Finding());
+        public ValueTask<FindingResponse> GetAsync(string id, CancellationToken cancellationToken) =>
+            Missing ? throw new ReviewNotFoundException($"Finding '{id}' does not exist.") : ValueTask.FromResult(Finding());
 
         public ValueTask<IReadOnlyList<FindingResponse>> QueryAsync(string? text, CancellationToken cancellationToken) =>
             ValueTask.FromResult<IReadOnlyList<FindingResponse>>([Finding() with { Detail = null, OperationKey = null }]);

@@ -228,7 +228,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         await Assert.That((await service.GetAsync("FND-0002", Token))!.Id).IsEqualTo(second.Id);
 
         await Assert.That((await service.RegisterAsync(Request, Token)).Id).IsEqualTo(first.Id);
-        await Assert.That(await service.GetAsync("FND-0003", Token)).IsNull();
+        await Assert.That(() => service.GetAsync("FND-0003", Token).AsTask()).ThrowsExactly<ReviewNotFoundException>();
     }
 
     [Test, Property("Requirement", "finding-revision-integrity")]

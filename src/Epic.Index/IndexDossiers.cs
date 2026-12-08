@@ -67,7 +67,8 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     /// <param name="cancellationToken">Cancels before and during storage.</param>
     /// <returns>The new dossier revision, or the earlier one for an identical retry.</returns>
     /// <exception cref="IndexRuleException">The identities, filename, title or content are invalid, or both or neither content forms are given.</exception>
-    /// <exception cref="UploadConflictException">The store ruled out a replay and could not admit the upload.</exception>
+    /// <exception cref="UploadDestinationNotFoundException">The destination is unavailable and the exact upload did not commit.</exception>
+    /// <exception cref="UploadConflictException">The store ruled out a replay and the upload conflicts with retained state.</exception>
     public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, string fileName, string? contentBase64, string? contentText, string? title, string? executiveSummary,
         CancellationToken cancellationToken)
@@ -81,7 +82,8 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
         var bytes = MarkdownContent.DecodeUpload(contentBase64, contentText);
         var document = MarkdownDocument.Create(DocumentId.New(), fileName, bytes.Length, title, null);
         var summary = string.IsNullOrWhiteSpace(executiveSummary) ? null : executiveSummary.Trim();
-        return store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, summary, cancellationToken);
+        return store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, summary, cancellationToken)
+            .GetCommitted();
     }
 
     /// <summary>
@@ -130,7 +132,7 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     /// <returns>The Markdown text without a leading byte order mark.</returns>
     public async Task<string> ReadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId,
         CancellationToken cancellationToken) =>
-        MarkdownContent.Decode(await store.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, new DocumentId(documentId),
+        MarkdownContent.Decode(await store.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, IndexDocuments.AdmitId(documentId),
             cancellationToken).ConfigureAwait(false));
 
     /// <summary>

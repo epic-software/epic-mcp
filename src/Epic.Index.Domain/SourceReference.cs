@@ -56,8 +56,7 @@ public sealed record SourceReference
     /// <param name="publishedOn">The publication date, or null when unknown.</param>
     /// <param name="passageLocation">A page or section locator, or null when unavailable.</param>
     /// <param name="documentId">A validated upload identity, or null for an external source.</param>
-    /// <exception cref="ArgumentNullException">A required string is null.</exception>
-    /// <exception cref="IndexRuleException">A required string is blank.</exception>
+    /// <exception cref="IndexRuleException">The title, locator or exact passage is missing or blank.</exception>
     public SourceReference(string title, string locator, string exactPassage, DateTimeOffset retrievedAt,
         string? publication = null, DateOnly? publishedOn = null, string? passageLocation = null, DocumentId? documentId = null)
     {
