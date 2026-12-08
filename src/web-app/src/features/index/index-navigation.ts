@@ -28,6 +28,11 @@ export function indexDocuments(sources: IndexSources | undefined, index: IndexSc
   return { folders, documents: sources.documents.filter((item) => folderIds.has(item.folderId)) }
 }
 
+/** Only hosts without a launch catalog discover a default by browsing Index. */
+export function indexWorkspace(workspaces: readonly Workspace[], requested?: string, discover = false) {
+  return requested ? workspaces.find(item => item.id === requested) : discover ? workspaces[0] : undefined
+}
+
 export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation, workspaceId?: string) {
   const ownsLocation = location.view !== "home" && location.workspaceId === workspaceId
   const index = ownsLocation ? catalog?.indexes.find(item => item.workspaceId === workspaceId && item.shortKey === location.shortKey) : undefined

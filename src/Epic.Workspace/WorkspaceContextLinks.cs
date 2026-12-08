@@ -10,16 +10,6 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
     IWorkspaceRecentSelectionStorageService recent)
 {
     /// <summary>
-    /// The selection source of a workspace the caller named for one opening.
-    /// </summary>
-    public const string ExplicitSource = "explicit";
-
-    /// <summary>
-    /// The selection source of the workspace selected most recently, which no chat or project is linked to.
-    /// </summary>
-    public const string RecentSource = "recent";
-
-    /// <summary>
     /// Preserves inheritance by reading without creating a chat binding.
     /// </summary>
     /// <param name="context">Host-supplied stable identities, or null when unavailable.</param>
@@ -37,37 +27,6 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
         WorkspaceContextBinding? selected = references.Select(reference => bindings.SingleOrDefault(binding => binding.Reference == reference))
             .FirstOrDefault(binding => binding is not null);
         return new(selected?.WorkspaceId, selected?.Reference.Scope, context);
-    }
-
-    /// <summary>
-    /// Completes the selection of a launch in one order: the caller's choice, the link, then the workspace selected most recently.
-    /// </summary>
-    /// <param name="workspaceId">The workspace the caller named for this opening, or null.</param>
-    /// <param name="linked">The chat override or project default of the launch context, from <see cref="Resolve"/>.</param>
-    /// <param name="available">The workspaces the launch can open.</param>
-    /// <param name="cancellationToken">Cancels the read of the recent selection.</param>
-    /// <returns>The selection with its source, or <paramref name="linked"/> unchanged when nothing selects a workspace.</returns>
-    /// <remarks>
-    /// The recent selection applies only when the catalog offers a choice. A sole workspace stays the implicit
-    /// opening of the caller, without a source, so an unlinked chat can still be linked to it. Restoring
-    /// creates no binding.
-    /// </remarks>
-    /// <exception cref="WorkspaceStorageException">The recent selection cannot be read.</exception>
-    public WorkspaceContextSelection Launch(Guid? workspaceId, WorkspaceContextSelection linked, IReadOnlyCollection<Guid> available,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(linked);
-        ArgumentNullException.ThrowIfNull(available);
-        if (workspaceId is not null)
-        {
-            return linked with { WorkspaceId = workspaceId, Source = ExplicitSource };
-        }
-        if (linked.WorkspaceId is not null || available.Count < 2)
-        {
-            return linked;
-        }
-        Guid? selected = recent.Read(WorkspaceCatalogScope.OrganizationId, linked.Context?.Authority, cancellationToken);
-        return selected is { } id && available.Contains(id) ? linked with { WorkspaceId = id, Source = RecentSource } : linked;
     }
 
     /// <summary>
@@ -144,7 +103,10 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
         }
     }
 
-    private static WorkspaceContextReference[] References(WorkspaceContextInput context)
+    /// <summary>
+    /// Applies the same identity validation to launch and binding operations.
+    /// </summary>
+    internal static WorkspaceContextReference[] References(WorkspaceContextInput context)
     {
         ArgumentNullException.ThrowIfNull(context);
         var references = new List<WorkspaceContextReference>();
@@ -176,6 +138,6 @@ public sealed record WorkspaceContextInput(string Authority, string? ThreadId = 
 /// Explains whether an opened workspace came from an override or an inherited default.
 /// </summary>
 /// <param name="WorkspaceId">The selected workspace, or null when nothing selects one.</param>
-/// <param name="Source">Thread or project for a link, explicit or recent for a launch, or null when nothing selects a workspace.</param>
+/// <param name="Source">Thread or project for a link, or null when there is no binding.</param>
 /// <param name="Context">The stable context needed for a later explicit choice.</param>
 public sealed record WorkspaceContextSelection(Guid? WorkspaceId, string? Source, WorkspaceContextInput? Context);

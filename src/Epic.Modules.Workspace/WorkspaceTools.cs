@@ -21,7 +21,7 @@ namespace Epic.Modules.Workspace;
 /// </remarks>
 [McpServerToolType]
 internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
-    ICapabilityAuthorization authorization, WorkspaceContextLinks links, IWorkspaceCatalogQueryService catalog,
+    ICapabilityAuthorization authorization, WorkspaceContextLinks links, Epic.Workspace.WorkspaceLaunch launches, IWorkspaceCatalogQueryService catalog,
     ILogger<WorkspaceTools> logger, EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null)
 {
     private const string RememberName = "workspace_remember";
@@ -101,7 +101,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
 
                 return opening.Registered
                     ? LaunchResult(new WorkspaceLaunch(enabled, EntryPayload(opening.Entry, opening.Context, opening.SelectionSource)), opening.Summary)
-                    : LaunchResult(new RecoveredLaunch(enabled, NotRegistered, opening.Context, workspaceId, opening.SelectionSource,
+                    : LaunchResult(new RecoveredLaunch(enabled, NotRegistered, opening.Context, opening.RequestedWorkspaceId, opening.SelectionSource,
                         CatalogSummaries(opening.Entry.Workspaces), null), NotRegistered);
             });
             if (workspace.IsError != true || !canRecover)
@@ -139,26 +139,24 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             ? WorkspaceRequestContext.Read(requestContext, context)
             : null;
         (WorkspaceLaunchIdentity[]? workspaces, string? catalogError) = includeCatalog ? ReadLaunchCatalog(cancellationToken) : (null, null);
-        WorkspaceContextSelection selection = new(null, null, workspaceContext);
-        if (includeCatalog && workspaceId is null && workspaceContext is ({ ThreadId: not null } or { ProjectId: not null }))
+        WorkspaceContextInput? selectionContext = includeCatalog && workspaceContext is ({ ThreadId: not null } or { ProjectId: not null })
+            ? workspaceContext : null;
+        WorkspaceLaunchSelection selection;
+        try
         {
-            try
-            {
-                selection = links.Resolve(workspaceContext, cancellationToken);
-            }
-            catch (WorkspaceStorageException error)
-            {
-                catalogError ??= error.Message;
-            }
+            selection = launches.Resolve(workspaceId, selectionContext, workspaces?.Select(workspace => workspace.Id).ToArray(), cancellationToken);
         }
+        catch (WorkspaceStorageException error)
+        {
+            catalogError ??= error.Message;
+            selection = new WorkspaceLaunchSelection.Unselected();
+        }
+        (Guid? selectedId, string? source) = ProjectSelection(selection);
         bool designer = selected == "designer";
         string view = designer ? "Designer" : "Index";
         string launcher = designer ? "./epic.ps1 designer" : "./epic.ps1 index";
-        WorkspaceLaunchIdentity[]? available = catalogError is null ? workspaces : null;
-        selection = SelectForLaunch(workspaceId, selection, available?.Select(workspace => workspace.Id) ?? [], cancellationToken);
-        Guid? selectedId = selection.WorkspaceId ?? WorkspaceCatalogScope.ImplicitWorkspace(available)?.Id;
         return LaunchResult(new ViewLaunch(enabled, selected, workspaceContext, workspaces, selectedId,
-            selection.Source, catalogError), McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            source, catalogError), McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
             ? $"Epic {view} is open."
             : McpAppDisplay.Unavailable($"Epic {view} app", launcher) + $" The {view} data tools still work in this client.");
     }
@@ -212,25 +210,33 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// <param name="WorkspaceId">The opened workspace.</param>
     private sealed record RememberedWorkspace(Guid WorkspaceId);
 
-    private static string? ExplicitSource(Guid? workspaceId) => workspaceId.HasValue ? WorkspaceContextLinks.ExplicitSource : null;
+    private static string? ExplicitSource(Guid? workspaceId) => workspaceId.HasValue ? WireSource(WorkspaceLaunchSource.Explicit) : null;
 
     private const string NotRegistered = "The workspace is not registered in this installation.";
 
-    // Every launch selects through the application service. The fallback is optional, so a launch opens without it.
-    private WorkspaceContextSelection SelectForLaunch(Guid? workspaceId, WorkspaceContextSelection linked, IEnumerable<Guid> available,
-        CancellationToken cancellationToken)
+    private (Guid? Id, string? Source) ProjectSelection(WorkspaceLaunchSelection selection)
     {
-        try
+        if (selection is WorkspaceLaunchSelection.Unselected { RecentReadFailure: { } error })
         {
-            return links.Launch(workspaceId, linked, [.. available], cancellationToken);
-        }
-        catch (WorkspaceStorageException error)
-        {
-            // Only the read of the recent selection reaches storage here, and only when nothing else selected a workspace.
             RecentSelectionUnavailable(logger, error);
-            return linked;
         }
+        return selection switch
+        {
+            WorkspaceLaunchSelection.Selected(var id, var source) => (id, WireSource(source)),
+            WorkspaceLaunchSelection.Unavailable(var id, var source) => (id, WireSource(source)),
+            WorkspaceLaunchSelection.Unselected => (null, null)
+        };
     }
+
+    private static string? WireSource(WorkspaceLaunchSource source) => source switch
+    {
+        WorkspaceLaunchSource.Explicit => "explicit",
+        WorkspaceLaunchSource.Thread => "thread",
+        WorkspaceLaunchSource.Project => "project",
+        WorkspaceLaunchSource.Recent => "recent",
+        WorkspaceLaunchSource.Sole => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(source))
+    };
 
     [LoggerMessage(EventId = 3102, Level = LogLevel.Warning, Message = "The last selected workspace could not be read. The launch opens without it.")]
     private static partial void RecentSelectionUnavailable(ILogger logger, Exception cause);
@@ -238,29 +244,21 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     private WorkspaceOpening ReadWorkspace(RequestContext<CallToolRequestParams> requestContext, WorkspaceContextInput? context,
         Guid? workspaceId, CancellationToken cancellationToken)
     {
-        WorkspaceContextSelection linked = links.Resolve(context, cancellationToken);
-        WorkspaceEntry entry = registration.Entry(cancellationToken: cancellationToken);
-        WorkspaceContextSelection selection = SelectForLaunch(workspaceId, linked, entry.Workspaces.Select(item => item.Id), cancellationToken);
-        Guid? selectedId = selection.WorkspaceId;
+        (WorkspaceEntry entry, WorkspaceLaunchSelection selection) = launches.ReadEntry(workspaceId, context, cancellationToken);
+        (Guid? selectedId, string? source) = ProjectSelection(selection);
         cancellationToken.ThrowIfCancellationRequested();
-        RegisteredWorkspace? workspace = selectedId is null ? null : entry.Workspaces.SingleOrDefault(item => item.Id == selectedId);
-        if (workspace is not null)
-        {
-            entry = entry with { Workspace = workspace };
-        }
 
         string summary = entry.FirstWorkspace
             ? Summary(requestContext, "Open the Epic view to create your first workspace.", "No workspace is registered yet.")
             : entry.Workspaces.Length == 0
                 ? Summary(requestContext, "No workspace is available to this Epic host.", "No workspace is available to this Epic host.")
-                : selection.Source == WorkspaceContextLinks.RecentSource && entry.Workspace is { } restored
+                : selection is WorkspaceLaunchSelection.Selected(_, WorkspaceLaunchSource.Recent) && entry.Workspace is { } restored
                     // The person did not choose this workspace in this chat, so the text must not read as a selection.
                     ? Summary(requestContext, $"Epic workspace: {restored.Name}. It is the last selected workspace; this chat is not linked to it.",
                         $"Last selected workspace: {restored.Name}. This chat is not linked to it.")
                     : Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
                         entry.Workspace is { } active ? $"Selected workspace: {active.Name}." : "No workspace is selected.");
-        return new(entry, selection.Context, selection.Source, summary,
-            Registered: selectedId is null || workspace is not null);
+        return new(entry, context, selectedId, source, summary, Registered: selection is not WorkspaceLaunchSelection.Unavailable);
     }
 
     // The workspace_open result. A selected workspace that is not registered is a setup fault.
@@ -273,10 +271,12 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// </summary>
     /// <param name="Entry">The entry with the selected workspace; the plain catalog entry when the selection is not registered.</param>
     /// <param name="Context">The stable context the selection was resolved from.</param>
+    /// <param name="RequestedWorkspaceId">The workspace the user or a binding requested, including an unavailable workspace.</param>
     /// <param name="SelectionSource">Explicit, thread, project or recent; null for an unlinked implicit opening.</param>
     /// <param name="Summary">The text for content-only clients.</param>
     /// <param name="Registered">False when the explicit or linked workspace is not in the catalog.</param>
-    private sealed record WorkspaceOpening(WorkspaceEntry Entry, WorkspaceContextInput? Context, string? SelectionSource, string Summary, bool Registered);
+    private sealed record WorkspaceOpening(WorkspaceEntry Entry, WorkspaceContextInput? Context, Guid? RequestedWorkspaceId,
+        string? SelectionSource, string Summary, bool Registered);
 
     private static WorkspaceLaunchIdentity[] CatalogSummaries(RegisteredWorkspace[] catalog) =>
         catalog.Select(workspace => new WorkspaceLaunchIdentity(workspace.Id, workspace.Code, workspace.Name)).ToArray();

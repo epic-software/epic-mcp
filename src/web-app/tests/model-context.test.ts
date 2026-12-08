@@ -152,6 +152,16 @@ test("the module part names the workspace, except during setup and in Index", ()
     { view: "Designer", items: [{ kind: "workspace", title: "Team", ids: { workspaceId: workspace.id } }] })
 })
 
+for (const module of ["workspace", "designer"] as const) {
+  test(module + " identifies a restored workspace as recent in both host context formats", () => {
+    const part = epicModuleContext({ module, workspace, selectionSource: "recent" })!
+    const update = buildModelContext([part], { text: {}, structuredContent: {} })
+    assert.deepEqual(update?.structuredContent?.open, [{ kind: "workspace", title: "Team",
+      ids: { workspaceId: workspace.id }, selectionSource: "recent" }])
+    assert.match(update?.content?.[0]?.text ?? "", /last opened workspace, with no chat link/)
+  })
+}
+
 test("a title cannot add lines or grow without bound, and empty identifiers are left out", () => {
   const update = buildModelContext([{
     view: "Document",

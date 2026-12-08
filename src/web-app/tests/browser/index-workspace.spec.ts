@@ -150,14 +150,57 @@ test("an Index navigation that changes the route reads each dossier list once", 
   expect(await settled() - guide).toBe(mount)
 })
 
-test("Refresh Index retries the catalog from the header", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+test("Refresh Index keeps focus while recovering the catalog and its first dossier list", {
+  tag: "@requirement:epic-shell-browser-index-refresh",
+}, async ({ page }) => {
+  const calls = await recordToolCalls(page)
   await page.goto("/epic-app.html?guide&initial=research&failFirstIndexCatalog")
   const app = page.frameLocator("iframe[title=Epic]")
+  const refresh = app.getByRole("button", { name: "Refresh Index", exact: true })
   await expect(app.getByRole("alert")).toHaveText("Index is temporarily unavailable.")
-  await page.evaluate(() => window.dispatchEvent(new Event("restore-index-catalog")))
-  await app.getByRole("button", { name: "Refresh Index", exact: true }).press("Enter")
+  const dossierReads = await calls("index_dossier_list")
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("hold-dossier-list"))
+    window.dispatchEvent(new Event("restore-index-catalog"))
+  })
+  await refresh.press("Enter")
   await expect(app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide" })).toBeVisible()
+  await expect(refresh).toBeFocused()
+  await expect(refresh).toHaveAttribute("aria-busy", "true")
+  await expect(app.getByRole("status").filter({ hasText: "Refreshing Index…" })).toHaveCount(1)
+  await expect.poll(() => calls("index_dossier_list")).toBe(dossierReads + 1)
+  await page.evaluate(() => window.dispatchEvent(new Event("release-dossier-list")))
+  await expect(app.getByText("0 dossiers")).toBeVisible()
+  await expect(refresh).toHaveAttribute("aria-busy", "false")
+  await expect(refresh).toBeFocused()
   await expect(app.getByRole("alert")).toHaveCount(0)
+  expect(await calls("index_dossier_list")).toBe(dossierReads + 1)
+})
+
+test("Refresh Index retries the visible dossier lists when the catalog fails", {
+  tag: "@requirement:epic-shell-browser-index-refresh",
+}, async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const refresh = app.getByRole("button", { name: "Refresh Index", exact: true })
+  await expect(app.getByText("0 dossiers")).toBeVisible()
+  const catalogReads = await calls("index_catalog")
+  const dossierReads = await calls("index_dossier_list")
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("hold-dossier-list"))
+    window.dispatchEvent(new Event("fail-index-catalog"))
+  })
+  await refresh.press("Enter")
+  await expect(app.getByRole("alert")).toHaveText("Index is temporarily unavailable.")
+  await expect(app.getByText("0 dossiers")).toBeVisible()
+  await expect.poll(() => calls("index_dossier_list")).toBe(dossierReads + 1)
+  await expect(refresh).toHaveAttribute("aria-busy", "true")
+  await page.evaluate(() => window.dispatchEvent(new Event("release-dossier-list")))
+  await expect(refresh).toHaveAttribute("aria-busy", "false")
+  await expect(refresh).toBeFocused()
+  expect(await calls("index_catalog")).toBe(catalogReads + 1)
+  expect(await calls("index_dossier_list")).toBe(dossierReads + 1)
 })
 
 test("Refresh Index reloads dossier lists and Sources in place", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
@@ -216,14 +259,19 @@ test("Refresh Index reloads the open source document", { tag: "@requirement:epic
   await page.goto("/epic-app.html?guide&initial=research&storedIndexSource")
   const app = page.frameLocator("iframe[title=Epic]")
   await app.getByRole("button", { name: "Sources", exact: true }).click()
-  await app.getByRole("button", { name: "Evidence.md", exact: true }).click()
+  const evidence = app.getByRole("button", { name: "Evidence.md", exact: true })
+  await expect(evidence).toBeVisible()
+  const sourceReads = await calls("index_sources")
+  await evidence.click()
   await expect(app.getByText("Uploaded evidence", { exact: true })).toBeVisible()
+  expect(await calls("index_sources")).toBe(sourceReads)
   const readCount = await calls("index_document_read")
   const hash = appHash(page)
   const openDocument = await hash()
 
   await app.getByRole("button", { name: "Refresh Index", exact: true }).click()
   await expect.poll(() => calls("index_document_read")).toBe(readCount + 1)
+  expect(await calls("index_sources")).toBe(sourceReads + 1)
   await expect.poll(hash).toBe(openDocument)
   await expect(app.getByText("Uploaded evidence", { exact: true })).toBeVisible()
 })
@@ -336,6 +384,30 @@ test("an index-only host without a workspace catalog lets Index choose among the
   await dialog.getByRole("button", { name: "Create index" }).click()
   await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-2")
   await expect(app.getByRole("button", { name: "Operations index", exact: true })).toBeVisible()
+})
+
+test("a recently restored Workspace is a suggested Index owner", {
+  tag: "@requirement:epic-shell-browser-recent-workspace",
+}, async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) sessionStorage.setItem("fixture-recent-workspace", "workspace-2")
+  })
+  await page.goto("/epic-app.html?view=index&views=workspace,index&guide&twoWorkspaces&workspaceDetails&rememberWorkspace")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Zulu")
+  await app.getByRole("button", { name: "Create index", exact: true }).click()
+  const dialog = app.getByRole("dialog", { name: "Create index" })
+  const owner = dialog.getByRole("combobox", { name: "Workspace" })
+  await expect(owner).toContainText("Zulu")
+  await expect(owner).toBeEnabled()
+  await owner.click()
+  await app.getByRole("option", { name: /^Alpha/ }).click()
+  await dialog.getByLabel("Short key").fill("alpha-2026")
+  await dialog.getByLabel("Title").fill("Alpha index")
+  await dialog.getByRole("button", { name: "Create index" }).click()
+  await expect(page.locator("html")).toHaveAttribute("data-saved-workspace", "workspace-1")
+  await expect(app.getByRole("button", { name: "Alpha index", exact: true })).toBeVisible()
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
 })
 
 for (const owner of ["Research", "Operations"] as const) {

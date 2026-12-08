@@ -69,18 +69,21 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   })
   const { transition } = selection
   const { workspace, workspaces: available } = entryContext
+  const displayedWorkspace = viewPicker?.navigation?.current ?? workspace
+  const workspaceSelectionSource = selection.source ?? undefined
   useModelContext("module", epicModuleContext({
-    module: routes.active.id, workspace: viewPicker?.navigation?.current ?? workspace,
+    module: routes.active.id, workspace: displayedWorkspace,
+    selectionSource: displayedWorkspace?.id === workspace?.id ? workspaceSelectionSource : undefined,
     setup: routes.active.usesWorkspaceEntry && entryContext.workspaceEntry?.mode === "setup",
   }))
   const [leaving, setLeaving] = useState<{ view: ViewId; hash?: string; apply: () => void; labels: readonly string[] }>()
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const viewContext: Omit<PageContext, "active" | "leavePage" | "checkoutActions"> = {
-    ...entryContext, services: { bridge }, scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
+    ...entryContext, workspaceSelectionSource, services: { bridge }, scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
     selectWorkspace: selection.select, holdWorkspaceSelection: selection.hold, openWithoutLinking: selection.openWithoutLinking,
   }
   const linking = transition.phase === "linking"
-  const switching = linking && transition.intent.kind !== "set-default"
+  const switching = linking && (transition.intent.kind === "open" || transition.intent.kind === "use-default")
   const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding" || selection.holding
   const showWorkspaceLinks = viewPicker?.usesSharedWorkspace ?? true
   // Workspace setup has no pages to visit yet, and leaving it would drop the setup draft.

@@ -1,4 +1,5 @@
 using Epic.Database.Migrations;
+using Epic.Infra.Git;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -269,16 +270,15 @@ public sealed class WorkspaceContextTests
         var chat = new WorkspaceContextInput("host/account", "new-chat");
 
         // Act
-        WorkspaceContextSelection actual = links.Launch(null, links.Resolve(chat, default), [fixture.First, fixture.Second], default);
+        WorkspaceLaunchSelection actual = reopened.GetRequiredService<WorkspaceLaunch>().Resolve(null, chat, [fixture.First, fixture.Second], default);
 
         // Assert
-        await AssertSelection(actual, fixture.Second, WorkspaceContextLinks.RecentSource);
-        await Assert.That(actual.Context).IsEqualTo(chat);
+        await Assert.That(actual).IsEqualTo(new WorkspaceLaunchSelection.Selected(fixture.Second, WorkspaceLaunchSource.Recent));
         await Assert.That(links.Resolve(chat, default).WorkspaceId).IsNull();
     }
 
     /// <summary>
-    /// A sole workspace must open without a source, because the view links an unlinked chat only then.
+    /// A sole workspace keeps its implicit origin even when a recent choice was saved.
     /// </summary>
     [Test, Property("Requirement", "workspace-recent-selection")]
     public async Task Launch_SoleWorkspaceWithASavedSelection_StaysTheImplicitChoice()
@@ -289,33 +289,68 @@ public sealed class WorkspaceContextTests
         fixture.Links.Remember(fixture.First, new("host/account", "chooser"), default);
 
         // Act
-        WorkspaceContextSelection actual = fixture.Links.Launch(null, fixture.Links.Resolve(chat, default), [fixture.First], default);
+        WorkspaceLaunchSelection actual = fixture.Launch.Resolve(null, chat, [fixture.First], default);
 
         // Assert
-        await Assert.That(actual).IsEqualTo(new WorkspaceContextSelection(null, null, chat));
+        await Assert.That(actual).IsEqualTo(new WorkspaceLaunchSelection.Selected(fixture.First, WorkspaceLaunchSource.Sole));
     }
 
     [Test, Property("Requirement", "workspace-recent-selection")]
-    [Arguments("explicit")]
-    [Arguments("thread")]
-    [Arguments("project")]
-    public async Task Launch_NamedOrLinkedWorkspace_WinsOverTheLastSelection(string source)
+    [Arguments(WorkspaceLaunchSource.Explicit)]
+    [Arguments(WorkspaceLaunchSource.Thread)]
+    [Arguments(WorkspaceLaunchSource.Project)]
+    public async Task Launch_NamedOrLinkedWorkspace_WinsOverTheLastSelection(WorkspaceLaunchSource source)
     {
         // Arrange
         await using Fixture fixture = await Sut;
         WorkspaceContextInput chat = Context("chat");
         fixture.Links.Remember(fixture.Second, Context("chooser"), default);
-        if (source != WorkspaceContextLinks.ExplicitSource)
+        if (source != WorkspaceLaunchSource.Explicit)
         {
-            fixture.Links.Link(fixture.First, chat, source, default);
+            fixture.Links.Link(fixture.First, chat, source == WorkspaceLaunchSource.Thread ? "thread" : "project", default);
         }
 
         // Act
-        WorkspaceContextSelection actual = fixture.Links.Launch(source == WorkspaceContextLinks.ExplicitSource ? fixture.First : null,
-            fixture.Links.Resolve(chat, default), [fixture.First, fixture.Second], default);
+        WorkspaceLaunchSelection actual = fixture.Launch.Resolve(source == WorkspaceLaunchSource.Explicit ? fixture.First : null,
+            chat, [fixture.First, fixture.Second], default);
 
         // Assert
-        await AssertSelection(actual, fixture.First, source);
+        await Assert.That(actual).IsEqualTo(new WorkspaceLaunchSelection.Selected(fixture.First, source));
+    }
+
+    [Test, Property("Requirement", "workspace-recent-selection")]
+    public async Task Launch_UnavailableExplicitWorkspace_DoesNotOpenTheSoleLinkedWorkspace()
+    {
+        await using Fixture fixture = await Sut;
+        WorkspaceContextInput chat = Context("chat");
+        fixture.Links.Link(fixture.First, chat, "thread", default);
+
+        WorkspaceLaunchSelection actual = fixture.Launch.Resolve(fixture.Second, chat, [fixture.First], default);
+
+        await Assert.That(actual).IsEqualTo(new WorkspaceLaunchSelection.Unavailable(fixture.Second, WorkspaceLaunchSource.Explicit));
+    }
+
+    [Test]
+    public async Task ReadEntry_ProjectBindingCommittedDuringLaunch_OpensTheNewWorkspace()
+    {
+        await using Fixture fixture = await Sut;
+        var third = Guid.NewGuid();
+        var store = new BeforeBindingRead(fixture.Store, () =>
+        {
+            var workspace = new WorkspaceAggregate(third, WorkspaceCatalogScope.OrganizationId, "workspace-3", "Workspace 3");
+            if (!fixture.Registration.TryRegister(workspace, new Dictionary<Guid, (string, string?)>(), default))
+            {
+                throw new InvalidOperationException("The new workspace could not be registered.");
+            }
+            fixture.Links.Link(third, Context("new-link"), "project", default);
+        });
+        var links = new WorkspaceContextLinks(store, fixture.Catalog, fixture.Recent);
+        var launch = new WorkspaceLaunch(links, fixture.Recent, new WorkspaceRegistration(fixture.Registration, new RepositoryFolderBrowser()));
+
+        (WorkspaceEntry entry, WorkspaceLaunchSelection selection) = launch.ReadEntry(null, Context("new-chat"), default);
+
+        await Assert.That(entry.Workspace?.Id).IsEqualTo(third);
+        await Assert.That(selection).IsEqualTo(new WorkspaceLaunchSelection.Selected(third, WorkspaceLaunchSource.Project));
     }
 
     /// <summary>
@@ -327,20 +362,20 @@ public sealed class WorkspaceContextTests
         // Arrange
         await using Fixture fixture = await Sut;
         Guid[] available = [fixture.First, fixture.Second];
-        WorkspaceContextSelection other = new(null, null, new("host/another-account", "new-chat"));
-        WorkspaceContextSelection local = new(null, null, null);
+        var other = new WorkspaceContextInput("host/another-account", "new-chat");
         fixture.Links.Remember(fixture.Second, new("host/account", "chooser"), default);
 
         // Act
-        WorkspaceContextSelection beforeLocalSelection = fixture.Links.Launch(null, local, available, default);
+        WorkspaceLaunchSelection beforeLocalSelection = fixture.Launch.Resolve(null, null, available, default);
         fixture.Links.Remember(fixture.First, null, default);
 
         // Assert
-        await Assert.That(fixture.Links.Launch(null, other, available, default)).IsEqualTo(other);
-        await Assert.That(beforeLocalSelection).IsEqualTo(local);
-        await AssertSelection(fixture.Links.Launch(null, local, available, default), fixture.First, WorkspaceContextLinks.RecentSource);
-        await AssertSelection(fixture.Links.Launch(null, new(null, null, new("host/account", "new-chat")), available, default),
-            fixture.Second, WorkspaceContextLinks.RecentSource);
+        await Assert.That(fixture.Launch.Resolve(null, other, available, default)).IsEqualTo(new WorkspaceLaunchSelection.Unselected());
+        await Assert.That(beforeLocalSelection).IsEqualTo(new WorkspaceLaunchSelection.Unselected());
+        await Assert.That(fixture.Launch.Resolve(null, null, available, default))
+            .IsEqualTo(new WorkspaceLaunchSelection.Selected(fixture.First, WorkspaceLaunchSource.Recent));
+        await Assert.That(fixture.Launch.Resolve(null, new("host/account", "new-chat"), available, default))
+            .IsEqualTo(new WorkspaceLaunchSelection.Selected(fixture.Second, WorkspaceLaunchSource.Recent));
     }
 
     [Test, Property("Requirement", "workspace-recent-selection")]
@@ -354,16 +389,16 @@ public sealed class WorkspaceContextTests
         await Assert.That(fixture.Registration.TryRegister(new WorkspaceAggregate(third, WorkspaceCatalogScope.OrganizationId, "workspace-2", "Workspace 2"),
             new Dictionary<Guid, (string, string?)>(), default)).IsTrue();
         fixture.Links.Remember(fixture.Second, new("host/account", "chooser"), default);
-        WorkspaceContextSelection unlinked = new(null, null, new("host/account", "new-chat"));
+        var unlinked = new WorkspaceContextInput("host/account", "new-chat");
         await using ServiceProvider host = Fixture.Services(fixture.Database, restricted ? WorkspaceAccess.Only(fixture.First, third) : null);
 
         // Act
         // The restricted host is not told about the hidden selection. The other host sees a catalog that no longer offers it.
-        WorkspaceContextSelection actual = host.GetRequiredService<WorkspaceContextLinks>().Launch(null, unlinked,
+        WorkspaceLaunchSelection actual = host.GetRequiredService<WorkspaceLaunch>().Resolve(null, unlinked,
             restricted ? [fixture.First, fixture.Second, third] : [fixture.First, third], default);
 
         // Assert
-        await Assert.That(actual).IsEqualTo(unlinked);
+        await Assert.That(actual).IsEqualTo(new WorkspaceLaunchSelection.Unselected());
     }
 
     /// <summary>
@@ -425,6 +460,21 @@ public sealed class WorkspaceContextTests
         await Assert.That(selection.Source).IsEqualTo(scope);
     }
 
+    private sealed class BeforeBindingRead(IWorkspaceContextStorageService store, Action beforeRead) : IWorkspaceContextStorageService
+    {
+        public WorkspaceContextBinding[] Read(Guid organizationId, WorkspaceContextReference[] references, CancellationToken cancellationToken)
+        {
+            beforeRead();
+            return store.Read(organizationId, references, cancellationToken);
+        }
+
+        public void Link(WorkspaceContextBinding binding, WorkspaceContextBinding? projectDefault, CancellationToken cancellationToken) =>
+            store.Link(binding, projectDefault, cancellationToken);
+
+        public void Unlink(Guid organizationId, WorkspaceContextReference reference, CancellationToken cancellationToken) =>
+            store.Unlink(organizationId, reference, cancellationToken);
+    }
+
     private sealed class CancelAfterCommit(IWorkspaceContextStorageService store, CancellationTokenSource request) : IWorkspaceContextStorageService
     {
         public WorkspaceContextBinding[] Read(Guid organizationId, WorkspaceContextReference[] references, CancellationToken cancellationToken) =>
@@ -448,6 +498,7 @@ public sealed class WorkspaceContextTests
         public string Database => database;
         public Guid First => first;
         public Guid Second => second;
+        public WorkspaceLaunch Launch => provider.GetRequiredService<WorkspaceLaunch>();
         public WorkspaceContextLinks Links => provider.GetRequiredService<WorkspaceContextLinks>();
         public IWorkspaceContextStorageService Store => provider.GetRequiredService<IWorkspaceContextStorageService>();
         public IWorkspaceCatalogQueryService Catalog => provider.GetRequiredService<IWorkspaceCatalogQueryService>();
@@ -458,6 +509,9 @@ public sealed class WorkspaceContextTests
             var services = new ServiceCollection();
             services.AddWorkspacePersistence(database, access);
             services.AddSingleton<WorkspaceContextLinks>();
+            services.AddSingleton<WorkspaceLaunch>();
+            services.AddSingleton<WorkspaceRegistration>();
+            services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
             return services.BuildServiceProvider();
         }
         public static async Task<Fixture> Create()

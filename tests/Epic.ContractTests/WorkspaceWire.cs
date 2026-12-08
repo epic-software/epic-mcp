@@ -123,6 +123,7 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         builder.Services.AddSingleton<ConfigurationCatalog>();
         builder.Services.AddSingleton<WorkspaceRegistration>();
         builder.Services.AddSingleton<WorkspaceContextLinks>();
+        builder.Services.AddSingleton<WorkspaceLaunch>();
         builder.Services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
         WorkspaceModule.ConfigureRepositoryServices(builder.Services);
         builder.Services.AddWorkspaceProviders();
