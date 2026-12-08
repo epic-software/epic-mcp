@@ -14,7 +14,7 @@ import type { PullRequestSelection } from "./pull-request-loading"
 import { ReviewDetailNavigation, ReviewPage } from "./review-page"
 import { useReviewFindings } from "./use-review-findings"
 import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, listedRecordIds, reviewRepositoryName, reviewRows } from "./finding-navigation"
-import { repositoriesHref, reviewHref, type ReviewLocation } from "./routes"
+import { pullRequestsHref, reviewHref, type ReviewLocation } from "./routes"
 import type { WorkspaceReviewGateway } from "./review-gateway"
 import type { ReviewCollection, ReviewGrouping } from "./findings"
 
@@ -38,6 +38,13 @@ function useReviewState({ hash, location, gateway, workspace }: ReviewScopeProps
   }
   const commentState = useState(() => new Map<string, CommentAttempt>())
   const [reviewFilters, setReviewFilters] = useState(emptyReviewFilters)
+  const [checkoutVisit, setCheckoutVisit] = useState<string>()
+  if (reviewRoute?.checkout && checkoutVisit !== hash) {
+    setCheckoutVisit(hash)
+    setReviewFilters({ ...emptyReviewFilters, ...reviewRoute.checkout })
+  } else if (!reviewRoute?.checkout && checkoutVisit !== undefined) {
+    setCheckoutVisit(undefined)
+  }
   const [reviewGrouping, setReviewGrouping] = useState<ReviewGrouping>("severity")
   const [flagVisit, setFlagVisit] = useState<FlagVisit>()
   const record = reviewRoute?.record
@@ -75,13 +82,15 @@ export function ReviewProvider({ children, ...scope }: ReviewScopeProps & { chil
   </ReviewScope.Provider>
 }
 
-export function ReviewsView() {
+type ReviewPageContext = Partial<Pick<PageContext, "section" | "checkoutDetails" | "holdWorkspaceSelection">>
+
+export function ReviewsView(props: ReviewPageContext = {}) {
   const scope = useContext(ReviewScope)
   if (!scope?.location) throw new Error("Reviews requires a matched page in a Workspace scope.")
-  return <ReviewContent {...scope} location={scope.location} />
+  return <ReviewContent {...scope} {...props} location={scope.location} />
 }
 
-function ReviewContent({ hash, gateway, setWorkspaceDestination, state, location }: ReviewScopeProps & {
+function ReviewContent({ hash, gateway, setWorkspaceDestination, state, location, section, checkoutDetails, holdWorkspaceSelection }: ReviewScopeProps & ReviewPageContext & {
   state: ReturnType<typeof useReviewState>
   location: ReviewLocation
 }) {
@@ -106,12 +115,13 @@ function ReviewContent({ hash, gateway, setWorkspaceDestination, state, location
     case "pull-request": {
       const reference = location.identity.reference.replace(/^number:/, "#").replace(/^external:/, "")
       const title = "Pull request " + reference
-      return <Page title={title} crumbs={[{ title: "Repositories", href: repositoriesHref }, { title }]}>
+      return <Page title={title} crumbs={[{ title: "Pull requests", href: pullRequestsHref }, { title }]}>
         <PullRequestDetailPage key={hash} gateway={gateway} repositoryId={location.repositoryId}
-          identity={location.identity} selection={selectedPullRequest} />
+          identity={location.identity} selection={selectedPullRequest}
+          checkoutDetails={checkoutDetails} holdWorkspaceSelection={holdWorkspaceSelection} />
       </Page>
     }
-    case "repositories": return <Page title="Repositories">
+    case "repositories": return <Page title="Pull requests" section={section}>
       <RepositoryReviews gateway={gateway} onOpenPullRequest={selection => {
         setPullRequestSelection(selection)
         navigateHash(pullRequestHref(selection.repositoryId, selection.summary.identity))

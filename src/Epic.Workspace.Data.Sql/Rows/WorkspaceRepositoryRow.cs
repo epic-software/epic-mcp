@@ -35,7 +35,7 @@ internal sealed class WorkspaceRepositoryRow
     /// The local folder of the checkout, or null when none is recorded.
     /// It is judged again before it leaves the adapter.
     /// </summary>
-    public string? CheckoutPath { get; init; }
+    public string? CheckoutPath { get; set; }
 
     /// <summary>
     /// The workspace. Null unless a query included it or the registering operation set it.

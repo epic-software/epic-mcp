@@ -20,6 +20,7 @@ const guard = (app: FrameLocator) => app.getByRole("dialog", { name: "Discard dr
 const folder = (app: FrameLocator) => app.getByRole("textbox", { name: "Folder for the repositories and worktrees of this workspace", exact: true })
 /** The row of the read-only folder state: its label and the badge with the state. */
 const folderState = (app: FrameLocator) => app.getByText("Folder state", { exact: true }).locator("..")
+const folderBadge = (app: FrameLocator) => folderState(app).locator("[data-slot=badge]")
 const owner = (app: FrameLocator) => app.getByText(/^These settings belong to the workspace /)
 
 async function showFolderPage(app: FrameLocator) {
@@ -37,7 +38,7 @@ async function switchWorkspace(app: FrameLocator, name: "Alpha" | "Zulu") {
   await app.getByRole("option", { name: new RegExp(`^${name}\\b`) }).click()
 }
 
-test("the workspace folder page shows the folder of the selected workspace, and a saved folder shows as ready", async ({ page }) => {
+test("the workspace folder page shows the folder of the selected workspace, and a saved folder shows as ready", { tag: "@requirement:workspace-folder-browser-display" }, async ({ page }) => {
   await page.goto(zulu)
   const app = page.frameLocator("iframe")
   await openFolderPage(app)
@@ -45,6 +46,7 @@ test("the workspace folder page shows the folder of the selected workspace, and 
   await expect(owner(app)).toHaveText("These settings belong to the workspace Zulu.")
   await expect(folder(app)).toHaveValue("")
   await expect(folderState(app)).toContainText("Not set")
+  await expect(folderBadge(app)).toHaveAttribute("data-variant", "outline")
   await expect(saveSettings(app)).toBeDisabled()
 
   await folder(app).fill("  /projects/zulu ")
@@ -53,6 +55,7 @@ test("the workspace folder page shows the folder of the selected workspace, and 
   await expect(saved(app)).toBeVisible()
   await expect(folder(app)).toHaveValue("/projects/zulu")
   await expect(folderState(app)).toContainText("Ready")
+  await expect(folderBadge(app)).toHaveAttribute("data-variant", "default")
   await expect(saveSettings(app)).toBeDisabled()
 
   // The other workspace has a folder of its own, and the change asks nothing: no draft is left.
@@ -184,6 +187,28 @@ test("a draft of an installation page survives a workspace switch that ends a wo
   await expect(app.getByLabel("Comment writing style")).toHaveValue("Keep this style")
   await showFolderPage(app)
   await expect(folder(app)).toHaveValue("")
+})
+
+for (const [state, variant] of [["Missing", "secondary"], ["Invalid", "destructive"]]) {
+  test(`the workspace folder shows ${state} with its own status treatment`, { tag: "@requirement:workspace-folder-browser-display" }, async ({ page }) => {
+    await page.goto(zulu + "&folderState=" + state)
+    const app = page.frameLocator("iframe")
+    await openFolderPage(app)
+    await expect(folderBadge(app)).toHaveText(state)
+    await expect(folderBadge(app)).toHaveAttribute("data-variant", variant)
+  })
+}
+
+test("the folder settings prompt for a workspace when the catalog has choices", { tag: "@requirement:workspace-folder-browser-display" }, async ({ page }) => {
+  await page.goto(url + "&chooseWorkspace")
+  const app = page.frameLocator("iframe")
+  await settingsLink(app).click()
+  await settingsPage(app).selectOption("workspace.folder")
+  await expect(app.getByText("Select a workspace to see these settings. They belong to one workspace.", { exact: true })).toBeVisible()
+  await expect(folder(app)).toHaveCount(0)
+  await switchWorkspace(app, "Zulu")
+  await showFolderPage(app)
+  await expect(folder(app)).toBeVisible()
 })
 
 // The launch names a workspace that this installation no longer has. The host lists the workspaces, and none is selected.

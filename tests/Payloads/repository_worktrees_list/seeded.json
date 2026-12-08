@@ -1,0 +1,20 @@
+{
+  "baseRef": "origin/main",
+  "truncated": false,
+  "worktrees": [
+    {
+      "id": "fixture-worktree-1",
+      "branch": "main",
+      "placement": "main",
+      "missing": false,
+      "changedFiles": 0,
+      "addedLines": 0,
+      "deletedLines": 0,
+      "commitsAhead": 0,
+      "uncommitted": 0,
+      "lastCommit": "2026-01-01T00:00:00+00:00",
+      "author": "Fixture",
+      "statsError": null
+    }
+  ]
+}

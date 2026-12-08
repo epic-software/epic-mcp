@@ -105,7 +105,7 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
     const committed = outcome === "confirmed" || outcome === "unlinked"
     await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText(committed ? "Alpha" : "Zulu")
     if (committed) {
-      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/repositories")
+      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/repositories/pull-requests")
       await expect(pullRequest).toHaveCount(0)
     } else await expect(pullRequest).toBeVisible()
   })

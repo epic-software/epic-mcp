@@ -8,6 +8,9 @@ using ModelContextProtocol.Protocol;
 
 namespace Epic.Process.Tests;
 
+/// <summary>
+/// Verifies tool ownership and app attachment through published host discovery and isolated database fixtures.
+/// </summary>
 [Property("Boundary", "Process")]
 [ParallelGroup("Published hosts")]
 public sealed class CompositionTests
@@ -52,6 +55,16 @@ public sealed class CompositionTests
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Tools, CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "resource").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Resources, CollectionOrdering.Matching);
         await Assert.That(snapshot.Declarations.Where(feature => feature.Kind == "prompt").Select(feature => feature.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(snapshot.Prompts, CollectionOrdering.Matching);
+        if (modules.Contains("reviews", StringComparer.Ordinal))
+        {
+            IList<McpClientTool> tools = await server.Client.ListToolsAsync();
+            McpClientTool launcher = tools.Single(tool => tool.Name == "epic_open");
+            McpClientTool worktree = tools.Single(tool => tool.Name == "reviews_pull_request_worktree");
+            await Assert.That(worktree.ProtocolTool.Meta?["ui"]?["resourceUri"]?.GetValue<string>())
+                .IsEqualTo(launcher.ProtocolTool.Meta?["ui"]?["resourceUri"]?.GetValue<string>());
+            await Assert.That(worktree.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Select(value => value!.GetValue<string>()))
+                .IsEquivalentTo(new[] { "model", "app" }, CollectionOrdering.Matching);
+        }
 
         CallToolResult settings = await server.Client.CallToolAsync("settings_pages_list");
         await Assert.That(settings.IsError == true).IsFalse();
@@ -69,6 +82,9 @@ public sealed class CompositionTests
         await Assert.That(capabilities.GetProperty("actions").EnumerateArray().Select(value => value.GetString()!)).IsEquivalentTo(modules.SelectMany(module => CompositionCases.Actions[module]).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
     }
 
+    /// <summary>
+    /// Checks Reviews tool ownership and refusal before provider access for an unassigned repository.
+    /// </summary>
     [Test, Property("Requirement", "pull-request-review-boundaries")]
     [Arguments("reviews,workspace-catalog", true)]
     [Arguments("workspace", false)]
@@ -82,7 +98,7 @@ public sealed class CompositionTests
 
         // Assert
         await Assert.That(tools).DoesNotContain(tool => tool.Name is "workspace_review_catalog" or "workspace_pull_request_review" or "workspace_pull_request_detail");
-        var reviewNames = new[] { "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail" };
+        var reviewNames = new[] { "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail", "reviews_pull_request_worktree" };
         await Assert.That(tools.Any(tool => tool.Name == "reviews_catalog")).IsEqualTo(available);
         foreach (var name in reviewNames)
         {
@@ -160,7 +176,7 @@ public sealed class CompositionTests
             await Assert.That(response.StatusCode == HttpStatusCode.OK).IsTrue().Because($"HTTP action '{action}' returned {response.StatusCode}.");
         }
 
-        foreach (var action in new[] { "workspace.read", "workspace.write", "index.read", "index.write" })
+        foreach (var action in new[] { "workspace.read", "workspace.write", "workspace.checkout", "index.read", "index.write" })
         {
             using HttpResponseMessage response = await server.ActionAsync(action, new { });
             await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);

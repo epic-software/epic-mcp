@@ -2,6 +2,7 @@ using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Reviews.SchemaText;
+using Epic.Reviews;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
@@ -58,6 +59,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         new(Resource, PullRequestReviewResources.RetainedName),
         new(Prompt, ReviewsPrompts.ReviewPullRequestName),
         .. PullRequestReviewTools.Features,
+        .. ReviewsToolSurface<PullRequestWorktreeTools>.Features,
         .. _appResourceUri is null ? [] : ReviewTools.Features
     ];
 
@@ -84,6 +86,8 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.TryAddSingleton<ReviewProviderDependency>();
         services.TryAddSingleton<RoutingPullRequestServices>();
         services.TryAddSingleton<IPullRequestQueryService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
+        services.TryAddSingleton<IPullRequestHeadReader>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
+        services.TryAddSingleton<PullRequestWorktrees>();
         services.TryAddSingleton<IPullRequestCommentService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
         services.TryAddSingleton<IRepositoryIssueService, RoutingRepositoryIssueService>();
         services.AddServerInstructions(Instructions);
@@ -95,6 +99,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         server.WithDescribedTools<FindingTools>(ReviewsSchemaText.Descriptions).WithDescribedTools<FlagTools>(ReviewsSchemaText.Descriptions).WithResources<FindingTools>().WithResources<PullRequestReviewResources>()
             .WithPrompts<ReviewsPrompts>();
         PullRequestReviewTools.Register(server, _appResourceUri);
+        PullRequestWorktreeTools.Register(server, _appResourceUri);
         if (_appResourceUri is not null)
         {
             ReviewTools.Register(server, _appResourceUri);

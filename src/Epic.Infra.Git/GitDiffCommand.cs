@@ -15,7 +15,7 @@ internal static class GitDiffCommand
     private static readonly string[] RedirectingVariables =
     [
         "GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS",
         "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"
     ];
 
@@ -195,7 +195,10 @@ internal static class GitDiffCommand
         return (output, truncated);
     }
 
-    private static async Task<string> ReadErrorAsync(StreamReader stream, CancellationToken cancellationToken)
+    /// <summary>
+    /// Keeps the diagnostic prefix while draining standard error so Git cannot block on its pipe.
+    /// </summary>
+    internal static async Task<string> ReadErrorAsync(StreamReader stream, CancellationToken cancellationToken)
     {
         var prefix = new char[GitDiagnostics.StandardErrorLimit];
         int length = await stream.ReadBlockAsync(prefix.AsMemory(), cancellationToken).ConfigureAwait(false);
@@ -301,7 +304,10 @@ internal static class GitDiffCommand
         })];
     }
 
-    private static void Stop(Process process)
+    /// <summary>
+    /// Stops Git and its child processes if they are still active.
+    /// </summary>
+    internal static void Stop(Process process)
     {
         try
         {

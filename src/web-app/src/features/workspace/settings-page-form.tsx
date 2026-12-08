@@ -18,6 +18,15 @@ import type { SettingsPageDefinition, SettingsValues, WorkspaceSettingsGateway }
 type Gateway = Pick<WorkspaceSettingsGateway, "getSettingsPage" | "saveSettingsPage">
 type Owner = Pick<WorkspaceIdentity, "id" | "name">
 
+function folderStatusVariant(value: unknown) {
+  switch (value) {
+    case "Ready": return "default"
+    case "Missing": return "secondary"
+    case "Invalid": return "destructive"
+    default: return "outline"
+  }
+}
+
 interface SettingsFormProps {
   page: SettingsPageDefinition
   gateway: Gateway
@@ -120,7 +129,13 @@ function SettingsForm({ page, workspace, draft: [values, setValues, draft], gate
         {page.fields.map(field => {
           const id = page.id + "-" + field.id
           const value = values[field.id]
-          if (field.readOnly) return <div key={field.id} className="flex items-center justify-between gap-4"><span className="text-sm font-medium">{field.label}</span><Badge variant="outline">{typeof value === "boolean" ? value ? "Configured" : "Not configured" : String(value ?? "")}</Badge></div>
+          if (field.readOnly) {
+            const variant = page.id === "workspace.folder" && field.id === "state" ? folderStatusVariant(value) : "outline"
+            return <div key={field.id} className="flex items-center justify-between gap-4">
+              <span className="text-sm font-medium">{field.label}</span>
+              <Badge variant={variant}>{typeof value === "boolean" ? value ? "Configured" : "Not configured" : String(value ?? "")}</Badge>
+            </div>
+          }
           if (field.editor === "toggle") return <div key={field.id} className="flex items-center gap-3">
             <input id={id} type="checkbox" className="size-4 accent-action" checked={value === true} disabled={saving} onChange={event => update(field.id, event.target.checked)} />
             <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>

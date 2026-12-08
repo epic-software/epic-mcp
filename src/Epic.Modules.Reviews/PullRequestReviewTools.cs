@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Epic.Mcp;
 using Epic.Reviews;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
 using ModelContextProtocol.Extensions.Apps;
@@ -107,7 +108,9 @@ internal sealed partial class PullRequestReviewTools(IPullRequestReviewService r
         "reviewers, policies and discussion counts. Retain it first with reviews_pull_request_review. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> ReadDetailAsync(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], async () =>
-            ToolResults.Ok(PullRequestDetailResult.From(await reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken))));
+            ToolResults.Ok(PullRequestDetailResult.From(await reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken))
+                with
+            { CanOpenWorktree = authorization.Allows(WorkspaceCheckoutCapability.Action) }));
 
     // Turns the application's per-repository report into an MCP progress value: the count read so far of the total.
     private sealed class CatalogProgress(IProgress<ProgressNotificationValue> target) : IProgress<RepositoryCatalogProgress>

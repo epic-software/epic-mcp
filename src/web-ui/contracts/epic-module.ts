@@ -57,6 +57,9 @@ export interface PageContext {
   retryWorkspace?: () => void
   workspaceUnavailable: boolean
   active: boolean
+  section?: PageSection
+  checkoutActions: readonly CheckoutAction[]
+  checkoutDetails?: (repositoryId: string, worktreeId: string) => string
   leavePage: (apply: () => void) => void
   services: { bridge: EpicBridge }
   /**
@@ -73,8 +76,19 @@ export interface PageContext {
   openWithoutLinking: (workspace?: WorkspaceIdentity) => void
 }
 
+export interface PageSection {
+  label: string
+  items: readonly { label: string; href: string; active: boolean }[]
+}
+
+export interface CheckoutAction {
+  label: string
+  href(checkout: { repositoryId: string; branch: string | null }): string | undefined
+}
+
 export interface EpicPage {
-  nav?: { label: string; href: string }
+  nav?: { label: string; href: string; order: number }
+  section?: { id: string; entry?: { label: string; href: string; order: number } }
   needsWorkspace?: boolean
   missingWorkspace?: (context: PageContext) => ReactNode
   workspaceDestination?: string
@@ -95,6 +109,8 @@ export interface EpicFeature {
   home?: string
   requires?: FeatureRequirement
   usesWorkspaceEntry?: boolean
+  checkoutActions?: readonly CheckoutAction[]
+  checkoutDetails?: PageContext["checkoutDetails"]
   showsNavigation?: (context: PageContext) => boolean
   /** Provides state to every page of the feature's view, so it survives navigation between those pages. */
   Scope?: ComponentType<{ context: PageContext; hash: string; location: unknown; children: ReactNode }>

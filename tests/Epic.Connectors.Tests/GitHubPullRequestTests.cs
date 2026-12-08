@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Connectors.GitHub;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.Connectors.Tests;
@@ -20,6 +21,45 @@ public sealed class GitHubPullRequestTests : IDisposable
     private GitHubTestConnection Sut => _api.Connect();
 
     public void Dispose() => _api.Dispose();
+
+    /// <summary>
+    /// Uses the target pull ref and verified full SHA even when the head repository was a deleted fork.
+    /// </summary>
+    [Test]
+    public async Task Head_ForkPullRequest_UsesTargetPullRefAndExactCommit(CancellationToken cancellationToken)
+    {
+        string sha = new('A', 40);
+        _api.Respond = (path, _) => path == "/repos/team/repo/pulls/42"
+            ? GitHubTestApi.Pull(deletedFork: true, headSha: sha)
+            : throw new InvalidOperationException("The head read must use only the selected pull request.");
+        using GitHubTestConnection connection = Sut;
+        var heads = (IPullRequestHeadReader)connection.PullRequests;
+
+        WorkspaceReviewHead head = await heads.ReadHeadAsync(Origin, GitHubTestApi.Identity(), cancellationToken);
+
+        await Assert.That(head.Number).IsEqualTo(42);
+        await Assert.That(head.Origin).IsEqualTo(Origin);
+        await Assert.That(head.FetchUrl).IsEqualTo(new Uri(Origin));
+        await Assert.That(head.RefName).IsEqualTo("refs/pull/42/head");
+        await Assert.That(head.Commit.Value).IsEqualTo(sha.ToLowerInvariant());
+        await Assert.That(_api.Requests).HasSingleItem();
+    }
+
+    /// <summary>
+    /// Rejects an abbreviated provider SHA before returning a fetch target.
+    /// </summary>
+    [Test]
+    public async Task Head_InvalidRevision_RefusesToProvideAFetchTarget(CancellationToken cancellationToken)
+    {
+        _api.Respond = (_, _) => GitHubTestApi.Pull();
+        using GitHubTestConnection connection = Sut;
+        var heads = (IPullRequestHeadReader)connection.PullRequests;
+
+        PullRequestAccessException? failure = await Assert.That(() => heads.ReadHeadAsync(Origin, GitHubTestApi.Identity(), cancellationToken))
+            .ThrowsExactly<PullRequestAccessException>();
+
+        await Assert.That(failure!.Kind).IsEqualTo(PullRequestFailureKind.InvalidResponse);
+    }
 
     /// <summary>
     /// Parses HTTPS, SCP-style and <c>ssh://</c> clone URLs into owner and repository, keeping the owner's

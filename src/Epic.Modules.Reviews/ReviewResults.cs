@@ -96,6 +96,13 @@ internal sealed record PullRequestDetailResult(
     internal const string Source = "a pull request description, its commit messages and its reviewers on GitHub or Azure DevOps";
 
     /// <summary>
+    /// Tells whether authorization permits offering the worktree action before Workspace checks the checkout.
+    /// </summary>
+    [Description("True when the caller can request a pull request worktree.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanOpenWorktree { get; init; }
+
+    /// <summary>
     /// Frames the detail the application returned.
     /// </summary>
     /// <param name="detail">The retained pull request detail.</param>

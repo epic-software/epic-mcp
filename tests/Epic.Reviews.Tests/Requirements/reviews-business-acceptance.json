@@ -18,6 +18,17 @@
     ]
   },
   "requirements": {
+    "BR-REVIEW-WORKTREE": {
+      "statement": "Opening a pull request in a worktree requires Reviews read and checkout write permission. Reviews resolves the repository assignment before provider access and uses the checkout origin to verify the selected pull request. Workspace receives the observed head and fetch ref, then creates a detached worktree only when Git fetched the reported commit.",
+      "sources": [
+        "src/Epic.Modules.Reviews/PullRequestWorktreeTools.cs",
+        "src/Epic.Reviews/PullRequestWorktrees.cs",
+        "src/Epic.Reviews.Contracts/PullRequests/IPullRequestHeadReader.cs",
+        "src/Epic.Workspace.Contracts/IWorkspaceWorktrees.cs",
+        "tests/Epic.ContractTests/McpWireTests.cs",
+        "tests/Epic.Reviews.Tests/Acceptance/PullRequestWorktreeTests.cs"
+      ]
+    },
     "BR-REVIEW-ACCEPT": {
       "statement": "Acceptance atomically commits one terminal decision and one linked Finding from the explicitly reviewed revision. The decision command requires that revision identity, which is compared with the retained Flag under its write transaction for both acceptance and dismissal. A stale revision conflicts without writing, including a matching terminal-verdict replay. After reviewing an edit from A to B, the decision and both initial/current Finding pointers identify B while A remains unchanged. A pending commit cannot acknowledge success; rollback leaves Raised B without a decision or Finding.",
       "sources": [

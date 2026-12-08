@@ -3,15 +3,16 @@ namespace Epic.Workspace;
 /// <summary>
 /// Keeps repository reads within the workspace that registered the checkout.
 /// </summary>
-public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepositoryDiffReader reader)
+public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepositoryDiffReader reader, IRepositoryWorktreeReader worktrees)
 {
     /// <summary>
     /// Resolves the checkout before listing local or committed changes.
     /// </summary>
-    public Task<RepositoryChangeList> ListAsync(Guid workspaceId, Guid repositoryId, string comparison, string? commit, CancellationToken cancellationToken)
+    public async Task<RepositoryChangeList> ListAsync(Guid workspaceId, Guid repositoryId, string comparison, string? commit, CancellationToken cancellationToken, string? worktreeId = null)
     {
         ValidateComparison(comparison, commit);
-        return reader.ListAsync(Checkout(workspaceId, repositoryId, cancellationToken), comparison, commit, cancellationToken);
+        string checkout = await CheckoutAsync(workspaceId, repositoryId, worktreeId, cancellationToken);
+        return await reader.ListAsync(checkout, comparison, commit, cancellationToken);
     }
 
     /// <summary>
@@ -23,7 +24,7 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
     /// this method does not hold a filesystem snapshot while Git reads the patch.
     /// </remarks>
     public async Task<RepositoryPatch> PatchAsync(Guid workspaceId, Guid repositoryId, string layer, string path,
-        string? headCommit, string? baseCommit, string comparison, string? commit, CancellationToken cancellationToken)
+        string? headCommit, string? baseCommit, string comparison, string? commit, CancellationToken cancellationToken, string? worktreeId = null)
     {
         if (layer is not ("committed" or "staged" or "unstaged" or "conflict"))
         {
@@ -36,7 +37,7 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
             throw new RepositoryChangesException("The file layer does not belong to this comparison.");
         }
 
-        var checkout = Checkout(workspaceId, repositoryId, cancellationToken);
+        string checkout = await CheckoutAsync(workspaceId, repositoryId, worktreeId, cancellationToken);
         RepositoryChangeList changes = await reader.ListAsync(checkout, comparison, commit, cancellationToken);
         RepositoryChangedFile? file = changes.Files.FirstOrDefault(file => file.Layer == layer && file.Path == path);
         if (file is null || changes.HeadCommit != headCommit || changes.BaseCommit != baseCommit)
@@ -51,21 +52,22 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
     /// Searches only the registered checkout's locally available history.
     /// </summary>
     /// <remarks>Query text is trimmed and limited to 200 UTF-16 characters without controls. No remote fetch occurs.</remarks>
-    public Task<RepositoryCommit[]> CommitsAsync(Guid workspaceId, Guid repositoryId, string? query, CancellationToken cancellationToken)
+    public async Task<RepositoryCommit[]> CommitsAsync(Guid workspaceId, Guid repositoryId, string? query, CancellationToken cancellationToken, string? worktreeId = null)
     {
         if (query?.Length > 200 || query?.Any(char.IsControl) == true)
         {
             throw new RepositoryChangesException("Use a commit SHA or message of at most 200 characters.");
         }
 
-        return reader.CommitsAsync(Checkout(workspaceId, repositoryId, cancellationToken), query?.Trim(), cancellationToken);
+        string checkout = await CheckoutAsync(workspaceId, repositoryId, worktreeId, cancellationToken);
+        return await reader.CommitsAsync(checkout, query?.Trim(), cancellationToken);
     }
 
     private static void ValidateComparison(string comparison, string? commit)
     {
         if (comparison is not ("workingTree" or "againstMain" or "previousCommit" or "againstCommit"))
         {
-            throw new RepositoryChangesException("Choose Working tree, Main or master, Previous commit, or Select commit.");
+            throw new RepositoryChangesException("Choose Working tree, Default branch, Previous commit, or Select commit.");
         }
 
         if (comparison == "againstCommit" && (string.IsNullOrWhiteSpace(commit) || commit.Length > 256 || commit.Any(char.IsControl)))
@@ -74,11 +76,19 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
         }
     }
 
-    private string Checkout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
+    private async Task<string> CheckoutAsync(Guid workspaceId, Guid repositoryId, string? worktreeId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return checkouts.CheckoutPath(WorkspaceRegistration.LocalOrganizationId, workspaceId, repositoryId)
+        string checkout = checkouts.CheckoutPath(WorkspaceRegistration.LocalOrganizationId, workspaceId, repositoryId)
             ?? throw new RepositoryChangesException("This repository has no checkout registered in the selected workspace.");
+        if (worktreeId is null)
+        {
+            return checkout;
+        }
+
+        RepositoryWorktreeLocation[] locations = await worktrees.LocationsAsync(checkout, cancellationToken);
+        return locations.FirstOrDefault(location => !location.Missing && location.Id == worktreeId)?.Path
+            ?? throw new RepositoryChangesException("This worktree no longer exists. Refresh the list.");
     }
 }
 
@@ -92,7 +102,7 @@ public interface IRepositoryDiffReader
     /// </summary>
     /// <remarks>
     /// Comparison is workingTree, againstMain, previousCommit or againstCommit. The last requires a
-    /// locally resolvable commit. againstMain uses the merge base with the first available main or master ref.
+    /// locally resolvable commit. againstMain uses the merge base with the remote's default branch or the first available main or master ref.
     /// </remarks>
     Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken);
 

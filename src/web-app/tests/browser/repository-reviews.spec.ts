@@ -2,7 +2,7 @@ import { expect } from "@playwright/test"
 import { test } from "./fixtures/test"
 
 test("a repository retry shows its progress until the catalog answers", async ({ page }) => {
-  await page.goto(`/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryRetry&page=${encodeURIComponent("#/workspace/repositories")}`)
+  await page.goto(`/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryRetry&page=${encodeURIComponent("#/workspace/repositories/pull-requests")}`)
   const app = page.frameLocator("iframe")
   const repository = app.getByRole("region", { name: "Repository in Zulu", exact: true })
   await expect(repository.getByRole("alert")).toContainText("The provider is unavailable.")
@@ -16,7 +16,7 @@ test("a repository retry shows its progress until the catalog answers", async ({
 })
 
 test("Review retains the selected remote pull request before opening its detail", async ({ page }) => {
-  const route = encodeURIComponent("#/workspace/repositories")
+  const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&page=" + route)
   const app = page.frameLocator("iframe")
   await app.getByRole("button", { name: "Review", exact: true }).click()

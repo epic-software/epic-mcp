@@ -1,0 +1,136 @@
+import type { CheckoutOperation, RepositoryWorktree, WorkspaceRepositoryOverview } from "../../../src/features/workspace/workspace-contracts"
+import type { Tool } from "./fake-host"
+
+type Repository = WorkspaceRepositoryOverview["repositories"][number]
+const sections = { baseRef: "origin/main", truncated: false }
+const worktree = (id: string, branch: string | null, placement: RepositoryWorktree["placement"]): RepositoryWorktree => ({
+  id, branch, placement, missing: false, changedFiles: 3, addedLines: 5, deletedLines: 2, commitsAhead: 1,
+  uncommitted: 2, lastCommit: "2026-12-07T10:00:00Z", author: "Example author",
+})
+const repository = (name: string, extra?: Partial<Repository>): Repository => ({
+  id: name.toLowerCase(), name, checkoutName: name.toLowerCase(), shortKey: null, placement: "managed",
+  state: "ready", canAdopt: false, canClone: true, ...extra,
+})
+
+export function repositoryOverviewTools(params: URLSearchParams, workspaceId: string): Record<string, Tool> {
+  const overview = params.has("overview")
+  const withFolder = overview && !params.has("noFolder")
+  const permitted = withFolder && !params.has("overviewReadOnly")
+  const pullRequest = params.has("pullRequestWorktree")
+  const repositories: Repository[] = overview ? [repository("Repository")] : []
+  if (params.has("repositoryLifecycle")) repositories.push(
+    repository("Missing", { state: "missing" }), repository("External", { placement: "external", canAdopt: true }))
+  const worktrees = new Map<string, RepositoryWorktree[]>([
+    ["repository", [worktree("worktree-main", "main", "main"), worktree("worktree-outside", "feature/outside", "outside")]],
+  ])
+  let dropped = params.has("repositoryLifecycle")
+  let operation: CheckoutOperation | undefined
+  let polls = 0
+  let failNext = true
+  const mark = (key: string, value: unknown) => { document.documentElement.dataset[key] = JSON.stringify(value) }
+  const reply = (structuredContent: Record<string, unknown>) => ({ content: [], structuredContent })
+  const checkScope = (args: Parameters<Tool>[0]) => {
+    if (args?.workspaceId !== workspaceId) throw new Error("Repository call omitted its workspace scope.")
+  }
+  const tools: Record<string, Tool> = {
+    workspace_repositories_list: args => {
+      if (args?.workspaceId !== workspaceId) return reply({ folder: null, repositories: [], operations: [], untracked: [], canWrite: false, canCheckout: false })
+      if (operation && operation.state !== "failed" && ++polls >= 2) {
+        const name = operation.checkoutName
+        if (operation.state === "cloning") {
+          const missing = repositories.find(item => item.checkoutName === name)
+          if (missing) missing.state = "ready"
+          operation = undefined
+        } else if (name === "broken" && failNext) {
+          failNext = false
+          operation = { checkoutName: name, state: "failed", error: "Git sign-in is required." }
+        } else {
+          repositories.push(repository(name))
+          operation = undefined
+        }
+      }
+      return reply({
+        folder: withFolder ? "C:/workspace" : null, canWrite: permitted, canCheckout: permitted,
+        repositories, untracked: dropped ? ["discovered"] : [], operations: operation ? [operation] : [],
+      })
+    },
+  }
+  if (!overview && !pullRequest) return tools
+  return {
+    ...tools,
+    workspace_repositories_sync: args => {
+      checkScope(args)
+      if (!permitted) throw new Error("Unexpected synchronization on a read-only host.")
+      document.documentElement.dataset.synchronized = String(Number(document.documentElement.dataset.synchronized ?? 0) + 1)
+      if (!dropped) return reply({ linked: [], skipped: [] })
+      dropped = false
+      repositories.push(repository("discovered"))
+      return reply({ linked: ["discovered"], skipped: [] })
+    },
+    repository_worktrees_list: args => {
+      checkScope(args)
+      return reply({ ...sections, worktrees: worktrees.get(String(args?.repositoryId)) ?? [] })
+    },
+    repository_changes_list: args => {
+      checkScope(args)
+      mark("changesCheckout", args)
+      const branch = [...worktrees.values()].flat().find(tree => tree.id === args?.worktreeId)?.branch ?? null
+      return reply({ branch, headCommit: "1234567890", baseRef: null, baseCommit: null, files: [],
+        comparison: args?.comparison ?? "workingTree", commit: args?.commit ?? null })
+    },
+    workspace_repository_candidates_list: args => {
+      checkScope(args)
+      const candidate = { connectionId: "test-connection", locator: "team/broken", name: "broken", provider: "GitHub", owner: "team" }
+      return reply({ repositories: repositories.some(item => item.checkoutName === candidate.name) ? [] : [candidate], errors: [] })
+    },
+    workspace_repository_link: args => {
+      checkScope(args)
+      mark("linkRepository", args)
+      const checkoutName = String(args?.name)
+      polls = 0
+      operation = { checkoutName, state: "linking" }
+      return reply({ ...operation })
+    },
+    repository_clone: args => {
+      checkScope(args)
+      polls = 0
+      operation = { checkoutName: String(args?.repositoryId), state: "cloning" }
+      return reply({ ...operation })
+    },
+    workspace_repository_adopt: args => {
+      checkScope(args)
+      const external = repositories.find(item => item.id === args?.repositoryId)
+      if (!external?.canAdopt) throw new Error("Unexpected adopt target.")
+      external.placement = "managed"
+      external.canAdopt = false
+      return reply({ adopted: true })
+    },
+    repository_worktree_create: args => {
+      checkScope(args)
+      mark("createWorktree", args)
+      const row = worktree("worktree-created", String(args?.newBranch ?? args?.branch), "managed")
+      worktrees.get(String(args?.repositoryId))?.push(row)
+      return reply({ ...row })
+    },
+    repository_worktree_remove: args => {
+      checkScope(args)
+      if (!args?.discardChanges) return reply({ removed: false, hasUncommittedChanges: true })
+      const key = String(args?.repositoryId)
+      worktrees.set(key, (worktrees.get(key) ?? []).filter(tree => tree.id !== args.worktreeId))
+      return reply({ removed: true, hasUncommittedChanges: false })
+    },
+    workspace_repository_delete: args => {
+      checkScope(args)
+      if (!args?.discardWork) return reply({ deleted: false, localWork: params.has("outsideOnly") ? [] : ["One unpushed commit"],
+        outsideWorktrees: ["feature/outside"] })
+      const index = repositories.findIndex(item => item.id === args?.repositoryId)
+      if (index >= 0) repositories.splice(index, 1)
+      return reply({ deleted: true, localWork: [], outsideWorktrees: ["feature/outside"] })
+    },
+    reviews_pull_request_worktree: args => {
+      checkScope(args)
+      mark("pullRequestCheckout", args)
+      return reply({ id: "worktree-pr-42" })
+    },
+  }
+}

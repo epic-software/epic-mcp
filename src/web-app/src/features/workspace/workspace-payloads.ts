@@ -3,7 +3,7 @@ import type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "@epic/web-u
 import type {
   ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit,
   RepositoryComparison, RepositoryFolderListing, RepositoryPatch, SettingsFieldDefinition,
-  SettingsPageDefinition, SettingsValues
+  SettingsPageDefinition, SettingsValues, WorkspaceRepositoryOverview, RepositoryWorktree, RepositoryWorktrees, CheckoutOperation, RepositoryCandidates
 } from "./workspace-contracts.ts"
 
 // Parsers for the Workspace, repository and settings tool results.
@@ -53,6 +53,50 @@ const emptyPatch = shape<Exclude<RepositoryPatch, { state: "text" }>>({
 export const repositoryPatch: Parser<TextPatch | Exclude<RepositoryPatch, { state: "text" }>> = (value, path) =>
   typeof value === "object" && value !== null && "state" in value && value.state === "text"
     ? textPatch(value, path) : emptyPatch(value, path)
+
+export const checkoutOperation = shape<CheckoutOperation>({
+  checkoutName: text, state: oneOf("linking", "cloning", "failed"), error: optional(nullable(text)),
+})
+
+export const workspaceRepositories = shape<WorkspaceRepositoryOverview>({
+  folder: nullable(text),
+  canWrite: flag,
+  canCheckout: flag,
+  repositories: list(shape<WorkspaceRepositoryOverview["repositories"][number]>({
+    id: text, name: text, checkoutName: text, shortKey: nullable(text), placement: oneOf("managed", "external"),
+    state: oneOf("ready", "missing"), canAdopt: flag, canClone: flag,
+  })),
+  untracked: list(text),
+  operations: list(checkoutOperation),
+})
+
+const count = optional(nullable(number))
+const worktreeText = optional(nullable(text))
+export const worktree = shape<RepositoryWorktree>({
+  id: text, branch: nullable(text), placement: oneOf("main", "managed", "outside"), missing: flag,
+  changedFiles: count, addedLines: count, deletedLines: count, commitsAhead: count, uncommitted: count,
+  lastCommit: worktreeText, author: worktreeText, statsError: worktreeText,
+})
+export const repositoryWorktrees = shape<RepositoryWorktrees>({
+  baseRef: nullable(text), truncated: flag, worktrees: list(worktree),
+})
+
+export const repositoryCandidates = shape<RepositoryCandidates>({
+  repositories: list(shape<RepositoryCandidates["repositories"][number]>({
+    connectionId: text, locator: text, name: text, provider: text, owner: text,
+  })),
+  errors: list(shape<RepositoryCandidates["errors"][number]>({ connectionId: text, message: text })),
+})
+export const repositorySync = shape<{ linked: string[]; skipped: { checkoutName: string; message: string }[] }>({
+  linked: list(text), skipped: list(shape<{ checkoutName: string; message: string }>({ checkoutName: text, message: text })),
+})
+export const repositoryAdopted = shape<{ adopted: true }>({ adopted: oneOf(true) })
+export const repositoryDeleted = shape<{ deleted: boolean; localWork: string[]; outsideWorktrees: string[]; cleanupError?: string | null }>({
+  deleted: flag, localWork: list(text), outsideWorktrees: list(text), cleanupError: optional(nullable(text)),
+})
+export const worktreeRemoved = shape<{ removed: boolean; hasUncommittedChanges: boolean }>({
+  removed: flag, hasUncommittedChanges: flag,
+})
 
 const settingsField = shape<SettingsFieldDefinition>({
   id: text,

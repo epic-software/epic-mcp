@@ -48,7 +48,7 @@ public sealed class CheckoutPathReadBackTests
             Sut.GetOriginAsync(checkout.CheckoutPath, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>())!;
         await Assert.That(origin.Message).Contains("no registered checkout");
         RepositoryChangesException changes = (await Assert.That(() =>
-            new RepositoryChanges(registrations, new UnexpectedReader()).ListAsync(workspace, repository, "workingTree", null, CancellationToken.None)).ThrowsExactly<RepositoryChangesException>())!;
+            new RepositoryChanges(registrations, new UnexpectedReader(), new Epic.Infra.Git.GitWorktreeReader()).ListAsync(workspace, repository, "workingTree", null, CancellationToken.None)).ThrowsExactly<RepositoryChangesException>())!;
         await Assert.That(changes.Message).Contains("no checkout registered");
     }
 

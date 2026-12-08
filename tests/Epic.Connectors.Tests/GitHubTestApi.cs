@@ -56,7 +56,10 @@ internal sealed class GitHubTestApi : HttpMessageHandler
     internal static PullRequestLocatorDto Identity(int number = 42, long repository = 123) =>
         new(new("github", "https://github.com/team", repository.ToString(System.Globalization.CultureInfo.InvariantCulture)), "number:" + number);
 
-    internal static object Pull(int number = 42, string state = "open", string? merged = null, bool deletedFork = false) => new
+    /// <summary>
+    /// Builds a pull request response with configurable source head and fork availability.
+    /// </summary>
+    internal static object Pull(int number = 42, string state = "open", string? merged = null, bool deletedFork = false, string headSha = "head") => new
     {
         number,
         title = "Fix " + number,
@@ -71,7 +74,7 @@ internal sealed class GitHubTestApi : HttpMessageHandler
         mergeable_state = "clean",
         commits = 1,
         changed_files = 1,
-        head = new { @ref = "topic", sha = "head", repo = deletedFork ? null : new { id = 456L, owner = new { login = "ForkOwner" } } },
+        head = new { @ref = "topic", sha = headSha, repo = deletedFork ? null : new { id = 456L, owner = new { login = "ForkOwner" } } },
         @base = new { @ref = "main", sha = "base", repo = new { id = 123L, owner = new { login = "Team" } } },
         requested_reviewers = new[] { new { login = "waiting" } },
         requested_teams = new[] { new { slug = "maintainers" } }

@@ -21,6 +21,18 @@ public interface IWorkspaceHostedRepositories
     Uri NormalizeServiceUrl(string provider, Uri serviceUrl);
 
     /// <summary>
+    /// Identifies the endpoint and provider locator of a supported repository HTTPS address.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The address does not name a supported HTTPS repository.</exception>
+    HostedRepositoryAddress ParseAddress(Uri address);
+
+    /// <summary>
+    /// Lists repositories that the selected connection can discover without reading any checkout.
+    /// </summary>
+    /// <exception cref="WorkspaceProviderException">The connection cannot enumerate repositories or returned an incomplete list.</exception>
+    Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Resolves a locator to the repository's stable identity and checks that its code can be read.
     /// </summary>
     /// <param name="connection">The provider connection to read through.</param>
@@ -62,6 +74,14 @@ public interface IWorkspaceHostedRepositories
     Task<HostedFile[]> ReadFilesAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,
         HostedFileRequest[] files, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Routes an admitted hosted repository URL to the provider that must verify its identity.
+/// </summary>
+/// <param name="Provider">The Workspace provider name of the URL.</param>
+/// <param name="ServiceUrl">The canonical endpoint to register in the workspace.</param>
+/// <param name="Locator">The repository locator to resolve through that endpoint.</param>
+public sealed record HostedRepositoryAddress(string Provider, Uri ServiceUrl, string Locator);
 
 /// <summary>
 /// Holds verified provider data that can be compared across display-name and locator changes.

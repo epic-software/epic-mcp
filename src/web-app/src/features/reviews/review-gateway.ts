@@ -29,5 +29,6 @@ export interface WorkspaceReviewGateway extends ReviewGateway {
   openExternalLink(url: string): Promise<void>
   readReviewCatalog(signal?: AbortSignal): Promise<RepositoryReviewCatalog[]>
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
+  openPullRequestWorktree(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<{ id: string }>
   reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryReviewCatalog["pullRequests"][number]>
 }

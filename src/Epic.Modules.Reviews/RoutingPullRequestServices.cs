@@ -1,13 +1,15 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Modules.Reviews;
 
 /// <summary>
-/// Applies one credential-free selection rule to both Reviews ports.
+/// Applies the same credential-free provider selection to Reviews reads and comment writes.
 /// </summary>
-public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRegistration> providers) : IPullRequestQueryService, IPullRequestCommentService
+public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRegistration> providers)
+    : IPullRequestQueryService, IPullRequestHeadReader, IPullRequestCommentService
 {
     /// <inheritdoc />
     public Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(string origin, CancellationToken cancellationToken) =>
@@ -18,6 +20,14 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     /// <inheritdoc />
     public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Queries.GetDetailsAsync(origin, identity, cancellationToken);
+    /// <summary>
+    /// Reads the checkout head through the selected provider when it supports opening worktrees.
+    /// </summary>
+    public Task<WorkspaceReviewHead> ReadHeadAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
+        Select(origin, cancellationToken).Queries is IPullRequestHeadReader heads
+            ? heads.ReadHeadAsync(origin, identity, cancellationToken)
+            : throw new PullRequestAccessException("This pull request provider cannot open worktrees.", PullRequestFailureKind.UnsupportedOperation);
+
     /// <summary>
     /// Checks whether a write acknowledgement identifies the requested pull request using the rules of the provider selected for the origin.
     /// </summary>

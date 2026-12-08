@@ -180,6 +180,9 @@ public sealed class WorkspaceAppTests
         await Assert.That(launch.GetProperty("workspaces")[0].GetProperty("id").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
     }
 
+    /// <summary>
+    /// Pins the published model tool inventory and verifies that app-only tools refuse calls from plain clients.
+    /// </summary>
     [Test]
     public async Task PublishedModule_AdvertisesViewAndReturnsTextToClientsWithoutApps()
     {
@@ -217,9 +220,18 @@ public sealed class WorkspaceAppTests
         McpClientTool workItem = await Assert.That(tools.Where(tool => tool.Name == "workspace_work_item_read")).HasSingleItem();
         await Assert.That(workItem.ProtocolTool.Meta?["ui"]).IsNull();
         // A client without MCP Apps hands every listed tool to the model, so the app-only tools are neither listed nor callable.
-        await Assert.That(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(new[] { "epic_open", "workspace_context_link", "workspace_context_resolve",
-            "workspace_context_unlink", "workspace_create", "workspace_open", "workspace_work_item_read" }, CollectionOrdering.Matching);
-        foreach (var appTool in new[] { "settings_pages_list", "settings_page_save", "workspace_browse_folders", "workspace_launch", "repository_changes_list" })
+        await Assert.That(tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)).IsEquivalentTo(new[]
+        {
+            "epic_open", "repository_clone", "repository_worktree_create", "repository_worktrees_list",
+            "workspace_context_link", "workspace_context_resolve", "workspace_context_unlink", "workspace_create", "workspace_open",
+            "workspace_repositories_list", "workspace_repositories_sync", "workspace_work_item_read"
+        }, CollectionOrdering.Matching);
+        foreach (var appTool in new[]
+        {
+            "settings_pages_list", "settings_page_save", "workspace_browse_folders", "workspace_launch", "repository_changes_list",
+            "repository_worktree_remove", "workspace_repository_candidates_list", "workspace_repository_link", "workspace_repository_adopt",
+            "workspace_repository_delete"
+        })
         {
             CallToolResult refused = await server.Client.CallToolAsync(appTool);
             await Assert.That(refused.IsError).IsTrue();

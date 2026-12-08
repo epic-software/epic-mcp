@@ -29,6 +29,60 @@ export interface RepositoryCommit {
 export type RepositoryPatch = { state: "text"; text: string }
   | { state: "binary" | "conflict" | "tooLarge" | "empty" | "directory" }
 
+export interface WorkspaceRepositoryOverview {
+  folder: string | null
+  canWrite: boolean
+  canCheckout: boolean
+  repositories: {
+    id: string
+    name: string
+    checkoutName: string
+    shortKey: string | null
+    placement: "managed" | "external"
+    state: "ready" | "missing"
+    canAdopt: boolean
+    canClone: boolean
+  }[]
+  untracked: string[]
+  operations: CheckoutOperation[]
+}
+
+export interface CheckoutOperation {
+  checkoutName: string
+  state: "linking" | "cloning" | "failed"
+  error?: string | null
+}
+
+export interface RepositoryCandidates {
+  repositories: { connectionId: string; locator: string; name: string; provider: string; owner: string }[]
+  errors: { connectionId: string; message: string }[]
+}
+
+type RepositoryLinkSource = { connectionId: string; locator: string } | { url: string }
+export type RepositoryLinkRequest = RepositoryLinkSource & { name: string; shortKey: string }
+export type WorktreeStart = { branch: string } | { newBranch: string; from: string }
+
+export interface RepositoryWorktree {
+  id: string
+  branch: string | null
+  placement: "main" | "managed" | "outside"
+  missing: boolean
+  changedFiles?: number | null
+  addedLines?: number | null
+  deletedLines?: number | null
+  commitsAhead?: number | null
+  uncommitted?: number | null
+  lastCommit?: string | null
+  author?: string | null
+  statsError?: string | null
+}
+
+export interface RepositoryWorktrees {
+  baseRef: string | null
+  truncated: boolean
+  worktrees: RepositoryWorktree[]
+}
+
 export interface RepositoryFolderListing {
   path: string
   parent: string | null

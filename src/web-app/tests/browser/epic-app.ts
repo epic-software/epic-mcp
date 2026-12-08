@@ -1,3 +1,4 @@
+import { repositoryOverviewTools } from "./fixtures/repository-overview"
 import { fakeHost, malformed, parsed, type Tool } from "./fixtures/fake-host"
 import { PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { hostedFlagSource } from "./flag-detail-fixtures"
@@ -39,6 +40,7 @@ if (params.has("app")) {
   const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument")
   const alpha = { id: uploadFixture ? "10000000-0000-0000-0000-000000000052" : "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: params.has("unbornRepository") ? [{ id: "local-repo", name: "Local" }] : [] }
+  const overviewTools = repositoryOverviewTools(params, zulu.id)
   const workspaceRoute = params.has("reviews")
   const workspaceSetup = params.has("setup")
   const setupWorkspaceId = "10000000-0000-0000-0000-000000000051"
@@ -280,6 +282,10 @@ if (params.has("app")) {
   window.addEventListener("change-ado-organization", () => { adoSettings.azureDevOpsOrganizationUrl = "https://dev.azure.com/updated" })
   // A page of the workspace scope keeps its values per workspace. Every workspace starts from the fixture: no folder.
   const workspaceFolders = new Map<string, { folder: string | null; state: string }>()
+  const folderState = params.get("folderState")
+  if (folderState === "Missing" || folderState === "Invalid") {
+    workspaceFolders.set(zulu.id, { folder: folderState === "Missing" ? "/projects/zulu" : null, state: folderState })
+  }
   const workspaceSettingsPage = (pageId: unknown) => settingsPages.pages.find(page => page.id === pageId)?.scope === "workspace"
   /**
    * What the workspace argument of a settings call is refused with. A page of a workspace needs it, as Epic says.
@@ -494,7 +500,7 @@ if (params.has("app")) {
     },
     reviews_pull_request_detail: (args) => {
       if (workspaceRoute) return { content: [], structuredContent: {
-        repositoryId: "repository", repositoryName: "Repository", details: {
+        repositoryId: "repository", repositoryName: "Repository", canOpenWorktree: params.has("pullRequestWorktree"), details: {
           summary: { identity: args?.identity, title: "Retained pull request", number: 42, externalReference: null,
             createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
             observedAtUtc: "2026-12-04T10:00:00Z", isLocal: true },
@@ -816,6 +822,7 @@ if (params.has("app")) {
     designer_scenario_work_item_list: workItemTool,
     designer_scenario_work_item_link: workItemTool,
     designer_scenario_work_item_unlink: workItemTool,
+    ...overviewTools,
   } })
   bridge.onopenlink = async ({ url }) => {
     if (params.has("blockWorkItemOpen")) throw new Error("Link blocked by host.")
@@ -837,6 +844,7 @@ if (params.has("app")) {
     // Like the host, epic_open describes the Workspace entry only when it opens the Workspace view.
     const workspaceEntryOverride = launchView !== "workspace" ? undefined
       : params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
+      : params.has("chooseWorkspace") ? { ...openZulu, workspace: null }
       // The server names the only workspace without a link; "project" stands for an inherited project default.
       : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
         canLinkWorkspaces, context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }

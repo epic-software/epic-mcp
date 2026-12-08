@@ -207,6 +207,7 @@ export function FindingsPage({
   const activeFilters = [
     filters.severity,
     filters.repositoryId,
+    filters.branch,
     filters.publication,
     filters.pullRequestNumber,
   ].filter(Boolean).length
@@ -331,6 +332,11 @@ export function FindingsPage({
                     onChange={(value) => changeFilter("repositoryId", value)}
                     options={repositories}
                   />
+                  <div className="grid gap-2">
+                    <Label htmlFor="review-branch">Branch</Label>
+                    <Input id="review-branch" value={filters.branch ?? ""}
+                      onChange={(event) => changeFilter("branch", event.target.value)} />
+                  </div>
                   <div className="grid gap-2">
                     <Label htmlFor="review-pr-number">PR number</Label>
                     <Input id="review-pr-number" inputMode="numeric" placeholder="e.g. 7600"

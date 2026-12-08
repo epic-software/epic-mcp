@@ -1,0 +1,242 @@
+using System.Diagnostics;
+using Epic.Infra.Git;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Exercises checkout writes and quarantine against local repositories, temporary directories and marker hooks.
+/// </summary>
+[Property("Requirement", "git-checkout-hardening")]
+[NotInParallel]
+public sealed class GitCheckoutWriteHardeningTests
+{
+    /// <summary>
+    /// A clone uses no template hook and publishes only a completed checkout.
+    /// </summary>
+    [Test]
+    public async Task Clone_TemplateHookAndMissingRemote_PublishesOnlyTheSuccessfulClone(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        Uri bare = await BareAsync(fixture, cancellationToken);
+        string template = Path.Join(Path.GetDirectoryName(fixture.Path), "git-template");
+        InstallHook(fixture, Path.Join(template, "hooks"));
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
+        string? inherited = Environment.GetEnvironmentVariable("GIT_TEMPLATE_DIR");
+        try
+        {
+            Environment.SetEnvironmentVariable("GIT_TEMPLATE_DIR", template);
+            await writer.CloneAsync(layout, "pricing", bare, cancellationToken);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("GIT_TEMPLATE_DIR", inherited);
+        }
+
+        string clone = layout.MainCheckoutPath("pricing");
+        await Assert.That(File.Exists(Path.Join(clone, "tracked.txt"))).IsTrue();
+        await Assert.That(File.Exists(fixture.Marker)).IsFalse();
+
+        var absent = new Uri(Path.Join(Path.GetDirectoryName(fixture.Path), "missing.git"));
+        WorkspaceWorktreeException error = (await Assert.That(() => writer.CloneAsync(layout, "missing", absent, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>())!;
+        await Assert.That(error.Message).DoesNotContain(absent.LocalPath, StringComparison.OrdinalIgnoreCase);
+        await Assert.That(Directory.Exists(layout.MainCheckoutPath("missing"))).IsFalse();
+        await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEquivalentTo([clone]);
+    }
+
+    /// <summary>
+    /// Worktree commands ignore a checkout hook, reject branches in use and preserve changes until approved.
+    /// </summary>
+    [Test]
+    public async Task Worktree_HookAndDirtyFiles_RemovesOnlyAfterDiscardIsApproved(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
+        string clone = layout.MainCheckoutPath("pricing");
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        string hooks = Path.Join(Path.GetDirectoryName(fixture.Path), "hooks");
+        InstallHook(fixture, hooks);
+        await fixture.GitAsync(["-C", clone, "config", "core.hooksPath", hooks], cancellationToken);
+
+        string worktree = await writer.AddBranchAsync(layout, "pricing", "feature/pricing", "HEAD", cancellationToken);
+
+        await Assert.That(worktree).IsEqualTo(layout.WorktreePath("pricing", "feature-pricing"));
+        await Assert.That(File.Exists(fixture.Marker)).IsFalse();
+        WorkspaceWorktreeException inUse = (await Assert.That(
+            () => writer.AddBranchAsync(layout, "pricing", "feature/pricing", null, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>())!;
+        await Assert.That(inUse.Message).Contains("already checked out", StringComparison.Ordinal);
+
+        await File.AppendAllTextAsync(Path.Join(worktree, "tracked.txt"), "unsaved\n", cancellationToken);
+        await Assert.That(await writer.RemoveAsync(layout, "pricing", worktree, false, cancellationToken)).IsFalse();
+        await Assert.That(Directory.Exists(worktree)).IsTrue();
+        await Assert.That(await writer.RemoveAsync(layout, "pricing", worktree, true, cancellationToken)).IsTrue();
+        await Assert.That(Directory.Exists(worktree)).IsFalse();
+        await Assert.That(File.Exists(Path.Join(clone, "tracked.txt"))).IsTrue();
+    }
+
+    /// <summary>
+    /// A linked destination and an external worktree cannot redirect writes outside the workspace layout.
+    /// </summary>
+    [Test]
+    public async Task Worktree_LinkedTargetAndExternalCheckout_AreRefused(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
+        string clone = layout.MainCheckoutPath("pricing");
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        string outside = Path.Join(Path.GetDirectoryName(fixture.Path), "outside");
+        await fixture.GitAsync(["-C", clone, "worktree", "add", "--detach", outside], cancellationToken);
+        string parentAlias = Path.Join(layout.WorktreesPath(), "pricing");
+        await LinkDirectoryAsync(parentAlias, outside, cancellationToken);
+        try
+        {
+            await Assert.That(() => writer.AddBranchAsync(layout, "pricing", "feature/pricing", "HEAD", cancellationToken))
+                .ThrowsExactly<WorkspaceWorktreeException>();
+            await Assert.That(() => writer.RemoveAsync(layout, "pricing", outside, true, cancellationToken))
+                .ThrowsExactly<WorkspaceWorktreeException>();
+            await Assert.That(() => writer.RemoveAsync(layout, "pricing", clone, true, cancellationToken))
+                .ThrowsExactly<WorkspaceWorktreeException>();
+            await Assert.That(Directory.Exists(Path.Join(outside, "feature-pricing"))).IsFalse();
+            await Assert.That(File.Exists(Path.Join(outside, "tracked.txt"))).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(parentAlias);
+        }
+    }
+
+    /// <summary>
+    /// A failed catalog write can restore quarantined folders, and final removal keeps an external worktree and link target.
+    /// </summary>
+    [Test]
+    public async Task Quarantine_ReadOnlyFilesAndLinkedDirectory_RemovesOnlyWorkspaceData(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var files = new WorkspaceCheckoutFiles();
+        var writer = new GitCheckoutWriter(files);
+        string clone = layout.MainCheckoutPath("pricing");
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        string managed = await writer.AddBranchAsync(layout, "pricing", "feature/pricing", "HEAD", cancellationToken);
+        string outside = Path.Join(Path.GetDirectoryName(fixture.Path), "outside");
+        await fixture.GitAsync(["-C", clone, "worktree", "add", "--detach", outside], cancellationToken);
+        string link = Path.Join(clone, "junction");
+        await LinkDirectoryAsync(link, outside, cancellationToken);
+
+        try
+        {
+            string readOnly = Path.Join(clone, ".git", "read-only-object");
+            await File.WriteAllTextAsync(readOnly, "fixture\r\n", cancellationToken);
+            File.SetAttributes(readOnly, FileAttributes.ReadOnly);
+            ICheckoutQuarantine moved = files.Quarantine(layout, "pricing");
+            await Assert.That(Directory.Exists(clone)).IsFalse();
+            await Assert.That(Directory.Exists(managed)).IsFalse();
+            moved.Restore();
+            await Assert.That(File.Exists(readOnly)).IsTrue();
+            await Assert.That(Directory.Exists(managed)).IsTrue();
+
+            files.Quarantine(layout, "pricing").Remove();
+
+            await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEmpty();
+            await Assert.That(Directory.EnumerateFileSystemEntries(layout.WorktreesPath())).IsEmpty();
+            await Assert.That(File.Exists(Path.Join(outside, "tracked.txt"))).IsTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(link))
+            {
+                Directory.Delete(link);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A Windows handle that prevents deletion leaves the checkout in place before the catalog can change.
+    /// </summary>
+    [Test]
+    public async Task Quarantine_WindowsFileInUse_LeavesTheCheckoutInPlace(CancellationToken cancellationToken)
+    {
+        Skip.Unless(OperatingSystem.IsWindows(), "Windows file sharing controls whether a child can be removed.");
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var files = new WorkspaceCheckoutFiles();
+        var writer = new GitCheckoutWriter(files);
+        string clone = layout.MainCheckoutPath("pricing");
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        string tracked = Path.Join(clone, "tracked.txt");
+
+        using (FileStream held = File.Open(tracked, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.That(() => files.Quarantine(layout, "pricing")).ThrowsExactly<WorkspaceWorktreeException>();
+        }
+
+        await Assert.That(File.Exists(tracked)).IsTrue();
+        await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEquivalentTo([clone]);
+    }
+
+    private static WorkspaceLayout Layout(GitCheckoutFixture fixture)
+    {
+        var layout = WorkspaceLayout.Create(Path.Join(Path.GetDirectoryName(fixture.Path), "workspace"));
+        new WorkspaceFolderFiles().EnsureLayout(layout);
+        return layout;
+    }
+
+    private static async Task<Uri> BareAsync(GitCheckoutFixture fixture, CancellationToken cancellationToken)
+    {
+        await fixture.CommitAsync("tracked.txt", "original\n", cancellationToken);
+        string bare = Path.Join(Path.GetDirectoryName(fixture.Path), "remote.git");
+        await fixture.GitAsync(["clone", "--bare", "--quiet", "--", fixture.Path, bare], cancellationToken);
+        return new Uri(bare);
+    }
+
+    private static void InstallHook(GitCheckoutFixture fixture, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        string hook = Path.Join(folder, "post-checkout");
+        File.Copy(fixture.WriteMarkerProgram(), hook);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(hook, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    private static async Task LinkDirectoryAsync(string path, string target, CancellationToken cancellationToken)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Directory.CreateSymbolicLink(path, target);
+            return;
+        }
+
+        // A junction is available on Windows even when the test account cannot create a symbolic link.
+        var start = new ProcessStartInfo("pwsh")
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        start.Environment["EPIC_FIXTURE_JUNCTION"] = path;
+        start.Environment["EPIC_FIXTURE_JUNCTION_TARGET"] = target;
+        foreach (string argument in new[] { "-NoProfile", "-NonInteractive", "-Command",
+            "New-Item -ItemType Junction -Path $env:EPIC_FIXTURE_JUNCTION -Target $env:EPIC_FIXTURE_JUNCTION_TARGET -ErrorAction Stop | Out-Null" })
+        {
+            start.ArgumentList.Add(argument);
+        }
+
+        using Process process = Process.Start(start)!;
+        Task<string> errors = process.StandardError.ReadToEndAsync(cancellationToken);
+        await process.WaitForExitAsync(cancellationToken);
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException("The fixture junction could not be created: " + await errors);
+        }
+    }
+}

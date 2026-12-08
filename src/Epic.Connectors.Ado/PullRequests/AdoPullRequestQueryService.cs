@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.Ado.PullRequests;
 
@@ -9,7 +10,7 @@ namespace Epic.Connectors.Ado.PullRequests;
 /// The service holds no mutable state and is safe to use from any thread. Every call opens one connection and
 /// disposes it.
 /// </remarks>
-internal sealed class AdoPullRequestQueryService : IPullRequestQueryService
+internal sealed class AdoPullRequestQueryService : IPullRequestQueryService, IPullRequestHeadReader
 {
     private readonly AdoPullRequestAccess _access;
     private readonly TimeProvider _clock;
@@ -45,6 +46,12 @@ internal sealed class AdoPullRequestQueryService : IPullRequestQueryService
             AdoPullRequest pullRequest = await scope.ReadPullRequestAsync().ConfigureAwait(false);
             return AdoPullRequestMapping.CreatePreview(scope.Address, pullRequest, _clock.GetUtcNow());
         }, cancellationToken);
+
+    /// <summary>
+    /// Reads the confirmed source repository, branch and head reported for the pull request.
+    /// </summary>
+    public Task<WorkspaceReviewHead> ReadHeadAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
+        _access.ReadAsync(nameof(ReadHeadAsync), origin, identity, scope => scope.ReadHeadAsync(origin), cancellationToken);
 
     /// <inheritdoc />
     public Task<PullRequestDetailsDto> GetDetailsAsync(

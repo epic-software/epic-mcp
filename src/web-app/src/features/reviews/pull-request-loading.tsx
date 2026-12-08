@@ -1,4 +1,4 @@
-import { repositoriesHref } from "./routes"
+import { pullRequestsHref } from "./routes"
 import { ArrowLeft, FileCode2, GitCommitHorizontal, GitPullRequest } from "lucide-react"
 
 import { Button } from "@epic/web-ui/components/button"
@@ -16,7 +16,7 @@ export function PullRequestLoading({ identity, repositoryName, title }: {
 
   return <div className="mx-auto w-full max-w-[1600px] space-y-7 px-4 py-7 sm:px-8">
     <header className="space-y-4">
-      <Button variant="ghost" size="sm" asChild className="-ml-2"><a href={repositoriesHref}><ArrowLeft />Repositories</a></Button>
+      <Button variant="ghost" size="sm" asChild className="-ml-2"><a href={pullRequestsHref}><ArrowLeft />Pull requests</a></Button>
       <div className="space-y-3">
         <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
           <GitPullRequest aria-hidden="true" className="size-4 shrink-0 text-primary" />

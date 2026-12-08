@@ -1,6 +1,7 @@
 using Epic.Mcp;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
@@ -29,7 +30,7 @@ internal static class ReviewsToolPolicy
     /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
     internal static ModuleOperationException? Classify(Exception error) => error switch
     {
-        ReviewValidationException => new(ModuleFailure.Validation, error.Message, error),
+        ReviewValidationException or WorkspaceWorktreeException => new(ModuleFailure.Validation, error.Message, error),
         ReviewNotFoundException => new(ModuleFailure.NotFound, error.Message, error),
         ReviewConflictException => new(ModuleFailure.Conflict, error.Message, error),
         ReviewStorageException { Failure: ReviewStorageFailure.OutcomeUnknown } =>

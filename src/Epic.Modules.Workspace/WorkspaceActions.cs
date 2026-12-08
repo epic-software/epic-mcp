@@ -19,9 +19,14 @@ internal static class WorkspaceActions
     internal const string Read = "workspace.read";
 
     /// <summary>
-    /// Creates workspaces, links contexts and browses host folders for setup.
+    /// Changes workspace settings, context links and repository assignments.
     /// </summary>
     internal const string Write = "workspace.write";
+
+    /// <summary>
+    /// Authorizes writes to a managed repository or worktree on disk.
+    /// </summary>
+    internal const string Checkout = WorkspaceCheckoutCapability.Action;
 }
 
 /// <summary>
@@ -35,7 +40,7 @@ internal static class WorkspaceToolEnvelope
     /// Shared envelope: setup, repository, work item, argument and JSON faults reach the caller; everything else propagates.
     /// </summary>
     internal static ToolEnvelope Instance { get; } = new("Workspace access is not authorized.", error =>
-        error is WorkspaceSetupException or WorkspaceStorageException or RepositoryChangesException or WorkItemReportAccessException
+        error is WorkspaceSetupException or WorkspaceStorageException or RepositoryChangesException or WorkItemReportAccessException or WorkspaceWorktreeException or WorkspaceProviderException
             or ArgumentException or JsonException or KeyNotFoundException,
         error => error is WorkspaceStorageException storage
             ? ToolResults.Error(storage.Message, StorageOutcome(storage, storage.ReadFailure), storage)

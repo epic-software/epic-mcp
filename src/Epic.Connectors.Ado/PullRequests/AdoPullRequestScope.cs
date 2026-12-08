@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Epic.Connectors.Ado.Transport;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 
 namespace Epic.Connectors.Ado.PullRequests;
@@ -86,16 +87,71 @@ internal sealed class AdoPullRequestScope
     /// </exception>
     internal async Task<AdoPullRequest> ReadPullRequestAsync()
     {
-        var pullRequest = AdoPullRequest.From(await Git.GetPullRequestAsync(
-            Project, Repository, Number, cancellationToken: CancellationToken).ConfigureAwait(false));
+        (AdoPullRequest observation, _) = await ReadVerifiedPullRequestAsync().ConfigureAwait(false);
+        return observation;
+    }
+
+    /// <summary>
+    /// Resolves the source branch in the admitted organization and pins it to the pull request's reported head.
+    /// </summary>
+    internal async Task<WorkspaceReviewHead> ReadHeadAsync(string origin)
+    {
+        (AdoPullRequest pullRequest, GitForkRef? fork) = await ReadVerifiedPullRequestAsync().ConfigureAwait(false);
+        const string headsPrefix = "refs/heads/";
+        string reference = pullRequest.SourceRefName;
+        if (reference.Length <= headsPrefix.Length || !reference.StartsWith(headsPrefix, StringComparison.Ordinal)
+            || !GitObjectId.TryParse(pullRequest.SourceCommit, out GitObjectId? commit))
+        {
+            throw AdoFailure.InvalidResponse();
+        }
+
+        string sourceProject = Project;
+        string sourceRepository = Repository;
+        if (fork is not null)
+        {
+            Guid sourceId = fork.Repository?.Id ?? Guid.Empty;
+            if (sourceId == Guid.Empty)
+            {
+                throw AdoFailure.InvalidResponse();
+            }
+
+            // Resolve the fork by its native ID on the admitted organization instead of trusting a provider-returned URL.
+            GitRepository repository = await Git.GetRepositoryAsync(sourceId.ToString("D"), cancellationToken: CancellationToken).ConfigureAwait(false);
+            if (repository?.Id != sourceId || repository.ProjectReference?.Name is not { } project || repository.Name is not { } name)
+            {
+                throw AdoFailure.InvalidResponse();
+            }
+
+            sourceProject = project;
+            sourceRepository = name;
+        }
+
+        Uri? endpoint = AdoRepositoryAddress.NormalizeOrganizationEndpoint(Address.OrganizationUrl);
+        if (endpoint is null || !ValidSegment(sourceProject) || !ValidSegment(sourceRepository))
+        {
+            throw AdoFailure.InvalidResponse();
+        }
+
+        var fetchUrl = new Uri(endpoint, $"{Uri.EscapeDataString(sourceProject)}/_git/{Uri.EscapeDataString(sourceRepository)}");
+        return new WorkspaceReviewHead(Number, origin, fetchUrl, reference, commit);
+    }
+
+    private async Task<(AdoPullRequest PullRequest, GitForkRef? Fork)> ReadVerifiedPullRequestAsync()
+    {
+        GitPullRequest response = await Git.GetPullRequestAsync(
+            Project, Repository, Number, cancellationToken: CancellationToken).ConfigureAwait(false);
+        var pullRequest = AdoPullRequest.From(response);
         if (pullRequest.Number != Identity.Number || pullRequest.RepositoryId != Identity.RepositoryId)
         {
             throw new PullRequestAccessException(
                 "Azure DevOps returned another pull request or repository.", PullRequestFailureKind.IdentityMismatch);
         }
 
-        return pullRequest;
+        return (pullRequest, response.ForkSource);
     }
+
+    private static bool ValidSegment(string value) => !string.IsNullOrWhiteSpace(value) && value is not ("." or "..")
+        && !value.Any(character => char.IsControl(character) || character is '/' or '\\');
 
     /// <summary>
     /// Reads the iteration with the highest number.

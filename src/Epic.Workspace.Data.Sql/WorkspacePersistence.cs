@@ -58,6 +58,8 @@ public static class WorkspacePersistence
             provider.GetRequiredService<SqliteWorkspaceRegistrationStorageService>());
         services.AddSingleton<IWorkspaceContextStorageService>(provider =>
             new SqliteWorkspaceContextStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.AddSingleton<IRepositoryLinkStorage>(provider =>
+            new SqliteRepositoryLinkStorage(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceFolderStorage>(provider =>
             new SqliteWorkspaceFolderStorage(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
     }

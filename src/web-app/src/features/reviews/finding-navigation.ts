@@ -160,6 +160,8 @@ export function filterReviewRows(
   return rows.filter((row) => {
     if (pullRequest && String(row.owner.pullRequestNumber ?? "") !== pullRequest)
       return false
+    if (filters.branch && row.owner.branch !== filters.branch)
+      return false
     if (filters.severity && row.content.severity.label !== filters.severity)
       return false
     if (

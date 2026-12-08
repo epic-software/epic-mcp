@@ -152,6 +152,11 @@ internal sealed class AdoTestGit()
     internal Guid ReturnedRepositoryId { get; set; } = AdoTestApi.RepositoryId;
     internal int ReturnedNumber { get; set; } = 42;
     internal string SourceHead { get; set; } = "head";
+
+    /// <summary>
+    /// Supplies a source repository for a provider response that describes a fork pull request.
+    /// </summary>
+    internal GitRepository? ForkRepository { get; set; }
     internal string IterationHead { get; set; } = "head";
     internal int? IterationId { get; set; } = 3;
     internal bool EmptyIterations { get; set; }
@@ -191,6 +196,17 @@ internal sealed class AdoTestGit()
         await Record("Read", project, repositoryId, cancellationToken);
         await Assert.That(pullRequestId).IsEqualTo(42);
         return CreatePullRequest();
+    }
+
+    /// <summary>
+    /// Confirms the fork lookup uses its native identifier instead of a provider-returned address.
+    /// </summary>
+    public override async Task<GitRepository> GetRepositoryAsync(string repositoryId, object? userState = null,
+        CancellationToken cancellationToken = default)
+    {
+        await Assert.That(repositoryId).IsEqualTo(ForkRepository?.Id.ToString("D"));
+        await Record("ForkRepository", "Project", "Repository", cancellationToken);
+        return ForkRepository!;
     }
 
     public override async Task<List<GitPullRequestIteration>> GetPullRequestIterationsAsync(
@@ -357,6 +373,7 @@ internal sealed class AdoTestGit()
         CreatedBy = new IdentityRef { DisplayName = "Author" },
         CreationDate = DateTime.UnixEpoch,
         LastMergeSourceCommit = new() { CommitId = SourceHead },
+        ForkSource = ForkRepository is { } fork ? new() { Repository = new() { Id = fork.Id } } : null,
         LastMergeTargetCommit = new() { CommitId = "target" },
         Repository = new GitRepository { Id = ReturnedRepositoryId, ProjectReference = new() { Id = AdoTestApi.ProjectId } },
         Reviewers = [new IdentityRefWithVote { DisplayName = "Reviewer", Vote = 10, IsRequired = true }]

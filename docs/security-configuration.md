@@ -11,13 +11,15 @@ Start with the [security policy](../SECURITY.md) for private reporting.
 
 ## Registered checkouts
 
-Register only folders you trust. Epic reads a checkout with Git and applies these limits to every read:
+Register only folders you trust. Epic applies these limits to Git operations on a checkout.
 
 - Git does not receive the host's `EPIC_` and `MCP_` settings, which include provider tokens.
 - A filter driver from the checkout's own configuration does not run. A driver from your user or system configuration, such as Git LFS after `git lfs install`, stays active. A checkout that configures a driver for itself, such as git-crypt, shows the stored content of the affected files.
 - Signature display is off, so the signature program the checkout names does not start.
 
-[Checkout hardening](../tests/Epic.ContractTests/GitCheckoutHardeningTests.cs)
+Epic uses your Git sign-in for cloning and review fetches. Git runs without prompts, checkout hooks, submodule recursion or provider tokens. Managed writes derive their paths from the workspace layout and reject links along the destination. Review fetches use the provider-resolved repository and ref and verify the fetched commit before creating a worktree.
+
+[Checkout hardening](../tests/Epic.ContractTests/GitCheckoutHardeningTests.cs), [repository tool contracts](../tests/Epic.ContractTests/WorkspaceRepositoryWireTests.cs)
 
 ## Workspace folder
 
@@ -28,6 +30,8 @@ A workspace can have one folder in which Epic keeps its repositories. The folder
 - Saving creates `repos` and `worktrees` in the folder. Epic creates the folder itself only when its parent exists. Saving, replacing or clearing the folder moves nothing and deletes nothing on disk.
 - A repository without a registered path is read at `repos/<checkout name>` in the folder. A registered path always wins. The folder cannot be cleared while the workspace has such a repository.
 - A folder or a checkout name that fails these rules gives no path, even when it is already in the database. A changed database row therefore cannot point Epic at a network share.
+- Repositories sync assigns clones discovered under the workspace's repositories directory. The overview runs sync when it opens or refreshes with workspace write permission.
+- Deleting a managed repository releases its assignment and removes its managed folders. Epic requests a second confirmation for local-only work or outside worktrees whose Git metadata will become unavailable. Outside files stay on disk. A missing or external checkout releases only the assignment. Repository identity, reviews, findings and Git evidence remain in the database.
 - A workspace outside `MCP_ALLOWED_WORKSPACES` is answered like an unknown workspace, for reading and for saving.
 
 [Folder rule](../tests/Epic.Domain.Tests/WorkspaceLayoutTests.cs), [folder setting](../tests/Epic.ContractTests/WorkspaceFolderTests.cs), [checkout paths](../tests/Epic.ContractTests/CheckoutPathReadBackTests.cs), [workspace access tests](../tests/Epic.ContractTests/WorkspaceAccessTests.cs)
@@ -35,6 +39,7 @@ A workspace can have one folder in which Epic keeps its repositories. The folder
 ## What a client is offered
 
 - A tool made only for the app view is hidden from a client that did not declare MCP Apps support, and a call to it from such a client is refused. This keeps the tools that post a review comment or open an issue behind a button a person clicks. Do not rely on it as a permission check: restrict the actions with `MCP_ALLOWED_ACTIONS`.
+- `workspace.checkout` permits clone, worktree creation and removal, and deletion of a present managed clone. Link and managed repository deletion also require `workspace.write`. Without `workspace.checkout`, `workspace.write` still allows folder settings, sync, adoption and release of external or missing checkouts. The repository and worktree removal tools require an MCP Apps client.
 - `reviews.publish` covers every write to Azure DevOps or GitHub. Leave it out of `MCP_ALLOWED_ACTIONS` on a host that should never post.
 - The scripts an app view loads are resources. A client without MCP Apps support is neither offered them nor allowed to read them.
 - Arguments are checked against the schema a tool declares before the tool runs. A call with an undeclared argument, a missing required one, a wrong type or a value outside the declared set or range is refused, and the refusal never repeats the value.

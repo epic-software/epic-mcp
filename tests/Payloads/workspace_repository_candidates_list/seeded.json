@@ -1,0 +1,12 @@
+{
+  "repositories": [
+    {
+      "connectionId": "10000000-0000-0000-0000-000000000050",
+      "locator": "fixture/library",
+      "name": "Library",
+      "provider": "GitHub",
+      "owner": "https://github.com/fixture"
+    }
+  ],
+  "errors": []
+}
