@@ -36,7 +36,7 @@ public sealed class WorkspaceModuleTests
         await Assert.That(typeof(WorkItemReportDto).Assembly).IsSameReferenceAs(contracts);
         await Assert.That(typeof(WorkItemReportAccessException).Assembly).IsSameReferenceAs(contracts);
         await Assert.That(contracts.GetReferencedAssemblies()).DoesNotContain(reference =>
-            reference.Name != "Epic.Primitives" && reference.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
+            reference.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
         await Assert.That(typeof(WorkItemReports).Assembly.GetReferencedAssemblies()).DoesNotContain(reference =>
             reference.Name!.StartsWith("Epic.Reviews", StringComparison.Ordinal));
     }

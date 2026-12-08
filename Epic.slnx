@@ -4,9 +4,6 @@
     <Project Path="src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
     <Project Path="src/Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
   </Folder>
-  <Folder Name="/src/core/">
-    <Project Path="src/Epic.Primitives/Epic.Primitives.csproj" />
-  </Folder>
   <Folder Name="/src/infra/">
     <Project Path="src/Epic.Configuration/Epic.Configuration.csproj" />
     <Project Path="src/Epic.Infra.Git/Epic.Infra.Git.csproj" />

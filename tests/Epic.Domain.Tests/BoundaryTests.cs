@@ -16,13 +16,13 @@ public sealed class BoundaryTests
     private static System.Reflection.Assembly Sut => typeof(KnowledgeIndex).Assembly;
 
     /// <summary>
-    /// Permits framework dependencies and the dependency-free shared primitives.
+    /// Permits framework dependencies only, so a model shares no code with another context.
     /// </summary>
     [Test]
     [Arguments(typeof(WorkspaceAggregate))]
     [Arguments(typeof(Finding))]
     [Arguments(typeof(KnowledgeIndex))]
-    public async Task ModelAssembly_DependsOnlyOnFrameworkAndSharedPrimitives(Type model)
+    public async Task ModelAssembly_HasOnlyFrameworkDependencies(Type model)
     {
         // Arrange
 
@@ -31,7 +31,7 @@ public sealed class BoundaryTests
 
         // Assert
         await Assert.That(dependencies).DoesNotContain(dependency =>
-            dependency.Name != "Epic.Primitives" && dependency.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
+            dependency.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
     }
 
     [Test]
