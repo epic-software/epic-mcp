@@ -81,8 +81,8 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
         for (int index = 0; index < repository.Remotes.Count; index++)
         {
             RepositoryRemote remote = repository.Remotes[index];
-            string? identity = remote.HostedTarget is { } target
-                ? StoredProviderIdentity.Write(new ProviderRepositoryDto(target.Identity.Provider, target.Identity.Organization, target.Identity.NativeRepositoryId))
+            string? identity = remote.HostedTarget?.Identity is { } pinned
+                ? StoredProviderIdentity.Write(new ProviderRepositoryDto(pinned.Provider, pinned.Organization, pinned.NativeRepositoryId))
                 : null;
             if (index < retained.Length)
             {

@@ -1,0 +1,643 @@
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
+
+namespace Epic.UnitTests;
+
+/// <summary>
+/// Proves that linking clones a verified provider repository before it is assigned, that a missing managed
+/// clone is replaced under the same identity, and that an external checkout moves to a managed clone only
+/// while the assignment is still what was read, against the in-memory checkout store and the checkout doubles.
+/// </summary>
+[Property("Boundary", "Unit")]
+[Property("Requirement", "workspace-checkout-store")]
+public sealed class RepositoryLinkingTests : IAsyncDisposable
+{
+    private const string Locator = "energy/pricing";
+    private const string Changed = "The workspace changed. Refresh the repository list and try again.";
+    private const string NoSource = "This repository has no hosted source for a managed replacement clone.";
+    private const string NoClone = "No matching clone is available in the workspace repositories folder.";
+    private static readonly Uri s_service = new("https://github.com");
+    private static readonly Uri s_address = new("https://github.com/" + Locator + ".git");
+    private static readonly Uri s_otherAddress = new("https://example.com/other.git");
+    private static readonly string s_folder = OperatingSystem.IsWindows() ? @"C:\work\lab" : "/work/lab";
+    private static readonly string s_otherFolder = OperatingSystem.IsWindows() ? @"C:\work\other" : "/work/other";
+    private static readonly string s_externalPath = OperatingSystem.IsWindows() ? @"D:\src\tools" : "/src/tools";
+    private static readonly RepositoryIdentity s_identity = new("github", "https://github.com/energy", "42");
+
+    private readonly Guid _workspaceId = Guid.NewGuid();
+    private readonly WorkspaceLayout _layout = WorkspaceLayout.Create(s_folder);
+    private readonly InMemoryWorkspaceCheckoutStore _store = new();
+    private readonly FakeCheckoutDisk _disk = new();
+    private readonly FakeWorktreeReader _worktrees = new();
+    private readonly FakeProviderConnections _connections = new();
+    private readonly FakeHostedRepositories _hosted = new();
+    private readonly CheckoutOperations _operations = new();
+    private readonly ProbedFiles _files;
+    private readonly FakeCheckoutWriter _writer;
+    private readonly WorkspaceProviderConnection _endpoint;
+    private readonly ProviderConnection _connection;
+    private readonly RepositoryLinking _linking;
+
+    /// <summary>
+    /// Stores one workspace with a folder and one GitHub connection that lists the pricing repository.
+    /// </summary>
+    public RepositoryLinkingTests()
+    {
+        _files = new ProbedFiles(_disk);
+        _writer = new FakeCheckoutWriter(_disk, _worktrees);
+        _store.AddWorkspace(_workspaceId, WorkspaceCatalogScope.OrganizationId, "one", "One", s_folder);
+        _endpoint = _connections.Add(_workspaceId, "GitHub", s_service);
+        _connection = new(_endpoint.Id, WorkspaceCatalogScope.OrganizationId, RemoteProvider.GitHub, s_service);
+        _store.LinkConnection(_workspaceId, _connection);
+        _hosted.AddRepository(_endpoint.Id,
+            new ResolvedHostedRepository(new ProviderRepositoryDto(s_identity.Provider, s_identity.Organization, s_identity.NativeRepositoryId),
+                Locator, "pricing", s_address));
+        var tracking = new RepositoryTracking(_store);
+        var sync = new RepositorySync(_store, tracking, _files, new FakeOriginReader(), _operations);
+        _linking = new RepositoryLinking(_store, tracking, _files, _connections, _hosted, _operations, _writer, sync);
+    }
+
+    /// <summary>
+    /// Stops the checkout operations the test started.
+    /// </summary>
+    public ValueTask DisposeAsync() => _operations.DisposeAsync();
+
+    [Test]
+    public async Task LinkAsync_ListedRepository_ClonesItAndAssignsItUnderItsProviderIdentity(CancellationToken cancellationToken)
+    {
+        // Arrange
+        LinkRepository command = Listed("pricing", shortKey: "PRC");
+
+        // Act
+        CheckoutOperationState accepted = await _linking.LinkAsync(command, cancellationToken);
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(accepted).IsEqualTo(new CheckoutOperationState("pricing", CheckoutOperationStatus.Linking));
+        await Assert.That(settled).IsEmpty();
+        await Assert.That(_writer.Clones).IsEquivalentTo(new[] { new FakeCheckoutWriter.CloneCall(_layout.Folder, "pricing", s_address) });
+        InMemoryWorkspaceCheckoutStore.StoredAssignment assignment = await Assert.That(_store.StoredAssignments(_workspaceId)).HasSingleItem();
+        await Assert.That(assignment.CheckoutName).IsEqualTo("pricing");
+        await Assert.That(assignment.StoredPath).IsNull();
+        await Assert.That(_store.StoredRemotes(assignment.RepositoryId)).IsEquivalentTo(new[]
+        {
+            new InMemoryWorkspaceCheckoutStore.StoredRemote(s_address, _endpoint.Id, Locator, s_identity),
+        });
+        GitRepository stored = _store.Read(reader => reader.Find(_workspaceId)!.Find(assignment.RepositoryId)!, cancellationToken);
+        await Assert.That(stored.Origin).IsEqualTo(RepositoryOrigin.GitHub);
+        await Assert.That(stored.ShortName).IsEqualTo("PRC");
+    }
+
+    [Test]
+    public async Task LinkAsync_TypedAddress_ResolvesItThroughTheRegisteredConnection(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var typed = new Uri("https://github.com/" + Locator);
+        _hosted.AddAddress(typed, new HostedRepositoryAddress("GitHub", s_service, Locator));
+        var command = new LinkRepository(_workspaceId, RepositorySource.Parse(null, null, typed.AbsoluteUri), "pricing", null);
+
+        // Act
+        await _linking.LinkAsync(command, cancellationToken);
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(settled).IsEmpty();
+        InMemoryWorkspaceCheckoutStore.StoredAssignment assignment = await Assert.That(_store.StoredAssignments(_workspaceId)).HasSingleItem();
+        await Assert.That(_store.StoredRemotes(assignment.RepositoryId)).IsEquivalentTo(new[]
+        {
+            new InMemoryWorkspaceCheckoutStore.StoredRemote(s_address, _endpoint.Id, Locator, s_identity),
+        });
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments(".hidden")]
+    [Arguments("energy/pricing")]
+    [Arguments("pricing.")]
+    public async Task LinkAsync_NameIsNotAPortableNameWithoutALeadingPeriod_RefusesBeforeAnyRead(string name)
+    {
+        // Arrange
+        _store.FailNextRead(InMemoryWorkspaceCheckoutStore.ReadUnavailable());
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.LinkAsync(Listed(name), CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("Choose a portable checkout name that does not start with a period.");
+        await Assert.That(_hosted.ResolveCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LinkAsync_WorkspaceOutsideTheHostLimit_IsUnavailable()
+    {
+        // Arrange
+        _store.Access = WorkspaceAccess.Only([Guid.NewGuid()]);
+
+        // Act
+        WorkspaceSetupException? actual = await Assert.That(() => _linking.LinkAsync(Listed("pricing"), CancellationToken.None))
+            .ThrowsExactly<WorkspaceSetupException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("This workspace is not available on this Epic host.");
+        await Assert.That(_hosted.ResolveCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LinkAsync_WorkspaceWithoutAFolder_AsksForAFolderFirst()
+    {
+        // Arrange
+        _store.SetStoredFolder(_workspaceId, null);
+
+        // Act
+        WorkspaceSetupException? actual = await Assert.That(() => _linking.LinkAsync(Listed("pricing"), CancellationToken.None))
+            .ThrowsExactly<WorkspaceSetupException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("Choose a workspace folder in Settings first.");
+        await Assert.That(_hosted.ResolveCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LinkAsync_ConnectionTheWorkspaceDoesNotUse_IsRefusedBeforeTheProviderIsAsked()
+    {
+        // Arrange
+        var command = new LinkRepository(_workspaceId, RepositorySource.Parse(Guid.NewGuid(), Locator, null), "pricing", null);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.LinkAsync(command, CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("This provider connection is unavailable in the selected workspace.");
+        await Assert.That(_hosted.ResolveCalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task LinkAsync_TypedAddressWhenTheConnectionCannotBeRegistered_ReportsTheWorkspaceAsUnavailable()
+    {
+        // Arrange
+        var typed = new Uri("https://github.com/" + Locator);
+        _hosted.AddAddress(typed, new HostedRepositoryAddress("GitHub", s_service, Locator));
+        _connections.RegisterReturnsNull = true;
+        var command = new LinkRepository(_workspaceId, RepositorySource.Parse(null, null, typed.AbsoluteUri), "pricing", null);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.LinkAsync(command, CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("This workspace is not available on this Epic host.");
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task LinkAsync_RepositoryTheProviderDoesNotResolve_FailsWithoutCloning()
+    {
+        // Arrange
+        var command = new LinkRepository(_workspaceId, RepositorySource.Parse(_endpoint.Id, "energy/unknown", null), "pricing", null);
+
+        // Act
+        WorkspaceProviderException? actual = await Assert.That(() => _linking.LinkAsync(command, CancellationToken.None))
+            .ThrowsExactly<WorkspaceProviderException>();
+
+        // Assert
+        await Assert.That(actual!.Failure).IsEqualTo(WorkspaceProviderFailure.NotFound);
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task LinkAsync_ConnectionNoLongerRetainedForTheWorkspace_ReportsTheWorkspaceAsChanged()
+    {
+        // Arrange
+        WorkspaceProviderConnection unretained = _connections.Add(_workspaceId, "AzureDevOps", new Uri("https://dev.azure.com/energy"));
+        _hosted.AddRepository(unretained.Id,
+            new ResolvedHostedRepository(new ProviderRepositoryDto("azuredevops", "https://dev.azure.com/energy", "7"), "billing", "billing",
+                new Uri("https://dev.azure.com/energy/_git/billing")));
+        var command = new LinkRepository(_workspaceId, RepositorySource.Parse(unretained.Id, "billing", null), "billing", null);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.LinkAsync(command, CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo(Changed);
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task LinkAsync_NameHeldByAnotherCheckout_RefusesWithoutCloning()
+    {
+        // Arrange
+        _store.AddRepository(CloneOnly(s_otherAddress), _workspaceId, "pricing");
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.LinkAsync(Listed("pricing"), CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("A registered checkout already uses this name.");
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task LinkAsync_RepositoryAssignedUnderAnotherName_RefusesWithoutCloning()
+    {
+        // Arrange
+        _store.AddRepository(Hosted(), _workspaceId, "billing");
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.LinkAsync(Listed("pricing"), CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("This repository is already assigned.");
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task LinkAsync_RepositoryEpicRetainsWithoutACheckout_ReturnsUnderItsRetainedIdentity(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository retained = Hosted();
+        _store.AddRepository(retained);
+
+        // Act
+        await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(settled).IsEmpty();
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(retained.Id, "pricing", null) });
+    }
+
+    [Test]
+    public async Task LinkAsync_CloneFails_KeepsTheFailureForPollingAndAssignsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        _writer.CloneFailure = new WorkspaceWorktreeException("Git could not clone the repository.");
+
+        // Act
+        await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(settled)
+            .IsEquivalentTo(new[] { new CheckoutOperationState("pricing", CheckoutOperationStatus.Failed, "Git could not clone the repository.") });
+        await Assert.That(_store.StoredAssignments(_workspaceId)).IsEmpty();
+    }
+
+    [Test]
+    public async Task LinkAsync_RepeatedWhileTheCloneRuns_ReturnsTheRunningOperationWithoutASecondClone(CancellationToken cancellationToken)
+    {
+        // Arrange
+        _writer.HoldClones();
+        CheckoutOperationState first = await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        await _writer.CloneEntered.WaitAsync(cancellationToken);
+
+        // Act
+        CheckoutOperationState repeated = await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        _writer.ReleaseClones();
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(repeated).IsEqualTo(first);
+        await Assert.That(settled).IsEmpty();
+        await Assert.That(_writer.Clones.Count).IsEqualTo(1);
+        await Assert.That(_store.StoredAssignments(_workspaceId).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task LinkAsync_FolderChangesWhileTheCloneRuns_FailsTheOperationAndAssignsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        _writer.HoldClones();
+        await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        await _writer.CloneEntered.WaitAsync(cancellationToken);
+
+        // Act
+        _store.SetStoredFolder(_workspaceId, s_otherFolder);
+        _writer.ReleaseClones();
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(settled).IsEquivalentTo(new[] { new CheckoutOperationState("pricing", CheckoutOperationStatus.Failed, Changed) });
+        await Assert.That(_store.StoredAssignments(_workspaceId)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Parse_ConnectionWithLocator_NamesTheListedRepository()
+    {
+        // Arrange
+        var connectionId = Guid.NewGuid();
+
+        // Act
+        var actual = RepositorySource.Parse(connectionId, Locator, " ");
+
+        // Assert
+        await Assert.That(actual.ConnectionId).IsEqualTo(connectionId);
+        await Assert.That(actual.Locator).IsEqualTo(Locator);
+        await Assert.That(actual.Address).IsNull();
+    }
+
+    [Test]
+    public async Task Parse_AddressAlone_NamesTheAddress()
+    {
+        // Act
+        var actual = RepositorySource.Parse(null, null, "https://github.com/energy/pricing");
+
+        // Assert
+        await Assert.That(actual.Address).IsEqualTo(new Uri("https://github.com/energy/pricing"));
+        await Assert.That(actual.ConnectionId).IsNull();
+        await Assert.That(actual.Locator).IsNull();
+    }
+
+    [Test]
+    [Arguments(true, Locator, "https://github.com/energy/pricing")]
+    [Arguments(true, null, null)]
+    [Arguments(true, " ", null)]
+    [Arguments(false, Locator, null)]
+    [Arguments(false, Locator, "https://github.com/energy/pricing")]
+    [Arguments(false, null, null)]
+    [Arguments(false, null, "energy/pricing")]
+    public async Task Parse_BothWaysNeitherOrHalfOfOne_IsRefused(bool withConnection, string? locator, string? url)
+    {
+        // Arrange
+        Guid? connectionId = withConnection ? Guid.NewGuid() : null;
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => RepositorySource.Parse(connectionId, locator, url))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("Choose one provider repository or enter its HTTPS repository URL.");
+    }
+
+    [Test]
+    public async Task Clone_MissingManagedCheckoutOfAHostedRepository_StartsAReplacementUnderTheSameIdentity(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = Hosted();
+        _store.AddRepository(repository, _workspaceId, "pricing");
+
+        // Act
+        CheckoutOperationState accepted = _linking.Clone(_workspaceId, repository.Id, cancellationToken);
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(accepted).IsEqualTo(new CheckoutOperationState("pricing", CheckoutOperationStatus.Cloning));
+        await Assert.That(settled).IsEmpty();
+        await Assert.That(_writer.Clones).IsEquivalentTo(new[] { new FakeCheckoutWriter.CloneCall(_layout.Folder, "pricing", s_address) });
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "pricing", null) });
+        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Clone_ExternalCheckout_HasNoManagedCloneToReplace()
+    {
+        // Arrange
+        GitRepository repository = Hosted();
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.Clone(_workspaceId, repository.Id, CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo(NoSource);
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task Clone_RepositoryWithoutAHostedRemote_HasNoSource()
+    {
+        // Arrange
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "pricing");
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.Clone(_workspaceId, repository.Id, CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo(NoSource);
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task Clone_CheckoutIsOnDisk_IsRefused()
+    {
+        // Arrange
+        GitRepository repository = Hosted();
+        _store.AddRepository(repository, _workspaceId, "pricing");
+        _disk.AddManagedCheckout(_layout, "pricing");
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.Clone(_workspaceId, repository.Id, CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("The repository already has a local checkout.");
+        await Assert.That(_writer.Clones).IsEmpty();
+    }
+
+    [Test]
+    public async Task Clone_RepositoryOfAnotherWorkspace_IsNotRegisteredHere()
+    {
+        // Arrange
+        GitRepository repository = Hosted();
+        _store.AddRepository(repository);
+
+        // Act
+        WorkspaceSetupException? actual = await Assert.That(() => _linking.Clone(_workspaceId, repository.Id, CancellationToken.None))
+            .ThrowsExactly<WorkspaceSetupException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("This repository is not registered in the selected workspace.");
+    }
+
+    [Test]
+    public async Task AdoptAsync_ExternalCheckoutWithACloneOfItsNameInTheFolder_BecomesManaged(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+        _disk.AddManagedCheckout(_layout, "tools");
+
+        // Act
+        bool actual = await _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken);
+
+        // Assert
+        await Assert.That(actual).IsTrue();
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", null) });
+        await Assert.That(_operations.Snapshot(_workspaceId)).IsEmpty();
+    }
+
+    [Test]
+    public async Task AdoptAsync_NoCloneOfThatNameInTheFolder_KeepsTheExternalCheckout(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+        _disk.AddCheckout(s_externalPath);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo(NoClone);
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", s_externalPath) });
+        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AdoptAsync_CheckoutIsManagedAlready_IsRefused(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "tools");
+        _disk.AddManagedCheckout(_layout, "tools");
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo(NoClone);
+        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AdoptAsync_FolderChangedAfterTheCloneWasFound_ReportsTheRepositoryAsChanged(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+        _disk.AddManagedCheckout(_layout, "tools");
+        _files.AfterManagedCheckoutProbe = () => _store.SetStoredFolder(_workspaceId, s_otherFolder);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("The repository changed. Refresh the repository list and try again.");
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", s_externalPath) });
+    }
+
+    [Test]
+    public async Task AdoptAsync_AssignmentReleasedAfterTheCloneWasFound_ReportsTheRepositoryAsChanged(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+        _disk.AddManagedCheckout(_layout, "tools");
+        _files.AfterManagedCheckoutProbe = () => _store.Write(writer =>
+        {
+            WorkspaceCheckouts current = writer.Find(_workspaceId)!;
+            GitRepository held = current.Find(repository.Id)!;
+            WorkspaceRepository assignment = held.Assignment!;
+            current.Workspace.UnassignRepository(held);
+            writer.RemoveAssignment(assignment);
+            return true;
+        }, CancellationToken.None);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("The repository changed. Refresh the repository list and try again.");
+        await Assert.That(_store.StoredAssignments(_workspaceId)).IsEmpty();
+    }
+
+    [Test]
+    public async Task AdoptAsync_StorageRefusesTheWrite_KeepsTheExternalCheckoutAndFreesTheName(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+        _disk.AddManagedCheckout(_layout, "tools");
+        _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.Unavailable(), InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
+
+        // Act
+        await Assert.That(() => _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken)).ThrowsExactly<WorkspaceStorageException>();
+        bool retried = await _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken);
+
+        // Assert
+        await Assert.That(retried).IsTrue();
+        await Assert.That(_store.StoredAssignments(_workspaceId))
+            .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", null) });
+    }
+
+    private LinkRepository Listed(string name, string? shortKey = null) =>
+        new(_workspaceId, RepositorySource.Parse(_endpoint.Id, Locator, null), name, shortKey);
+
+    private GitRepository Hosted()
+    {
+        var repository = new GitRepository(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, RepositoryOrigin.GitHub);
+        repository.LinkHostedRemote(s_address, _connection, Locator, s_identity);
+        return repository;
+    }
+
+    private static GitRepository CloneOnly(Uri address)
+    {
+        var repository = new GitRepository(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, RepositoryOrigin.Local);
+        repository.LinkRemote(address);
+        return repository;
+    }
+
+    // A host-owned operation leaves the snapshot when it succeeds and stays in it as failed otherwise.
+    private async Task<CheckoutOperationState[]> SettleAsync(CancellationToken cancellationToken)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            CheckoutOperationState[] states = _operations.Snapshot(_workspaceId);
+            if (states.All(static state => state.State == CheckoutOperationStatus.Failed))
+            {
+                return states;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(5), limit.Token);
+        }
+    }
+
+    /// <summary>
+    /// Passes every call to the disk double and runs a callback after a managed clone was probed, so a test
+    /// can change what is stored between the disk check and the write that follows it.
+    /// </summary>
+    private sealed class ProbedFiles(FakeCheckoutDisk disk) : IWorkspaceCheckoutFiles
+    {
+        /// <summary>
+        /// Runs once after the next <see cref="IsManagedCheckout"/> call.
+        /// </summary>
+        internal Action? AfterManagedCheckoutProbe { get; set; }
+
+        public string[] GitFolders(WorkspaceLayout layout) => disk.GitFolders(layout);
+
+        public bool IsCheckout(string path) => disk.IsCheckout(path);
+
+        public bool IsManagedCheckout(WorkspaceLayout layout, string path)
+        {
+            bool found = disk.IsManagedCheckout(layout, path);
+            Action? probe = AfterManagedCheckoutProbe;
+            AfterManagedCheckoutProbe = null;
+            probe?.Invoke();
+            return found;
+        }
+
+        public bool IsManagedWorktree(WorkspaceLayout layout, string checkoutName, string path) =>
+            disk.IsManagedWorktree(layout, checkoutName, path);
+
+        public ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName) => disk.Quarantine(layout, checkoutName);
+    }
+}

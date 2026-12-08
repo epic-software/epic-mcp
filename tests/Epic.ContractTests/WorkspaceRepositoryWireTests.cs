@@ -107,14 +107,13 @@ public sealed class WorkspaceRepositoryWireTests
 
         await Capture("workspace_repository_link", new(scope) { ["name"] = "Library", ["url"] = HostedFixture.Address.AbsoluteUri });
         await WaitForOperationAsync(wire, cancellationToken);
-        RepositoryLinkSnapshot current = wire.Services.GetRequiredService<IRepositoryLinkStorage>().Read(WorkspaceWire.Workspace, cancellationToken)!;
-        ManagedRepositoryCheckout library = current.Checkouts.Single(row => row.CheckoutName == "Library");
+        Guid library = Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Library").Id;
         WorkspaceCheckoutFiles.RemoveTree(layout.MainCheckoutPath("Library"));
-        await Capture("repository_clone", new(scope) { ["repositoryId"] = library.RepositoryId });
+        await Capture("repository_clone", new(scope) { ["repositoryId"] = library });
         await WaitForOperationAsync(wire, cancellationToken);
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("Library"))).IsTrue();
-        await Assert.That(wire.Services.GetRequiredService<IRepositoryLinkStorage>().Read(WorkspaceWire.Workspace, cancellationToken)!
-            .Checkouts.Single(row => row.CheckoutName == "Library").RepositoryId).IsEqualTo(library.RepositoryId);
+        await Assert.That(Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Library").Id)
+            .IsEqualTo(library);
 
         await Capture("workspace_repository_delete", new(registered) { ["discardWork"] = true });
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("Api"))).IsFalse();
@@ -172,8 +171,7 @@ public sealed class WorkspaceRepositoryWireTests
         var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
         await writer.CloneAsync(layout, "Managed", new Uri(origin.Path), cancellationToken);
         await wire.CallAsync("workspace_repositories_sync", new() { ["workspaceId"] = WorkspaceWire.Workspace }, cancellationToken);
-        IRepositoryLinkStorage storage = wire.Services.GetRequiredService<IRepositoryLinkStorage>();
-        Guid managed = storage.Read(WorkspaceWire.Workspace, cancellationToken)!.Checkouts.Single(row => row.CheckoutName == "Managed").RepositoryId;
+        Guid managed = Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Managed").Id;
 
         CallToolResult denied = await wire.CallAsync("workspace_repository_delete", new()
         {
@@ -191,9 +189,12 @@ public sealed class WorkspaceRepositoryWireTests
         await Assert.That(WorkspaceWire.Text(denied)).Contains("not authorized", StringComparison.OrdinalIgnoreCase);
         await Assert.That(released.StructuredContent!.Value.GetProperty("deleted").GetBoolean()).IsTrue();
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("Managed"))).IsTrue();
-        await Assert.That(storage.Read(WorkspaceWire.Workspace, cancellationToken)!.Checkouts.Select(row => row.RepositoryId))
-            .IsEquivalentTo(new[] { managed });
+        await Assert.That(Assigned(wire, cancellationToken).Select(repository => repository.Id)).IsEquivalentTo(new[] { managed });
     }
+
+    private static IReadOnlyList<GitRepository> Assigned(WorkspaceWire wire, CancellationToken cancellationToken) =>
+        wire.Services.GetRequiredService<IWorkspaceCheckoutStore>()
+            .Read(reader => reader.Find(WorkspaceWire.Workspace)!.Repositories, cancellationToken);
 
     private static async Task WaitForOperationAsync(WorkspaceWire wire, CancellationToken cancellationToken)
     {
@@ -202,7 +203,7 @@ public sealed class WorkspaceRepositoryWireTests
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         while (operations.Snapshot(WorkspaceWire.Workspace) is { Length: > 0 } pending)
         {
-            await Assert.That(pending.Any(operation => operation.State == "failed")).IsFalse()
+            await Assert.That(pending.Any(operation => operation.State == CheckoutOperationStatus.Failed)).IsFalse()
                 .Because(string.Join(" ", pending.Select(operation => operation.Error)));
             await Task.Delay(TimeSpan.FromMilliseconds(20), deadline.Token);
         }

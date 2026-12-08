@@ -44,12 +44,8 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     [Description("Lists repositories, managed checkout state and outstanding checkout operations without running Git.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> List(Guid workspaceId, CancellationToken cancellationToken) =>
-        RunAsync([WorkspaceActions.Read], false, () =>
-        {
-            WorkspaceRepositoryOverview result = overview.List(workspaceId, cancellationToken);
-            return Task.FromResult(new WorkspaceRepositoriesResult(result.Folder, result.Repositories, result.Untracked, result.Operations,
-                authorization.Allows(WorkspaceActions.Write), authorization.Allows(WorkspaceActions.Checkout)));
-        });
+        RunAsync([WorkspaceActions.Read], false, () => Task.FromResult(WorkspaceRepositoriesResult.From(
+            overview.List(workspaceId, cancellationToken), authorization.Allows(WorkspaceActions.Write), authorization.Allows(WorkspaceActions.Checkout))));
 
     /// <summary>
     /// Reads one repository's worktrees and local comparison statistics.
@@ -58,11 +54,12 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     /// <param name="repositoryId">Repository ID from workspace_repositories_list.</param>
     /// <param name="cancellationToken">Stops the repository read and cancels outstanding Git commands.</param>
     [McpServerTool(Name = "repository_worktrees_list", Title = "List repository worktrees", ReadOnly = true, Destructive = false, Idempotent = true,
-        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryOverviewWorktrees))]
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryWorktreesResult))]
     [Description("Lists up to 50 Git worktrees and their local comparison statistics for a repository.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Worktrees(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
-        RunAsync([WorkspaceActions.Read], false, () => overview.WorktreesAsync(workspaceId, repositoryId, cancellationToken));
+        RunAsync([WorkspaceActions.Read], false,
+            async () => RepositoryWorktreesResult.From(await overview.WorktreesAsync(workspaceId, repositoryId, cancellationToken)));
 
     /// <summary>
     /// Lists visible repositories that the workspace can link.
@@ -99,13 +96,13 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     /// <param name="url">HTTPS repository address to resolve through a supported provider.</param>
     /// <param name="cancellationToken">Stops admission. The host owns the clone after acceptance.</param>
     [McpServerTool(Name = "workspace_repository_link", Title = "Link a workspace repository", ReadOnly = false, Destructive = false,
-        Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(CheckoutOperationState))]
+        Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(CheckoutOperationResult))]
     [Description("Starts cloning a verified hosted repository. Poll workspace_repositories_list for completion.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Link(Guid workspaceId, string name, CancellationToken cancellationToken,
         string? shortKey = null, Guid? connectionId = null, string? locator = null, string? url = null) =>
-        RunAsync([WorkspaceActions.Write, WorkspaceActions.Checkout], true,
-            () => linking.LinkAsync(workspaceId, connectionId, locator, url, name, shortKey, cancellationToken));
+        RunAsync([WorkspaceActions.Write, WorkspaceActions.Checkout], true, async () => CheckoutOperationResult.From(
+            await linking.LinkAsync(new(workspaceId, RepositorySource.Parse(connectionId, locator, url), name, shortKey), cancellationToken)));
 
     /// <summary>
     /// Starts replacing a missing managed clone while preserving its repository ID.
@@ -114,11 +111,12 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     /// <param name="repositoryId">Missing repository ID from workspace_repositories_list.</param>
     /// <param name="cancellationToken">Stops admission. The host owns the clone after acceptance.</param>
     [McpServerTool(Name = "repository_clone", Title = "Clone a missing repository", ReadOnly = false, Destructive = false,
-        Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(CheckoutOperationState))]
+        Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(CheckoutOperationResult))]
     [Description("Starts replacing a missing managed clone. Poll workspace_repositories_list for completion.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Clone(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
-        RunAsync([WorkspaceActions.Checkout], true, () => Task.FromResult(linking.Clone(workspaceId, repositoryId, cancellationToken)));
+        RunAsync([WorkspaceActions.Checkout], true,
+            () => Task.FromResult(CheckoutOperationResult.From(linking.Clone(workspaceId, repositoryId, cancellationToken))));
 
     /// <summary>
     /// Changes an external registration to use a matching clone in the managed folder.
@@ -143,12 +141,13 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     /// <param name="from">Starting commit or ref already present in the checkout.</param>
     /// <param name="cancellationToken">Stops the Git worktree operation.</param>
     [McpServerTool(Name = CreateName, Title = "Create a repository worktree", ReadOnly = false, Destructive = false,
-        Idempotent = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(OverviewWorktree))]
+        Idempotent = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryWorktreeResult))]
     [Description("Creates a managed worktree for an existing branch or for a new branch at a local revision.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Create(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, string? branch = null,
         string? newBranch = null, string? from = null) =>
-        RunAsync([WorkspaceActions.Checkout], true, () => worktrees.CreateAsync(workspaceId, repositoryId, branch, newBranch, from, cancellationToken));
+        RunAsync([WorkspaceActions.Checkout], true, async () => RepositoryWorktreeResult.From(await worktrees.CreateAsync(
+            new CreateWorktree(workspaceId, repositoryId, BranchSelection.Parse(branch, newBranch, from)), cancellationToken)));
 
     /// <summary>
     /// Removes an extra managed worktree after any required approval.
@@ -178,8 +177,19 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     [Description("Releases the repository assignment and removes managed checkout data after confirmation. Retains review and evidence records.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Delete(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, bool discardWork = false) =>
-        RunAsync([WorkspaceActions.Write], true, () => deletion.DeleteAsync(workspaceId, repositoryId, discardWork,
-            () => authorization.Demand(WorkspaceActions.Checkout), cancellationToken));
+        RunAsync([WorkspaceActions.Write], true, async () =>
+        {
+            RepositoryDeletionOutcome outcome = await deletion.DeleteAsync(new(workspaceId, repositoryId, discardWork, false), cancellationToken);
+            if (outcome.Result is null)
+            {
+                // Managed checkout data is on disk and nothing was touched yet. Removing it is a checkout operation, so the
+                // demand refuses a caller without that permission and counts the operation, as it does for every checkout tool.
+                authorization.Demand(WorkspaceActions.Checkout);
+                outcome = await deletion.DeleteAsync(new(workspaceId, repositoryId, discardWork, true), cancellationToken);
+            }
+
+            return outcome.Result!;
+        });
 
     private async Task<CallToolResult> RunAsync<T>(string[] actions, bool write, Func<Task<T>> operation)
     {
@@ -187,21 +197,3 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
         return write ? WorkspaceToolEnvelope.Write(result) : result;
     }
 }
-
-/// <summary>
-/// Adds the current caller's available mutation actions to the repository overview.
-/// </summary>
-/// <param name="Folder">Workspace folder if configured and valid.</param>
-/// <param name="Repositories">Tracked workspace repositories.</param>
-/// <param name="Untracked">Discovered checkouts not assigned to the workspace yet.</param>
-/// <param name="Operations">Pending operations and their last safe failures.</param>
-/// <param name="CanWrite">Whether the caller may change workspace state.</param>
-/// <param name="CanCheckout">Whether the caller may write to managed checkouts.</param>
-internal sealed record WorkspaceRepositoriesResult(string? Folder, RepositoryOverviewEntry[] Repositories, string[] Untracked,
-    CheckoutOperationState[] Operations, bool CanWrite, bool CanCheckout);
-
-/// <summary>
-/// Confirms that the repository now uses the managed clone.
-/// </summary>
-/// <param name="Adopted">Whether the assignment now resolves to the managed clone.</param>
-internal sealed record RepositoryAdoptionResult(bool Adopted);

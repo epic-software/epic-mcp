@@ -19,14 +19,14 @@ public sealed class CheckoutOperationsTests
         var workspace = Guid.NewGuid();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        CheckoutOperationState first = operations.Start(workspace, "library", "linking", token =>
+        CheckoutOperationState first = operations.Start(workspace, "library", CheckoutOperationStatus.Linking, token =>
         {
             entered.SetResult();
             return release.Task.WaitAsync(token);
         });
         await entered.Task.WaitAsync(cancellationToken);
 
-        CheckoutOperationState repeated = operations.Start(workspace, "library", "cloning",
+        CheckoutOperationState repeated = operations.Start(workspace, "library", CheckoutOperationStatus.Cloning,
             _ => throw new InvalidOperationException("A duplicate must not run."));
         await Assert.That(repeated).IsEqualTo(first);
         await Assert.That(async () => await operations.RunAsync(workspace, "library", _ => Task.FromResult(true), cancellationToken))
@@ -45,7 +45,7 @@ public sealed class CheckoutOperationsTests
         var workspace = Guid.NewGuid();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cleaned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        operations.Start(workspace, "library", "linking", async token =>
+        operations.Start(workspace, "library", CheckoutOperationStatus.Linking, async token =>
         {
             started.SetResult();
             try

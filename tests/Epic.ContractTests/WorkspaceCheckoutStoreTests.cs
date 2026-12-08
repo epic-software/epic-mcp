@@ -1,0 +1,654 @@
+using Epic.Database.Migrations;
+using Epic.Workspace;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using Epic.Workspace.Domain;
+using Microsoft.Extensions.DependencyInjection;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Verifies the checkout store on a migrated SQLite database: what one operation rebuilds, and what a use case stores through it.
+/// </summary>
+[Property("Requirement", "module-persistence-boundaries")]
+public sealed class WorkspaceCheckoutStoreTests : IDisposable
+{
+    private const string Locator = "energy/pricing";
+    private const string CloneAddress = "https://github.com/" + Locator + ".git";
+    private const string Organization = "https://github.com/energy";
+    private const string NativeId = "42";
+    private readonly TemporaryDirectory _directory = new();
+
+    /// <summary>
+    /// Removes the database after the participating adapters have released their handles.
+    /// </summary>
+    public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// A workspace is rebuilt with its folder, its checkouts in name order, their placement and every retained remote.
+    /// </summary>
+    [Test]
+    public async Task Find_ManagedAndExternalCheckouts_RebuildsFolderPlacementAndRemotesInOrder()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation, external: true);
+        Guid connection = Connect(host, workspace, cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid external = store.Read(reader => reader.Find(workspace)!.Repositories.Single().Id, cancellation);
+        Guid managed = Link(store, workspace, HostedCandidate(connection, NativeId, "energy/billing"), "billing", cancellation);
+        string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertRemote(external.ToString("D"), 0, organization, "https://example.test/pricing.git", null, null, null);
+            db.InsertRemote(external.ToString("D"), 1, organization, CloneAddress, connection.ToString("D"), Locator, null);
+        }
+
+        await using ServiceProvider reopened = Compose(path, WorkspaceAccess.Unrestricted);
+
+        // Act
+        WorkspaceCheckouts? found = reopened.GetRequiredService<IWorkspaceCheckoutStore>().Read(reader => reader.Find(workspace), cancellation);
+
+        // Assert
+        await Assert.That(found).IsNotNull();
+        WorkspaceAggregate rebuilt = found!.Workspace;
+        await Assert.That(rebuilt.Id).IsEqualTo(workspace);
+        await Assert.That(rebuilt.Code).IsEqualTo("one");
+        await Assert.That(rebuilt.Folder).IsEqualTo(layout.Folder);
+        await Assert.That(found.Repositories.Select(repository => repository.Id)).IsEquivalentTo(new[] { managed, external }, CollectionOrdering.Matching);
+
+        GitRepository billing = found.Repositories[0];
+        await Assert.That(billing.Origin).IsEqualTo(RepositoryOrigin.GitHub);
+        await Assert.That(billing.ShortName).IsEqualTo("energy/billing");
+        await Assert.That(billing.Assignment!.CheckoutName).IsEqualTo("billing");
+        await Assert.That(billing.Assignment.Placement.IsManaged).IsTrue();
+        await Assert.That(rebuilt.CheckoutPath(managed)).IsEqualTo(layout.MainCheckoutPath("billing"));
+        RepositoryRemote hosted = await Assert.That(billing.Remotes).HasSingleItem();
+        await Assert.That(hosted.CloneUrl).IsEqualTo(new Uri("https://github.com/energy/billing.git"));
+        await Assert.That(hosted.HostedTarget!.ConnectionId).IsEqualTo(connection);
+        await Assert.That(hosted.HostedTarget.RepositoryLocator).IsEqualTo("energy/billing");
+        await Assert.That(hosted.HostedTarget.Identity).IsEqualTo(new RepositoryIdentity("github", Organization, NativeId));
+
+        GitRepository pricing = found.Repositories[1];
+        await Assert.That(pricing.Origin).IsEqualTo(RepositoryOrigin.Local);
+        await Assert.That(pricing.ShortName).IsEqualTo("Pricing service");
+        await Assert.That(pricing.Assignment!.CheckoutName).IsEqualTo("pricing");
+        await Assert.That(pricing.Assignment.Placement.ExternalPath).IsEqualTo(ExternalPath("one"));
+        await Assert.That(rebuilt.CheckoutPath(external)).IsEqualTo(ExternalPath("one"));
+        await Assert.That(rebuilt.FindAssignment(external)).IsSameReferenceAs(pricing.Assignment);
+        await Assert.That(found.Find(external)).IsSameReferenceAs(pricing);
+        await Assert.That(pricing.Remotes.Count).IsEqualTo(2);
+        await Assert.That(pricing.Remotes[0].CloneUrl).IsEqualTo(new Uri("https://example.test/pricing.git"));
+        await Assert.That(pricing.Remotes[0].HostedTarget).IsNull();
+        await Assert.That(pricing.Remotes[1].CloneUrl).IsEqualTo(new Uri(CloneAddress));
+        await Assert.That(pricing.Remotes[1].HostedTarget!.ConnectionId).IsEqualTo(connection);
+        await Assert.That(pricing.Remotes[1].HostedTarget!.RepositoryLocator).IsEqualTo(Locator);
+        await Assert.That(pricing.Remotes[1].HostedTarget!.Identity).IsNull();
+    }
+
+    /// <summary>
+    /// A host limited to one workspace finds only that one, in a read and in a write, and an unknown identity finds nothing.
+    /// </summary>
+    [Test]
+    public async Task Find_UnknownWorkspaceOrOutsideTheLimit_ReturnsNull()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid permitted, _) = Register(host, "one", cancellation);
+        (Guid hidden, _) = Register(host, "two", cancellation);
+        await using ServiceProvider limited = Compose(path, WorkspaceAccess.Only(permitted));
+        IWorkspaceCheckoutStore store = limited.GetRequiredService<IWorkspaceCheckoutStore>();
+
+        // Act
+        WorkspaceCheckouts? own = store.Read(reader => reader.Find(permitted), cancellation);
+        WorkspaceCheckouts? outside = store.Read(reader => reader.Find(hidden), cancellation);
+        WorkspaceCheckouts? outsideInWrite = store.Write(writer => writer.Find(hidden), cancellation);
+        WorkspaceCheckouts? unknown = store.Read(reader => reader.Find(Guid.NewGuid()), cancellation);
+
+        // Assert
+        await Assert.That(own).IsNotNull();
+        await Assert.That(own!.Workspace.Id).IsEqualTo(permitted);
+        await Assert.That(own.Repositories).IsEmpty();
+        await Assert.That(outside).IsNull();
+        await Assert.That(outsideInWrite).IsNull();
+        await Assert.That(unknown).IsNull();
+    }
+
+    /// <summary>
+    /// A hosted candidate gets every repository on its connection, each rebuilt once and each telling which workspace holds it.
+    /// </summary>
+    [Test]
+    public async Task SharingRemote_HostedCandidate_ReturnsTheRepositoriesOfItsConnectionWithTheirHolders()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        (Guid hidden, _) = Register(host, "two", cancellation);
+        Guid connection = Connect(host, workspace, cancellation);
+        IWorkspaceCheckoutStore unrestricted = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid own = Link(unrestricted, workspace, HostedCandidate(connection, NativeId), "pricing", cancellation);
+        Guid foreign = Link(unrestricted, hidden, HostedCandidate(connection, "43", "energy/billing"), "billing", cancellation);
+        Guid released = Link(unrestricted, workspace, HostedCandidate(connection, "44", "energy/ledger"), "ledger", cancellation);
+        Release(unrestricted, workspace, released, cancellation);
+        Link(unrestricted, workspace, Candidate("https://example.test/other.git"), "other", cancellation);
+        await using ServiceProvider limited = Compose(path, WorkspaceAccess.Only(workspace));
+
+        // Act
+        (WorkspaceCheckouts loaded, GitRepository[] sharing) = limited.GetRequiredService<IWorkspaceCheckoutStore>().Read(reader =>
+        {
+            WorkspaceCheckouts checkouts = reader.Find(workspace)!;
+            return (checkouts, reader.SharingRemote(HostedCandidate(connection, "99", "energy/new")));
+        }, cancellation);
+
+        // Assert
+        await Assert.That(sharing.Select(repository => repository.Id).Order())
+            .IsEquivalentTo(new[] { own, foreign, released }.Order(), CollectionOrdering.Matching);
+        GitRepository held = sharing.Single(repository => repository.Id == own);
+        await Assert.That(held).IsSameReferenceAs(loaded.Find(own));
+        await Assert.That(held.Assignment).IsSameReferenceAs(loaded.Workspace.FindAssignment(own));
+        WorkspaceRepository elsewhere = sharing.Single(repository => repository.Id == foreign).Assignment!;
+        await Assert.That(elsewhere.WorkspaceId).IsEqualTo(hidden);
+        await Assert.That(elsewhere.CheckoutName).IsEqualTo("billing");
+        await Assert.That(elsewhere.Placement.IsManaged).IsTrue();
+        GitRepository free = sharing.Single(repository => repository.Id == released);
+        await Assert.That(free.Assignment).IsNull();
+        await Assert.That((await Assert.That(free.Remotes).HasSingleItem()).HostedTarget!.Identity)
+            .IsEqualTo(new RepositoryIdentity("github", Organization, "44"));
+    }
+
+    /// <summary>
+    /// A repository also matches by its address alone, which is all a clone has when no provider verified its origin.
+    /// </summary>
+    [Test]
+    public async Task SharingRemote_CandidateAddressIsRetained_MatchesByAddressWithoutAConnection()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        Guid connection = Connect(host, workspace, cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid tracked = Link(store, workspace, Candidate(CloneAddress), "pricing", cancellation);
+        Guid sibling = Link(store, workspace, HostedCandidate(connection, "43", "energy/billing"), "billing", cancellation);
+
+        // Act
+        GitRepository[] forHosted = store.Read(reader => reader.SharingRemote(HostedCandidate(connection, NativeId)), cancellation);
+        GitRepository[] forClone = store.Read(reader => reader.SharingRemote(Candidate(CloneAddress)), cancellation);
+        GitRepository[] forUnknownAddress = store.Read(reader => reader.SharingRemote(Candidate("https://example.test/unknown.git")), cancellation);
+        GitRepository[] withoutRemote = store.Read(reader => reader.SharingRemote(Candidate(null)), cancellation);
+
+        // Assert
+        await Assert.That(forHosted.Select(repository => repository.Id).Order())
+            .IsEquivalentTo(new[] { tracked, sibling }.Order(), CollectionOrdering.Matching);
+        GitRepository byAddress = await Assert.That(forClone).HasSingleItem();
+        await Assert.That(byAddress.Id).IsEqualTo(tracked);
+        await Assert.That(byAddress.Assignment!.WorkspaceId).IsEqualTo(workspace);
+        await Assert.That(byAddress.Assignment.CheckoutName).IsEqualTo("pricing");
+        await Assert.That(forUnknownAddress).IsEmpty();
+        await Assert.That(withoutRemote).IsEmpty();
+    }
+
+    /// <summary>
+    /// Linking a repository that storage does not know stores the repository, its remotes and its assignment together.
+    /// </summary>
+    [Test]
+    public async Task AddAssignment_NewRepository_StoresTheRepositoryItsRemotesAndTheAssignment()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation);
+        Guid connection = Connect(host, workspace, cancellation);
+        GitRepository candidate = HostedCandidate(connection, NativeId);
+
+        // Act
+        host.GetRequiredService<IWorkspaceCheckoutStore>().Write(writer =>
+        {
+            WorkspaceCheckouts loaded = writer.Find(workspace)!;
+            loaded.Workspace.Link(candidate, "pricing");
+            writer.AddAssignment(candidate);
+            return true;
+        }, cancellation);
+
+        // Assert
+        await using ServiceProvider reopened = Compose(path, WorkspaceAccess.Unrestricted);
+        WorkspaceCheckouts stored = reopened.GetRequiredService<IWorkspaceCheckoutStore>().Read(reader => reader.Find(workspace)!, cancellation);
+        GitRepository repository = await Assert.That(stored.Repositories).HasSingleItem();
+        await Assert.That(repository.Id).IsEqualTo(candidate.Id);
+        await Assert.That(repository.Origin).IsEqualTo(RepositoryOrigin.GitHub);
+        await Assert.That(repository.Assignment!.CheckoutName).IsEqualTo("pricing");
+        await Assert.That(stored.Workspace.CheckoutPath(candidate.Id)).IsEqualTo(layout.MainCheckoutPath("pricing"));
+        RepositoryRemote remote = await Assert.That(repository.Remotes).HasSingleItem();
+        await Assert.That(remote.CloneUrl).IsEqualTo(new Uri(CloneAddress));
+        await Assert.That(remote.HostedTarget!.ConnectionId).IsEqualTo(connection);
+        await Assert.That(remote.HostedTarget.Identity).IsEqualTo(new RepositoryIdentity("github", Organization, NativeId));
+    }
+
+    /// <summary>
+    /// Linking a released repository again reuses its identity under the new checkout name, with the remote the use case refreshed first.
+    /// </summary>
+    [Test]
+    public async Task AddAssignment_RetainedRepository_ReusesItsIdentityUnderTheNewCheckoutName()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation);
+        Guid connection = Connect(host, workspace, cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid original = Link(store, workspace, HostedCandidate(connection, NativeId), "pricing", cancellation);
+        Release(store, workspace, original, cancellation);
+        const string renamed = "energy/renamed-pricing";
+
+        // Act
+        Guid relinked = store.Write(writer =>
+        {
+            WorkspaceCheckouts loaded = writer.Find(workspace)!;
+            GitRepository candidate = HostedCandidate(connection, NativeId, renamed);
+            RepositoryRemote origin = candidate.PrimaryRemote!;
+            GitRepository retained = writer.SharingRemote(candidate).Single();
+            retained.TryRefreshHostedRemote(origin.CloneUrl, Endpoint(connection), renamed, origin.HostedTarget!.Identity!);
+            writer.SaveRemotes(retained);
+            loaded.Workspace.Link(retained, "renamed-pricing");
+            writer.AddAssignment(retained);
+            return retained.Id;
+        }, cancellation);
+
+        // Assert
+        await Assert.That(relinked).IsEqualTo(original);
+        (WorkspaceCheckouts stored, GitRepository[] sharing) = store.Read(reader =>
+            (reader.Find(workspace)!, reader.SharingRemote(HostedCandidate(connection, NativeId))), cancellation);
+        GitRepository repository = await Assert.That(stored.Repositories).HasSingleItem();
+        await Assert.That(repository.Id).IsEqualTo(original);
+        await Assert.That(repository.Assignment!.CheckoutName).IsEqualTo("renamed-pricing");
+        await Assert.That(stored.Workspace.CheckoutPath(original)).IsEqualTo(layout.MainCheckoutPath("renamed-pricing"));
+        RepositoryRemote remote = await Assert.That(repository.Remotes).HasSingleItem();
+        await Assert.That(remote.CloneUrl).IsEqualTo(new Uri("https://github.com/" + renamed + ".git"));
+        await Assert.That(remote.HostedTarget!.RepositoryLocator).IsEqualTo(renamed);
+        await Assert.That(await Assert.That(sharing).HasSingleItem()).IsSameReferenceAs(repository);
+    }
+
+    /// <summary>
+    /// One write cannot remove the assignment of a repository and store it again: the refusal is plain, and nothing is stored.
+    /// </summary>
+    [Test]
+    public async Task AddAssignment_AssignmentRemovedInTheSameWrite_IsRefusedAndStoresNothing()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid linked = Link(store, workspace, Candidate(CloneAddress), "pricing", cancellation);
+
+        // Act
+        Func<bool> act = () => store.Write(writer =>
+        {
+            WorkspaceCheckouts loaded = writer.Find(workspace)!;
+            GitRepository repository = loaded.Find(linked)!;
+            WorkspaceRepository assignment = repository.Assignment!;
+            loaded.Workspace.UnassignRepository(repository);
+            writer.RemoveAssignment(assignment);
+            loaded.Workspace.Link(repository, "renamed");
+            writer.AddAssignment(repository);
+            return true;
+        }, cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
+        GitRepository kept = await Assert.That(store.Read(reader => reader.Find(workspace)!.Repositories, cancellation)).HasSingleItem();
+        await Assert.That(kept.Id).IsEqualTo(linked);
+        await Assert.That(kept.Assignment!.CheckoutName).IsEqualTo("pricing");
+    }
+
+    /// <summary>
+    /// Adopting the clone in the workspace folder forgets the external path of the checkout.
+    /// </summary>
+    [Test]
+    public async Task SavePlacement_AdoptedExternalCheckout_ForgetsTheStoredPath()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation, external: true);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+
+        // Act
+        Guid adopted = store.Write(writer =>
+        {
+            WorkspaceCheckouts loaded = writer.Find(workspace)!;
+            GitRepository repository = loaded.Repositories.Single();
+            writer.SavePlacement(loaded.Workspace.Adopt(repository.Id));
+            return repository.Id;
+        }, cancellation);
+
+        // Assert
+        WorkspaceCheckouts stored = store.Read(reader => reader.Find(workspace)!, cancellation);
+        WorkspaceRepository assignment = (await Assert.That(stored.Repositories).HasSingleItem()).Assignment!;
+        await Assert.That(assignment.RepositoryId).IsEqualTo(adopted);
+        await Assert.That(assignment.CheckoutName).IsEqualTo("pricing");
+        await Assert.That(assignment.Placement.IsManaged).IsTrue();
+        await Assert.That(assignment.Placement.ExternalPath).IsNull();
+        await Assert.That(stored.Workspace.CheckoutPath(adopted)).IsEqualTo(layout.MainCheckoutPath("pricing"));
+    }
+
+    /// <summary>
+    /// Releasing a checkout removes the assignment only: the repository and its remotes stay for a later link.
+    /// </summary>
+    [Test]
+    public async Task RemoveAssignment_ReleasedCheckout_KeepsTheRepositoryAndItsRemotes()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        Guid connection = Connect(host, workspace, cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid linked = Link(store, workspace, HostedCandidate(connection, NativeId), "pricing", cancellation);
+
+        // Act
+        Release(store, workspace, linked, cancellation);
+
+        // Assert
+        (WorkspaceCheckouts stored, GitRepository[] sharing) = store.Read(reader =>
+            (reader.Find(workspace)!, reader.SharingRemote(HostedCandidate(connection, NativeId))), cancellation);
+        await Assert.That(stored.Repositories).IsEmpty();
+        GitRepository retained = await Assert.That(sharing).HasSingleItem();
+        await Assert.That(retained.Id).IsEqualTo(linked);
+        await Assert.That(retained.Assignment).IsNull();
+        RepositoryRemote remote = await Assert.That(retained.Remotes).HasSingleItem();
+        await Assert.That(remote.CloneUrl).IsEqualTo(new Uri(CloneAddress));
+        await Assert.That(remote.HostedTarget!.Identity).IsEqualTo(new RepositoryIdentity("github", Organization, NativeId));
+    }
+
+    /// <summary>
+    /// A refreshed repository gets its hosted remote after the remote it had, and a later rename takes that remote's place.
+    /// </summary>
+    [Test]
+    public async Task SaveRemotes_RefreshedHostedRemote_AppendsItThenFollowsARenameInPlace()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        Guid connection = Connect(host, workspace, cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid tracked = Link(store, workspace, Candidate("https://example.test/pricing.git"), "pricing", cancellation);
+        var identity = new RepositoryIdentity("github", Organization, NativeId);
+        const string renamed = "energy/renamed-pricing";
+
+        // Act
+        bool appended = Refresh(Locator);
+        IReadOnlyList<RepositoryRemote> afterAppend = store.Read(reader => reader.Find(workspace)!.Find(tracked)!.Remotes, cancellation);
+        bool followed = Refresh(renamed);
+        IReadOnlyList<RepositoryRemote> afterRename = store.Read(reader => reader.Find(workspace)!.Find(tracked)!.Remotes, cancellation);
+
+        // Assert
+        await Assert.That(appended).IsTrue();
+        await Assert.That(afterAppend.Count).IsEqualTo(2);
+        await Assert.That(afterAppend[0].CloneUrl).IsEqualTo(new Uri("https://example.test/pricing.git"));
+        await Assert.That(afterAppend[0].HostedTarget).IsNull();
+        await Assert.That(afterAppend[1].CloneUrl).IsEqualTo(new Uri(CloneAddress));
+        await Assert.That(afterAppend[1].HostedTarget!.RepositoryLocator).IsEqualTo(Locator);
+        await Assert.That(afterAppend[1].HostedTarget!.Identity).IsEqualTo(identity);
+        await Assert.That(followed).IsTrue();
+        await Assert.That(afterRename.Count).IsEqualTo(2);
+        await Assert.That(afterRename[0].CloneUrl).IsEqualTo(new Uri("https://example.test/pricing.git"));
+        await Assert.That(afterRename[0].HostedTarget).IsNull();
+        await Assert.That(afterRename[1].CloneUrl).IsEqualTo(new Uri("https://github.com/" + renamed + ".git"));
+        await Assert.That(afterRename[1].HostedTarget!.ConnectionId).IsEqualTo(connection);
+        await Assert.That(afterRename[1].HostedTarget!.RepositoryLocator).IsEqualTo(renamed);
+        await Assert.That(afterRename[1].HostedTarget!.Identity).IsEqualTo(identity);
+
+        bool Refresh(string locator) => store.Write(writer =>
+        {
+            GitRepository repository = writer.Find(workspace)!.Find(tracked)!;
+            bool refreshed = repository.TryRefreshHostedRemote(new Uri("https://github.com/" + locator + ".git"), Endpoint(connection), locator, identity);
+            writer.SaveRemotes(repository);
+            return refreshed;
+        }, cancellation);
+    }
+
+    /// <summary>
+    /// A hosted remote that was retained before its identity was resolved keeps its place and stays unresolved when the remotes are stored.
+    /// </summary>
+    [Test]
+    public async Task SaveRemotes_UnresolvedHostedRemote_StaysWithoutAnIdentity()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation, external: true);
+        Guid connection = Connect(host, workspace, cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid external = store.Read(reader => reader.Find(workspace)!.Repositories.Single().Id, cancellation);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertRemote(external.ToString("D"), 0, WorkspaceCatalogScope.OrganizationId.ToString("D"), CloneAddress,
+                connection.ToString("D"), Locator, null);
+        }
+
+        // Act
+        store.Write(writer =>
+        {
+            GitRepository repository = writer.Find(workspace)!.Find(external)!;
+            repository.LinkRemote(new Uri("https://example.test/mirror.git"));
+            writer.SaveRemotes(repository);
+            return true;
+        }, cancellation);
+
+        // Assert
+        IReadOnlyList<RepositoryRemote> remotes = store.Read(reader => reader.Find(workspace)!.Find(external)!.Remotes, cancellation);
+        await Assert.That(remotes.Count).IsEqualTo(2);
+        await Assert.That(remotes[0].CloneUrl).IsEqualTo(new Uri(CloneAddress));
+        await Assert.That(remotes[0].HostedTarget!.ConnectionId).IsEqualTo(connection);
+        await Assert.That(remotes[0].HostedTarget!.RepositoryLocator).IsEqualTo(Locator);
+        await Assert.That(remotes[0].HostedTarget!.Identity).IsNull();
+        await Assert.That(remotes[1].CloneUrl).IsEqualTo(new Uri("https://example.test/mirror.git"));
+        await Assert.That(remotes[1].HostedTarget).IsNull();
+    }
+
+    /// <summary>
+    /// A use case that stops with an error after staging its changes leaves storage as it was.
+    /// </summary>
+    [Test]
+    public async Task Write_UseCaseThrowsAfterStaging_StoresNothing()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation, external: true);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+
+        // Act
+        Func<bool> act = () => store.Write<bool>(writer =>
+        {
+            WorkspaceCheckouts loaded = writer.Find(workspace)!;
+            GitRepository external = loaded.Repositories.Single();
+            external.LinkRemote(new Uri("https://example.test/mirror.git"));
+            writer.SaveRemotes(external);
+            GitRepository candidate = Candidate(CloneAddress);
+            loaded.Workspace.Link(candidate, "billing");
+            writer.AddAssignment(candidate);
+            writer.SavePlacement(loaded.Workspace.Adopt(loaded.Repositories.Single().Id));
+            throw new InvalidOperationException("The use case stopped.");
+        }, cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
+        (WorkspaceCheckouts stored, GitRepository[] sharing) = store.Read(reader =>
+            (reader.Find(workspace)!, reader.SharingRemote(Candidate(CloneAddress))), cancellation);
+        GitRepository kept = await Assert.That(stored.Repositories).HasSingleItem();
+        await Assert.That(kept.Remotes).IsEmpty();
+        await Assert.That(kept.Assignment!.Placement.ExternalPath).IsEqualTo(ExternalPath("one"));
+        await Assert.That(sharing).IsEmpty();
+    }
+
+    /// <summary>
+    /// A connection is handed out as the domain's endpoint only to a workspace that is linked to it and within the limit.
+    /// </summary>
+    [Test]
+    public async Task FindConnection_LinkedAndUnlinkedWorkspaces_ReturnsTheEndpointOnlyForTheLinkedOne()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid linked, _) = Register(host, "one", cancellation);
+        (Guid unlinked, _) = Register(host, "two", cancellation);
+        Guid connection = Connect(host, linked, cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        await using ServiceProvider limited = Compose(path, WorkspaceAccess.Only(unlinked));
+
+        // Act
+        ProviderConnection? found = store.Read(reader => reader.FindConnection(linked, connection), cancellation);
+        ProviderConnection? notLinked = store.Read(reader => reader.FindConnection(unlinked, connection), cancellation);
+        ProviderConnection? unknown = store.Read(reader => reader.FindConnection(linked, Guid.NewGuid()), cancellation);
+        ProviderConnection? outsideTheLimit = limited.GetRequiredService<IWorkspaceCheckoutStore>()
+            .Read(reader => reader.FindConnection(linked, connection), cancellation);
+
+        // Assert
+        await Assert.That(found).IsNotNull();
+        await Assert.That(found!.Id).IsEqualTo(connection);
+        await Assert.That(found.OrganizationId).IsEqualTo(WorkspaceCatalogScope.OrganizationId);
+        await Assert.That(found.Provider).IsEqualTo(RemoteProvider.GitHub);
+        await Assert.That(found.ServiceUrl).IsEqualTo(new Uri("https://github.com"));
+        await Assert.That(notLinked).IsNull();
+        await Assert.That(unknown).IsNull();
+        await Assert.That(outsideTheLimit).IsNull();
+    }
+
+    /// <summary>
+    /// A retained remote that the repository refuses is reported as a storage read failure, not as a caller's mistake.
+    /// </summary>
+    [Test]
+    public async Task Find_RetainedRemoteAddressIsRefused_FailsAsAStorageReadFailure()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation, external: true);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid external = store.Read(reader => reader.Find(workspace)!.Repositories.Single().Id, cancellation);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertRemote(external.ToString("D"), 0, WorkspaceCatalogScope.OrganizationId.ToString("D"), "http://example.test/pricing.git",
+                null, null, null);
+        }
+
+        // Act
+        Func<WorkspaceCheckouts?> act = () => store.Read(reader => reader.Find(workspace), cancellation);
+
+        // Assert
+        WorkspaceStorageException? failure = await Assert.That(act).ThrowsExactly<WorkspaceStorageException>();
+        await Assert.That(failure!.ReadFailure).IsTrue();
+        await Assert.That(failure.OutcomeUnknown).IsFalse();
+        await Assert.That(failure.InnerException).IsTypeOf<InvalidDataException>();
+        await Assert.That(failure.InnerException!.InnerException).IsTypeOf<ArgumentException>();
+    }
+
+    private async Task<string> PrepareAsync(CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+        return path;
+    }
+
+    private string ExternalPath(string code) => Path.Combine(_directory.Path, code, "external");
+
+    // Registers a workspace, with one external checkout named "pricing" on request, and stores its folder through the folder storage.
+    private (Guid WorkspaceId, WorkspaceLayout Layout) Register(ServiceProvider host, string code, CancellationToken cancellation,
+        bool external = false)
+    {
+        var workspace = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, code, code);
+        var checkouts = new Dictionary<Guid, (string Path, string? ShortName)>();
+        if (external)
+        {
+            GitRepository repository = workspace.CreateRepository("pricing");
+            checkouts.Add(repository.Id, (ExternalPath(code), "Pricing service"));
+        }
+
+        if (!host.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, checkouts, cancellation))
+        {
+            throw new InvalidOperationException("The fixture workspace could not be registered.");
+        }
+
+        var layout = WorkspaceLayout.Create(Path.Combine(_directory.Path, code));
+        if (!host.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace.Id, layout, cancellation))
+        {
+            throw new InvalidOperationException("The fixture folder could not be stored.");
+        }
+
+        return (workspace.Id, layout);
+    }
+
+    private static ServiceProvider Compose(string path, WorkspaceAccess access)
+    {
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, access);
+        return services.BuildServiceProvider();
+    }
+
+    private static Guid Connect(ServiceProvider host, Guid workspace, CancellationToken cancellation) =>
+        host.GetRequiredService<IWorkspaceProviderConnections>().Register(workspace, "GitHub", new("https://github.com"), cancellation)!.Id;
+
+    // Links a repository the way a use case does: the workspace decides, the store saves what it decided.
+    private static Guid Link(IWorkspaceCheckoutStore store, Guid workspace, GitRepository candidate, string checkoutName,
+        CancellationToken cancellation) => store.Write(writer =>
+        {
+            WorkspaceCheckouts loaded = writer.Find(workspace)!;
+            loaded.Workspace.Link(candidate, checkoutName);
+            writer.AddAssignment(candidate);
+            return candidate.Id;
+        }, cancellation);
+
+    private static void Release(IWorkspaceCheckoutStore store, Guid workspace, Guid repositoryId, CancellationToken cancellation) =>
+        store.Write(writer =>
+        {
+            WorkspaceCheckouts loaded = writer.Find(workspace)!;
+            GitRepository repository = loaded.Find(repositoryId)!;
+            WorkspaceRepository assignment = repository.Assignment!;
+            loaded.Workspace.UnassignRepository(repository);
+            writer.RemoveAssignment(assignment);
+            return true;
+        }, cancellation);
+
+    private static GitRepository Candidate(string? cloneAddress)
+    {
+        var repository = new GitRepository(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, RepositoryOrigin.Local);
+        if (cloneAddress is not null)
+        {
+            repository.LinkRemote(new Uri(cloneAddress));
+        }
+
+        return repository;
+    }
+
+    private static GitRepository HostedCandidate(Guid connection, string nativeId, string locator = Locator)
+    {
+        var repository = new GitRepository(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, RepositoryOrigin.GitHub, locator);
+        repository.LinkHostedRemote(new Uri("https://github.com/" + locator + ".git"), Endpoint(connection), locator,
+            new("github", Organization, nativeId));
+        return repository;
+    }
+
+    private static ProviderConnection Endpoint(Guid connection) =>
+        new(connection, WorkspaceCatalogScope.OrganizationId, RemoteProvider.GitHub, new("https://github.com"));
+}

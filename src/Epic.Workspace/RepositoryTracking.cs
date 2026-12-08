@@ -1,0 +1,180 @@
+using Epic.Workspace.Domain;
+using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+
+namespace Epic.Workspace;
+
+/// <summary>
+/// Records a clone in the workspace folder as a checkout of the workspace, under the identity its repository already has when Epic knows it.
+/// </summary>
+/// <remarks>
+/// <see cref="RepositoryRelink"/> decides. This use case loads what the decision reads, applies the
+/// decision through the aggregates and stores the result, all in one write, so two hosts that track the
+/// same clone record one identity. Instances hold no mutable state and are safe for concurrent calls.
+/// </remarks>
+/// <param name="store">Loads the workspace and the retained repositories, and stores the assignment.</param>
+public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
+{
+    /// <summary>
+    /// Tells what <see cref="Track"/> would decide now, without storing anything or reserving the name.
+    /// </summary>
+    /// <param name="workspaceId">The workspace whose folder will hold the clone.</param>
+    /// <param name="layout">The layout the caller is about to clone into.</param>
+    /// <param name="checkoutName">The portable folder segment of the checkout.</param>
+    /// <param name="candidate">An unassigned repository whose primary remote, if any, names the origin of the clone.</param>
+    /// <param name="cancellationToken">Cancels the storage read.</param>
+    /// <returns>
+    /// <see cref="RepositoryLinkStatus.Ready"/> when the clone could be assigned, or the reason it could not.
+    /// A workspace that is unknown, outside the host's workspace limit, in another folder by now, or that
+    /// does not use the candidate's connection gives <see cref="RepositoryLinkStatus.Changed"/>.
+    /// </returns>
+    /// <exception cref="ArgumentException">The checkout name is not one portable directory name.</exception>
+    /// <exception cref="Contracts.WorkspaceStorageException">The retained state cannot be read.</exception>
+    public RepositoryLinkStatus Check(Guid workspaceId, WorkspaceLayout layout, string checkoutName, GitRepository candidate,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(candidate);
+        return store.Read(reader => Admit(reader, workspaceId, layout, checkoutName, candidate) is { } admitted
+            ? Status(admitted.Decision.Outcome)
+            : RepositoryLinkStatus.Changed, cancellationToken);
+    }
+
+    /// <summary>
+    /// Assigns the clone to the workspace: under its retained identity when Epic knows the repository, as a new repository otherwise.
+    /// </summary>
+    /// <param name="workspaceId">The workspace whose folder contains the clone.</param>
+    /// <param name="layout">The layout in which the caller found the clone.</param>
+    /// <param name="checkoutName">The portable folder segment of the checkout.</param>
+    /// <param name="candidate">An unassigned repository whose primary remote, if any, names the origin of the clone.</param>
+    /// <param name="cancellationToken">Cancels the storage operation before commit.</param>
+    /// <returns>
+    /// <see cref="RepositoryLinkStatus.Linked"/> with the assigned identity, <see cref="RepositoryLinkStatus.AlreadyLinked"/>
+    /// with the identity that already holds this clone, or the reason nothing was assigned.
+    /// </returns>
+    /// <remarks>
+    /// A candidate that a provider verified also brings the retained repository up to date: its hosted remote
+    /// takes the current address, locator and identity, which is how a rename is followed and how a clone that
+    /// another host tracked first gets its provider identity.
+    /// </remarks>
+    /// <exception cref="ArgumentException">The checkout name is not one portable directory name, or it starts with a period.</exception>
+    /// <exception cref="Contracts.WorkspaceStorageException">The retained state cannot be read or written.</exception>
+    public RepositoryLinkResult Track(Guid workspaceId, WorkspaceLayout layout, string checkoutName, GitRepository candidate,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(candidate);
+        return store.Write(writer =>
+        {
+            if (Admit(writer, workspaceId, layout, checkoutName, candidate) is not { } admitted)
+            {
+                return new RepositoryLinkResult(RepositoryLinkStatus.Changed);
+            }
+
+            RepositoryRelink decision = admitted.Decision;
+            switch (decision.Outcome)
+            {
+                case RepositoryRelinkOutcome.New:
+                    admitted.Workspace.Link(candidate, checkoutName);
+                    writer.AddAssignment(candidate);
+                    return new(RepositoryLinkStatus.Linked, candidate.Id);
+                case RepositoryRelinkOutcome.Relink:
+                    GitRepository retained = decision.Repository!;
+                    Refresh(writer, retained, candidate, admitted.Connection);
+                    admitted.Workspace.Link(retained, checkoutName);
+                    writer.AddAssignment(retained);
+                    return new(RepositoryLinkStatus.Linked, retained.Id);
+                case RepositoryRelinkOutcome.AlreadyLinked:
+                    if (decision.Repository is { } tracked)
+                    {
+                        Refresh(writer, tracked, candidate, admitted.Connection);
+                    }
+
+                    return new(RepositoryLinkStatus.AlreadyLinked, decision.Assignment!.RepositoryId);
+                default:
+                    return new(Status(decision.Outcome));
+            }
+        }, cancellationToken);
+    }
+
+    // Null means the workspace no longer grants the operation the caller prepared for.
+    private static Admission? Admit(IWorkspaceCheckoutReader reader, Guid workspaceId, WorkspaceLayout layout, string checkoutName,
+        GitRepository candidate)
+    {
+        WorkspaceCheckouts? current = reader.Find(workspaceId);
+        if (current is null || candidate.OrganizationId != current.Workspace.OrganizationId
+            || !string.Equals(current.Workspace.Folder, layout.Folder, WorkspaceLayout.NameComparison))
+        {
+            return null;
+        }
+
+        if (!WorkspaceLayout.IsDirectoryName(checkoutName))
+        {
+            throw new ArgumentException("Use one portable checkout directory name.", nameof(checkoutName));
+        }
+
+        ProviderConnection? connection = null;
+        if (candidate.PrimaryRemote?.HostedTarget is { } target)
+        {
+            connection = reader.FindConnection(workspaceId, target.ConnectionId);
+            if (connection is null)
+            {
+                return null;
+            }
+        }
+
+        return new(current.Workspace, connection,
+            RepositoryRelink.Decide(current.Workspace, checkoutName, candidate, reader.SharingRemote(candidate)));
+    }
+
+    // A second host can sync a published clone before the verified linker records its provider identity.
+    private static void Refresh(IWorkspaceCheckoutWriter writer, GitRepository retained, GitRepository candidate, ProviderConnection? connection)
+    {
+        if (connection is not null && candidate.PrimaryRemote is { HostedTarget: { Identity: { } identity } target } origin
+            && retained.TryRefreshHostedRemote(origin.CloneUrl, connection, target.RepositoryLocator, identity))
+        {
+            writer.SaveRemotes(retained);
+        }
+    }
+
+    private static RepositoryLinkStatus Status(RepositoryRelinkOutcome outcome) => outcome switch
+    {
+        RepositoryRelinkOutcome.New or RepositoryRelinkOutcome.Relink => RepositoryLinkStatus.Ready,
+        RepositoryRelinkOutcome.AlreadyLinked => RepositoryLinkStatus.AlreadyLinked,
+        RepositoryRelinkOutcome.NameTaken => RepositoryLinkStatus.NameTaken,
+        // Several retained repositories can share an origin. Assigning any one would choose whose history returns.
+        _ => RepositoryLinkStatus.RepositoryAssigned
+    };
+
+    private sealed record Admission(WorkspaceAggregate Workspace, ProviderConnection? Connection, RepositoryRelink Decision);
+}
+
+/// <summary>
+/// States what tracking a clone decided, and the repository identity it concerns.
+/// </summary>
+/// <param name="Status">Whether the clone was assigned, was assigned already, or why it was not.</param>
+/// <param name="RepositoryId">The identity that holds the clone when it is linked or was linked already, otherwise null.</param>
+public sealed record RepositoryLinkResult(RepositoryLinkStatus Status, Guid? RepositoryId = null);
+
+/// <summary>
+/// Explains whether a clone in the workspace folder can be, or was, assigned without replacing another checkout.
+/// </summary>
+public enum RepositoryLinkStatus
+{
+    /// <summary>The clone can be assigned as things stand. Nothing is reserved.</summary>
+    Ready,
+
+    /// <summary>The clone was assigned.</summary>
+    Linked,
+
+    /// <summary>The same managed checkout is already assigned here.</summary>
+    AlreadyLinked,
+
+    /// <summary>Another checkout of the workspace has the name.</summary>
+    NameTaken,
+
+    /// <summary>The repository is assigned elsewhere, or several retained repositories share its origin.</summary>
+    RepositoryAssigned,
+
+    /// <summary>The workspace or its folder no longer grants this operation.</summary>
+    Changed
+}

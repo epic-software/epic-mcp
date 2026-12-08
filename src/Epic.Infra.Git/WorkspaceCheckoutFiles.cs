@@ -24,7 +24,7 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            throw new WorkspaceWorktreeException("Epic could not read the workspace repositories folder.");
+            throw new WorkspaceWorktreeException("Epic could not read the workspace repositories folder.", error);
         }
     }
 
@@ -81,7 +81,7 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceWorktreeException)
         {
             quarantine.Restore();
-            throw new WorkspaceWorktreeException("Epic could not move the checkout folders. Close tools using them and try again.");
+            throw new WorkspaceWorktreeException("Epic could not move the checkout folders. Close tools using them and try again.", error);
         }
 
         return quarantine;
@@ -160,7 +160,7 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                throw new WorkspaceWorktreeException("Epic could not restore a moved checkout. The checkout data is still in the workspace folder.");
+                throw new WorkspaceWorktreeException("Epic could not restore a moved checkout. The checkout data is still in the workspace folder.", error);
             }
         }
 

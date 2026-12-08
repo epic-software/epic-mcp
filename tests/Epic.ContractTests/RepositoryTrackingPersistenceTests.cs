@@ -22,10 +22,10 @@ using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 namespace Epic.ContractTests;
 
 /// <summary>
-/// Verifies checkout assignment, retention and scope with independent SQLite compositions and a stub hosted provider for Designer evidence.
+/// Verifies repository tracking, adoption and release through the checkout store with independent SQLite compositions and a stub hosted provider for Designer evidence.
 /// </summary>
 [Property("Requirement", "module-persistence-boundaries")]
-public sealed class RepositoryLinkStorageTests : IDisposable
+public sealed class RepositoryTrackingPersistenceTests : IDisposable
 {
     private readonly TemporaryDirectory _directory = new();
     private const string Locator = "energy/pricing";
@@ -44,50 +44,59 @@ public sealed class RepositoryLinkStorageTests : IDisposable
     /// Competing syncs converge on the first checkout assignment without taking a second repository ID.
     /// </summary>
     [Test]
-    public async Task Link_TwoHostsTrackOneClone_RegistersOneIdentity()
+    public async Task Track_TwoHostsTrackOneClone_RegistersOneIdentity()
     {
+        // Arrange
         CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
         string path = await PrepareAsync(cancellation);
         await using ServiceProvider first = Compose(path, WorkspaceAccess.Unrestricted);
         await using ServiceProvider second = Compose(path, WorkspaceAccess.Unrestricted);
         (Guid workspace, WorkspaceLayout layout) = Register(first, "one", cancellation);
-        IRepositoryLinkStorage writer = first.GetRequiredService<IRepositoryLinkStorage>();
-        IRepositoryLinkStorage retry = second.GetRequiredService<IRepositoryLinkStorage>();
+        RepositoryTracking writer = Tracking(first);
+        RepositoryTracking retry = Tracking(second);
 
+        // Act
         RepositoryLinkResult[] results = await Task.WhenAll(
-            Task.Run(() => writer.TryLink(workspace, layout, "pricing", Candidate(CloneAddress), cancellation), cancellation),
-            Task.Run(() => retry.TryLink(workspace, layout, "pricing", Candidate(CloneAddress), cancellation), cancellation));
+            Task.Run(() => writer.Track(workspace, layout, "pricing", Candidate(CloneAddress), cancellation), cancellation),
+            Task.Run(() => retry.Track(workspace, layout, "pricing", Candidate(CloneAddress), cancellation), cancellation));
 
+        // Assert
         await Assert.That(results.Count(result => result.Status == RepositoryLinkStatus.Linked)).IsEqualTo(1);
         await Assert.That(results.Count(result => result.Status == RepositoryLinkStatus.AlreadyLinked)).IsEqualTo(1);
-        ManagedRepositoryCheckout stored = await Assert.That(writer.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        await Assert.That(results.All(result => result.RepositoryId == stored.RepositoryId)).IsTrue();
-        await Assert.That(stored.CheckoutPath).IsEqualTo(layout.MainCheckoutPath("pricing"));
-        await Assert.That(stored.KnownCloneUrl).IsEqualTo(new Uri(CloneAddress));
-        await Assert.That(stored.CloneUrl).IsNull();
+        WorkspaceCheckouts current = Find(first, workspace, cancellation)!;
+        GitRepository stored = await Assert.That(current.Repositories).HasSingleItem();
+        await Assert.That(results.All(result => result.RepositoryId == stored.Id)).IsTrue();
+        await Assert.That(current.Workspace.CheckoutPath(stored.Id)).IsEqualTo(layout.MainCheckoutPath("pricing"));
+        await Assert.That(stored.PrimaryRemote?.HttpsCloneUrl).IsEqualTo(new Uri(CloneAddress));
+        await Assert.That(stored.HostedCloneUrl).IsNull();
     }
 
     /// <summary>
     /// Sync can recover a released clone by URL, while a clone with no admitted origin starts a new identity.
     /// </summary>
     [Test]
-    public async Task Link_CloneUrlMatchesRetainedRemote_ReusesOnlyTheAdmittedOrigin()
+    public async Task Track_CloneUrlMatchesRetainedRemote_ReusesOnlyTheAdmittedOrigin()
     {
+        // Arrange
         CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
         string path = await PrepareAsync(cancellation);
         await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
         (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation);
-        IRepositoryLinkStorage storage = host.GetRequiredService<IRepositoryLinkStorage>();
-        RepositoryLinkResult first = storage.TryLink(workspace, layout, "pricing", Candidate(CloneAddress), cancellation);
-        ManagedRepositoryCheckout original = await Assert.That(storage.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        await Assert.That(storage.TryRelease(workspace, layout.Folder, original, cancellation)).IsTrue();
+        RepositoryTracking tracking = Tracking(host);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        RepositoryLinkResult first = tracking.Track(workspace, layout, "pricing", Candidate(CloneAddress), cancellation);
+        WorkspaceRepository original = (await Assert.That(Find(host, workspace, cancellation)!.Repositories).HasSingleItem()).Assignment!;
+        await Assert.That(TryRelease(store, workspace, layout.Folder, original, cancellation)).IsTrue();
 
-        RepositoryLinkResult sync = storage.TryLink(workspace, layout, "pricing", Candidate(CloneAddress), cancellation);
+        // Act
+        RepositoryLinkResult sync = tracking.Track(workspace, layout, "pricing", Candidate(CloneAddress), cancellation);
+
+        // Assert
         await Assert.That(sync.Status).IsEqualTo(RepositoryLinkStatus.Linked);
         await Assert.That(sync.RepositoryId).IsEqualTo(first.RepositoryId);
-        await Assert.That(storage.TryRelease(workspace, layout.Folder, original, cancellation)).IsTrue();
+        await Assert.That(TryRelease(store, workspace, layout.Folder, original, cancellation)).IsTrue();
 
-        RepositoryLinkResult unrecognized = storage.TryLink(workspace, layout, "pricing", Candidate(null), cancellation);
+        RepositoryLinkResult unrecognized = tracking.Track(workspace, layout, "pricing", Candidate(null), cancellation);
         await Assert.That(unrecognized.Status).IsEqualTo(RepositoryLinkStatus.Linked);
         await Assert.That(unrecognized.RepositoryId).IsNotEqualTo(first.RepositoryId);
     }
@@ -96,8 +105,9 @@ public sealed class RepositoryLinkStorageTests : IDisposable
     /// A sync that wins the assignment race still receives the hosted pin from the completed verified link.
     /// </summary>
     [Test]
-    public async Task Link_CloneWasSyncedBeforeVerifiedAssignment_AttachesTheProviderToThatIdentity()
+    public async Task Track_CloneWasSyncedBeforeVerifiedAssignment_AttachesTheProviderToThatIdentity()
     {
+        // Arrange
         CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
         string path = await PrepareAsync(cancellation);
         await using ServiceProvider linker = Compose(path, WorkspaceAccess.Unrestricted);
@@ -105,40 +115,47 @@ public sealed class RepositoryLinkStorageTests : IDisposable
         (Guid workspace, WorkspaceLayout layout) = Register(linker, "one", cancellation);
         Guid endpoint = linker.GetRequiredService<IWorkspaceProviderConnections>()
             .Register(workspace, "GitHub", new("https://github.com"), cancellation)!.Id;
-        IRepositoryLinkStorage linkStorage = linker.GetRequiredService<IRepositoryLinkStorage>();
-        IRepositoryLinkStorage syncStorage = sync.GetRequiredService<IRepositoryLinkStorage>();
+        RepositoryTracking linkTracking = Tracking(linker);
+        RepositoryTracking syncTracking = Tracking(sync);
         GitRepository candidate = HostedCandidate(endpoint, NativeId);
-        await Assert.That(linkStorage.CheckLink(workspace, layout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.Ready);
+        await Assert.That(linkTracking.Check(workspace, layout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.Ready);
 
-        RepositoryLinkResult tracked = syncStorage.TryLink(workspace, layout, "pricing", Candidate(CloneAddress), cancellation);
-        RepositoryLinkResult verified = linkStorage.TryLink(workspace, layout, "pricing", candidate, cancellation);
+        // Act
+        RepositoryLinkResult tracked = syncTracking.Track(workspace, layout, "pricing", Candidate(CloneAddress), cancellation);
+        RepositoryLinkResult verified = linkTracking.Track(workspace, layout, "pricing", candidate, cancellation);
 
+        // Assert
         await Assert.That(tracked.Status).IsEqualTo(RepositoryLinkStatus.Linked);
         await Assert.That(verified).IsEqualTo(new RepositoryLinkResult(RepositoryLinkStatus.AlreadyLinked, tracked.RepositoryId));
-        ManagedRepositoryCheckout stored = await Assert.That(syncStorage.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        await Assert.That(stored.CloneUrl).IsEqualTo(new Uri(CloneAddress));
-        await Assert.That((await Assert.That(stored.HostedRepositories).HasSingleItem()).Identity!.NativeRepositoryId).IsEqualTo(NativeId);
+        GitRepository stored = await Assert.That(Find(sync, workspace, cancellation)!.Repositories).HasSingleItem();
+        await Assert.That(stored.HostedCloneUrl).IsEqualTo(new Uri(CloneAddress));
+        RepositoryRemote hosted = await Assert.That(stored.Remotes.Where(remote => remote.HostedTarget is not null)).HasSingleItem();
+        await Assert.That(hosted.HostedTarget!.Identity!.NativeRepositoryId).IsEqualTo(NativeId);
     }
 
     /// <summary>
     /// A reused provider URL cannot attach a different native repository to the former repository's history.
     /// </summary>
     [Test]
-    public async Task Link_ProviderReusesCloneUrl_KeepsDifferentIdentitiesSeparate()
+    public async Task Track_ProviderReusesCloneUrl_KeepsDifferentIdentitiesSeparate()
     {
+        // Arrange
         CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
         string path = await PrepareAsync(cancellation);
         await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
         (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation);
         Guid endpoint = host.GetRequiredService<IWorkspaceProviderConnections>()
             .Register(workspace, "GitHub", new("https://github.com"), cancellation)!.Id;
-        IRepositoryLinkStorage storage = host.GetRequiredService<IRepositoryLinkStorage>();
-        RepositoryLinkResult prior = storage.TryLink(workspace, layout, "pricing", HostedCandidate(endpoint, NativeId), cancellation);
-        ManagedRepositoryCheckout original = await Assert.That(storage.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        await Assert.That(storage.TryRelease(workspace, layout.Folder, original, cancellation)).IsTrue();
+        RepositoryTracking tracking = Tracking(host);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        RepositoryLinkResult prior = tracking.Track(workspace, layout, "pricing", HostedCandidate(endpoint, NativeId), cancellation);
+        WorkspaceRepository original = (await Assert.That(Find(host, workspace, cancellation)!.Repositories).HasSingleItem()).Assignment!;
+        await Assert.That(TryRelease(store, workspace, layout.Folder, original, cancellation)).IsTrue();
 
-        RepositoryLinkResult replacement = storage.TryLink(workspace, layout, "pricing", HostedCandidate(endpoint, "43"), cancellation);
+        // Act
+        RepositoryLinkResult replacement = tracking.Track(workspace, layout, "pricing", HostedCandidate(endpoint, "43"), cancellation);
 
+        // Assert
         await Assert.That(replacement.Status).IsEqualTo(RepositoryLinkStatus.Linked);
         await Assert.That(replacement.RepositoryId).IsNotEqualTo(prior.RepositoryId);
     }
@@ -147,28 +164,30 @@ public sealed class RepositoryLinkStorageTests : IDisposable
     /// Preflight recognizes a repository assigned outside the visible workspace without disclosing its identity or writing a reservation.
     /// </summary>
     [Test]
-    public async Task CheckLink_ActiveRemoteInAnotherWorkspace_RefusesBeforeReservingCheckout()
+    public async Task Check_ActiveRemoteInAnotherWorkspace_RefusesBeforeReservingCheckout()
     {
+        // Arrange
         CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
         string path = await PrepareAsync(cancellation);
         await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
         (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation);
         (Guid hidden, WorkspaceLayout hiddenLayout) = Register(host, "two", cancellation);
         await using ServiceProvider limited = Compose(path, WorkspaceAccess.Only(workspace));
-        IRepositoryLinkStorage unrestricted = host.GetRequiredService<IRepositoryLinkStorage>();
-        IRepositoryLinkStorage storage = limited.GetRequiredService<IRepositoryLinkStorage>();
+        RepositoryTracking unrestricted = Tracking(host);
+        RepositoryTracking tracking = Tracking(limited);
         GitRepository candidate = Candidate(CloneAddress);
 
-        await Assert.That(storage.CheckLink(workspace, layout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.Ready);
-        await Assert.That(storage.Read(workspace, cancellation)!.Checkouts).IsEmpty();
-        await Assert.That(unrestricted.TryLink(hidden, hiddenLayout, "pricing", Candidate(CloneAddress), cancellation).Status)
+        await Assert.That(tracking.Check(workspace, layout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.Ready);
+        await Assert.That(Find(limited, workspace, cancellation)!.Repositories).IsEmpty();
+        await Assert.That(unrestricted.Track(hidden, hiddenLayout, "pricing", Candidate(CloneAddress), cancellation).Status)
             .IsEqualTo(RepositoryLinkStatus.Linked);
 
-        await Assert.That(storage.CheckLink(hidden, hiddenLayout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.Changed);
-        await Assert.That(storage.CheckLink(workspace, layout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.RepositoryAssigned);
-        await Assert.That(storage.TryLink(workspace, layout, "pricing", candidate, cancellation))
+        // Act and Assert
+        await Assert.That(tracking.Check(hidden, hiddenLayout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.Changed);
+        await Assert.That(tracking.Check(workspace, layout, "pricing", candidate, cancellation)).IsEqualTo(RepositoryLinkStatus.RepositoryAssigned);
+        await Assert.That(tracking.Track(workspace, layout, "pricing", candidate, cancellation))
             .IsEqualTo(new RepositoryLinkResult(RepositoryLinkStatus.RepositoryAssigned));
-        await Assert.That(storage.Read(workspace, cancellation)!.Checkouts).IsEmpty();
+        await Assert.That(Find(limited, workspace, cancellation)!.Repositories).IsEmpty();
     }
 
     /// <summary>
@@ -177,33 +196,36 @@ public sealed class RepositoryLinkStorageTests : IDisposable
     [Test]
     public async Task Adopt_ExternalCheckoutAndLimitedHost_ChangesOnlyThePermittedAssignment()
     {
+        // Arrange
         CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
         string path = await PrepareAsync(cancellation);
         await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
         (Guid workspace, WorkspaceLayout layout) = Register(host, "one", cancellation, external: true);
         (Guid hidden, WorkspaceLayout hiddenLayout) = Register(host, "two", cancellation, external: true);
         await using ServiceProvider limited = Compose(path, WorkspaceAccess.Only(workspace));
-        IRepositoryLinkStorage storage = limited.GetRequiredService<IRepositoryLinkStorage>();
-        IRepositoryLinkStorage unrestricted = host.GetRequiredService<IRepositoryLinkStorage>();
-        ManagedRepositoryCheckout own = await Assert.That(storage.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        ManagedRepositoryCheckout foreign = await Assert.That(unrestricted.Read(hidden, cancellation)!.Checkouts).HasSingleItem();
+        IWorkspaceCheckoutStore store = limited.GetRequiredService<IWorkspaceCheckoutStore>();
+        RepositoryTracking tracking = Tracking(limited);
+        WorkspaceRepository own = (await Assert.That(Find(limited, workspace, cancellation)!.Repositories).HasSingleItem()).Assignment!;
+        WorkspaceRepository foreign = (await Assert.That(Find(host, hidden, cancellation)!.Repositories).HasSingleItem()).Assignment!;
 
-        await Assert.That(storage.Read(hidden, cancellation)).IsNull();
-        await Assert.That(storage.TryAdopt(hidden, hiddenLayout, foreign, cancellation)).IsFalse();
-        await Assert.That(storage.TryRelease(hidden, hiddenLayout.Folder, foreign, cancellation)).IsFalse();
-        await Assert.That(storage.TryLink(hidden, hiddenLayout, "new", Candidate(CloneAddress), cancellation).Status)
+        // Act and Assert
+        await Assert.That(Find(limited, hidden, cancellation)).IsNull();
+        await Assert.That(TryAdopt(store, hidden, hiddenLayout, foreign, cancellation)).IsFalse();
+        await Assert.That(TryRelease(store, hidden, hiddenLayout.Folder, foreign, cancellation)).IsFalse();
+        await Assert.That(tracking.Track(hidden, hiddenLayout, "new", Candidate(CloneAddress), cancellation).Status)
             .IsEqualTo(RepositoryLinkStatus.Changed);
-        await Assert.That(storage.TryLink(workspace, layout, "PRICING", Candidate(CloneAddress), cancellation).Status)
+        await Assert.That(tracking.Track(workspace, layout, "PRICING", Candidate(CloneAddress), cancellation).Status)
             .IsEqualTo(RepositoryLinkStatus.NameTaken);
-        await Assert.That(storage.TryAdopt(workspace, layout, own, cancellation)).IsTrue();
-        await Assert.That(storage.TryRelease(workspace, layout.Folder, own, cancellation)).IsFalse();
+        await Assert.That(TryAdopt(store, workspace, layout, own, cancellation)).IsTrue();
+        await Assert.That(TryRelease(store, workspace, layout.Folder, own, cancellation)).IsFalse();
 
-        ManagedRepositoryCheckout managed = await Assert.That(storage.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        await Assert.That(managed.RepositoryId).IsEqualTo(own.RepositoryId);
-        await Assert.That(managed.StoredPath).IsNull();
-        await Assert.That(managed.CheckoutPath).IsEqualTo(layout.MainCheckoutPath("pricing"));
-        await Assert.That((await Assert.That(unrestricted.Read(hidden, cancellation)!.Checkouts).HasSingleItem()).StoredPath)
-            .IsEqualTo(foreign.StoredPath);
+        WorkspaceCheckouts current = Find(limited, workspace, cancellation)!;
+        GitRepository managed = await Assert.That(current.Repositories).HasSingleItem();
+        await Assert.That(managed.Id).IsEqualTo(own.RepositoryId);
+        await Assert.That(managed.Assignment!.Placement.IsManaged).IsTrue();
+        await Assert.That(current.Workspace.CheckoutPath(managed.Id)).IsEqualTo(layout.MainCheckoutPath("pricing"));
+        await Assert.That((await Assert.That(Find(host, hidden, cancellation)!.Repositories).HasSingleItem()).Assignment!.Placement.ExternalPath)
+            .IsEqualTo(foreign.Placement.ExternalPath);
     }
 
     /// <summary>
@@ -212,6 +234,7 @@ public sealed class RepositoryLinkStorageTests : IDisposable
     [Test]
     public async Task Release_ReviewsAndDesignerShareDatabase_RelinkingRestoresTheSameReviewRows()
     {
+        // Arrange
         CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
         string path = await PrepareAsync(cancellation);
         await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted, withDesigner: true);
@@ -219,8 +242,9 @@ public sealed class RepositoryLinkStorageTests : IDisposable
         IDesignerSources sources = host.GetRequiredService<IDesignerSources>();
         Guid connection = sources.RegisterProvider(new(workspace, "github", new("https://github.com")), cancellation).Id;
         GitSourceDetail source = await sources.RegisterSourceAsync(new(workspace, connection, Locator), cancellation);
-        IRepositoryLinkStorage assignments = host.GetRequiredService<IRepositoryLinkStorage>();
-        RepositoryLinkResult linked = assignments.TryLink(workspace, layout, "pricing", HostedCandidate(connection, NativeId), cancellation);
+        RepositoryTracking tracking = Tracking(host);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        RepositoryLinkResult linked = tracking.Track(workspace, layout, "pricing", HostedCandidate(connection, NativeId), cancellation);
         await Assert.That(linked.Status).IsEqualTo(RepositoryLinkStatus.Linked);
         Guid repository = linked.RepositoryId!.Value;
         (string findingId, string flagId) = await RecordReviewAsync(host, workspace, repository, cancellation);
@@ -230,9 +254,11 @@ public sealed class RepositoryLinkStorageTests : IDisposable
         await AssertReviewAsync();
         await AssertDesignerAsync();
 
-        ManagedRepositoryCheckout checkout = await Assert.That(assignments.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        await Assert.That(assignments.TryRelease(workspace, layout.Folder, checkout, cancellation)).IsTrue();
+        // Act
+        WorkspaceRepository checkout = (await Assert.That(Find(host, workspace, cancellation)!.Repositories).HasSingleItem()).Assignment!;
+        await Assert.That(TryRelease(store, workspace, layout.Folder, checkout, cancellation)).IsTrue();
 
+        // Assert
         ReviewSnapshot absent = await inventory.ReadAsync(new(workspace), cancellation);
         await Assert.That(absent.Findings.Items).IsEmpty();
         await Assert.That(absent.Flags.Items).IsEmpty();
@@ -240,11 +266,12 @@ public sealed class RepositoryLinkStorageTests : IDisposable
         await AssertDesignerAsync();
 
         const string renamed = "energy/renamed-pricing";
-        RepositoryLinkResult relink = assignments.TryLink(workspace, layout, "renamed-pricing", HostedCandidate(connection, NativeId, renamed), cancellation);
+        RepositoryLinkResult relink = tracking.Track(workspace, layout, "renamed-pricing", HostedCandidate(connection, NativeId, renamed), cancellation);
         await Assert.That(relink).IsEqualTo(new RepositoryLinkResult(RepositoryLinkStatus.Linked, repository));
-        ManagedRepositoryCheckout restored = await Assert.That(assignments.Read(workspace, cancellation)!.Checkouts).HasSingleItem();
-        await Assert.That(restored.CloneUrl).IsEqualTo(new Uri("https://github.com/" + renamed + ".git"));
-        await Assert.That((await Assert.That(restored.HostedRepositories).HasSingleItem()).RepositoryLocator).IsEqualTo(renamed);
+        GitRepository restored = await Assert.That(Find(host, workspace, cancellation)!.Repositories).HasSingleItem();
+        await Assert.That(restored.HostedCloneUrl).IsEqualTo(new Uri("https://github.com/" + renamed + ".git"));
+        RepositoryRemote hosted = await Assert.That(restored.Remotes.Where(remote => remote.HostedTarget is not null)).HasSingleItem();
+        await Assert.That(hosted.HostedTarget!.RepositoryLocator).IsEqualTo(renamed);
         await AssertReviewAsync();
         await AssertDesignerAsync();
 
@@ -318,6 +345,52 @@ public sealed class RepositoryLinkStorageTests : IDisposable
 
         return services.BuildServiceProvider();
     }
+
+    // The use case of the host, over the checkout store of that host.
+    private static RepositoryTracking Tracking(ServiceProvider host) =>
+        host.GetService<RepositoryTracking>() ?? new RepositoryTracking(host.GetRequiredService<IWorkspaceCheckoutStore>());
+
+    private static WorkspaceCheckouts? Find(ServiceProvider host, Guid workspace, CancellationToken cancellation) =>
+        host.GetRequiredService<IWorkspaceCheckoutStore>().Read(reader => reader.Find(workspace), cancellation);
+
+    // Adopts the clone in the workspace folder the way RepositoryLinking.AdoptAsync stores it: only while the folder,
+    // the checkout name and the external placement the caller observed are still what is stored.
+    private static bool TryAdopt(IWorkspaceCheckoutStore store, Guid workspaceId, WorkspaceLayout layout, WorkspaceRepository observed,
+        CancellationToken cancellation) => store.Write(writer =>
+        {
+            if (writer.Find(workspaceId) is not { } now
+                || !string.Equals(now.Workspace.Folder, layout.Folder, WorkspaceLayout.NameComparison)
+                || now.Workspace.FindAssignment(observed.RepositoryId) is not { } held
+                || !string.Equals(held.CheckoutName, observed.CheckoutName, StringComparison.Ordinal)
+                || held.Placement != observed.Placement
+                || held.Placement.IsManaged
+                || !WorkspaceLayout.IsDirectoryName(held.CheckoutName))
+            {
+                return false;
+            }
+
+            writer.SavePlacement(now.Workspace.Adopt(observed.RepositoryId));
+            return true;
+        }, cancellation);
+
+    // Releases the checkout the way RepositoryDeletion stores it: only while the folder, the checkout name and the
+    // placement the caller observed are still what is stored. The repository and its remotes stay.
+    private static bool TryRelease(IWorkspaceCheckoutStore store, Guid workspaceId, string? expectedFolder, WorkspaceRepository observed,
+        CancellationToken cancellation) => store.Write(writer =>
+        {
+            if (writer.Find(workspaceId) is not { } now
+                || !string.Equals(now.Workspace.Folder, expectedFolder, WorkspaceLayout.NameComparison)
+                || now.Find(observed.RepositoryId) is not { Assignment: { } held } repository
+                || !string.Equals(held.CheckoutName, observed.CheckoutName, StringComparison.Ordinal)
+                || held.Placement != observed.Placement
+                || !now.Workspace.UnassignRepository(repository))
+            {
+                return false;
+            }
+
+            writer.RemoveAssignment(held);
+            return true;
+        }, cancellation);
 
     private static GitRepository Candidate(string? cloneAddress)
     {

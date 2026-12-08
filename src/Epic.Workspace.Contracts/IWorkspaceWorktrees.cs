@@ -30,6 +30,10 @@ public sealed record WorkspaceReviewHead(int Number, string Origin, Uri FetchUrl
 public sealed record WorkspaceReviewWorktree(string Id);
 
 /// <summary>
-/// Reports a review worktree failure with text safe to show to the caller.
+/// Reports a checkout or worktree failure with text safe to show to the caller.
 /// </summary>
-public sealed class WorkspaceWorktreeException(string message) : Exception(message);
+/// <param name="message">Text that is safe to show to the caller.</param>
+/// <param name="innerException">
+/// The failure this one explains, or null when there is none. It is kept for diagnostics and is never shown to the caller.
+/// </param>
+public sealed class WorkspaceWorktreeException(string message, Exception? innerException = null) : Exception(message, innerException);

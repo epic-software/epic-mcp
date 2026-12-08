@@ -34,6 +34,18 @@ internal static class WorkspaceGuard
     }
 
     /// <summary>
+    /// Keeps the name of a clone in the workspace folder apart from Epic's own temporary folders there.
+    /// </summary>
+    /// <exception cref="ArgumentException">The name is not one portable directory segment, or it starts with a period.</exception>
+    internal static void ManagedCheckoutName(string checkoutName)
+    {
+        if (!IsDirectoryName(checkoutName) || checkoutName[0] == '.')
+        {
+            throw new ArgumentException("Choose a portable checkout name that does not start with a period.", nameof(checkoutName));
+        }
+    }
+
+    /// <summary>
     /// Decides whether a name is one directory segment that every supported filesystem accepts.
     /// </summary>
     /// <param name="name">A typed or stored name. Null and blank are not names.</param>

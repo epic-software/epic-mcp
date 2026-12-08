@@ -51,7 +51,7 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            throw new WorkspaceWorktreeException("Epic could not publish the cloned checkout. Check the workspace folder and try again.");
+            throw new WorkspaceWorktreeException("Epic could not publish the cloned checkout. Check the workspace folder and try again.", error);
         }
         finally
         {

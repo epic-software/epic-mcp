@@ -69,16 +69,16 @@ internal static class GitWriteCommand
                 await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException expired) when (!cancellationToken.IsCancellationRequested)
         {
             GitDiagnostics.RecordFailure(activity, GitFailureReason.Timeout);
-            throw new WorkspaceWorktreeException("The Git operation timed out. Check the checkout and try again.");
+            throw new WorkspaceWorktreeException("The Git operation timed out. Check the checkout and try again.", expired);
         }
         catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException)
         {
             cancellationToken.ThrowIfCancellationRequested();
             GitDiagnostics.RecordFailure(activity, GitFailureReason.NotStarted);
-            throw new WorkspaceWorktreeException("The Git operation could not complete. Check that Git and the workspace folder are accessible.");
+            throw new WorkspaceWorktreeException("The Git operation could not complete. Check that Git and the workspace folder are accessible.", error);
         }
     }
 

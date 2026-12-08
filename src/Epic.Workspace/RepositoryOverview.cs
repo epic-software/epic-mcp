@@ -5,7 +5,7 @@ namespace Epic.Workspace;
 /// <summary>
 /// Projects registered checkouts separately from the Git reads that supply their worktree statistics.
 /// </summary>
-public sealed class RepositoryOverview(IRepositoryLinkStorage storage, IWorkspaceCheckoutFiles files, IRepositoryWorktreeReader reader,
+public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files, IRepositoryWorktreeReader reader,
     CheckoutOperations operations)
 {
     /// <summary>
@@ -13,21 +13,23 @@ public sealed class RepositoryOverview(IRepositoryLinkStorage storage, IWorkspac
     /// </summary>
     public WorkspaceRepositoryOverview List(Guid workspaceId, CancellationToken cancellationToken)
     {
-        RepositoryLinkSnapshot snapshot = RepositorySelection.Read(storage, workspaceId, cancellationToken);
-        var layout = WorkspaceLayout.TryCreate(snapshot.Folder);
-        RepositoryOverviewEntry[] repositories = snapshot.Checkouts.Select(checkout =>
+        WorkspaceCheckouts current = store.Read(checkouts => RepositorySelection.Require(checkouts, workspaceId), cancellationToken);
+        WorkspaceLayout? layout = current.Workspace.Layout;
+        RepositoryOverviewEntry[] repositories = current.Repositories.Select(repository =>
         {
-            bool managed = checkout.StoredPath is null;
-            bool exists = checkout.CheckoutPath is { } path && (managed && layout is not null
+            WorkspaceRepository assignment = repository.Assignment!;
+            bool managed = assignment.Placement.IsManaged;
+            bool exists = current.Workspace.CheckoutPath(repository.Id) is { } path && (managed && layout is not null
                 ? files.IsManagedCheckout(layout, path)
                 : files.IsCheckout(path));
-            bool adopt = !managed && WorkingPath(layout, checkout.CheckoutName) is { } managedPath
+            bool adopt = !managed && WorkingPath(layout, assignment.CheckoutName) is { } managedPath
                 && files.IsManagedCheckout(layout!, managedPath);
-            return new RepositoryOverviewEntry(checkout.RepositoryId, checkout.Name, checkout.CheckoutName, checkout.ShortName,
-                managed ? "managed" : "external", exists ? "ready" : "missing", adopt, managed && checkout.CloneUrl is not null);
+            return new RepositoryOverviewEntry(repository.Id, assignment.CheckoutName, assignment.CheckoutName, repository.ShortName,
+                managed ? RepositoryPlacement.Managed : RepositoryPlacement.External,
+                exists ? RepositoryCheckoutState.Ready : RepositoryCheckoutState.Missing, adopt, managed && repository.HostedCloneUrl is not null);
         }).ToArray();
-        string[] untracked = layout is null ? [] : files.GitFolders(layout).Where(name => !snapshot.Checkouts.Any(checkout =>
-            checkout.StoredPath is null && RepositorySelection.NameEquals(checkout.CheckoutName, name))).ToArray();
+        string[] untracked = layout is null ? [] : files.GitFolders(layout).Where(name => !current.Repositories.Any(repository =>
+            repository.Assignment!.Placement.IsManaged && RepositorySelection.NameEquals(repository.Assignment.CheckoutName, name))).ToArray();
         return new(layout?.Folder, repositories, untracked, operations.Snapshot(workspaceId));
     }
 
@@ -36,28 +38,38 @@ public sealed class RepositoryOverview(IRepositoryLinkStorage storage, IWorkspac
     /// </summary>
     public async Task<RepositoryOverviewWorktrees> WorktreesAsync(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
     {
-        RepositoryLinkSnapshot snapshot = RepositorySelection.Read(storage, workspaceId, cancellationToken);
-        ManagedRepositoryCheckout checkout = RepositorySelection.Checkout(snapshot, repositoryId);
-        string path = checkout.CheckoutPath ?? throw new RepositoryChangesException("There is no local checkout for this repository.");
-        var layout = WorkspaceLayout.TryCreate(snapshot.Folder);
-        if (checkout.StoredPath is null && (layout is null || !files.IsManagedCheckout(layout, path)))
+        WorkspaceCheckouts current = store.Read(checkouts => RepositorySelection.Require(checkouts, workspaceId), cancellationToken);
+        GitRepository repository = RepositorySelection.Repository(current, repositoryId);
+        WorkspaceRepository assignment = repository.Assignment!;
+        string path = current.Workspace.CheckoutPath(repository.Id)
+            ?? throw new RepositoryChangesException("There is no local checkout for this repository.");
+        WorkspaceLayout? layout = current.Workspace.Layout;
+        if (assignment.Placement.IsManaged && (layout is null || !files.IsManagedCheckout(layout, path)))
         {
             return new(null, false, []);
         }
 
         RepositoryWorktreeList worktrees = await reader.ListAsync(path, cancellationToken).ConfigureAwait(false);
-        return new(worktrees.BaseRef, worktrees.Truncated, [.. worktrees.Worktrees.Select(tree => Row(files, layout, checkout, tree))]);
+        return new(worktrees.BaseRef, worktrees.Truncated,
+            [.. worktrees.Worktrees.Select(tree => Row(files, layout, assignment.CheckoutName, path, tree))]);
     }
 
     /// <summary>
     /// Projects Git statistics and the server's placement decision without exposing the checkout path.
     /// </summary>
-    internal static OverviewWorktree Row(IWorkspaceCheckoutFiles files, WorkspaceLayout? layout, ManagedRepositoryCheckout checkout,
+    /// <param name="files">Recognizes managed worktrees below the workspace folder.</param>
+    /// <param name="layout">The workspace layout, or null when no usable folder is chosen.</param>
+    /// <param name="checkoutName">Checkout name of the repository in the workspace.</param>
+    /// <param name="checkoutPath">Path of the main checkout, or null when it has none.</param>
+    /// <param name="statistics">Git location and counts of one worktree.</param>
+    /// <returns>The table row, placed as the main checkout, a managed worktree or a worktree outside the workspace folder.</returns>
+    internal static OverviewWorktree Row(IWorkspaceCheckoutFiles files, WorkspaceLayout? layout, string checkoutName, string? checkoutPath,
         RepositoryWorktreeStatistics statistics)
     {
         RepositoryWorktreeLocation location = statistics.Location;
-        string placement = RepositorySelection.NameEquals(checkout.CheckoutPath, location.Path) ? "main"
-            : layout is not null && files.IsManagedWorktree(layout, checkout.CheckoutName, location.Path) ? "managed" : "outside";
+        WorktreePlacement placement = RepositorySelection.NameEquals(checkoutPath, location.Path) ? WorktreePlacement.Main
+            : layout is not null && files.IsManagedWorktree(layout, checkoutName, location.Path) ? WorktreePlacement.Managed
+            : WorktreePlacement.Outside;
         return new(location.Id, location.Branch, placement, location.Missing, statistics.ChangedFiles, statistics.AddedLines,
             statistics.DeletedLines, statistics.CommitsAhead, statistics.Uncommitted, statistics.LastCommit, statistics.Author, statistics.StatsError);
     }
@@ -87,8 +99,40 @@ public sealed record WorkspaceRepositoryOverview(string? Folder, RepositoryOverv
 /// <param name="State">Whether the checkout is ready or missing.</param>
 /// <param name="CanAdopt">Whether a matching managed checkout folder exists.</param>
 /// <param name="CanClone">Whether the repository has a retained hosted clone address.</param>
-public sealed record RepositoryOverviewEntry(Guid Id, string Name, string CheckoutName, string? ShortKey, string Placement, string State,
-    bool CanAdopt, bool CanClone);
+public sealed record RepositoryOverviewEntry(Guid Id, string Name, string CheckoutName, string? ShortKey, RepositoryPlacement Placement,
+    RepositoryCheckoutState State, bool CanAdopt, bool CanClone);
+
+/// <summary>
+/// Tells where the main checkout of a tracked repository lives.
+/// </summary>
+public enum RepositoryPlacement
+{
+    /// <summary>
+    /// Below the workspace folder, under the repository's checkout name.
+    /// </summary>
+    Managed,
+
+    /// <summary>
+    /// At a path of its own, outside the workspace folder's layout.
+    /// </summary>
+    External
+}
+
+/// <summary>
+/// Tells whether the main checkout of a tracked repository is on disk.
+/// </summary>
+public enum RepositoryCheckoutState
+{
+    /// <summary>
+    /// A checkout is at the place the repository resolves to.
+    /// </summary>
+    Ready,
+
+    /// <summary>
+    /// No checkout is there, or the repository resolves to no local path.
+    /// </summary>
+    Missing
+}
 
 /// <summary>
 /// Supplies a repository's comparison and one table of worktrees.
@@ -113,6 +157,27 @@ public sealed record RepositoryOverviewWorktrees(string? BaseRef, bool Truncated
 /// <param name="LastCommit">Committer timestamp in ISO 8601 format.</param>
 /// <param name="Author">Head commit author.</param>
 /// <param name="StatsError">User-safe reason when some counts are unavailable.</param>
-public sealed record OverviewWorktree(string Id, string? Branch, string Placement, bool Missing, int? ChangedFiles = null,
+public sealed record OverviewWorktree(string Id, string? Branch, WorktreePlacement Placement, bool Missing, int? ChangedFiles = null,
     int? AddedLines = null, int? DeletedLines = null, int? CommitsAhead = null, int? Uncommitted = null,
     string? LastCommit = null, string? Author = null, string? StatsError = null);
+
+/// <summary>
+/// Tells what a worktree is to the repository's checkout in the workspace.
+/// </summary>
+public enum WorktreePlacement
+{
+    /// <summary>
+    /// The main checkout itself.
+    /// </summary>
+    Main,
+
+    /// <summary>
+    /// A worktree in the workspace folder's worktrees of this checkout, which Epic may remove.
+    /// </summary>
+    Managed,
+
+    /// <summary>
+    /// A worktree anywhere else, which Epic lists and leaves alone.
+    /// </summary>
+    Outside
+}

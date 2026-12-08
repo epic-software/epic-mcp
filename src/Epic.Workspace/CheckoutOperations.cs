@@ -15,20 +15,22 @@ public sealed class CheckoutOperations : IAsyncDisposable, IDisposable
     /// <summary>
     /// Starts a host-owned operation once per workspace and checkout name.
     /// </summary>
-    public CheckoutOperationState Start(Guid workspaceId, string checkoutName, string state, Func<CancellationToken, Task> work)
+    /// <param name="workspaceId">The workspace the checkout belongs to.</param>
+    /// <param name="checkoutName">The checkout name the operation holds until it ends.</param>
+    /// <param name="state">What the operation does: <see cref="CheckoutOperationStatus.Linking"/> or <see cref="CheckoutOperationStatus.Cloning"/>.</param>
+    /// <param name="work">The work, cancelled when the host stops.</param>
+    /// <returns>The state of the started operation, or of the one that already runs for this name.</returns>
+    /// <exception cref="WorkspaceWorktreeException">A foreground mutation holds the checkout name.</exception>
+    public CheckoutOperationState Start(Guid workspaceId, string checkoutName, CheckoutOperationStatus state, Func<CancellationToken, Task> work)
     {
         (Guid, string) key = Key(workspaceId, checkoutName);
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_entries.TryGetValue(key, out Entry? entry) && entry.State.State != "failed")
+            if (_entries.TryGetValue(key, out Entry? entry) && !entry.Failed)
             {
-                if (entry.State.State == "working")
-                {
-                    throw Busy();
-                }
-
-                return entry.State;
+                // A foreground mutation holds the name without a state to poll.
+                return entry.Published ?? throw Busy();
             }
 
             var pending = new CheckoutOperationState(checkoutName, state);
@@ -49,13 +51,13 @@ public sealed class CheckoutOperations : IAsyncDisposable, IDisposable
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_entries.TryGetValue(key, out Entry? entry) && entry.State.State != "failed")
+            if (_entries.TryGetValue(key, out Entry? entry) && !entry.Failed)
             {
                 throw Busy();
             }
 
             linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, cancellationToken);
-            _entries[key] = new(new(checkoutName, "working"), completion.Task);
+            _entries[key] = new(null, completion.Task);
         }
 
         using (linked)
@@ -82,8 +84,9 @@ public sealed class CheckoutOperations : IAsyncDisposable, IDisposable
     {
         lock (_gate)
         {
-            return [.. _entries.Where(entry => entry.Key.WorkspaceId == workspaceId && entry.Value.State.State != "working")
-                .Select(entry => entry.Value.State).OrderBy(entry => entry.CheckoutName, StringComparer.Ordinal)];
+            return [.. _entries.Where(entry => entry.Key.WorkspaceId == workspaceId)
+                .Select(entry => entry.Value.Published).OfType<CheckoutOperationState>()
+                .OrderBy(entry => entry.CheckoutName, StringComparer.Ordinal)];
         }
     }
 
@@ -142,7 +145,7 @@ public sealed class CheckoutOperations : IAsyncDisposable, IDisposable
             }
             else
             {
-                _entries[key] = new(pending with { State = "failed", Error = failure }, Task.CompletedTask);
+                _entries[key] = new(pending with { State = CheckoutOperationStatus.Failed, Error = failure }, Task.CompletedTask);
             }
         }
     }
@@ -152,13 +155,38 @@ public sealed class CheckoutOperations : IAsyncDisposable, IDisposable
     private static (Guid, string) Key(Guid workspaceId, string name) =>
         (workspaceId, OperatingSystem.IsWindows() ? name.ToUpperInvariant() : name);
 
-    private sealed record Entry(CheckoutOperationState State, Task Task);
+    // A foreground mutation holds its checkout name without a published state: nothing polls for it.
+    private sealed record Entry(CheckoutOperationState? Published, Task Task)
+    {
+        internal bool Failed => Published is { State: CheckoutOperationStatus.Failed };
+    }
 }
 
 /// <summary>
 /// Reports an in-flight checkout or its most recent safe failure.
 /// </summary>
 /// <param name="CheckoutName">The catalog name used to correlate this operation with the eventual checkout.</param>
-/// <param name="State">The linking, cloning or failed state.</param>
+/// <param name="State">What the operation is doing, or that its most recent attempt failed.</param>
 /// <param name="Error">The reason the most recent attempt failed, when available.</param>
-public sealed record CheckoutOperationState(string CheckoutName, string State, string? Error = null);
+public sealed record CheckoutOperationState(string CheckoutName, CheckoutOperationStatus State, string? Error = null);
+
+/// <summary>
+/// Tells what a host-owned checkout operation is doing, or that its most recent attempt failed.
+/// </summary>
+public enum CheckoutOperationStatus
+{
+    /// <summary>
+    /// A repository is being cloned and will be assigned to the workspace when the clone is complete.
+    /// </summary>
+    Linking,
+
+    /// <summary>
+    /// The missing managed clone of an assigned repository is being replaced.
+    /// </summary>
+    Cloning,
+
+    /// <summary>
+    /// The most recent attempt failed. The state stays until the next attempt for the same checkout name.
+    /// </summary>
+    Failed
+}

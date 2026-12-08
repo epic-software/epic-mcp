@@ -111,6 +111,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<CheckoutOperations>();
         services.AddSingleton<RepositoryOverview>();
         services.AddSingleton<RepositoryCandidates>();
+        services.AddSingleton<RepositoryTracking>();
         services.AddSingleton<RepositorySync>();
         services.AddSingleton<RepositoryLinking>();
         services.AddSingleton<RepositoryWorktrees>();

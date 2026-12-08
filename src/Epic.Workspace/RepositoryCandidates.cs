@@ -1,11 +1,12 @@
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace;
 
 /// <summary>
 /// Lists repository candidates within a workspace's provider grants and excludes already assigned repositories.
 /// </summary>
-public sealed class RepositoryCandidates(IRepositoryLinkStorage storage, IWorkspaceProviderConnections connections,
+public sealed class RepositoryCandidates(IWorkspaceCheckoutStore store, IWorkspaceProviderConnections connections,
     IWorkspaceHostedRepositories hosted)
 {
     /// <summary>
@@ -13,20 +14,20 @@ public sealed class RepositoryCandidates(IRepositoryLinkStorage storage, IWorksp
     /// </summary>
     public async Task<RepositoryCandidateList> ListAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
-        RepositoryLinkSnapshot snapshot = RepositorySelection.Read(storage, workspaceId, cancellationToken);
+        WorkspaceCheckouts current = store.Read(checkouts => RepositorySelection.Require(checkouts, workspaceId), cancellationToken);
         WorkspaceProviderConnection[] endpoints = connections.List(workspaceId, cancellationToken);
-        (RepositoryCandidate[] Candidates, RepositoryCandidateError? Error)[] results = await Task.WhenAll(endpoints.Select(connection => ReadAsync(connection, snapshot, cancellationToken)));
+        (RepositoryCandidate[] Candidates, RepositoryCandidateError? Error)[] results = await Task.WhenAll(endpoints.Select(connection => ReadAsync(connection, current, cancellationToken)));
         return new([.. results.SelectMany(result => result.Candidates).OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)],
             [.. results.Select(result => result.Error).OfType<RepositoryCandidateError>()]);
     }
 
     private async Task<(RepositoryCandidate[] Candidates, RepositoryCandidateError? Error)> ReadAsync(WorkspaceProviderConnection connection,
-        RepositoryLinkSnapshot snapshot, CancellationToken cancellationToken)
+        WorkspaceCheckouts current, CancellationToken cancellationToken)
     {
         try
         {
             ResolvedHostedRepository[] repositories = await hosted.ListAsync(connection, cancellationToken);
-            return ([.. repositories.Where(candidate => !snapshot.Checkouts.Any(checkout => Matches(checkout, connection.Id, candidate)))
+            return ([.. repositories.Where(candidate => !current.Repositories.Any(repository => Matches(repository, connection.Id, candidate)))
                 .Select(candidate => new RepositoryCandidate(connection.Id, candidate.Locator, candidate.Name, connection.Provider,
                     candidate.Identity.Organization))], null);
         }
@@ -39,11 +40,21 @@ public sealed class RepositoryCandidates(IRepositoryLinkStorage storage, IWorksp
     /// <summary>
     /// Uses the stable identity within its connection, or the exact remote address if no identity was retained.
     /// </summary>
-    internal static bool Matches(ManagedRepositoryCheckout checkout, Guid connectionId, ResolvedHostedRepository candidate) =>
-        checkout.HostedRepositories.Any(remote => remote.ConnectionId == connectionId
-            && remote.Identity is { } identity && identity.Provider == candidate.Identity.Provider
-            && identity.NativeRepositoryId == candidate.Identity.NativeRepositoryId)
-        || checkout.HostedRepositories.All(remote => remote.Identity is null) && checkout.KnownCloneUrl == candidate.CloneUrl;
+    /// <param name="repository">A repository assigned to the workspace.</param>
+    /// <param name="connectionId">The connection that listed the candidate.</param>
+    /// <param name="candidate">The provider repository listed through that connection.</param>
+    /// <returns>
+    /// True when a hosted remote of the repository is pinned through the connection to the same provider and
+    /// native identity, or when no hosted remote has an identity and the HTTPS address of the primary remote
+    /// equals the candidate's clone address.
+    /// </returns>
+    internal static bool Matches(GitRepository repository, Guid connectionId, ResolvedHostedRepository candidate)
+    {
+        HostedRepositoryTarget[] targets = [.. repository.Remotes.Select(remote => remote.HostedTarget).OfType<HostedRepositoryTarget>()];
+        return targets.Any(target => target.ConnectionId == connectionId
+            && target.Identity is { } identity && identity.HasSameNativeId(candidate.Identity.Provider, candidate.Identity.NativeRepositoryId))
+            || targets.All(target => target.Identity is null) && repository.PrimaryRemote?.HttpsCloneUrl == candidate.CloneUrl;
+    }
 }
 
 /// <summary>

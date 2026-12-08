@@ -161,9 +161,15 @@ public sealed record WorkspaceLayout
         return WorkspaceGuard.IsDirectoryName(slug) ? slug : $"branch-{slug}".TrimEnd('-');
     }
 
+    /// <summary>
+    /// The host's rule for comparing folder names and paths: letter case is ignored on Windows and significant elsewhere.
+    /// </summary>
+    public static StringComparison NameComparison =>
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     // True when the inner folder is the outer folder or lies below it. A longer sibling name is not below it.
     private static bool Holds(string outer, string inner) =>
-        inner.StartsWith(outer, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+        inner.StartsWith(outer, NameComparison)
         && (inner.Length == outer.Length || inner[outer.Length] == Path.DirectorySeparatorChar);
 
     private static string Segment(string name, string parameter) => WorkspaceGuard.IsDirectoryName(name)
