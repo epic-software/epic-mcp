@@ -13,14 +13,15 @@ namespace Epic.Workspace;
 /// <param name="hosted">Resolves a repository at its provider.</param>
 /// <param name="operations">Admits one operation per checkout name at a time and lets the host run the clones that outlive a request.</param>
 /// <param name="writer">Clones into the workspace folder.</param>
-/// <param name="sync">Tracks the finished clone.</param>
 /// <param name="origins">Reads the existing clone's origin for adoption.</param>
 /// <param name="originResolvers">Resolves a hosted clone's origin through the same provider adapters used for binding.</param>
 public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryTracking tracking, IWorkspaceCheckoutFiles files,
     IWorkspaceProviderConnections connections, IWorkspaceHostedRepositories hosted, CheckoutOperations operations,
-    IRepositoryCheckoutWriter writer, RepositorySync sync, IWorkspaceCheckoutOriginReader origins,
+    IRepositoryCheckoutWriter writer, IWorkspaceCheckoutOriginReader origins,
     IEnumerable<IWorkspaceHostedRepositoryResolver>? originResolvers = null)
 {
+    private readonly CheckoutLinkRecovery _recovery = new(store, files, operations);
+
     /// <summary>
     /// Resolves one provider repository and starts its initial clone.
     /// </summary>
@@ -57,18 +58,46 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
             throw new WorkspaceWorktreeException(RepositorySync.Failure(admission));
         }
 
-        // The clone address is what the request asks for: the same link asked twice follows one operation.
-        return operations.Start(workspaceId, name, CheckoutOperationKind.Link, resolved.CloneUrl.AbsoluteUri, async (operation, token) =>
+        // Join by the scoped provider identity so a rename does not start a competing clone.
+        string subject = $"{connection.Id:N}:{resolved.Identity.NativeRepositoryId}";
+        return operations.Start(workspaceId, name, CheckoutOperationKind.Link, subject, async (operation, token) =>
         {
-            await writer.CloneAsync(layout, name, resolved.CloneUrl, operation.Id, token,
-                publish => operations.PublishClone(operation, layout, publish, token));
-            RepositoryLinkResult assigned = await sync.TrackAsync(workspaceId, layout, name, candidate, token);
-            if (assigned.Status is not (RepositoryLinkStatus.Linked or RepositoryLinkStatus.AlreadyLinked))
+            CheckoutLinkIntent? pending = store.Read(reader => CheckoutLinkRecovery.Find(reader, workspaceId, name), token);
+            if (pending is not null)
             {
-                throw new WorkspaceWorktreeException(RepositorySync.Failure(assigned.Status));
+                if (!CheckoutLinkRecovery.Matches(pending, name, candidate))
+                {
+                    throw new WorkspaceWorktreeException(CheckoutLinkRecovery.PendingMessage);
+                }
+
+                switch (_recovery.Inspect(layout, pending))
+                {
+                    case CheckoutLinkDestination.Verified:
+                        _ = _recovery.Complete(operation, layout, pending, token);
+                        return;
+                    case CheckoutLinkDestination.Conflict:
+                        throw new WorkspaceWorktreeException(CheckoutLinkRecovery.PendingMessage);
+                }
             }
+
+            GitRepository stagedCandidate = pending is null ? candidate
+                : RepositoryTracking.HostedCandidate(connection, resolved, command.ShortKey, pending.RepositoryId);
+            CheckoutLinkIntent? publication = null;
+            await writer.CloneAsync(layout, name, resolved.CloneUrl, operation.Id, token, publish =>
+            {
+                publication = _recovery.Prepare(operation, layout, stagedCandidate, pending, token);
+                operations.PublishClone(operation, layout, publish, token);
+            }).ConfigureAwait(false);
+            _ = _recovery.Complete(operation, layout, publication
+                ?? throw new WorkspaceWorktreeException("The checkout writer did not seal the cloned repository."), token);
         }, cancellationToken, layout);
     }
+
+    /// <summary>
+    /// Releases an interrupted link after the operator has moved its checkout to safety.
+    /// </summary>
+    public Task<bool> AbandonAsync(Guid workspaceId, string checkoutName, CancellationToken cancellationToken) =>
+        _recovery.AbandonAsync(workspaceId, checkoutName, cancellationToken);
 
     /// <summary>
     /// Recreates a missing managed clone while preserving its repository identity and assignment.

@@ -14,6 +14,8 @@ namespace Epic.Workspace;
 public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTracking tracking, IWorkspaceCheckoutFiles files,
     IWorkspaceCheckoutOriginReader origins, CheckoutOperations operations)
 {
+    private readonly CheckoutLinkRecovery _recovery = new(store, files, operations);
+
     /// <summary>
     /// Tracks each newly discovered clone and reports errors independently.
     /// </summary>
@@ -27,7 +29,8 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
     /// <exception cref="WorkspaceStorageException">The workspace cannot be read.</exception>
     public async Task<RepositorySyncResult> SyncAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
-        WorkspaceCheckouts current = store.Read(reader => RepositorySelection.Require(reader, workspaceId), cancellationToken);
+        (WorkspaceCheckouts current, CheckoutLinkIntent[] pending) = store.Read(
+            reader => (RepositorySelection.Require(reader, workspaceId), reader.Links(workspaceId)), cancellationToken);
         if (current.Workspace.Layout is not { } layout)
         {
             return new([], []);
@@ -36,25 +39,33 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
         WorkspaceRepository[] assignments = [.. current.Repositories.Select(static repository => repository.Assignment!)];
         var linked = new List<string>();
         var skipped = new List<RepositorySyncSkip>();
-        foreach (string name in files.GitFolders(layout))
+        var pendingNames = pending.Select(link => CheckoutOperation.NameKey(link.CheckoutName)).ToHashSet(StringComparer.Ordinal);
+        IEnumerable<string> names = pending.OrderBy(link => link.CheckoutName, StringComparer.Ordinal).Select(link => link.CheckoutName)
+            .Concat(files.GitFolders(layout).Where(name => !pendingNames.Contains(CheckoutOperation.NameKey(name))));
+        foreach (string name in names)
         {
             cancellationToken.ThrowIfCancellationRequested();
             WorkspaceRepository? existing = assignments.FirstOrDefault(assignment => RepositorySelection.NameEquals(assignment.CheckoutName, name));
-            if (existing is { Placement.IsManaged: false } || !WorkspaceLayout.IsDirectoryName(name))
+            if (!WorkspaceLayout.IsDirectoryName(name) || existing is { Placement.IsManaged: false })
             {
                 skipped.Add(new(name, "A registered checkout already uses this name, or the directory name is invalid."));
                 continue;
             }
 
-            if (existing is not null)
+            if (existing is not null && !pendingNames.Contains(CheckoutOperation.NameKey(name)))
             {
                 continue;
             }
 
             try
             {
-                RepositoryLinkResult result = await operations.RunAsync(workspaceId, name,
-                    token => TrackAsync(workspaceId, layout, name, null, token), cancellationToken);
+                RepositoryLinkResult result = await operations.RunReservedAsync(workspaceId, name, (operation, token) =>
+                {
+                    CheckoutLinkIntent? publication = store.Read(reader => CheckoutLinkRecovery.Find(reader, workspaceId, name), token);
+                    return publication is null
+                        ? DiscoverAndTrackAsync(workspaceId, layout, name, token)
+                        : Task.FromResult(_recovery.Complete(operation, layout, publication, token));
+                }, cancellationToken, layout);
                 if (result.Status == RepositoryLinkStatus.Linked)
                 {
                     linked.Add(name);
@@ -73,17 +84,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
         return new(linked.ToArray(), skipped.ToArray());
     }
 
-    /// <summary>
-    /// Tracks one complete clone using a verified remote when supplied, or its local origin otherwise.
-    /// </summary>
-    /// <param name="workspaceId">The workspace whose folder contains the clone.</param>
-    /// <param name="layout">The layout in which the caller found or made the clone.</param>
-    /// <param name="name">The folder name of the clone below <c>repos</c>.</param>
-    /// <param name="verified">The repository a provider resolved for this clone, or null to read the origin from the clone itself.</param>
-    /// <param name="cancellationToken">Stops the origin read and the storage write before commit.</param>
-    /// <returns>What <see cref="RepositoryTracking.Track"/> decided and stored.</returns>
-    /// <exception cref="WorkspaceWorktreeException">No complete clone is at that place any more.</exception>
-    internal async Task<RepositoryLinkResult> TrackAsync(Guid workspaceId, WorkspaceLayout layout, string name, GitRepository? verified,
+    private async Task<RepositoryLinkResult> DiscoverAndTrackAsync(Guid workspaceId, WorkspaceLayout layout, string name,
         CancellationToken cancellationToken)
     {
         string path = layout.MainCheckoutPath(name);
@@ -92,7 +93,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
             throw new WorkspaceWorktreeException("The managed clone is no longer available.");
         }
 
-        GitRepository candidate = verified ?? await DiscoverAsync(path, cancellationToken);
+        GitRepository candidate = await DiscoverAsync(path, cancellationToken).ConfigureAwait(false);
         return tracking.Track(workspaceId, layout, name, candidate, cancellationToken);
     }
 
@@ -102,7 +103,8 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
     internal static string Failure(RepositoryLinkStatus status) => status switch
     {
         RepositoryLinkStatus.NameTaken => "A registered checkout already uses this name.",
-        RepositoryLinkStatus.RepositoryAssigned => "This repository is already assigned.",
+        RepositoryLinkStatus.RepositoryAssigned or RepositoryLinkStatus.AlreadyLinked => "This repository is already assigned.",
+        RepositoryLinkStatus.RecoveryPending => CheckoutLinkRecovery.PendingMessage,
         _ => "The workspace changed. Refresh the repository list and try again."
     };
 

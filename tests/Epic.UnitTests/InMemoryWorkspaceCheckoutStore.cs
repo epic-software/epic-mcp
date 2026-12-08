@@ -461,6 +461,7 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
         internal Dictionary<Guid, OperationRow> Operations { get; private init; } = [];
 
         internal Dictionary<Guid, CheckoutDeletionIntent> Deletions { get; private init; } = [];
+        internal Dictionary<Guid, CheckoutLinkIntent> Links { get; private init; } = [];
 
         /// <summary>
         /// Copies the collections, so changes to the copy leave these rows as they are.
@@ -473,6 +474,7 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             Connections = [.. Connections],
             Operations = new(Operations),
             Deletions = new(Deletions),
+            Links = new(Links),
         };
 
         /// <summary>
@@ -654,6 +656,30 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
         public void SaveDeletion(CheckoutDeletionIntent deletion) => rows.Deletions[deletion.Id] = deletion;
 
         public void RemoveDeletion(CheckoutDeletionIntent deletion) => rows.Deletions.Remove(deletion.Id);
+
+        public CheckoutLinkIntent[] Links(Guid workspaceId) => access.Allows(workspaceId)
+            ? [.. rows.Links.Values.Where(link => link.WorkspaceId == workspaceId)]
+            : [];
+
+        public void AddLink(CheckoutLinkIntent link)
+        {
+            if (!access.Allows(link.WorkspaceId) || rows.Links.Values.Any(other =>
+                (other.WorkspaceId == link.WorkspaceId && CheckoutOperation.NameKey(other.CheckoutName) == CheckoutOperation.NameKey(link.CheckoutName))
+                || (other.ConnectionId == link.ConnectionId && other.Identity.HasSameNativeId(link.Identity))))
+            {
+                throw new InvalidOperationException("The pending checkout name or source is already reserved.");
+            }
+
+            rows.Links.Add(link.Id, link);
+        }
+
+        public void RemoveLink(CheckoutLinkIntent link)
+        {
+            if (access.Allows(link.WorkspaceId))
+            {
+                rows.Links.Remove(link.Id);
+            }
+        }
 
         public CheckoutOperation[] Operations(Guid workspaceId)
         {

@@ -88,6 +88,11 @@ public interface IWorkspaceCheckoutReader
     /// Gives the incomplete checkout deletions that still require recovery in this workspace.
     /// </summary>
     CheckoutDeletionIntent[] Deletions(Guid workspaceId);
+
+    /// <summary>
+    /// Loads verified link intents that survive a host's lease or restart.
+    /// </summary>
+    CheckoutLinkIntent[] Links(Guid workspaceId);
 }
 
 /// <summary>
@@ -108,6 +113,16 @@ public interface IWorkspaceCheckoutWriter : IWorkspaceCheckoutReader
     /// Forgets a deletion after all of its moves have been reconciled.
     /// </summary>
     void RemoveDeletion(CheckoutDeletionIntent deletion);
+
+    /// <summary>
+    /// Retains the clone's identity before it becomes visible to Sync.
+    /// </summary>
+    void AddLink(CheckoutLinkIntent link);
+
+    /// <summary>
+    /// Clears a link intent at assignment commit or explicit abandonment.
+    /// </summary>
+    void RemoveLink(CheckoutLinkIntent link);
 
     /// <summary>
     /// Stores the assignment a repository has now, and the repository with its remotes when it is not retained yet.

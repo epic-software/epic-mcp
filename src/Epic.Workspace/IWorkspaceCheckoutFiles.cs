@@ -33,6 +33,16 @@ public interface IWorkspaceCheckoutFiles
     IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName);
 
     /// <summary>
+    /// Seals a completed staged clone and records the directory identities before it is published.
+    /// </summary>
+    CheckoutCloneProof SealClone(WorkspaceLayout layout, Guid operationId);
+
+    /// <summary>
+    /// Checks the published destination for the exact sealed checkout without changing it.
+    /// </summary>
+    CheckoutLinkDestination InspectLink(WorkspaceLayout layout, CheckoutLinkIntent link);
+
+    /// <summary>
     /// Moves a clone and the admitted registered worktrees aside or restores any completed move on failure.
     /// </summary>
     Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,

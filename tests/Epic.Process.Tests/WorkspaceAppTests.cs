@@ -224,7 +224,7 @@ public sealed class WorkspaceAppTests
         {
             "epic_open", "repository_clone", "repository_worktree_create", "repository_worktrees_list",
             "workspace_context_link", "workspace_context_resolve", "workspace_context_unlink", "workspace_create", "workspace_open",
-            "workspace_repositories_list", "workspace_repositories_sync", "workspace_work_item_read"
+            "workspace_repositories_list", "workspace_repositories_sync", "workspace_repository_link_abandon", "workspace_work_item_read"
         }, CollectionOrdering.Matching);
         foreach (var appTool in new[]
         {

@@ -51,7 +51,8 @@ internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWor
 
             bool moving = !string.Equals(row.Folder, layout?.Folder, WorkspaceLayout.NameComparison);
             DateTimeOffset now = clock.GetUtcNow();
-            if (moving && (db.WorkspaceCheckoutDeletions.Any(deletion => deletion.WorkspaceId == workspaceId)
+            if (moving && (db.WorkspaceCheckoutLinks.Any(link => link.WorkspaceId == workspaceId)
+                || db.WorkspaceCheckoutDeletions.Any(deletion => deletion.WorkspaceId == workspaceId)
                 || db.WorkspaceCheckoutOperations.Any(operation => operation.WorkspaceId == workspaceId && operation.Failure == null
                     && operation.HeartbeatUtc >= now - CheckoutOperation.Lease)))
             {

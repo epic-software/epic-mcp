@@ -63,7 +63,7 @@ public sealed class WorkspaceRepositoryWireTests
         int worktreeNumber = 0;
 
         async Task<JsonElement> Capture(string tool, Dictionary<string, object?> arguments, Func<JsonElement, string?>? key = null,
-            string scenario = "seeded")
+            string? scenario = "seeded")
         {
             CallToolResult result = await wire.CallAsync(tool, arguments, cancellationToken);
             Tool schema = tools.Single(candidate => candidate.Name == tool);
@@ -77,7 +77,10 @@ public sealed class WorkspaceRepositoryWireTests
                 replacements[generated] = $"fixture-worktree-{++worktreeNumber}";
             }
 
-            await WebPayload.MatchAsync(tool, scenario, result, cancellationToken, payload => WebPayload.Normalize(payload, replacements));
+            if (scenario is not null)
+            {
+                await WebPayload.MatchAsync(tool, scenario, result, cancellationToken, payload => WebPayload.Normalize(payload, replacements));
+            }
             return value;
         }
 
@@ -122,6 +125,7 @@ public sealed class WorkspaceRepositoryWireTests
         await Assert.That(Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Library").Id)
             .IsEqualTo(library);
 
+        await Capture("workspace_repository_link_abandon", new(scope) { ["name"] = "AlreadyClear" }, scenario: null);
         await Capture("workspace_repository_delete", registered);
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("Api"))).IsFalse();
         await Assert.That(checkedTools.Order()).IsEquivalentTo(WorkspaceRepositoryTools.Names.Order(), CollectionOrdering.Matching);
@@ -234,6 +238,46 @@ public sealed class WorkspaceRepositoryWireTests
         await Assert.That(released.StructuredContent!.Value.GetProperty("deleted").GetBoolean()).IsTrue();
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("Managed"))).IsTrue();
         await Assert.That(Assigned(wire, cancellationToken).Select(repository => repository.Id)).IsEquivalentTo(new[] { managed });
+    }
+
+    /// <summary>
+    /// An operator can release the reservation after moving the checkout to safety.
+    /// </summary>
+    [Test]
+    public async Task AbandonLink_RequiresTheCheckoutToBeMovedAndLeavesItsFilesAlone(CancellationToken cancellationToken)
+    {
+        const string name = "Interrupted";
+        using var disk = new TemporaryDirectory();
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(cancellationToken: cancellationToken);
+        var layout = WorkspaceLayout.Create(disk.Path);
+        IWorkspaceFolderStorage folders = wire.Services.GetRequiredService<IWorkspaceFolderStorage>();
+        await Assert.That(folders.Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
+        string checkout = Directory.CreateDirectory(layout.MainCheckoutPath(name)).FullName;
+        await File.WriteAllTextAsync(Path.Combine(checkout, "work.txt"), "keep\r\n", cancellationToken);
+        IWorkspaceCheckoutStore store = wire.Services.GetRequiredService<IWorkspaceCheckoutStore>();
+        WorkspaceProviderConnection connection = wire.Services.GetRequiredService<IWorkspaceProviderConnections>()
+            .Register(WorkspaceWire.Workspace, "GitHub", new Uri("https://github.com/"), cancellationToken)!;
+        store.Write(session =>
+        {
+            session.AddLink(new(Guid.NewGuid(), WorkspaceWire.Workspace, name, layout.Folder, Guid.NewGuid(), false, connection.Id,
+                new("github", "https://github.com/fixture", "42"), HostedFixture.Address, "fixture/library", null, new("checkout", "git")));
+            return true;
+        }, cancellationToken);
+        var scope = new Dictionary<string, object?> { ["workspaceId"] = WorkspaceWire.Workspace, ["name"] = name };
+
+        CallToolResult refused = await wire.CallAsync("workspace_repository_link_abandon", scope, cancellationToken);
+        await Assert.That(refused.IsError).IsTrue();
+        await Assert.That(WorkspaceWire.Text(refused)).Contains("Move the checkout");
+        await Assert.That(store.Read(reader => reader.Links(WorkspaceWire.Workspace), cancellationToken)).HasSingleItem();
+
+        string kept = Path.Combine(disk.Path, "kept");
+        Directory.Move(checkout, kept);
+        CallToolResult cleared = await wire.CallAsync("workspace_repository_link_abandon", scope, cancellationToken);
+        CallToolResult replay = await wire.CallAsync("workspace_repository_link_abandon", scope, cancellationToken);
+        await Assert.That(cleared.StructuredContent!.Value.GetProperty("abandoned").GetBoolean()).IsTrue();
+        await Assert.That(replay.StructuredContent!.Value.GetProperty("abandoned").GetBoolean()).IsFalse();
+        await Assert.That(await File.ReadAllTextAsync(Path.Combine(kept, "work.txt"), cancellationToken)).IsEqualTo("keep\r\n");
+        await Assert.That(folders.Save(WorkspaceWire.Workspace, null, cancellationToken)).IsTrue();
     }
 
     private static IReadOnlyList<GitRepository> Assigned(WorkspaceWire wire, CancellationToken cancellationToken) =>

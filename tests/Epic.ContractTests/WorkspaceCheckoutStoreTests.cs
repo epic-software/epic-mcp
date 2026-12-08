@@ -1,4 +1,6 @@
 using Epic.Database.Migrations;
+using Epic.Infra.Git;
+using Epic.Modules.Workspace;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -949,6 +951,98 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
         await Assert.That(remove).ThrowsExactly<InvalidOperationException>();
         await Assert.That(save).ThrowsExactly<InvalidOperationException>();
         await Assert.That(store.Read(reader => reader.Operations(workspace), cancellation)).HasSingleItem();
+    }
+
+    /// <summary>
+    /// A later host completes a sealed publication, but refuses a replacement Git directory even with the same origin.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Sync_InterruptedLink_RequiresTheOriginalGitDirectory(bool replaced, CancellationToken cancellationToken)
+    {
+        const string renamed = "energy/renamed-pricing";
+        const string name = "pricing";
+        using var origin = new GitCheckoutFixture();
+        await origin.CommitAsync("application.txt", "initial\r\n", cancellationToken);
+        string database = await PrepareAsync(cancellationToken);
+        var files = new WorkspaceCheckoutFiles();
+        var writer = new GitCheckoutWriter(files);
+        var operationId = Guid.NewGuid();
+        Guid workspace;
+        WorkspaceLayout layout;
+        GitRepository original;
+        CheckoutLinkIntent intent = null!;
+        await using (ServiceProvider firstHost = Compose(database, WorkspaceAccess.Unrestricted))
+        {
+            (workspace, layout) = Register(firstHost, "recovery", cancellationToken);
+            Guid connection = Connect(firstHost, workspace, cancellationToken);
+            original = HostedCandidate(connection, NativeId);
+            IWorkspaceCheckoutStore store = firstHost.GetRequiredService<IWorkspaceCheckoutStore>();
+            _ = Link(store, workspace, original, name, cancellationToken);
+            Release(store, workspace, original.Id, cancellationToken);
+
+            // Stop after the atomic rename, with the old lease and pending assignment still in SQLite.
+            await writer.CloneAsync(layout, name, new Uri(origin.Path), operationId, cancellationToken, publish =>
+            {
+                intent = new(operationId, workspace, name, layout.Folder, original.Id, true, connection,
+                    new("github", Organization, NativeId), new($"https://github.com/{renamed}.git"), renamed, null,
+                    files.SealClone(layout, operationId));
+                store.Write(session =>
+                {
+                    session.Save(CheckoutOperation.Begin(workspace, name, CheckoutOperationKind.Link, renamed, s_hostId,
+                        DateTimeOffset.UtcNow - CheckoutOperation.Lease - TimeSpan.FromSeconds(1), operationId));
+                    session.AddLink(intent);
+                    return true;
+                }, cancellationToken);
+                publish();
+            });
+        }
+
+        string checkout = layout.MainCheckoutPath(name);
+        string metadata = Path.Combine(checkout, ".git");
+        FileInfo config = new(Path.Combine(metadata, "config"));
+        if (replaced)
+        {
+            const string replacement = "replacement";
+            await writer.CloneAsync(layout, replacement, new Uri(origin.Path), Guid.NewGuid(), cancellationToken);
+            Directory.Move(metadata, Path.Combine(_directory.Path, "original-git"));
+            Directory.Move(Path.Combine(layout.MainCheckoutPath(replacement), ".git"), metadata);
+        }
+
+        string configBeforeSync = await File.ReadAllTextAsync(config.FullName, cancellationToken);
+        await using ServiceProvider secondHost = Compose(database, WorkspaceAccess.Unrestricted);
+        await using var runner = new CheckoutOperationRunner();
+        IWorkspaceCheckoutStore reopened = secondHost.GetRequiredService<IWorkspaceCheckoutStore>();
+        var operations = new CheckoutOperations(reopened, files, runner, TimeProvider.System);
+        var sync = new RepositorySync(reopened, new RepositoryTracking(reopened), files, new GitOriginQueryService(), operations);
+
+        RepositorySyncResult result = await sync.SyncAsync(workspace, cancellationToken);
+
+        await Assert.That(await File.ReadAllTextAsync(config.FullName, cancellationToken)).IsEqualTo(configBeforeSync);
+        WorkspaceCheckouts assigned = reopened.Read(reader => reader.Find(workspace)!, cancellationToken);
+        CheckoutLinkIntent[] pending = reopened.Read(reader => reader.Links(workspace), cancellationToken);
+        if (replaced)
+        {
+            await Assert.That(result.Linked).IsEmpty();
+            await Assert.That(result.Skipped.Single().CheckoutName).IsEqualTo(name);
+            await Assert.That(result.Skipped.Single().Message).Contains("could not verify");
+            await Assert.That(assigned.Repositories).IsEmpty();
+            await Assert.That(pending.Single()).IsEqualTo(intent);
+            GitRepository stillRetained = reopened.Read(reader => reader.SharingRemote(original).Single(), cancellationToken);
+            await Assert.That(stillRetained.Id).IsEqualTo(original.Id);
+            await Assert.That(stillRetained.PrimaryRemote!.CloneUrl.AbsoluteUri).IsEqualTo(CloneAddress);
+            await Assert.That(secondHost.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace, null, cancellationToken)).IsFalse();
+        }
+        else
+        {
+            await Assert.That(result.Linked.Single()).IsEqualTo(name);
+            await Assert.That(result.Skipped).IsEmpty();
+            await Assert.That(pending).IsEmpty();
+            GitRepository recovered = assigned.Repositories.Single();
+            await Assert.That(recovered.Id).IsEqualTo(original.Id);
+            await Assert.That(recovered.PrimaryRemote!.HostedTarget!.RepositoryLocator).IsEqualTo(renamed);
+        }
     }
 
     private async Task<string> PrepareAsync(CancellationToken cancellationToken)

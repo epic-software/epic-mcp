@@ -31,7 +31,7 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     internal static IReadOnlyList<string> Names { get; } =
     [
         ListName, "repository_worktrees_list", "workspace_repository_candidates_list", "workspace_repositories_sync",
-        "workspace_repository_link", "repository_clone", "workspace_repository_adopt", CreateName,
+        "workspace_repository_link", "workspace_repository_link_abandon", "repository_clone", "workspace_repository_adopt", CreateName,
         "repository_worktree_remove", "workspace_repository_delete"
     ];
 
@@ -104,6 +104,20 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
         string? shortKey = null, Guid? connectionId = null, string? locator = null, string? url = null) =>
         RunAsync([WorkspaceActions.Write, WorkspaceActions.Checkout], true, async () => CheckoutOperationResult.From(
             await linking.LinkAsync(new(workspaceId, RepositorySource.Parse(connectionId, locator, url), name, shortKey), cancellationToken)));
+
+    /// <summary>
+    /// Releases the pending link once its checkout has been moved out of the managed folder.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that owns the pending link.</param>
+    /// <param name="name">Name reserved by the pending link.</param>
+    /// <param name="cancellationToken">Stops before the pending link is released.</param>
+    [McpServerTool(Name = "workspace_repository_link_abandon", Title = "Abandon an interrupted repository link", ReadOnly = false,
+        Destructive = false, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryLinkAbandonment))]
+    [Description("Releases an interrupted link after its checkout has been moved out of the managed repositories folder.")]
+    [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
+    public partial Task<CallToolResult> AbandonLink(Guid workspaceId, string name, CancellationToken cancellationToken) =>
+        RunAsync([WorkspaceActions.Write], true,
+            async () => new RepositoryLinkAbandonment(await linking.AbandonAsync(workspaceId, name, cancellationToken)));
 
     /// <summary>
     /// Starts replacing a missing managed clone while preserving its repository ID.

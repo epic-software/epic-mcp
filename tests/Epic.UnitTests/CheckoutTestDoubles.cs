@@ -41,6 +41,7 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     private readonly List<Entry> _entries = [];
     private readonly List<FakeQuarantine> _quarantines = [];
     private readonly List<StagedCloneRemoval> _stagedCloneRemovals = [];
+    private readonly Dictionary<Guid, CheckoutCloneProof> _stagedProofs = [];
     private bool _failNextRemove;
 
     public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => new MemoryStream();
@@ -87,11 +88,42 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     /// Places a clone below the layout's repos folder.
     /// </summary>
     /// <returns>The path of the clone.</returns>
-    internal string AddManagedCheckout(WorkspaceLayout layout, string name)
+    internal string AddManagedCheckout(WorkspaceLayout layout, string name, Guid? operationId = null)
     {
         string path = layout.MainCheckoutPath(name);
-        Add(new Entry(path, false));
+        lock (_gate)
+        {
+            CheckoutCloneProof? proof = operationId is { } id && _stagedProofs.Remove(id, out CheckoutCloneProof? staged) ? staged : null;
+            Add(new Entry(path, false, proof));
+        }
+
         return path;
+    }
+
+    /// <summary>
+    /// Seals a clone that the writer double is about to publish.
+    /// </summary>
+    public CheckoutCloneProof SealClone(WorkspaceLayout layout, Guid operationId)
+    {
+        lock (_gate)
+        {
+            var proof = new CheckoutCloneProof(operationId.ToString("N"), Guid.NewGuid().ToString("N"));
+            _stagedProofs.Add(operationId, proof);
+            return proof;
+        }
+    }
+
+    /// <summary>
+    /// Compares the published checkout with the proof retained before its move.
+    /// </summary>
+    public CheckoutLinkDestination InspectLink(WorkspaceLayout layout, CheckoutLinkIntent link)
+    {
+        lock (_gate)
+        {
+            Entry? found = _entries.SingleOrDefault(entry => s_comparer.Equals(entry.Path, layout.MainCheckoutPath(link.CheckoutName)));
+            return found is null ? CheckoutLinkDestination.Missing
+                : found.Proof == link.Proof ? CheckoutLinkDestination.Verified : CheckoutLinkDestination.Conflict;
+        }
     }
 
     /// <summary>
@@ -273,7 +305,7 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     /// </summary>
     /// <param name="Path">The folder path, as given.</param>
     /// <param name="IsWorktree">Whether the folder is an extra worktree rather than a clone.</param>
-    internal sealed record Entry(string Path, bool IsWorktree);
+    internal sealed record Entry(string Path, bool IsWorktree, CheckoutCloneProof? Proof = null);
 
     /// <summary>
     /// One removal of the staging folder of an abandoned clone.
@@ -713,6 +745,11 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
     }
 
     /// <summary>
+    /// Lets a test fail catalog persistence after the files have become visible.
+    /// </summary>
+    internal Action? AfterClonePublished { get; set; }
+
+    /// <summary>
     /// Records the clone, waits at the gate when one is set, then adds the managed checkout to the disk and reader.
     /// </summary>
     public async Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
@@ -742,9 +779,10 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
 
         (publish ?? (action => action()))(() =>
         {
-            string path = disk.AddManagedCheckout(layout, checkoutName);
+            string path = disk.AddManagedCheckout(layout, checkoutName, operationId);
             reader.AddLocation(path, new RepositoryWorktreeLocation(Id(), path, "main", false));
         });
+        AfterClonePublished?.Invoke();
     }
 
     /// <summary>

@@ -37,6 +37,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceCheckoutDeletionRow> WorkspaceCheckoutDeletions => Set<WorkspaceCheckoutDeletionRow>();
 
     /// <summary>
+    /// The verified links whose catalog assignment still needs to commit.
+    /// </summary>
+    internal DbSet<WorkspaceCheckoutLinkRow> WorkspaceCheckoutLinks => Set<WorkspaceCheckoutLinkRow>();
+
+    /// <summary>
     /// The repositories.
     /// </summary>
     internal DbSet<RepositoryRow> Repositories => Set<RepositoryRow>();

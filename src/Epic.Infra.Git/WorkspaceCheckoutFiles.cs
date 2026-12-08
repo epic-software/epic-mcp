@@ -72,6 +72,69 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         }
     }
 
+    private static string LinkSeal(Guid operationId) => $"epic-checkout-link-{operationId:N}";
+
+    /// <inheritdoc />
+    public CheckoutCloneProof SealClone(WorkspaceLayout layout, Guid operationId)
+    {
+        string checkout = layout.CloneStagingPath(operationId);
+        string git = Path.Join(checkout, ".git");
+        string seal = Path.Join(git, LinkSeal(operationId));
+        if (!WorkspacePath.IsSafeDescendant(layout.Folder, seal))
+        {
+            throw new WorkspaceWorktreeException("The staged Git directory is outside the managed workspace.");
+        }
+
+        try
+        {
+            CheckoutCloneProof proof = ReadCloneProof(checkout, git);
+            using FileStream stream = File.Open(seal, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            stream.Flush(flushToDisk: true);
+            return proof;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new WorkspaceWorktreeException("Epic could not retain evidence of the staged checkout.", error);
+        }
+    }
+
+    /// <inheritdoc />
+    public CheckoutLinkDestination InspectLink(WorkspaceLayout layout, CheckoutLinkIntent link)
+    {
+        string checkout = layout.MainCheckoutPath(link.CheckoutName);
+        string git = Path.Join(checkout, ".git");
+        string seal = Path.Join(git, LinkSeal(link.Id));
+        try
+        {
+            if (!WorkspacePath.IsSafeDescendant(layout.Folder, seal))
+            {
+                return CheckoutLinkDestination.Conflict;
+            }
+
+            if (WorkspacePath.Attributes(checkout) is null)
+            {
+                return CheckoutLinkDestination.Missing;
+            }
+
+            if (ReadCloneProof(checkout, git) != link.Proof
+                || WorkspacePath.Attributes(seal) is not { } attributes
+                || (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+            {
+                return CheckoutLinkDestination.Conflict;
+            }
+
+            return ReadCloneProof(checkout, git) == link.Proof
+                ? CheckoutLinkDestination.Verified : CheckoutLinkDestination.Conflict;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return CheckoutLinkDestination.Conflict;
+        }
+    }
+
+    private static CheckoutCloneProof ReadCloneProof(string checkout, string git) =>
+        new(DirectoryIdentity.Read(checkout).ToString(), DirectoryIdentity.Read(git).ToString());
+
     /// <summary>
     /// Moves each admitted target on the same volume before publishing the assignment release.
     /// </summary>

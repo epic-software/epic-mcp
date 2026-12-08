@@ -16,7 +16,7 @@ namespace Epic.Workspace;
 public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
 {
     /// <summary>
-    /// Tells what <see cref="Track"/> would decide now, without storing anything or reserving the name.
+    /// Tells what <see cref="Track(Guid, WorkspaceLayout, string, GitRepository, CancellationToken)"/> would decide now, without storing anything or reserving the name.
     /// </summary>
     /// <param name="workspaceId">The workspace whose folder will hold the clone.</param>
     /// <param name="layout">The layout the caller is about to clone into.</param>
@@ -35,9 +35,7 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(candidate);
-        return store.Read(reader => Admit(reader, workspaceId, layout, checkoutName, candidate) is { } admitted
-            ? Status(admitted.Decision.Outcome)
-            : RepositoryLinkStatus.Changed, cancellationToken);
+        return store.Read(reader => Plan(reader, workspaceId, layout, checkoutName, candidate).Status, cancellationToken);
     }
 
     /// <summary>
@@ -64,42 +62,77 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(candidate);
-        return store.Write(writer =>
-        {
-            if (Admit(writer, workspaceId, layout, checkoutName, candidate) is not { } admitted)
-            {
-                return new RepositoryLinkResult(RepositoryLinkStatus.Changed);
-            }
-
-            RepositoryRelink decision = admitted.Decision;
-            switch (decision.Outcome)
-            {
-                case RepositoryRelinkOutcome.New:
-                    admitted.Workspace.Link(candidate, checkoutName);
-                    writer.AddAssignment(candidate);
-                    return new(RepositoryLinkStatus.Linked, candidate.Id);
-                case RepositoryRelinkOutcome.Relink:
-                    GitRepository retained = decision.Repository!;
-                    Refresh(writer, retained, candidate, admitted.Connection);
-                    admitted.Workspace.Link(retained, checkoutName);
-                    writer.AddAssignment(retained);
-                    return new(RepositoryLinkStatus.Linked, retained.Id);
-                case RepositoryRelinkOutcome.AlreadyLinked:
-                    if (decision.Repository is { } tracked)
-                    {
-                        Refresh(writer, tracked, candidate, admitted.Connection);
-                    }
-
-                    return new(RepositoryLinkStatus.AlreadyLinked, decision.Assignment!.RepositoryId);
-                default:
-                    return new(Status(decision.Outcome));
-            }
-        }, cancellationToken);
+        return store.Write(writer => Track(writer, workspaceId, layout, checkoutName, candidate), cancellationToken);
     }
 
-    internal static GitRepository HostedCandidate(ProviderConnection connection, ResolvedHostedRepository resolved, string? shortKey = null)
+    /// <summary>
+    /// Selects the catalog identity to retain with a pending publication.
+    /// </summary>
+    internal static (RepositoryLinkStatus Status, Guid? RepositoryId, bool RelinksExisting) Plan(IWorkspaceCheckoutReader reader, Guid workspaceId, WorkspaceLayout layout,
+        string checkoutName, GitRepository candidate)
     {
-        var candidate = new GitRepository(Guid.NewGuid(), connection.OrganizationId,
+        if (Admit(reader, workspaceId, layout, checkoutName, candidate) is not { Decision: var decision })
+        {
+            return (RepositoryLinkStatus.Changed, null, false);
+        }
+
+        return (Status(decision.Outcome), RepositoryId(decision), decision.Outcome == RepositoryRelinkOutcome.Relink);
+    }
+
+    /// <summary>
+    /// Assigns the clone inside a caller-owned write, optionally enforcing its publication identity.
+    /// </summary>
+    internal static RepositoryLinkResult Track(IWorkspaceCheckoutWriter writer, Guid workspaceId, WorkspaceLayout layout,
+        string checkoutName, GitRepository candidate, CheckoutLinkIntent? publication = null)
+    {
+        if (Admit(writer, workspaceId, layout, checkoutName, candidate) is not { } admitted)
+        {
+            return new(RepositoryLinkStatus.Changed);
+        }
+
+        RepositoryRelink decision = admitted.Decision;
+        Guid? repositoryId = RepositoryId(decision);
+        if (publication is { } link && (repositoryId != link.RepositoryId
+            || link.RelinksExisting && decision.Outcome == RepositoryRelinkOutcome.New))
+        {
+            return new(RepositoryLinkStatus.Changed);
+        }
+
+        if (writer.Links(workspaceId).Any(other => other.Id != publication?.Id
+            && (CheckoutOperation.NameKey(other.CheckoutName) == CheckoutOperation.NameKey(checkoutName)
+                || other.RepositoryId == repositoryId || other.CloneUrl == candidate.PrimaryRemote?.CloneUrl)))
+        {
+            return new(RepositoryLinkStatus.RecoveryPending);
+        }
+
+        switch (decision.Outcome)
+        {
+            case RepositoryRelinkOutcome.New:
+                admitted.Workspace.Link(candidate, checkoutName);
+                writer.AddAssignment(candidate);
+                return new(RepositoryLinkStatus.Linked, candidate.Id);
+            case RepositoryRelinkOutcome.Relink:
+                GitRepository retained = decision.Repository!;
+                Refresh(writer, retained, candidate, admitted.Connection);
+                admitted.Workspace.Link(retained, checkoutName);
+                writer.AddAssignment(retained);
+                return new(RepositoryLinkStatus.Linked, retained.Id);
+            case RepositoryRelinkOutcome.AlreadyLinked:
+                if (decision.Repository is { } tracked)
+                {
+                    Refresh(writer, tracked, candidate, admitted.Connection);
+                }
+
+                return new(RepositoryLinkStatus.AlreadyLinked, decision.Assignment!.RepositoryId);
+            default:
+                return new(Status(decision.Outcome));
+        }
+    }
+
+    internal static GitRepository HostedCandidate(ProviderConnection connection, ResolvedHostedRepository resolved, string? shortKey = null,
+        Guid? repositoryId = null)
+    {
+        var candidate = new GitRepository(repositoryId ?? Guid.NewGuid(), connection.OrganizationId,
             connection.Provider == RemoteProvider.GitHub ? RepositoryOrigin.GitHub : RepositoryOrigin.AzureDevOps,
             string.IsNullOrWhiteSpace(shortKey) ? null : shortKey);
         candidate.LinkHostedRemote(resolved.CloneUrl, connection, resolved.Locator,
@@ -137,7 +170,9 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
             RepositoryRelink.Decide(current.Workspace, checkoutName, candidate, reader.SharingRemote(candidate)));
     }
 
-    // A second host can sync a published clone before the verified linker records its provider identity.
+    private static Guid? RepositoryId(RepositoryRelink decision) => decision.Assignment?.RepositoryId ?? decision.Repository?.Id;
+
+    // A verified publication can restore the repository at a new provider address.
     private static void Refresh(IWorkspaceCheckoutWriter writer, GitRepository retained, GitRepository candidate, ProviderConnection? connection)
     {
         if (connection is not null && candidate.PrimaryRemote is { HostedTarget: { Identity: { } identity } target } origin
@@ -187,5 +222,10 @@ public enum RepositoryLinkStatus
     RepositoryAssigned,
 
     /// <summary>The workspace or its folder no longer grants this operation.</summary>
-    Changed
+    Changed,
+
+    /// <summary>
+    /// A pending verified publication must be resolved before another assignment can use the checkout or origin.
+    /// </summary>
+    RecoveryPending
 }

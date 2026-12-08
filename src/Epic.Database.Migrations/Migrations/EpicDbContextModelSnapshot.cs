@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208125404_RecordCheckoutDeletions";
+    public override string LastMigrationId => "20261208163249_RecordCheckoutLinks";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1742,6 +1742,86 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("WorkspaceCheckoutDeletions");
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutLinkRow", b =>
+            {
+                b.Property<string>("LinkId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutIdentity")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutNameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CloneUrl")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ConnectionId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("GitDirectoryIdentity")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Locator")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NativeRepositoryId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Provider")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProviderOrganization")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("RelinksExisting")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RepositoryId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ShortKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("LinkId");
+
+                b.HasIndex("WorkspaceId", "CheckoutNameKey")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.HasIndex("OrganizationId", "ConnectionId", "Provider", "NativeRepositoryId")
+                    .IsUnique();
+
+                b.ToTable("WorkspaceCheckoutLinks");
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
             {
                 b.Property<string>("OperationId")
@@ -2461,6 +2541,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
             });
 
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutDeletionRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutLinkRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
                     .WithMany()

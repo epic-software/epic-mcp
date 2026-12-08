@@ -80,11 +80,20 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     /// <exception cref="WorkspaceStorageException">The change could not be retained.</exception>
     /// <exception cref="ObjectDisposedException">The host is stopping.</exception>
     /// <remarks>A change retains no failure: its caller gets the exception. It also takes over the name of a failed link or clone.</remarks>
-    public async Task<T> RunAsync<T>(Guid workspaceId, string checkoutName, Func<CancellationToken, Task<T>> work,
+    public Task<T> RunAsync<T>(Guid workspaceId, string checkoutName, Func<CancellationToken, Task<T>> work,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(work);
-        Reservation reservation = Reserve(workspaceId, checkoutName, CheckoutOperationKind.Change, null, cancellationToken,
+        return RunReservedAsync(workspaceId, checkoutName, (_, token) => work(token), cancellationToken);
+    }
+
+    /// <summary>
+    /// Passes a caller the reservation needed to fence its checkout publication and assignment.
+    /// </summary>
+    internal async Task<T> RunReservedAsync<T>(Guid workspaceId, string checkoutName, Func<CheckoutOperation, CancellationToken, Task<T>> work,
+        CancellationToken cancellationToken, WorkspaceLayout? expectedLayout = null)
+    {
+        Reservation reservation = Reserve(workspaceId, checkoutName, CheckoutOperationKind.Change, null, cancellationToken, expectedLayout,
             onUncertain: uncertain => scheduler.Start(stop => ReconcileAdmissionAsync(uncertain, null, stop)));
         try
         {
@@ -93,7 +102,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
             {
                 try
                 {
-                    return await HeldAsync(reservation, work, stop).ConfigureAwait(false);
+                    return await HeldAsync(reservation, token => work(reservation.Operation, token), stop).ConfigureAwait(false);
                 }
                 finally
                 {
@@ -108,7 +117,21 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         }
     }
 
+    /// <summary>
+    /// Publishes a staged clone while the caller still owns the reservation and layout.
+    /// </summary>
     internal void PublishClone(CheckoutOperation operation, WorkspaceLayout expected, Action publish, CancellationToken cancellationToken) =>
+        WriteHeld(operation, expected, _ =>
+        {
+            publish();
+            return true;
+        }, cancellationToken);
+
+    /// <summary>
+    /// Commits a checkout decision under the same fence as the filesystem publication.
+    /// </summary>
+    internal T WriteHeld<T>(CheckoutOperation operation, WorkspaceLayout expected, Func<IWorkspaceCheckoutWriter, T> write,
+        CancellationToken cancellationToken) =>
         store.Write(writer =>
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -118,8 +141,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
                 throw new WorkspaceWorktreeException("The checkout reservation or workspace folder changed before publication.");
             }
 
-            publish();
-            return true;
+            return write(writer);
         }, cancellationToken);
 
     /// <summary>

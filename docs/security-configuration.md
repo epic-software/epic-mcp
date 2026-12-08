@@ -35,6 +35,8 @@ A workspace can have one folder in which Epic keeps its repositories. The folder
 - Git reads use a worktree only after verifying its registration against the authorized checkout and its Git metadata. A stale registration stays in the inventory so the host can report it, while filesystem changes can make the selection unavailable for status, patches and commits.
 - A workspace outside `MCP_ALLOWED_WORKSPACES` is answered like an unknown workspace, for reading and for saving.
 
+- Link records the verified repository before publishing a managed clone. Retry or Sync can finish the interrupted assignment only when the checkout and its Git metadata match the staged clone. A replaced checkout stays untouched. To release the pending link, move the checkout out of the managed repositories folder and call `workspace_repository_link_abandon` with its workspace and name. The existing repository and its history remain available for relinking. Keep the workspace folder assigned until the pending link is finished or abandoned.
+
 [Folder rule](../tests/Epic.Domain.Tests/WorkspaceLayoutTests.cs), [folder setting](../tests/Epic.ContractTests/WorkspaceFolderTests.cs), [checkout paths](../tests/Epic.ContractTests/CheckoutPathReadBackTests.cs), [workspace access tests](../tests/Epic.ContractTests/WorkspaceAccessTests.cs)
 
 ## What a client is offered

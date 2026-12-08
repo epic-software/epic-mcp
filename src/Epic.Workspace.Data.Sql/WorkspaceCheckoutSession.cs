@@ -349,6 +349,33 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
         }
     }
 
+    /// <inheritdoc />
+    public CheckoutLinkIntent[] Links(Guid workspaceId) => access.Allows(workspaceId)
+        ? Rebuilt(() => CancellableRows.Read(db.WorkspaceCheckoutLinks.Where(row => row.WorkspaceId == workspaceId
+            && row.OrganizationId == WorkspaceCatalogScope.OrganizationId), cancellationToken).Select(row => row.Restore()).ToArray())
+        : [];
+
+    /// <inheritdoc />
+    public void AddLink(CheckoutLinkIntent link)
+    {
+        if (!access.Allows(link.WorkspaceId))
+        {
+            throw new InvalidOperationException("The workspace of the link is outside the host's workspace limit.");
+        }
+
+        db.WorkspaceCheckoutLinks.Add(WorkspaceCheckoutLinkRow.From(link));
+    }
+
+    /// <inheritdoc />
+    public void RemoveLink(CheckoutLinkIntent link)
+    {
+        if (access.Allows(link.WorkspaceId) && db.WorkspaceCheckoutLinks.SingleOrDefault(row => row.LinkId == link.Id
+            && row.WorkspaceId == link.WorkspaceId && row.OrganizationId == WorkspaceCatalogScope.OrganizationId) is { } current)
+        {
+            db.WorkspaceCheckoutLinks.Remove(current);
+        }
+    }
+
     private WorkspaceCheckoutDeletionRow? DeletionRow(CheckoutDeletionIntent deletion) =>
         db.WorkspaceCheckoutDeletions.SingleOrDefault(row => row.DeletionId == deletion.Id && row.WorkspaceId == deletion.WorkspaceId
             && row.OrganizationId == WorkspaceCatalogScope.OrganizationId);
