@@ -53,7 +53,8 @@ public sealed class RepositoryCandidatesTests
         // Assert
         await Assert.That(actual.Repositories).IsEquivalentTo(new[]
         {
-            new RepositoryCandidate(_endpoint.Id, "energy/billing", "billing", "github", Organization),
+            new RepositoryCandidate(_endpoint.Id, "energy/billing", "billing", "github", Organization,
+                $"{_endpoint.Id:N}:43"),
         });
         await Assert.That(actual.Errors).IsEmpty();
     }

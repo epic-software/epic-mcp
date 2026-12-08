@@ -215,9 +215,10 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
         _store.AddRepository(external, _workspaceId, "external", s_externalPath);
         _store.AddRepository(missing, _workspaceId, "missing");
 
-        await Assert.That(_worktrees.Eligibility(_workspaceId, managed.Id, CancellationToken.None)).IsEqualTo(ReviewWorktreeEligibility.Ready);
-        await Assert.That(_worktrees.Eligibility(_workspaceId, external.Id, CancellationToken.None)).IsEqualTo(ReviewWorktreeEligibility.RequiresManagedCheckout);
-        await Assert.That(_worktrees.Eligibility(_workspaceId, missing.Id, CancellationToken.None)).IsEqualTo(ReviewWorktreeEligibility.MissingCheckout);
+        var access = new WorkspaceCheckoutAccess(_store, _disk);
+        await Assert.That(access.Resolve(_workspaceId, managed.Id, CancellationToken.None).Eligibility).IsEqualTo(ReviewWorktreeEligibility.Ready);
+        await Assert.That(access.Resolve(_workspaceId, external.Id, CancellationToken.None).Eligibility).IsEqualTo(ReviewWorktreeEligibility.RequiresManagedCheckout);
+        await Assert.That(access.Resolve(_workspaceId, missing.Id, CancellationToken.None).Eligibility).IsEqualTo(ReviewWorktreeEligibility.MissingCheckout);
     }
 
     [Test]

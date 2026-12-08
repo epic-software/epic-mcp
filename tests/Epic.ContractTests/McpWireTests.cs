@@ -367,7 +367,8 @@ internal sealed class WireFixture : IAsyncDisposable
 {
     private sealed class FixtureWorktreeEligibility : IWorkspaceWorktreeEligibility
     {
-        public ReviewWorktreeEligibility Eligibility(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) => ReviewWorktreeEligibility.Ready;
+        public ReviewWorktreeCheckout Resolve(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+            new(ReviewWorktreeEligibility.Ready, Path.GetTempPath());
     }
 
     private readonly IHost _host;

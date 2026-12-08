@@ -19,7 +19,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-u
 import { Separator } from "@epic/web-ui/components/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@epic/web-ui/components/tabs"
 import type { PullRequestIdentity, RepositoryPullRequestDetail } from "./review-contracts"
-import type { WorkspaceReviewGateway } from "./review-gateway"
+import type { WorkspaceReviewGateway, ReviewWorktreeCommands } from "./review-gateway"
 import { loadPullRequestDetail, type PullRequestSelection } from "./pull-request-loading"
 import { formatReviewDate } from "./finding-navigation"
 import { lineTotals, pullRequestReviewState, reviewerVote } from "./pull-request-detail"
@@ -186,8 +186,9 @@ function PullRequestDetailContent({ detail, openLink, worktreeAction }: {
   </div>
 }
 
-export function PullRequestDetailPage({ gateway, repositoryId, identity, selection, checkoutDetails, holdWorkspaceSelection }: {
+export function PullRequestDetailPage({ gateway, worktrees, repositoryId, identity, selection, checkoutDetails, holdWorkspaceSelection }: {
   gateway: WorkspaceReviewGateway
+  worktrees?: ReviewWorktreeCommands
   repositoryId: string
   identity: PullRequestIdentity
   selection?: PullRequestSelection
@@ -202,9 +203,9 @@ export function PullRequestDetailPage({ gateway, repositoryId, identity, selecti
   }))
   if (error) return <div className="m-auto w-full max-w-lg space-y-4 p-6"><Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not open pull request</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert><div className="flex gap-2"><Button variant="outline" onClick={reload}>Try again</Button><Button variant="ghost" asChild><a href={pullRequestsHref}>Back to pull requests</a></Button></div></div>
   if (!detail) return <PullRequestLoading identity={identity} repositoryName={selection?.repositoryName} title={selection?.summary.title} />
-  const worktreeAction = detail.canOpenWorktree && checkoutDetails ? <OpenWorktree key={JSON.stringify([repositoryId, identity])}
+  const worktreeAction = detail.canOpenWorktree && checkoutDetails && worktrees ? <OpenWorktree key={JSON.stringify([repositoryId, identity])}
     open={signal => {
-      const work = gateway.openPullRequestWorktree(repositoryId, identity, signal)
+      const work = worktrees.openPullRequestWorktree(repositoryId, identity, signal)
       return holdWorkspaceSelection ? holdWorkspaceSelection(work) : work
     }}
     navigate={id => navigateHash(checkoutDetails(repositoryId, id))} />

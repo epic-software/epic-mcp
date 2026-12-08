@@ -7,6 +7,7 @@ using Epic.Connectors.GitHub.Transport;
 using Epic.Infra.Sqlite;
 using Epic.Providers.Http;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Contracts.Repositories;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
@@ -55,12 +56,12 @@ internal static class ProviderAccess
         {
             AdoConnector connector = provider.GetRequiredService<AdoConnector>();
             return (connector.PullRequests, connector.Comments);
-        }));
+        }, () => (IPullRequestHeadReader)provider.GetRequiredService<AdoConnector>().PullRequests));
         services.AddSingleton(provider => new PullRequestProviderRegistration(GitHubConnector.Supports, () =>
         {
             GitHubConnector connector = provider.GetRequiredService<GitHubConnector>();
             return (connector.PullRequests, connector.Comments);
-        }));
+        }, () => (IPullRequestHeadReader)provider.GetRequiredService<GitHubConnector>().PullRequests));
         services.AddSingleton(provider =>
             new IssueProviderRegistration(GitHubConnector.Supports, () => provider.GetRequiredService<GitHubConnector>().Issues));
         services.TryAddSingleton<ReviewProviderAccess>();

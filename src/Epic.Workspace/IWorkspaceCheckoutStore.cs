@@ -104,6 +104,9 @@ public interface IWorkspaceCheckoutReader
 /// </remarks>
 public interface IWorkspaceCheckoutWriter : IWorkspaceCheckoutReader
 {
+    /// <summary>Stages provider membership in the transaction that admits a verified Link.</summary>
+    ProviderConnection RegisterConnection(WorkspaceProviderConnection endpoint);
+
     /// <summary>
     /// Writes a deletion intent or advances its phase in the same transaction as the assignment release.
     /// </summary>

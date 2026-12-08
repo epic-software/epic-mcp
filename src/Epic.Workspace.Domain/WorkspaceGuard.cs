@@ -50,7 +50,7 @@ internal static class WorkspaceGuard
     /// <exception cref="WorkspaceRuleException">The name is not one portable directory segment, or it starts with a period.</exception>
     internal static void ManagedCheckoutName(string checkoutName)
     {
-        if (!IsDirectoryName(checkoutName) || checkoutName[0] == '.')
+        if (!WorkspaceLayout.IsManagedCheckoutName(checkoutName))
         {
             throw new WorkspaceRuleException("Choose a portable checkout name that does not start with a period.", nameof(checkoutName));
         }

@@ -31,8 +31,10 @@ public sealed class WorkspaceRepositoryWireTests
         var writer = new LocalCloneWriter(new Uri(origin.Path));
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken, overrides: services =>
         {
-            services.AddSingleton<IWorkspaceHostedRepositories, HostedFixture>();
-            services.AddSingleton<IRepositoryCheckoutWriter>(writer);
+            var hosted = new HostedFixture();
+            services.AddSingleton<IWorkspaceHostedRepositoryLookup>(hosted);
+            services.AddSingleton<IWorkspaceHostedRepositoryDiscovery>(hosted);
+            services.AddSingleton<IRepositoryCloneWriter>(writer);
             services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         });
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
@@ -56,7 +58,8 @@ public sealed class WorkspaceRepositoryWireTests
         var replacements = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [layout.Folder] = "C:/epic/workspace",
-            [connection.Id.ToString("D")] = "10000000-0000-0000-0000-000000000050"
+            [connection.Id.ToString("D")] = "10000000-0000-0000-0000-000000000050",
+            [$"{connection.Id:N}:42"] = "10000000000000000000000000000050:42"
         };
         IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(new WorkspaceModule(), cancellationToken: cancellationToken);
         var checkedTools = new HashSet<string>(StringComparer.Ordinal);
@@ -85,7 +88,8 @@ public sealed class WorkspaceRepositoryWireTests
         }
 
         await Capture("workspace_repositories_list", scope);
-        await Capture("workspace_repository_candidates_list", scope);
+        JsonElement candidates = await Capture("workspace_repository_candidates_list", scope);
+        string? candidateKey = candidates.GetProperty("repositories")[0].GetProperty("sourceKey").GetString();
         await Capture("workspace_repositories_sync", scope);
         await Capture("workspace_repository_adoption_preview", registered);
         await Capture("workspace_repository_adopt", registered);
@@ -116,7 +120,8 @@ public sealed class WorkspaceRepositoryWireTests
         CallToolResult stale = await wire.CallAsync("repository_commits_list", new(registered) { ["worktreeId"] = worktreeId }, cancellationToken);
         await Assert.That(WorkspaceWire.Text(stale)).Contains("Refresh the list.", StringComparison.Ordinal);
 
-        await Capture("workspace_repository_link", new(scope) { ["name"] = "Library", ["url"] = HostedFixture.Address.AbsoluteUri });
+        JsonElement started = await Capture("workspace_repository_link", new(scope) { ["name"] = "Library", ["url"] = HostedFixture.Address.AbsoluteUri });
+        await Assert.That(started.GetProperty("sourceKey").GetString()).IsEqualTo(candidateKey);
         await WaitForOperationAsync(wire, cancellationToken);
         Guid library = Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Library").Id;
         WorkspaceCheckoutFiles.RemoveTree(layout.MainCheckoutPath("Library"));
@@ -345,7 +350,7 @@ public sealed class WorkspaceRepositoryWireTests
         await Assert.That(result.ExitCode).IsEqualTo(0);
     }
 
-    private sealed class LocalCloneWriter(Uri origin) : IRepositoryCheckoutWriter
+    private sealed class LocalCloneWriter(Uri origin) : IRepositoryCloneWriter
     {
         private readonly GitCheckoutWriter _writer = new(new WorkspaceCheckoutFiles());
 
@@ -353,29 +358,14 @@ public sealed class WorkspaceRepositoryWireTests
         public Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
             CancellationToken cancellationToken, Action<Action>? publish = null) => _writer.CloneAsync(layout, checkoutName, origin, operationId, cancellationToken, publish);
 
-        /// <inheritdoc />
-        public Task<string> AddBranchAsync(WorkspaceLayout layout, string checkoutName, string branch, string? newBranchFrom,
-            CancellationToken cancellationToken) => _writer.AddBranchAsync(layout, checkoutName, branch, newBranchFrom, cancellationToken);
-
-        /// <inheritdoc />
-        public Task<string> AddReviewAsync(WorkspaceLayout layout, string checkoutName, WorkspaceReviewHead head, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        /// <inheritdoc />
-        public Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges, CancellationToken cancellationToken,
-            string? directoryIdentity = null, Func<Task<bool>>? stillApproved = null) =>
-            _writer.RemoveAsync(layout, checkoutName, worktree, discardChanges, cancellationToken, directoryIdentity, stillApproved);
     }
 
-    private sealed class HostedFixture : IWorkspaceHostedRepositories
+    private sealed class HostedFixture : IWorkspaceHostedRepositoryLookup, IWorkspaceHostedRepositoryDiscovery
     {
         internal static Uri Address { get; } = new("https://github.com/fixture/library.git");
 
         private static ResolvedHostedRepository Repository { get; } =
             new(new("github", "https://github.com/fixture", "42"), "fixture/library", "Library", Address);
-
-        /// <inheritdoc />
-        public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => serviceUrl;
 
         /// <inheritdoc />
         public HostedRepositoryAddress ParseAddress(Uri address) => new("GitHub", new Uri("https://github.com/"), Repository.Locator);
@@ -392,12 +382,5 @@ public sealed class WorkspaceRepositoryWireTests
         public Task<ResolvedHostedRepository> ResolveByIdAsync(WorkspaceProviderConnection connection, string nativeRepositoryId,
             CancellationToken cancellationToken) => Task.FromResult(Repository);
 
-        /// <inheritdoc />
-        public Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string refName,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        /// <inheritdoc />
-        public Task<HostedFile[]> ReadFilesAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,
-            HostedFileRequest[] files, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 }

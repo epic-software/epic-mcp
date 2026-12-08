@@ -279,13 +279,17 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     /// <summary>
     /// Records the removal. A staged clone never carries a Git marker of its own on this disk, so nothing else changes.
     /// </summary>
-    public void RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
+    public string LayoutIdentity(WorkspaceLayout layout) => layout.Folder;
+
+    public bool RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
     {
         ArgumentNullException.ThrowIfNull(layout);
         lock (_gate)
         {
             _stagedCloneRemovals.Add(new StagedCloneRemoval(layout.Folder, operationId));
         }
+
+        return true;
     }
 
     private void Add(Entry entry)
@@ -522,7 +526,8 @@ internal sealed class FakeWorktreeReader : IRepositoryWorktreeReader
     /// <summary>
     /// Returns the seeded comparison with one row per location, or an empty list for an unknown checkout.
     /// </summary>
-    public Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken)
+    public Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken,
+        Func<RepositoryWorktreeLocation, bool>? inspect = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         lock (_gate)
@@ -637,7 +642,7 @@ internal sealed class FakeWorktreeReader : IRepositoryWorktreeReader
 /// A worktree gets the path the Git adapter would choose: the branch's worktree name or <c>pr-&lt;number&gt;</c>,
 /// numbered from <c>-2</c> when the path is taken on the disk.
 /// </remarks>
-internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeReader reader) : IRepositoryCheckoutWriter
+internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeReader reader) : IRepositoryCheckoutWriter, IRepositoryCloneWriter
 {
     private readonly Lock _gate = new();
     private readonly List<CloneCall> _clones = [];
@@ -941,7 +946,7 @@ internal sealed class FakeOriginReader : IWorkspaceCheckoutOriginReader
 /// <see cref="WorkspaceProviderFailure.NotFound"/>. A connection without seeded repositories lists none. Locators
 /// and IDs compare ordinally. Head and file reads are not supported.
 /// </remarks>
-internal sealed class FakeHostedRepositories : IWorkspaceHostedRepositories
+internal sealed class FakeHostedRepositories : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryDiscovery
 {
     private readonly Lock _gate = new();
     private readonly List<(Guid ConnectionId, ResolvedHostedRepository Repository)> _repositories = [];

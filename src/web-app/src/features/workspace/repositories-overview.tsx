@@ -10,6 +10,7 @@ import { RepositoryLinking } from "./repository-linking"
 import { AdoptCheckout, ConfirmCheckoutDelete, CreateWorktree } from "./worktree-operations"
 import { settingsHref, worktreeHref } from "./routes"
 import type { RepositoryWorktree, WorkspaceRepositoryOverview } from "./workspace-contracts"
+import type { useWorkspaceRepositoryCatalog } from "./repository-catalog"
 import type { createWorkspaceTools } from "./workspace-tools"
 
 type Gateway = ReturnType<typeof createWorkspaceTools>
@@ -17,11 +18,11 @@ type Repository = WorkspaceRepositoryOverview["repositories"][number]
 type Operation = WorkspaceRepositoryOverview["operations"][number]
 type DeletionNotice = { outsideWorktrees?: readonly string[]; cleanupError?: string | null }
 
-export function RepositoriesOverview({ gateway, checkoutActions }: { gateway: Gateway; checkoutActions: readonly CheckoutAction[] }) {
+export function RepositoriesOverview({ gateway, catalog, checkoutActions }: {
+  gateway: Gateway; catalog: ReturnType<typeof useWorkspaceRepositoryCatalog>; checkoutActions: readonly CheckoutAction[]
+}) {
   const [revision, setRevision] = useState(0)
   const [deletion, setDeletion] = useState<DeletionNotice>()
-  const catalog = useToolRead(["workspace_repositories_list"], signal => gateway.listRepositories(signal),
-    { keepLastOn: error => error.code === "MOD101" || error.kind === "transport" || error.kind === "host-refused" })
   const failedPolls = useRef(0)
   const data = catalog.data
   const canWrite = data?.canWrite === true
@@ -107,7 +108,7 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const reads = useToolRead(repository.state === "ready" ? ["repository_worktrees_list", repository.id, repository.placement] : null,
-    signal => gateway.listWorktrees(repository.id, signal), { revision })
+    signal => gateway.listWorktrees(repository.id, showOutside, signal), { revision: revision * 2 + Number(showOutside) })
   const worktrees = reads.data?.worktrees ?? []
   const outsideCount = worktrees.filter(worktree => worktree.placement === "outside").length
   const visible = showOutside ? worktrees : worktrees.filter(worktree => worktree.placement !== "outside")

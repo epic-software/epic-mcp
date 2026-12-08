@@ -36,7 +36,7 @@ public sealed partial class GitWorktreeReader
             }
         }
 
-        string refs = await ReadAsync(main, ["for-each-ref", "--format=%(refname)%00%(objectname)"], cancellationToken).ConfigureAwait(false);
+        string refs = await ReadAsync(main, ["for-each-ref", "--format=%(refname)%00%(objectname)"], cancellationToken, strictUtf8: true).ConfigureAwait(false);
         Add(refs);
         foreach (RepositoryWorktreeLocation target in targets.OrderBy(location => location.Id, StringComparer.Ordinal))
         {
@@ -65,11 +65,12 @@ public sealed partial class GitWorktreeReader
                 }
             }
 
+            HashSet<string> submodules = await InspectSubmodulesAsync(tree, Add, localWork, cancellationToken).ConfigureAwait(false);
             string status = await ReadAsync(tree, ["status", "--porcelain=v1", "--no-renames", "--ignore-submodules=none",
-                "--untracked-files=all", "--ignored", "-z"], cancellationToken).ConfigureAwait(false);
+                "--untracked-files=all", "--ignored", "-z"], cancellationToken, strictUtf8: true).ConfigureAwait(false);
             Add(status);
             string staged = await ReadAsync(tree, ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z", "--"],
-                cancellationToken).ConfigureAwait(false);
+                cancellationToken, strictUtf8: true).ConfigureAwait(false);
             Add(staged);
             var changed = 0;
             var ignored = 0;
@@ -91,10 +92,13 @@ public sealed partial class GitWorktreeReader
                 }
 
                 string path = Path.GetFullPath(entry[3..], tree.Path);
-                await AddFileAsync(path, tree, Add, cancellationToken).ConfigureAwait(false);
+                if (!submodules.Contains(path))
+                {
+                    await AddFileAsync(path, tree, Add, cancellationToken).ConfigureAwait(false);
+                }
             }
 
-            string flagged = await ReadAsync(tree, ["ls-files", "-v", "-z"], cancellationToken, 32 * 1024 * 1024).ConfigureAwait(false);
+            string flagged = await ReadAsync(tree, ["ls-files", "-v", "-z"], cancellationToken, 32 * 1024 * 1024, strictUtf8: true).ConfigureAwait(false);
             foreach (string entry in flagged.Split('\0', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (entry.Length > 2 && (entry[0] == 'S' || char.IsAsciiLetterLower(entry[0])))
@@ -103,7 +107,11 @@ public sealed partial class GitWorktreeReader
                     if (File.Exists(path) || Directory.Exists(path))
                     {
                         Add(entry);
-                        await AddFileAsync(path, tree, Add, cancellationToken).ConfigureAwait(false);
+                        if (!submodules.Contains(path))
+                        {
+                            await AddFileAsync(path, tree, Add, cancellationToken).ConfigureAwait(false);
+                        }
+
                         changed++;
                     }
                 }
@@ -124,6 +132,7 @@ public sealed partial class GitWorktreeReader
 
         if (removingRepository)
         {
+            ReviewPrivateRefs(refs, "Repository", localWork);
             string commits = await ReadAsync(main, ["rev-list", "--count", "--branches", "--tags", .. heads, "--not", "--remotes", "--"],
                 cancellationToken).ConfigureAwait(false);
             if (Number(commits.Trim()) > 0)
@@ -140,6 +149,80 @@ public sealed partial class GitWorktreeReader
         }
 
         return new(Convert.ToHexStringLower(fingerprint.GetHashAndReset()), localWork.ToArray(), outside.ToArray()) { Directories = directories };
+    }
+
+    private static void ReviewPrivateRefs(string refs, string label, List<string> localWork)
+    {
+        int privateRefs = refs.Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(line =>
+            !line.StartsWith("refs/heads/", StringComparison.Ordinal) && !line.StartsWith("refs/tags/", StringComparison.Ordinal)
+            && !line.StartsWith("refs/remotes/", StringComparison.Ordinal) && !line.StartsWith("refs/stash\0", StringComparison.Ordinal));
+        if (privateRefs > 0)
+        {
+            localWork.Add($"{label}: {privateRefs} local Git ref(s) outside branches, tags and remotes");
+        }
+    }
+
+    private static async Task<HashSet<string>> InspectSubmodulesAsync(GitCheckout checkout, Action<string> add,
+        List<string> localWork, CancellationToken cancellationToken)
+    {
+        var initialized = new HashSet<string>(StringComparer.Ordinal);
+        string index = await ReadAsync(checkout, ["ls-files", "--stage", "-z"], cancellationToken, 32 * 1024 * 1024,
+            strictUtf8: true).ConfigureAwait(false);
+        foreach (string entry in index.Split('\0', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (!entry.StartsWith("160000 ", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            int separator = entry.IndexOf('\t', StringComparison.Ordinal);
+            if (separator < 0)
+            {
+                throw CannotInspect();
+            }
+
+            string path = Path.GetFullPath(entry[(separator + 1)..], checkout.Path);
+            string marker = Path.Join(path, ".git");
+            if (!WorkspacePath.IsSafeDescendant(checkout.Path, marker))
+            {
+                throw CannotInspect();
+            }
+
+            if (!initialized.Add(path) || WorkspacePath.Attributes(marker) is null)
+            {
+                continue;
+            }
+
+            GitCheckout module = await GitDiffCommand.OpenAsync(path, cancellationToken).ConfigureAwait(false);
+            string refs = await ReadAsync(module, ["for-each-ref", "--format=%(refname)%00%(objectname)"], cancellationToken,
+                strictUtf8: true).ConfigureAwait(false);
+            string? head = await GitRevision.CommitAsync(module, "HEAD", cancellationToken).ConfigureAwait(false);
+            string[] heads = head is null ? [] : [head];
+            string commits = await ReadAsync(module, ["rev-list", "--count", "--branches", "--tags", .. heads, "--not", "--remotes", "--"],
+                cancellationToken).ConfigureAwait(false);
+            string stash = await ReadAsync(module, ["stash", "list", "--format=%H"], cancellationToken).ConfigureAwait(false);
+            string label = $"Submodule {entry[(separator + 1)..]}";
+            add(entry);
+            add(refs);
+            add(head ?? "unborn");
+            add(stash);
+            ReviewPrivateRefs(refs, label, localWork);
+            if (Number(commits.Trim()) > 0 || stash.Length > 0)
+            {
+                localWork.Add($"{label}: local commits or stashes");
+            }
+
+            _ = await InspectSubmodulesAsync(module, add, localWork, cancellationToken).ConfigureAwait(false);
+            string changes = await ReadAsync(module, ["status", "--porcelain=v1", "--no-renames", "--ignore-submodules=all",
+                "--untracked-files=all", "--ignored", "-z"], cancellationToken, strictUtf8: true).ConfigureAwait(false);
+            if (changes.Length > 0)
+            {
+                // Submodule metadata and working files have separate roots. Refuse rather than approve an incomplete inventory.
+                throw CannotInspect();
+            }
+        }
+
+        return initialized;
     }
 
     private static async Task AddFileAsync(string path, GitCheckout tree, Action<string> add, CancellationToken cancellationToken)

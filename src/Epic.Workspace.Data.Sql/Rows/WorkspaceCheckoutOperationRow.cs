@@ -44,6 +44,12 @@ internal sealed class WorkspaceCheckoutOperationRow
     /// </summary>
     public string? Subject { get; init; }
 
+    /// <summary>The layout where this operation may have created staging files.</summary>
+    public string? Folder { get; set; }
+
+    /// <summary>The physical identity of the retained layout.</summary>
+    public string? LayoutIdentity { get; set; }
+
     /// <summary>
     /// The host process that began the operation.
     /// </summary>

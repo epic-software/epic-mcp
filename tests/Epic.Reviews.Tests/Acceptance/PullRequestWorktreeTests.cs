@@ -35,13 +35,15 @@ public sealed class PullRequestWorktreeTests
     /// Rejects a repository outside the workspace before reading an origin, querying a provider or writing a worktree.
     /// </summary>
     [Test, EpicRequirement("BR-REVIEW-WORKTREE")]
-    public async Task OpenAsync_UnassignedRepository_StopsBeforeOriginAndProvider(CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task OpenAsync_UnassignedOrExternalRepository_StopsBeforeOriginAndProvider(bool external, CancellationToken cancellationToken)
     {
-        var ports = new Ports();
+        var ports = new Ports(external);
         var worktrees = new PullRequestWorktrees(ports, ports, ports, ports);
 
         PullRequestAccessException? failure = await Assert.That(() =>
-            worktrees.OpenAsync(Guid.NewGuid(), s_repository, s_identity, cancellationToken)).ThrowsExactly<PullRequestAccessException>();
+            worktrees.OpenAsync(external ? s_workspace : Guid.NewGuid(), s_repository, s_identity, cancellationToken)).ThrowsExactly<PullRequestAccessException>();
 
         await Assert.That(failure!.Kind).IsEqualTo(PullRequestFailureKind.Validation);
         await Assert.That(ports.ReadOrigin).IsFalse();
@@ -49,7 +51,7 @@ public sealed class PullRequestWorktreeTests
         await Assert.That(ports.OpenedHead).IsNull();
     }
 
-    private sealed class Ports : IWorkspaceRepositoryAssignments, IGitOriginQueryService, IPullRequestHeadReader, IWorkspaceWorktrees
+    private sealed class Ports(bool external = false) : IWorkspaceWorktreeEligibility, IGitOriginQueryService, IPullRequestHeadReader, IWorkspaceWorktrees
     {
         private const string Origin = "https://github.com/team/repository.git";
         private static readonly string s_checkout = Path.Combine(Path.GetTempPath(), "workspace", "repository");
@@ -78,10 +80,10 @@ public sealed class PullRequestWorktreeTests
         /// <summary>
         /// Exposes the checkout only within its assigned workspace and organization.
         /// </summary>
-        public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId, CancellationToken cancellationToken) =>
-            workspaceId == s_workspace && organizationId == WorkspaceCatalogScope.OrganizationId
-                ? [new(s_workspace, "Workspace", s_repository, "Repository", "repo", s_checkout)]
-                : [];
+        public ReviewWorktreeCheckout Resolve(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+            workspaceId == s_workspace && repositoryId == s_repository
+                ? external ? new(ReviewWorktreeEligibility.RequiresManagedCheckout, null) : new(ReviewWorktreeEligibility.Ready, s_checkout)
+                : new(ReviewWorktreeEligibility.Unavailable, null);
 
         /// <summary>
         /// Records an origin read for the registered checkout.

@@ -85,10 +85,12 @@ internal sealed record RepositoryEntryResult(
 /// <param name="CheckoutName">The catalog name used to correlate this operation with the eventual checkout.</param>
 /// <param name="State">The linking, cloning or failed state.</param>
 /// <param name="Error">The reason the most recent attempt failed, when available.</param>
+/// <param name="SourceKey">The stable candidate key for a Link operation.</param>
 internal sealed record CheckoutOperationResult(
     [property: Description("Checkout name the operation runs for. The repository appears under it in workspace_repositories_list when the clone is tracked.")] string CheckoutName,
     [property: Description("linking while a repository is cloned to be tracked, cloning while a missing managed clone is replaced, failed when the last attempt did not finish.")] CheckoutOperationStateName State,
-    [property: Description("Reason the last attempt failed; null unless state is failed.")] string? Error)
+    [property: Description("Reason the last attempt failed; null unless state is failed.")] string? Error,
+    [property: Description("Stable candidate key shared with workspace_repository_candidates_list; null for replacement clones.")] string? SourceKey)
 {
     /// <summary>
     /// Projects the state of one checkout operation.
@@ -96,7 +98,7 @@ internal sealed record CheckoutOperationResult(
     /// <param name="operation">The state the host holds for the operation.</param>
     /// <returns>The state as a polling client reads it.</returns>
     internal static CheckoutOperationResult From(CheckoutOperationState operation) =>
-        new(operation.CheckoutName, Wire(operation.State), operation.Error);
+        new(operation.CheckoutName, Wire(operation.State), operation.Error, operation.SourceKey);
 
     private static CheckoutOperationStateName Wire(CheckoutOperationStatus status) => status switch
     {

@@ -34,6 +34,8 @@ internal static class WorkspaceToolEnvelope
         WorkspaceProviderException { Failure: WorkspaceProviderFailure.NotFound } => new(ModuleFailure.NotFound, error.Message),
         WorkspaceProviderException => new(ModuleFailure.Unavailable, error.Message),
         WorkItemReportAccessException => new(ModuleFailure.Unavailable, error.Message),
+        WorkspaceWorktreeException { OutcomeUnknown: true } =>
+            new(ModuleFailure.OutcomeUnknown, ModuleErrorCodes.OutcomeUnknown + ": " + error.Message, error),
         WorkspaceSetupException or RepositoryChangesException or ConfigurationRequestException or WorkspaceRuleException or WorkspaceWorktreeException =>
             new(ModuleFailure.Validation, error.Message),
         _ => null

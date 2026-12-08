@@ -12,7 +12,7 @@ namespace Epic.Workspace.Data.Sql;
 /// <summary>
 /// Persists the origin admitted by the Workspace use case and the GitRepository aggregate.
 /// </summary>
-internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work, WorkspaceAccess access) : IWorkspaceHostedRemoteStore
+internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work, WorkspaceAccess access, IWorkspaceCheckoutFiles? files) : IWorkspaceHostedRemoteStore
 {
     /// <summary>
     /// Reads an authorized checkout path and its retained remote state from the same SQLite snapshot.
@@ -22,7 +22,7 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
             ? work.Read(db => ReadCheckout(db, workspaceId, repositoryId), cancellationToken)
             : null;
 
-    private static HostedCheckoutSnapshot? ReadCheckout(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId)
+    private HostedCheckoutSnapshot? ReadCheckout(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId)
     {
         if (FindCheckoutPath(db, workspaceId, repositoryId) is not { } path)
         {
@@ -46,12 +46,12 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
 
     // Checks what only the store can know (the checkout path and the endpoint still exist), rebuilds the
     // repository from its retained remotes and writes back what the aggregate decided.
-    private static HostedBindOutcome Bind(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId,
+    private HostedBindOutcome Bind(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, Guid connectionId,
         HostedRemoteIdentity observed)
     {
         Guid organization = WorkspaceCatalogScope.OrganizationId;
         string? currentPath = FindCheckoutPath(db, workspaceId, repositoryId);
-        if (!string.Equals(currentPath, checkout.Path, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        if (!string.Equals(currentPath, checkout.Path, StringComparison.Ordinal))
         {
             return HostedBindOutcome.Changed;
         }
@@ -135,8 +135,18 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             rows.Select(row => new { row.Ordinal, row.ConnectionId, row.CloneUrl, row.RepositoryLocator, row.ProviderIdentity }))));
 
-    private static string? FindCheckoutPath(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId) =>
-        PublishedCheckoutPath.From(new RepositoryStore(db).FindCheckout(WorkspaceCatalogScope.OrganizationId, workspaceId, repositoryId));
+    private string? FindCheckoutPath(WorkspaceDbContext db, Guid workspaceId, Guid repositoryId)
+    {
+        StoredCheckout? checkout = new RepositoryStore(db).FindCheckout(WorkspaceCatalogScope.OrganizationId, workspaceId, repositoryId);
+        string? path = PublishedCheckoutPath.From(checkout);
+        if (checkout is { Path: null } && path is not null
+            && (WorkspaceLayout.TryCreate(checkout.WorkspaceFolder) is not { } layout || files?.IsManagedCheckout(layout, path) != true))
+        {
+            return null;
+        }
+
+        return path;
+    }
 
     private static RepositoryIdentity? ToIdentity(ProviderRepositoryDto? identity) => identity is null
         ? null

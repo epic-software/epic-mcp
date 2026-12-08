@@ -41,7 +41,8 @@ if (params.has("app")) {
   const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument") || storedIndexSource
   const alpha = { id: uploadFixture ? "10000000-0000-0000-0000-000000000052" : "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: params.has("unbornRepository") ? [{ id: "local-repo", name: "Local" }] : [] }
-  const overviewTools = repositoryOverviewTools(params, zulu.id)
+  const overviewTools = repositoryOverviewTools(params, zulu.id, id =>
+    [alpha, zulu, savedSetupWorkspace].find(workspace => workspace.id === id)?.repositories ?? [])
   const workspaceRoute = params.has("reviews")
   const workspaceSetup = params.has("setup")
   const setupWorkspaceId = "10000000-0000-0000-0000-000000000051"
@@ -230,6 +231,9 @@ if (params.has("app")) {
     ? new Promise<void>(resolve => window.addEventListener("release-upload-catalog", () => resolve(), { once: true }))
     : undefined
   let failIndexCatalog = params.has("failFirstIndexCatalog")
+  window.addEventListener("fail-index-catalog", () => { failIndexCatalog = true })
+  let dossierReads = 0
+  let failedCatalog = false
   if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
   const workspaceLaunches: unknown[] = []
   const workspaceLinks: unknown[] = []
@@ -672,6 +676,7 @@ if (params.has("app")) {
         return malformed({ content: [], structuredContent: { indexes } })
       }
       if (failIndexCatalog) {
+        failedCatalog = true
         return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
       }
       if (catalogRelease !== undefined) {
@@ -801,6 +806,8 @@ if (params.has("app")) {
         mainPage: { id: "main-page", title: "Main page", markdown: "Text" }, subpages: [], sourceIds: [], statements: [] } }
     },
     index_dossier_list: async () => {
+      document.documentElement.dataset.dossierReads = String(++dossierReads)
+      if (failedCatalog) document.documentElement.dataset.dossiersAfterFailedCatalog = "true"
       await heldDossierList
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     },

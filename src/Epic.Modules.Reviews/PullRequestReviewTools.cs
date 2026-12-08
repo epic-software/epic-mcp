@@ -111,14 +111,16 @@ internal sealed partial class PullRequestReviewTools(IPullRequestReviewService r
     public partial Task<CallToolResult> ReadDetailAsync(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], async () =>
         {
-            var detail = PullRequestDetailResult.From(await reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken));
+            RepositoryPullRequestDetail observed = await reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken);
+            var detail = PullRequestDetailResult.From(observed);
             ReviewWorktreeEligibility eligibility = ReadWorktreeEligibility(workspaceId, repositoryId, cancellationToken);
             return ToolResults.Ok(detail with
             {
-                CanOpenWorktree = eligibility == ReviewWorktreeEligibility.Ready,
+                CanOpenWorktree = eligibility == ReviewWorktreeEligibility.Ready && observed.ProviderCanOpenWorktree,
                 WorktreeUnavailableReason = eligibility switch
                 {
                     ReviewWorktreeEligibility.RequiresManagedCheckout => "Adopt a matching managed checkout in Repositories to open a worktree.",
+                    ReviewWorktreeEligibility.Ready when !observed.ProviderCanOpenWorktree => "This pull request provider cannot open worktrees.",
                     ReviewWorktreeEligibility.MissingCheckout => "Restore the managed checkout in Repositories to open a worktree.",
                     _ => null
                 }
@@ -134,7 +136,7 @@ internal sealed partial class PullRequestReviewTools(IPullRequestReviewService r
 
         try
         {
-            return worktreeEligibility.Eligibility(workspaceId, repositoryId, cancellationToken);
+            return worktreeEligibility.Resolve(workspaceId, repositoryId, cancellationToken).Eligibility;
         }
         catch (WorkspaceStorageException)
         {

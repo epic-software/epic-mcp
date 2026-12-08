@@ -134,11 +134,24 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
         }
 
         Guid organization = WorkspaceCatalogScope.OrganizationId;
-        ProviderConnectionRow? row = ProviderConnectionStore.LinkedTo(db, workspaceId).SingleOrDefault(connection =>
+        ProviderConnectionRow? row = db.WorkspaceProviderConnections.Local.Any(link => link.WorkspaceId == workspaceId && link.ConnectionId == connectionId)
+            ? db.ProviderConnections.Find(connectionId)
+            : ProviderConnectionStore.LinkedTo(db, workspaceId).SingleOrDefault(connection =>
             connection.ConnectionId == connectionId && connection.OrganizationId == organization);
-        return row is null
-            ? null
-            : Rebuilt(() => new ProviderConnection(row.ConnectionId, row.OrganizationId, row.Provider, new Uri(row.ServiceUrl)));
+        return row is not null && row.OrganizationId == organization
+            ? Rebuilt(() => new ProviderConnection(row.ConnectionId, row.OrganizationId, row.Provider, new Uri(row.ServiceUrl)))
+            : null;
+    }
+
+    /// <inheritdoc />
+    public ProviderConnection RegisterConnection(WorkspaceProviderConnection endpoint)
+    {
+        WorkspaceAggregate workspace = Find(endpoint.WorkspaceId)?.Workspace
+            ?? throw new WorkspaceWorktreeException("This workspace is not available on this Epic host.");
+        ProviderConnectionRow connection = ProviderConnectionStore.FindOrAdd(db, workspace.OrganizationId,
+            StoredRemoteProvider.Read(endpoint.Provider), endpoint.ServiceUrl.AbsoluteUri.TrimEnd('/'));
+        ProviderConnectionStore.Link(db, workspace.Id, connection);
+        return new(connection.ConnectionId, connection.OrganizationId, connection.Provider, new Uri(connection.ServiceUrl));
     }
 
     /// <inheritdoc/>
@@ -286,7 +299,7 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
                     }
 
                     var operation = CheckoutOperation.Restore(row.OperationId, row.WorkspaceId, row.CheckoutName, row.Kind,
-                        row.Subject, row.HostId, row.HeartbeatUtc, row.Failure);
+                        row.Subject, row.HostId, row.HeartbeatUtc, row.Failure, row.Folder, row.LayoutIdentity);
                     _operations.Add(row.OperationId, (operation, row));
                 }
 
@@ -403,6 +416,8 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
 
             known.Row.HeartbeatUtc = operation.Heartbeat;
             known.Row.Failure = operation.Failure;
+            known.Row.Folder = operation.Folder;
+            known.Row.LayoutIdentity = operation.LayoutIdentity;
             return;
         }
 
@@ -425,6 +440,8 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
             CheckoutNameKey = operation.CheckoutNameKey,
             Kind = operation.Kind,
             Subject = operation.Subject,
+            Folder = operation.Folder,
+            LayoutIdentity = operation.LayoutIdentity,
             HostId = operation.HostId,
             HeartbeatUtc = operation.Heartbeat,
             Failure = operation.Failure

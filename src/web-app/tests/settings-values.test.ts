@@ -43,11 +43,11 @@ test("a blank folder is saved as no folder, which clears it", () => {
   assert.deepEqual(editableSettingsValues(folderPage, { folder: "   ", state: "Ready" }), { folder: null })
   assert.deepEqual(editableSettingsValues(folderPage, { folder: null, state: "Not set" }), { folder: null })
 })
-test("a folder counts against its limit as it is saved", () => {
+test("a folder length is judged by the host after normalization", () => {
   assert.equal(settingsValueLength(folderField, " C:\\Epic\\dev  "), 11)
   assert.equal(settingsValueLength(folderField, null), 0)
   assert.equal(settingsValidationError(folderPage, { folder: "  C:\\Epic\\work  " }), undefined)
-  assert.equal(settingsValidationError(folderPage, { folder: "C:\\Epic\\works" }), "Folder cannot exceed 12 characters.")
+  assert.equal(settingsValidationError(folderPage, { folder: "C:\\Epic\\works" }), undefined)
 })
 test("other text counts against its limit as it is typed", () => {
   assert.equal(settingsValueLength(page.fields[1], " 123 "), 5)

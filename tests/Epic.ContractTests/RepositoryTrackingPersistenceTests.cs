@@ -269,7 +269,7 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
         var cloneOnly = new GitRepository(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, RepositoryOrigin.Local);
         cloneOnly.LinkRemote(new Uri("https://github.com/" + Locator + ".git"));
         RepositoryLinkResult foreign = tracking.Track(other, otherLayout, "pricing", cloneOnly, cancellation);
-        await Assert.That(foreign).IsEqualTo(new RepositoryLinkResult(RepositoryLinkStatus.RepositoryAssigned));
+        await Assert.That(foreign).IsEqualTo(new RepositoryLinkResult(RepositoryLinkStatus.HostedIdentityRequired));
         ReviewSnapshot otherInventory = await inventory.ReadAsync(new(other), cancellation);
         await Assert.That(otherInventory.Findings.Items).IsEmpty();
         await Assert.That(otherInventory.Flags.Items).IsEmpty();

@@ -13,7 +13,7 @@ public static class WorkspaceFolderPolicy
     public static WorkspaceFolderSaveOutcome Evaluate(string? currentFolder, WorkspaceLayout? requested, bool hasManagedCheckout,
         bool hasCheckoutWork, Func<WorkspaceLayout, bool> prepareLayout)
     {
-        if (hasCheckoutWork && !string.Equals(currentFolder, requested?.Folder, WorkspaceLayout.NameComparison))
+        if (hasCheckoutWork && !string.Equals(currentFolder, requested?.Folder, StringComparison.Ordinal))
         {
             return WorkspaceFolderSaveOutcome.CheckoutWorkPending;
         }

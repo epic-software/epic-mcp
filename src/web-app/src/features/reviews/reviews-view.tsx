@@ -15,11 +15,11 @@ import { ReviewDetailNavigation, ReviewPage } from "./review-page"
 import { useReviewFindings } from "./use-review-findings"
 import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, listedRecordIds, reviewRepositoryName, reviewRows } from "./finding-navigation"
 import { pullRequestsHref, reviewHref, type ReviewLocation } from "./routes"
-import type { WorkspaceReviewGateway } from "./review-gateway"
+import type { WorkspaceReviewGateway, ReviewWorktreeCommands } from "./review-gateway"
 import type { ReviewCollection, ReviewGrouping } from "./findings"
 
 type ReviewScopeProps = {
-  hash: string; gateway: WorkspaceReviewGateway; workspace?: WorkspaceIdentity; location?: ReviewLocation
+  hash: string; gateway: WorkspaceReviewGateway; worktrees?: ReviewWorktreeCommands; workspace?: WorkspaceIdentity; location?: ReviewLocation
   setWorkspaceDestination?: PageContext["setWorkspaceDestination"]
 }
 
@@ -68,7 +68,7 @@ const ReviewScope = createContext<(ReviewScopeProps & { state: ReturnType<typeof
 export function WorkspaceReviewScope({ context, hash, location, children }: { context: PageContext; hash: string; location: unknown; children: ReactNode }) {
   const { services, workspace, setWorkspaceDestination } = context
   const gateway = useMemo(() => createReviewTools(services.bridge, workspace?.id), [services.bridge, workspace?.id])
-  return <ReviewProvider hash={hash} gateway={gateway} workspace={workspace} location={location as ReviewLocation | undefined}
+  return <ReviewProvider hash={hash} gateway={gateway} worktrees={gateway} workspace={workspace} location={location as ReviewLocation | undefined}
     setWorkspaceDestination={setWorkspaceDestination}>{children}</ReviewProvider>
 }
 
@@ -90,7 +90,7 @@ export function ReviewsView(props: ReviewPageContext = {}) {
   return <ReviewContent {...scope} {...props} location={scope.location} />
 }
 
-function ReviewContent({ hash, gateway, setWorkspaceDestination, state, location, section, checkoutDetails, holdWorkspaceSelection }: ReviewScopeProps & ReviewPageContext & {
+function ReviewContent({ hash, gateway, worktrees, setWorkspaceDestination, state, location, section, checkoutDetails, holdWorkspaceSelection }: ReviewScopeProps & ReviewPageContext & {
   state: ReturnType<typeof useReviewState>
   location: ReviewLocation
 }) {
@@ -116,7 +116,7 @@ function ReviewContent({ hash, gateway, setWorkspaceDestination, state, location
       const reference = location.identity.reference.replace(/^number:/, "#").replace(/^external:/, "")
       const title = "Pull request " + reference
       return <Page title={title} crumbs={[{ title: "Pull requests", href: pullRequestsHref }, { title }]}>
-        <PullRequestDetailPage key={hash} gateway={gateway} repositoryId={location.repositoryId}
+        <PullRequestDetailPage key={hash} gateway={gateway} worktrees={worktrees} repositoryId={location.repositoryId}
           identity={location.identity} selection={selectedPullRequest}
           checkoutDetails={checkoutDetails} holdWorkspaceSelection={holdWorkspaceSelection} />
       </Page>

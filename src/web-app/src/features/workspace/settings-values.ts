@@ -19,7 +19,7 @@ export function settingsValueLength(field: SettingsFieldDefinition, value: unkno
 
 export function settingsValidationError(page: SettingsPageDefinition, values: SettingsValues): string | undefined {
   for (const field of page.fields) {
-    if (!field.readOnly && field.maximumLength != null && settingsValueLength(field, values[field.id]) > field.maximumLength)
+    if (!field.readOnly && field.editor !== "folder" && field.maximumLength != null && settingsValueLength(field, values[field.id]) > field.maximumLength)
       return field.label + " cannot exceed " + field.maximumLength + " characters."
   }
   return undefined

@@ -20,11 +20,14 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     /// <inheritdoc />
     public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Queries.GetDetailsAsync(origin, identity, cancellationToken);
+    /// <inheritdoc />
+    public bool SupportsOrigin(string origin) => Matching(origin) is [{ CanReadHead: true }];
+
     /// <summary>
     /// Reads the checkout head through the selected provider when it supports opening worktrees.
     /// </summary>
     public Task<WorkspaceReviewHead> ReadHeadAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
-        Select(origin, cancellationToken).Queries is IPullRequestHeadReader heads
+        Select(origin, cancellationToken).Heads is { } heads
             ? heads.ReadHeadAsync(origin, identity, cancellationToken)
             : throw new PullRequestAccessException("This pull request provider cannot open worktrees.", PullRequestFailureKind.UnsupportedOperation);
 
@@ -47,10 +50,13 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Comments.DeleteAsync(origin, target, cancellationToken);
 
+    private PullRequestProviderRegistration[] Matching(string origin) =>
+        providers.Where(provider => provider.HandlesOrigin(origin)).Take(2).ToArray();
+
     private PullRequestProviderRegistration Select(string origin, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        PullRequestProviderRegistration[] matches = providers.Where(provider => provider.HandlesOrigin(origin)).Take(2).ToArray();
+        PullRequestProviderRegistration[] matches = Matching(origin);
         return matches.Length switch
         {
             1 => matches[0],

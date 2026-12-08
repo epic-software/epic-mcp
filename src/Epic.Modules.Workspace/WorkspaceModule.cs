@@ -108,7 +108,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<RepositoryChanges>();
         services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();
         services.AddSingleton<IRepositoryWorktreeReader, GitWorktreeReader>();
-        services.AddSingleton<IRepositoryCheckoutWriter, GitCheckoutWriter>();
+        services.AddSingleton<GitCheckoutWriter>();
+        services.AddSingleton<IRepositoryCheckoutWriter>(provider => provider.GetRequiredService<GitCheckoutWriter>());
+        services.AddSingleton<IRepositoryCloneWriter>(provider => provider.GetRequiredService<GitCheckoutWriter>());
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<ICheckoutOperationScheduler, CheckoutOperationRunner>();
         services.AddSingleton<CheckoutOperations>();
@@ -119,7 +121,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<RepositoryLinking>();
         services.AddSingleton<RepositoryWorktrees>();
         services.AddSingleton<IWorkspaceWorktrees>(provider => provider.GetRequiredService<RepositoryWorktrees>());
-        services.AddSingleton<IWorkspaceWorktreeEligibility>(provider => provider.GetRequiredService<RepositoryWorktrees>());
+        services.AddSingleton<WorkspaceCheckoutAccess>();
+        services.AddSingleton<IWorkspaceCheckoutLookup>(provider => provider.GetRequiredService<WorkspaceCheckoutAccess>());
+        services.AddSingleton<IWorkspaceWorktreeEligibility>(provider => provider.GetRequiredService<WorkspaceCheckoutAccess>());
         services.AddSingleton<RepositoryDeletion>();
     }
 

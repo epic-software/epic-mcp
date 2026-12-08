@@ -431,18 +431,18 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     /// Holds one stored checkout operation.
     /// </summary>
     private sealed record OperationRow(Guid Id, Guid WorkspaceId, string CheckoutName, CheckoutOperationKind Kind, string? Subject,
-        Guid HostId, DateTimeOffset Heartbeat, string? Failure)
+        Guid HostId, DateTimeOffset Heartbeat, string? Failure, string? Folder, string? LayoutIdentity)
     {
         /// <summary>
         /// Copies the state an operation has now.
         /// </summary>
         internal static OperationRow From(CheckoutOperation operation) => new(operation.Id, operation.WorkspaceId, operation.CheckoutName,
-            operation.Kind, operation.Subject, operation.HostId, operation.Heartbeat, operation.Failure);
+            operation.Kind, operation.Subject, operation.HostId, operation.Heartbeat, operation.Failure, operation.Folder, operation.LayoutIdentity);
 
         /// <summary>
         /// Rebuilds a new instance of the stored operation.
         /// </summary>
-        internal CheckoutOperation Restore() => CheckoutOperation.Restore(Id, WorkspaceId, CheckoutName, Kind, Subject, HostId, Heartbeat, Failure);
+        internal CheckoutOperation Restore() => CheckoutOperation.Restore(Id, WorkspaceId, CheckoutName, Kind, Subject, HostId, Heartbeat, Failure, Folder, LayoutIdentity);
     }
 
     /// <summary>
@@ -595,6 +595,17 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             return rows.Connections.Find(link => link.WorkspaceId == workspaceId && link.Id == connectionId) is { } row
                 ? new ProviderConnection(row.Id, row.OrganizationId, row.Provider, row.ServiceUrl)
                 : null;
+        }
+
+        /// <inheritdoc />
+        public ProviderConnection RegisterConnection(WorkspaceProviderConnection endpoint)
+        {
+            RequireWritable();
+            WorkspaceCheckouts current = Find(endpoint.WorkspaceId) ?? throw new InvalidOperationException("The workspace is unavailable.");
+            RemoteProvider provider = endpoint.Provider == "GitHub" ? RemoteProvider.GitHub : RemoteProvider.AzureDevOps;
+            var connection = new ProviderConnection(Guid.NewGuid(), current.Workspace.OrganizationId, provider, endpoint.ServiceUrl);
+            rows.Connections.Add(new(endpoint.WorkspaceId, connection.Id, connection.OrganizationId, provider, endpoint.ServiceUrl));
+            return connection;
         }
 
         /// <inheritdoc />

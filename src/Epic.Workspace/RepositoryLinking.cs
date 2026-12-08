@@ -7,17 +7,17 @@ namespace Epic.Workspace;
 /// Links repositories by publishing verified clones before recording their workspace assignments.
 /// </summary>
 /// <param name="store">Loads the workspace with its checkouts and stores a changed placement.</param>
-/// <param name="tracking">Decides whether a clone can be assigned, and assigns it.</param>
 /// <param name="files">Tells whether a checkout or a managed clone is on disk.</param>
 /// <param name="connections">Finds or registers the provider endpoint a repository is reached through.</param>
 /// <param name="hosted">Resolves a repository at its provider.</param>
+/// <param name="discovery">Routes an address through the provider that must verify it.</param>
 /// <param name="operations">Admits one operation per checkout name at a time and lets the host run the clones that outlive a request.</param>
 /// <param name="writer">Clones into the workspace folder.</param>
 /// <param name="origins">Reads the existing clone's origin for adoption.</param>
 /// <param name="originResolvers">Resolves a hosted clone's origin through the same provider adapters used for binding.</param>
-public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryTracking tracking, IWorkspaceCheckoutFiles files,
-    IWorkspaceProviderConnections connections, IWorkspaceHostedRepositories hosted, CheckoutOperations operations,
-    IRepositoryCheckoutWriter writer, IWorkspaceCheckoutOriginReader origins,
+public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files,
+    IWorkspaceProviderConnections connections, IWorkspaceHostedRepositoryLookup hosted, IWorkspaceHostedRepositoryDiscovery discovery,
+    CheckoutOperations operations, IRepositoryCloneWriter writer, IWorkspaceCheckoutOriginReader origins,
     IEnumerable<IWorkspaceHostedRepositoryResolver>? originResolvers = null)
 {
     private readonly CheckoutLinkRecovery _recovery = new(store, files, operations);
@@ -41,7 +41,7 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
         ArgumentNullException.ThrowIfNull(command);
         Guid workspaceId = command.WorkspaceId;
         string name = command.CheckoutName;
-        if (!WorkspaceLayout.IsDirectoryName(name) || name[0] == '.')
+        if (!WorkspaceLayout.IsManagedCheckoutName(name))
         {
             throw new WorkspaceWorktreeException("Choose a portable checkout name that does not start with a period.");
         }
@@ -50,19 +50,10 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
         WorkspaceLayout layout = RepositorySelection.Layout(current.Workspace);
         (WorkspaceProviderConnection Endpoint, string Locator) source = Source(workspaceId, command.Source, cancellationToken);
         ResolvedHostedRepository resolved = await hosted.ResolveAsync(source.Endpoint, source.Locator, cancellationToken);
-        ProviderConnection connection = store.Read(reader => reader.FindConnection(workspaceId, source.Endpoint.Id), cancellationToken)
-            ?? throw new WorkspaceWorktreeException(RepositorySync.Failure(RepositoryLinkStatus.Changed));
-        GitRepository candidate = RepositoryTracking.HostedCandidate(connection, resolved, command.ShortKey);
-        RepositoryLinkStatus admission = tracking.Check(workspaceId, layout, name, candidate, cancellationToken);
-        if (admission != RepositoryLinkStatus.Ready)
+        GitRepository? admitted = null;
+        return operations.Start(workspaceId, name, CheckoutOperationKind.Link, Admit, async (operation, token) =>
         {
-            throw new WorkspaceWorktreeException(RepositorySync.Failure(admission));
-        }
-
-        // Join by the scoped provider identity so a rename does not start a competing clone.
-        string subject = $"{connection.Id:N}:{resolved.Identity.NativeRepositoryId}";
-        return operations.Start(workspaceId, name, CheckoutOperationKind.Link, subject, async (operation, token) =>
-        {
+            GitRepository candidate = admitted!;
             CheckoutLinkIntent? pending = store.Read(reader => CheckoutLinkRecovery.Find(reader, workspaceId, name), token);
             if (pending is not null)
             {
@@ -81,17 +72,38 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
                 }
             }
 
-            GitRepository stagedCandidate = pending is null ? candidate
-                : RepositoryTracking.HostedCandidate(connection, resolved, command.ShortKey, pending.RepositoryId);
             CheckoutLinkIntent? publication = null;
             await writer.CloneAsync(layout, name, resolved.CloneUrl, operation.Id, token, publish =>
             {
-                publication = _recovery.Prepare(operation, layout, stagedCandidate, pending, token);
+                publication = _recovery.Prepare(operation, layout, candidate, pending, token);
                 operations.PublishClone(operation, layout, publish, token);
             }).ConfigureAwait(false);
             _ = _recovery.Complete(operation, layout, publication
                 ?? throw new WorkspaceWorktreeException("The checkout writer did not seal the cloned repository."), token);
         }, cancellationToken, layout);
+
+        string Admit(IWorkspaceCheckoutWriter catalog)
+        {
+            ProviderConnection connection = source.Endpoint.Id == Guid.Empty
+                ? catalog.RegisterConnection(source.Endpoint)
+                : catalog.FindConnection(workspaceId, source.Endpoint.Id)
+                    ?? throw new WorkspaceWorktreeException(RepositorySync.Failure(RepositoryLinkStatus.Changed));
+            GitRepository candidate = RepositoryTracking.HostedCandidate(connection, resolved, command.ShortKey);
+            CheckoutLinkIntent? previous = CheckoutLinkRecovery.Find(catalog, workspaceId, name);
+            if (previous is not null && CheckoutLinkRecovery.Matches(previous, name, candidate))
+            {
+                candidate = RepositoryTracking.HostedCandidate(connection, resolved, command.ShortKey, previous.RepositoryId);
+            }
+
+            RepositoryLinkStatus status = RepositoryTracking.Plan(catalog, workspaceId, layout, name, candidate).Status;
+            if (status != RepositoryLinkStatus.Ready)
+            {
+                throw new WorkspaceWorktreeException(RepositorySync.Failure(status));
+            }
+
+            admitted = candidate;
+            return LinkSubject(connection.Id, resolved.Identity.NativeRepositoryId);
+        }
     }
 
     /// <summary>
@@ -168,10 +180,13 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
                 ?? throw new WorkspaceWorktreeException("This provider connection is unavailable in the selected workspace."), source.Locator!);
         }
 
-        HostedRepositoryAddress parsed = hosted.ParseAddress(source.Address!);
-        return (connections.Register(workspaceId, parsed.Provider, parsed.ServiceUrl, cancellationToken)
-            ?? throw new WorkspaceWorktreeException("This workspace is not available on this Epic host."), parsed.Locator);
+        HostedRepositoryAddress parsed = discovery.ParseAddress(source.Address!);
+        WorkspaceProviderConnection? retained = connections.List(workspaceId, cancellationToken).SingleOrDefault(connection =>
+            connection.Provider == parsed.Provider && connection.ServiceUrl == parsed.ServiceUrl);
+        return (retained ?? new WorkspaceProviderConnection(Guid.Empty, workspaceId, parsed.Provider, parsed.ServiceUrl), parsed.Locator);
     }
+
+    internal static string LinkSubject(Guid connectionId, string nativeId) => $"{connectionId:N}:{nativeId}";
 
     private WorkspaceProviderConnection RequireConnection(Guid workspaceId, HostedRepositoryTarget source, CancellationToken token) =>
         connections.Find(workspaceId, source.ConnectionId, token) ?? throw UnverifiedOrigin();

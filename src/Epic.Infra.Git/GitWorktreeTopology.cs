@@ -17,7 +17,8 @@ internal sealed record GitWorktreeTopology(GitCheckout Checkout, DirectoryIdenti
     internal static async Task<GitWorktreeTopology> OpenAsync(GitCheckout parent, string path, CancellationToken cancellationToken)
     {
         GitWorktreeTopology main = await ReadAsync(parent.Path, cancellationToken).ConfigureAwait(false);
-        if (WorkspacePath.Comparer.Equals(parent.Path, path))
+        if (string.Equals(parent.Path, path, StringComparison.Ordinal)
+            || WorkspacePath.Comparer.Equals(parent.Path, path) && Identity(path) == main.Root)
         {
             return main with { Checkout = parent };
         }

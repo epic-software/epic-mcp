@@ -78,12 +78,15 @@ internal sealed class WorkspaceCheckoutLinkRow
     /// </summary>
     public required string GitDirectoryIdentity { get; init; }
 
+    /// <summary>The fresh Git configuration fingerprint retained for publication recovery.</summary>
+    public string? GitConfiguration { get; init; }
+
     /// <summary>
     /// Rebuilds the verified source and seal as a single recovery decision.
     /// </summary>
     internal CheckoutLinkIntent Restore() => new(LinkId, WorkspaceId, CheckoutName, Folder, RepositoryId, RelinksExisting, ConnectionId,
         new(Provider, ProviderOrganization, NativeRepositoryId), new(CloneUrl), Locator, ShortKey,
-        new(CheckoutIdentity, GitDirectoryIdentity));
+        new(CheckoutIdentity, GitDirectoryIdentity, GitConfiguration));
 
     /// <summary>
     /// Retains the assignment and its seal under the same uniqueness rules as admission.
@@ -106,6 +109,7 @@ internal sealed class WorkspaceCheckoutLinkRow
         Locator = link.Locator,
         ShortKey = link.ShortKey,
         CheckoutIdentity = link.Proof.Checkout,
-        GitDirectoryIdentity = link.Proof.GitDirectory
+        GitDirectoryIdentity = link.Proof.GitDirectory,
+        GitConfiguration = link.Proof.GitConfiguration
     };
 }

@@ -47,12 +47,20 @@ internal static class GitWriteCommand
                 process.StandardInput.Close();
                 Task<string> stderr = GitDiffCommand.ReadErrorAsync(process.StandardError, timeout.Token);
                 Task stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                await Task.WhenAll(process.WaitForExitAsync(timeout.Token), stdout, stderr).ConfigureAwait(false);
-                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    await Task.WhenAll(process.WaitForExitAsync(timeout.Token), stdout, stderr).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (process.HasExited && process.ExitCode == 0)
+                {
+                    return true;
+                }
                 if (process.ExitCode == 0)
                 {
                     return true;
                 }
+
+                cancellationToken.ThrowIfCancellationRequested();
 
                 GitFailureReason reason = GitDiagnostics.ClassifyWrite(await stderr.ConfigureAwait(false));
                 GitDiagnostics.RecordFailure(activity, reason, process.ExitCode);
@@ -72,7 +80,8 @@ internal static class GitWriteCommand
         catch (OperationCanceledException expired) when (!cancellationToken.IsCancellationRequested)
         {
             GitDiagnostics.RecordFailure(activity, GitFailureReason.Timeout);
-            throw new WorkspaceWorktreeException("The Git operation timed out. Check the checkout and try again.", expired);
+            throw new WorkspaceWorktreeException("Git timed out before confirming the checkout change. Refresh the checkout before retrying.",
+                expired, outcomeUnknown: true);
         }
         catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException)
         {
@@ -97,6 +106,20 @@ internal static class GitWriteCommand
         private TempDirectory(string path) => Path = path;
         public string Path { get; }
         public static TempDirectory CreateTempSubdirectory(string prefix) => new(Directory.CreateTempSubdirectory(prefix).FullName);
-        public void Dispose() => Directory.Delete(Path);
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(Path);
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // A missing hooks directory already satisfies cleanup.
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                Activity.Current?.AddEvent(new ActivityEvent("git.hooks_cleanup_failed"));
+            }
+        }
     }
 }

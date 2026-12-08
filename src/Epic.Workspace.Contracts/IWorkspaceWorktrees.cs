@@ -21,8 +21,13 @@ public interface IWorkspaceWorktreeEligibility
     /// <summary>
     /// Reads the repository's placement and whether its managed checkout is usable.
     /// </summary>
-    ReviewWorktreeEligibility Eligibility(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken);
+    ReviewWorktreeCheckout Resolve(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken);
 }
+
+/// <summary>Pairs the worktree admission decision with the guarded path available to Reviews.</summary>
+/// <param name="Eligibility">The checkout decision for a review worktree.</param>
+/// <param name="Path">The verified managed path when the checkout is ready.</param>
+public sealed record ReviewWorktreeCheckout(ReviewWorktreeEligibility Eligibility, string? Path);
 
 /// <summary>
 /// Gives the checkout state that determines whether a review worktree can be opened.
@@ -73,4 +78,10 @@ public sealed record WorkspaceReviewWorktree(string Id);
 /// <param name="innerException">
 /// The failure this one explains, or null when there is none. It is kept for diagnostics and is never shown to the caller.
 /// </param>
-public sealed class WorkspaceWorktreeException(string message, Exception? innerException = null) : Exception(message, innerException);
+/// <param name="outcomeUnknown">Whether a native mutation may have succeeded before confirmation was lost.</param>
+public sealed class WorkspaceWorktreeException(string message, Exception? innerException = null, bool outcomeUnknown = false)
+    : Exception(message, innerException)
+{
+    /// <summary>Whether the operation may have already changed the checkout.</summary>
+    public bool OutcomeUnknown { get; } = outcomeUnknown;
+}

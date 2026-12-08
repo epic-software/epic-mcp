@@ -33,7 +33,10 @@ public enum RepositoryRelinkOutcome
     /// <summary>
     /// Several retained repositories share the clone's origin. Assigning any one would choose whose history returns.
     /// </summary>
-    Ambiguous
+    Ambiguous,
+
+    /// <summary>A hosted repository shares this address and needs a provider identity check.</summary>
+    HostedIdentityRequired
 }
 
 /// <summary>
@@ -93,7 +96,7 @@ public sealed record RepositoryRelink
     /// A hosted origin matches a retained repository that is pinned, through the same connection, to the
     /// same native repository. Only when no repository is pinned to it does the address count, and then
     /// only for a repository without any hosted remote: a provider can give a new repository an old
-    /// address, so an address must not overrule a pin. A clone-only origin matches by its address alone.
+    /// address, so an address must not overrule a pin. Clone-only evidence can restore only local history.
     /// The name is judged before the assignment of the matched repository, so a clone that is linked
     /// already is reported as such.
     /// </remarks>
@@ -110,6 +113,11 @@ public sealed record RepositoryRelink
         }
 
         candidate.EnsureOwner(workspace.Id);
+        if (RequiresHostedIdentity(candidate, retained))
+        {
+            return new(RepositoryRelinkOutcome.HostedIdentityRequired);
+        }
+
         GitRepository[] matches = Matches(candidate, retained);
         if (matches.Length > 1)
         {
@@ -142,12 +150,16 @@ public sealed record RepositoryRelink
     /// Tells whether the candidate's origin can be assigned before considering the proposed checkout name.
     /// </summary>
     public static bool CanAssignOrigin(Guid workspaceId, GitRepository candidate, IReadOnlyCollection<GitRepository> retained) =>
-        Matches(candidate, retained) switch
+        !RequiresHostedIdentity(candidate, retained) && (Matches(candidate, retained) switch
         {
             [] => true,
             [{ OwnerWorkspaceId: var owner, Assignment: null }] => owner == workspaceId,
             _ => false
-        };
+        });
+
+    private static bool RequiresHostedIdentity(GitRepository candidate, IReadOnlyCollection<GitRepository> retained) =>
+        candidate.PrimaryRemote is { HostedTarget: null } origin && retained.Any(repository =>
+            repository.OrganizationId == candidate.OrganizationId && repository.IsHosted && repository.HasCloneUrl(origin.CloneUrl));
 
     private static GitRepository[] Matches(GitRepository candidate, IReadOnlyCollection<GitRepository> retained)
     {
@@ -160,7 +172,7 @@ public sealed record RepositoryRelink
             .DistinctBy(repository => repository.Id)];
         if (origin.HostedTarget is not { } target)
         {
-            return [.. scoped.Where(repository => repository.HasCloneUrl(origin.CloneUrl))];
+            return [.. scoped.Where(repository => !repository.IsHosted && repository.HasCloneUrl(origin.CloneUrl))];
         }
 
         GitRepository[] pinned = [.. scoped.Where(repository => repository.IsPinnedTo(target))];

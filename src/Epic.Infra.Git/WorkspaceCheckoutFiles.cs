@@ -20,7 +20,7 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         try
         {
             return WorkspacePath.IsSafeDescendant(layout.Folder, root) && Directory.Exists(root)
-                ? [.. Directory.EnumerateDirectories(root).Where(path => Path.GetFileName(path)[0] != '.'
+                ? [.. Directory.EnumerateDirectories(root).Where(path => WorkspaceLayout.IsManagedCheckoutName(Path.GetFileName(path))
                     && IsManagedCheckout(layout, path)).Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal)]
                 : [];
         }
@@ -34,6 +34,24 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
     /// Checks the marker without invoking Git.
     /// </summary>
     public bool IsCheckout(string path) => Directory.Exists(Path.Join(path, ".git")) || File.Exists(Path.Join(path, ".git"));
+
+    /// <inheritdoc />
+    public string LayoutIdentity(WorkspaceLayout layout)
+    {
+        try
+        {
+            if (Path.GetDirectoryName(layout.Folder) is { } parent && WorkspacePath.IsSafeDescendant(parent, layout.Folder))
+            {
+                return DirectoryIdentity.Read(layout.Folder).ToString();
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            throw new WorkspaceWorktreeException("Epic could not verify the workspace folder.", error);
+        }
+
+        throw new WorkspaceWorktreeException("Epic could not verify the workspace folder.");
+    }
 
     /// <summary>
     /// Requires a direct repository directory with local Git metadata for managed writes.
@@ -116,7 +134,7 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
                 return CheckoutLinkDestination.Missing;
             }
 
-            if (ReadCloneProof(checkout, git) != link.Proof
+            if (link.Proof.GitConfiguration is null || ReadCloneProof(checkout, git) != link.Proof
                 || WorkspacePath.Attributes(seal) is not { } attributes
                 || (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
             {
@@ -132,8 +150,18 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         }
     }
 
-    private static CheckoutCloneProof ReadCloneProof(string checkout, string git) =>
-        new(DirectoryIdentity.Read(checkout).ToString(), DirectoryIdentity.Read(git).ToString());
+    private static CheckoutCloneProof ReadCloneProof(string checkout, string git)
+    {
+        string config = Path.Join(git, "config");
+        if (!WorkspacePath.IsSafeDescendant(checkout, config))
+        {
+            throw new IOException("The staged Git configuration is unavailable.");
+        }
+
+        using FileStream stream = File.OpenRead(config);
+        return new(DirectoryIdentity.Read(checkout).ToString(), DirectoryIdentity.Read(git).ToString(),
+            Convert.ToHexStringLower(SHA256.HashData(stream)));
+    }
 
     /// <summary>
     /// Moves each admitted target on the same volume before publishing the assignment release.
@@ -225,21 +253,22 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
     /// <summary>
     /// Removes the staging folder of an abandoned clone when it lies in the workspace folder without a link on its way.
     /// </summary>
-    public void RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
+    public bool RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
     {
         string staged = layout.CloneStagingPath(operationId);
-        if (!WorkspacePath.IsSafeDescendant(layout.Folder, staged))
-        {
-            return;
-        }
-
         try
         {
+            if (!WorkspacePath.IsSafeDescendant(layout.Folder, staged))
+            {
+                return false;
+            }
+
             RemoveTree(staged);
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            // A tool still holds a file. The folder has a period in front of its name, so nothing reads it as a checkout.
+            return false;
         }
     }
 

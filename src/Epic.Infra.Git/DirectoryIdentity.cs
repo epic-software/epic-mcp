@@ -43,8 +43,14 @@ internal readonly partial record struct DirectoryIdentity(ulong Volume, UInt128 
 
         if (OperatingSystem.IsLinux())
         {
-            // O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW on the packaged Linux targets.
-            using SafeFileHandle handle = OpenUnixDirectory(path, 0xB0000);
+            const int closeOnExec = 0x80000;
+            int directoryNoFollow = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.X86 or Architecture.X64 => 0x30000,
+                Architecture.Arm or Architecture.Arm64 => 0xC000,
+                _ => throw new PlatformNotSupportedException("The Linux host does not provide a supported directory identity.")
+            };
+            using SafeFileHandle handle = OpenUnixDirectory(path, closeOnExec | directoryNoFollow);
             if (ReadLinuxIdentity(handle, string.Empty, 0x1000, 0x100, out LinuxFileId id) != 0
                 || (id._mask & 0x100) == 0 || id._file == 0)
             {

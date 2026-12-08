@@ -9,7 +9,7 @@ namespace Epic.Workspace.Data.Providers;
 /// GitHub and on Azure DevOps Services.
 /// </summary>
 internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Func<HostedProviderHttp> ado)
-    : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
+    : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryDiscovery, IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
 {
     private readonly Lazy<IHostedGitProvider> _gitHub = new(() => new GitHubHostedGitProvider(gitHub()), LazyThreadSafetyMode.PublicationOnly);
     private readonly Lazy<IHostedGitProvider> _ado = new(() => new AdoHostedGitProvider(ado()), LazyThreadSafetyMode.PublicationOnly);

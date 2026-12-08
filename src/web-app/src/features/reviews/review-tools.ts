@@ -2,7 +2,7 @@ import { errorMessage, openExternalLink, ToolError, type LinkBridge, type ToolBr
 import { PayloadMismatch, shape, text } from "@epic/web-ui/payload"
 import { pullRequestDetail, pullRequestSummary, reviewCatalog, reviewMembership } from "./pull-request-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
-import { ReviewDecisionRejected, ReviewWriteRejected, type WorkspaceReviewGateway } from "./review-gateway.ts"
+import { ReviewDecisionRejected, ReviewWriteRejected, type WorkspaceReviewGateway, type ReviewWorktreeCommands } from "./review-gateway.ts"
 import { mergeReviewMembership } from "./review-membership.ts"
 import { findingCommentReceipt, findingDetail, findingIssueReceipt, findingIssueTarget, flagDecisionReceipt, flagDetail, reviewSnapshot } from "./review-payloads.ts"
 
@@ -30,7 +30,7 @@ export const reviewParsers = {
   reviews_pull_request_worktree: shape<{ id: string }>({ id: text }),
 }
 
-export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?: string): WorkspaceReviewGateway {
+export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?: string): WorkspaceReviewGateway & ReviewWorktreeCommands {
   const { scoped } = workspaceToolClient(bridge, reviewParsers, workspaceId)
   return {
     openExternalLink: url => openExternalLink(bridge, url),

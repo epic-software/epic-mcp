@@ -7,11 +7,10 @@ namespace Epic.Workspace;
 /// Assigns managed clones discovered on disk without contacting providers.
 /// </summary>
 /// <param name="store">Loads the workspace with the checkouts it already tracks.</param>
-/// <param name="tracking">Records one clone as a checkout of the workspace.</param>
 /// <param name="files">Lists the clones in the workspace folder and tells whether one is complete.</param>
 /// <param name="origins">Reads the address a clone was made from.</param>
 /// <param name="operations">Admits one operation per checkout name at a time.</param>
-public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTracking tracking, IWorkspaceCheckoutFiles files,
+public sealed class RepositorySync(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files,
     IWorkspaceCheckoutOriginReader origins, CheckoutOperations operations)
 {
     private readonly CheckoutLinkRecovery _recovery = new(store, files, operations);
@@ -46,7 +45,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
         {
             cancellationToken.ThrowIfCancellationRequested();
             WorkspaceRepository? existing = assignments.FirstOrDefault(assignment => RepositorySelection.NameEquals(assignment.CheckoutName, name));
-            if (!WorkspaceLayout.IsDirectoryName(name) || existing is { Placement.IsManaged: false })
+            if (!WorkspaceLayout.IsManagedCheckoutName(name) || existing is { Placement.IsManaged: false })
             {
                 skipped.Add(new(name, "A registered checkout already uses this name, or the directory name is invalid."));
                 continue;
@@ -63,7 +62,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
                 {
                     CheckoutLinkIntent? publication = store.Read(reader => CheckoutLinkRecovery.Find(reader, workspaceId, name), token);
                     return publication is null
-                        ? DiscoverAndTrackAsync(workspaceId, layout, name, token)
+                        ? DiscoverAndTrackAsync(operation, layout, name, token)
                         : Task.FromResult(_recovery.Complete(operation, layout, publication, token));
                 }, cancellationToken, layout);
                 if (result.Status == RepositoryLinkStatus.Linked)
@@ -84,7 +83,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
         return new(linked.ToArray(), skipped.ToArray());
     }
 
-    private async Task<RepositoryLinkResult> DiscoverAndTrackAsync(Guid workspaceId, WorkspaceLayout layout, string name,
+    private async Task<RepositoryLinkResult> DiscoverAndTrackAsync(CheckoutOperation operation, WorkspaceLayout layout, string name,
         CancellationToken cancellationToken)
     {
         string path = layout.MainCheckoutPath(name);
@@ -94,7 +93,15 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
         }
 
         GitRepository candidate = await DiscoverAsync(path, cancellationToken).ConfigureAwait(false);
-        return tracking.Track(workspaceId, layout, name, candidate, cancellationToken);
+        return operations.WriteHeld(operation, layout, writer =>
+        {
+            if (!files.IsManagedCheckout(layout, path))
+            {
+                throw new WorkspaceWorktreeException("The managed clone is no longer available.");
+            }
+
+            return RepositoryTracking.Track(writer, operation.WorkspaceId, layout, name, candidate);
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -105,6 +112,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
         RepositoryLinkStatus.NameTaken => "A registered checkout already uses this name.",
         RepositoryLinkStatus.RepositoryAssigned or RepositoryLinkStatus.AlreadyLinked => "This repository is already assigned.",
         RepositoryLinkStatus.RecoveryPending => CheckoutLinkRecovery.PendingMessage,
+        RepositoryLinkStatus.HostedIdentityRequired => "Epic needs to verify this repository with its provider. Move this clone out of the managed directory, then Link through the provider to restore its history.",
         _ => "The workspace changed. Refresh the repository list and try again."
     };
 

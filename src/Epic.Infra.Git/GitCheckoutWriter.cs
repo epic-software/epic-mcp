@@ -8,7 +8,7 @@ namespace Epic.Infra.Git;
 /// <summary>
 /// Writes only to a managed clone or worktree after checking the derived destination on disk.
 /// </summary>
-public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IRepositoryCheckoutWriter
+public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IRepositoryCheckoutWriter, IRepositoryCloneWriter
 {
     private static readonly TimeSpan s_cloneDeadline = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan s_fetchDeadline = TimeSpan.FromMinutes(2);
@@ -73,7 +73,10 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
         }
         finally
         {
-            WorkspaceCheckoutFiles.RemoveTree(temporary);
+            if (publish is null)
+            {
+                _ = files.RemoveStagedClone(layout, operationId);
+            }
         }
     }
 
@@ -99,8 +102,8 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
         string target = AvailableWorktree(layout, checkoutName, WorkspaceLayout.WorktreeName(branch));
         string[] selection = newBranchFrom is null ? [] : ["-b", branch];
         string start = newBranchFrom is null ? branch : commit;
-        _ = await GitWriteCommand.RunAsync(main.Path, main.Overrides, ["worktree", "add", "--quiet",
-            "--no-guess-remote", .. selection, "--", target, start], s_worktreeDeadline, false, cancellationToken).ConfigureAwait(false);
+        await CreateWorktreeAsync(main, target, branch, commit, ["worktree", "add", "--quiet",
+            "--no-guess-remote", .. selection, "--", target, start], cancellationToken).ConfigureAwait(false);
         return target;
     }
 
@@ -126,8 +129,8 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
         }
 
         string target = AvailableWorktree(layout, checkoutName, $"pr-{head.Number.ToString(CultureInfo.InvariantCulture)}");
-        _ = await GitWriteCommand.RunAsync(main.Path, main.Overrides, ["worktree", "add", "--quiet", "--detach",
-            "--", target, head.Commit.Value], s_worktreeDeadline, false, cancellationToken).ConfigureAwait(false);
+        await CreateWorktreeAsync(main, target, null, head.Commit.Value, ["worktree", "add", "--quiet", "--detach",
+            "--", target, head.Commit.Value], cancellationToken).ConfigureAwait(false);
         return target;
     }
 
@@ -155,8 +158,76 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
         }
 
         string[] force = discardChanges ? ["--force"] : [];
-        return await GitWriteCommand.RunAsync(main.Path, main.Overrides, ["worktree", "remove", .. force, "--", worktree],
-            s_worktreeDeadline, false, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await GitWriteCommand.RunAsync(main.Path, main.Overrides, ["worktree", "remove", .. force, "--", worktree],
+                s_worktreeDeadline, false, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or WorkspaceWorktreeException)
+        {
+            using var reconcile = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            if (await RemovedAsync(main, worktree, reconcile.Token).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task CreateWorktreeAsync(GitCheckout main, string target, string? branch, string commit,
+        string[] command, CancellationToken cancellationToken)
+    {
+        try
+        {
+            _ = await GitWriteCommand.RunAsync(main.Path, main.Overrides, command, s_worktreeDeadline, false,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is OperationCanceledException or WorkspaceWorktreeException)
+        {
+            // The checkout gate is still held. Read back this target without extending the lease or starting another write.
+            using var reconcile = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            if (!await CreatedAsync(main, target, branch, commit, reconcile.Token).ConfigureAwait(false))
+            {
+                throw;
+            }
+        }
+    }
+
+    private static async Task<bool> CreatedAsync(GitCheckout main, string target, string? branch, string commit,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            RepositoryWorktreeLocation[] locations = await GitWorktreeReader.LocationsAsync(main, cancellationToken).ConfigureAwait(false);
+            if (RepositoryWorktreeLocation.Resolve(locations, RepositoryWorktreeLocation.IdForPath(target)) is not { Missing: false } location
+                || location.Branch != branch)
+            {
+                return false;
+            }
+
+            GitWorktreeTopology topology = await GitWorktreeTopology.OpenAsync(main, location.Path, cancellationToken).ConfigureAwait(false);
+            return string.Equals(await GitRevision.CommitAsync(topology.Checkout, "HEAD", cancellationToken).ConfigureAwait(false),
+                commit, StringComparison.Ordinal);
+        }
+        catch (Exception error) when (error is RepositoryChangesException or OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> RemovedAsync(GitCheckout main, string target, CancellationToken cancellationToken)
+    {
+        try
+        {
+            RepositoryWorktreeLocation[] locations = await GitWorktreeReader.LocationsAsync(main, cancellationToken).ConfigureAwait(false);
+            string id = RepositoryWorktreeLocation.IdForPath(target);
+            return WorkspacePath.Attributes(target) is null && !locations.Any(location => location.Id == id);
+        }
+        catch (Exception error) when (error is RepositoryChangesException or OperationCanceledException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private async Task<GitCheckout> OpenAsync(WorkspaceLayout layout, string checkoutName, CancellationToken cancellationToken)

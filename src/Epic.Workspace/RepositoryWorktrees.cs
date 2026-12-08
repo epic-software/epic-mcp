@@ -7,25 +7,8 @@ namespace Epic.Workspace;
 /// Creates and removes worktrees through the assigned main checkout under the host's mutation lock.
 /// </summary>
 public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files, IRepositoryWorktreeReader reader,
-    IRepositoryCheckoutWriter writer, IWorkspaceCheckoutOriginReader origins, CheckoutOperations operations) : IWorkspaceWorktrees, IWorkspaceWorktreeEligibility
+    IRepositoryCheckoutWriter writer, IWorkspaceCheckoutOriginReader origins, CheckoutOperations operations) : IWorkspaceWorktrees
 {
-    /// <inheritdoc />
-    public ReviewWorktreeEligibility Eligibility(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
-        store.Read(reader =>
-        {
-            if (reader.Find(workspaceId) is not { } current || current.Find(repositoryId)?.Assignment is not { } assignment)
-            {
-                return ReviewWorktreeEligibility.Unavailable;
-            }
-
-            return !assignment.Placement.IsManaged
-                ? ReviewWorktreeEligibility.RequiresManagedCheckout
-                : current.Workspace.Layout is { } layout && current.Workspace.CheckoutPath(repositoryId) is { } path
-                    && files.IsManagedCheckout(layout, path)
-                    ? ReviewWorktreeEligibility.Ready
-                    : ReviewWorktreeEligibility.MissingCheckout;
-        }, cancellationToken);
-
     /// <summary>
     /// Creates a managed worktree for an existing branch or a new branch at a local revision.
     /// </summary>
@@ -56,7 +39,7 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
         CancellationToken cancellationToken) =>
         WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, checkoutPath, locations, token) =>
         {
-            RepositoryWorktreeLocation location = locations.FirstOrDefault(tree => tree.Id == worktreeId)
+            RepositoryWorktreeLocation location = RepositoryWorktreeLocation.Resolve(locations, worktreeId)
                 ?? throw new WorkspaceWorktreeException("This worktree no longer exists. Refresh the list.");
             if (location.Missing || !files.IsManagedWorktree(layout, checkoutName, location.Path))
             {

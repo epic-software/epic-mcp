@@ -76,7 +76,14 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
             return (RepositoryLinkStatus.Changed, null, false);
         }
 
-        return (Status(decision.Outcome), RepositoryId(decision), decision.Outcome == RepositoryRelinkOutcome.Relink);
+        Guid? repositoryId = RepositoryId(decision);
+        if (reader.Links(workspaceId).Any(link => !CheckoutLinkRecovery.Matches(link, checkoutName, candidate)
+            && ConflictsWithLink(link, checkoutName, candidate, repositoryId)))
+        {
+            return (RepositoryLinkStatus.RecoveryPending, null, false);
+        }
+
+        return (Status(decision.Outcome), repositoryId, decision.Outcome == RepositoryRelinkOutcome.Relink);
     }
 
     /// <summary>
@@ -99,8 +106,7 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
         }
 
         if (writer.Links(workspaceId).Any(other => other.Id != publication?.Id
-            && (CheckoutOperation.NameKey(other.CheckoutName) == CheckoutOperation.NameKey(checkoutName)
-                || other.RepositoryId == repositoryId || other.CloneUrl == candidate.PrimaryRemote?.CloneUrl)))
+            && ConflictsWithLink(other, checkoutName, candidate, repositoryId)))
         {
             return new(RepositoryLinkStatus.RecoveryPending);
         }
@@ -146,7 +152,7 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
     {
         WorkspaceCheckouts? current = reader.Find(workspaceId);
         if (current is null || candidate.OrganizationId != current.Workspace.OrganizationId
-            || !string.Equals(current.Workspace.Folder, layout.Folder, WorkspaceLayout.NameComparison))
+            || !string.Equals(current.Workspace.Folder, layout.Folder, StringComparison.Ordinal))
         {
             return null;
         }
@@ -170,6 +176,13 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
             RepositoryRelink.Decide(current.Workspace, checkoutName, candidate, reader.SharingRemote(candidate)));
     }
 
+    private static bool ConflictsWithLink(CheckoutLinkIntent link, string checkoutName, GitRepository candidate, Guid? repositoryId) =>
+        CheckoutOperation.NameKey(link.CheckoutName) == CheckoutOperation.NameKey(checkoutName)
+        || link.RepositoryId == repositoryId
+        || candidate.PrimaryRemote is { } origin && (origin.HostedTarget is { Identity: { } identity } target
+            ? link.ConnectionId == target.ConnectionId && link.Identity.HasSameNativeId(identity)
+            : link.CloneUrl == origin.CloneUrl);
+
     private static Guid? RepositoryId(RepositoryRelink decision) => decision.Assignment?.RepositoryId ?? decision.Repository?.Id;
 
     // A verified publication can restore the repository at a new provider address.
@@ -187,6 +200,7 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
         RepositoryRelinkOutcome.New or RepositoryRelinkOutcome.Relink => RepositoryLinkStatus.Ready,
         RepositoryRelinkOutcome.AlreadyLinked => RepositoryLinkStatus.AlreadyLinked,
         RepositoryRelinkOutcome.NameTaken => RepositoryLinkStatus.NameTaken,
+        RepositoryRelinkOutcome.HostedIdentityRequired => RepositoryLinkStatus.HostedIdentityRequired,
         // Several retained repositories can share an origin. Assigning any one would choose whose history returns.
         _ => RepositoryLinkStatus.RepositoryAssigned
     };
@@ -227,5 +241,8 @@ public enum RepositoryLinkStatus
     /// <summary>
     /// A pending verified publication must be resolved before another assignment can use the checkout or origin.
     /// </summary>
-    RecoveryPending
+    RecoveryPending,
+
+    /// <summary>The origin must be verified by its provider before hosted history can be restored.</summary>
+    HostedIdentityRequired
 }

@@ -77,6 +77,7 @@ public sealed class CheckoutPathReadBackTests
         using var directory = new TemporaryDirectory();
         string folder = Path.Combine(directory.Path, "lab");
         string expected = Path.Combine(folder, "repos", "Repository");
+        Directory.CreateDirectory(Path.Combine(expected, ".git"));
         (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, null, folder);
         await using ServiceProvider services = provider;
 
@@ -89,6 +90,23 @@ public sealed class CheckoutPathReadBackTests
             .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo(expected);
         await Assert.That(services.GetRequiredService<IWorkspaceHostedCheckoutReader>()
             .ReadCheckout(workspace, repository, CancellationToken.None)!.Path).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ManagedCheckout_WithoutManagedGitMetadata_IsUnavailableToGitConsumers()
+    {
+        using var directory = new TemporaryDirectory();
+        string folder = Path.Combine(directory.Path, "lab");
+        Directory.CreateDirectory(Path.Combine(folder, "repos", "Repository"));
+        (ServiceProvider provider, Guid workspace, Guid repository) = await ArrangeAsync(directory, null, folder);
+        await using ServiceProvider services = provider;
+        var files = new WorkspaceCheckoutFiles();
+        var checkout = new WorkspaceCheckoutAccess(services.GetRequiredService<IWorkspaceCheckoutStore>(), files);
+
+        await Assert.That(checkout.Resolve(workspace, repository, CancellationToken.None).Eligibility).IsEqualTo(ReviewWorktreeEligibility.MissingCheckout);
+        await Assert.That(services.GetRequiredService<IWorkspaceHostedCheckoutReader>().ReadCheckout(workspace, repository, CancellationToken.None)).IsNull();
+        await Assert.That(() => new RepositoryChanges(checkout, new UnexpectedReader()).ListAsync(workspace, repository, "workingTree", null,
+            CancellationToken.None)).ThrowsExactly<RepositoryChangesException>();
     }
 
     [Test]
@@ -212,6 +230,7 @@ public sealed class CheckoutPathReadBackTests
         }
 
         var services = new ServiceCollection();
+        services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();
         services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
         return (services.BuildServiceProvider(), workspace, repository);
     }

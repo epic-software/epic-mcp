@@ -61,12 +61,13 @@ internal static class GitDiffCommand
     /// <param name="acceptedExitCodes">Exit codes that the caller expects, or null to accept only zero.</param>
     /// <param name="cancellationToken">Cancels the process and its output reads; the process tree is stopped on exit.</param>
     /// <param name="allowTruncation">True when reaching the byte limit is an expected result for the caller.</param>
+    /// <param name="strictUtf8">Rejects output whose filenames could otherwise decode to different paths.</param>
     /// <returns>The exit code, bounded output and classified failure if Git returned an unexpected exit code.</returns>
     /// <exception cref="RepositoryChangesException">The marker is absent, Git cannot start or read, or the command exceeds ten seconds.</exception>
     /// <exception cref="OperationCanceledException">The caller requests cancellation.</exception>
     internal static Task<GitDiffResult> RunAsync(GitCheckout checkout, IReadOnlyList<string> arguments, int limit,
-        IReadOnlySet<int>? acceptedExitCodes, CancellationToken cancellationToken, bool allowTruncation = false) =>
-        ExecuteAsync(checkout.Path, arguments, checkout.Overrides, limit, acceptedExitCodes, ChangesFailure, cancellationToken, allowTruncation);
+        IReadOnlySet<int>? acceptedExitCodes, CancellationToken cancellationToken, bool allowTruncation = false, bool strictUtf8 = false) =>
+        ExecuteAsync(checkout.Path, arguments, checkout.Overrides, limit, acceptedExitCodes, ChangesFailure, cancellationToken, allowTruncation, strictUtf8);
 
     /// <summary>
     /// Resolves an origin with the same bounded pipes and process settings used for checkout reads.
@@ -86,7 +87,7 @@ internal static class GitDiffCommand
 
     private static async Task<GitDiffResult> ExecuteAsync(string checkout, IReadOnlyList<string> arguments,
         IReadOnlyList<KeyValuePair<string, string>> overrides, int limit, IReadOnlySet<int>? acceptedExitCodes,
-        Func<GitFailureReason, Exception> failure, CancellationToken cancellationToken, bool allowTruncation = false)
+        Func<GitFailureReason, Exception> failure, CancellationToken cancellationToken, bool allowTruncation = false, bool strictUtf8 = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         using Activity? activity = GitDiagnostics.Start(arguments[0]);
@@ -118,7 +119,7 @@ internal static class GitDiffCommand
             {
                 process.StandardInput.Close();
                 Task<string> error = ReadErrorAsync(process.StandardError, timeout.Token);
-                Task<(string Output, bool Truncated)> output = ReadOutputAsync(process, limit, timeout.Token);
+                Task<(string Output, bool Truncated)> output = ReadOutputAsync(process, limit, timeout.Token, strictUtf8);
                 await Task.WhenAll(process.WaitForExitAsync(timeout.Token), output, error).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -156,6 +157,10 @@ internal static class GitDiffCommand
                 GitDiagnostics.RecordFailure(activity, GitFailureReason.Timeout);
                 throw failure(GitFailureReason.Timeout);
             }
+            catch (DecoderFallbackException)
+            {
+                throw new RepositoryChangesException("Git returned a filename Epic cannot represent. Preserve the local work and try again.");
+            }
             catch (IOException error)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -184,9 +189,9 @@ internal static class GitDiffCommand
         _ => "Could not read this checkout's Git origin. Check that Git and the checkout folder are available."
     });
 
-    private static async Task<(string Output, bool Truncated)> ReadOutputAsync(Process process, int limit, CancellationToken cancellationToken)
+    private static async Task<(string Output, bool Truncated)> ReadOutputAsync(Process process, int limit, CancellationToken cancellationToken, bool strictUtf8)
     {
-        (string output, bool truncated) = await ReadAsync(process.StandardOutput.BaseStream, limit, cancellationToken).ConfigureAwait(false);
+        (string output, bool truncated) = await ReadAsync(process.StandardOutput.BaseStream, limit, cancellationToken, strictUtf8).ConfigureAwait(false);
         if (truncated)
         {
             Stop(process);
@@ -320,7 +325,9 @@ internal static class GitDiffCommand
         catch (InvalidOperationException) { /* The process exited after the check. */ }
     }
 
-    private static async Task<(string Output, bool Truncated)> ReadAsync(Stream stream, int limit, CancellationToken cancellationToken)
+    private static readonly UTF8Encoding s_strictUtf8 = new(false, true);
+
+    private static async Task<(string Output, bool Truncated)> ReadAsync(Stream stream, int limit, CancellationToken cancellationToken, bool strictUtf8)
     {
         using var output = new MemoryStream();
         var buffer = new byte[8192];
@@ -329,7 +336,8 @@ internal static class GitDiffCommand
             var count = await stream.ReadAsync(buffer, cancellationToken);
             if (count == 0)
             {
-                return (Encoding.UTF8.GetString(output.GetBuffer(), 0, (int)output.Length), false);
+                Encoding encoding = strictUtf8 ? s_strictUtf8 : Encoding.UTF8;
+                return (encoding.GetString(output.GetBuffer(), 0, (int)output.Length), false);
             }
 
             if (output.Length + count > limit)

@@ -1466,6 +1466,16 @@ test("Designer aligns the visualization and edit button with the scenario header
   await expect(completion).toBeInViewport({ ratio: fullViewportRatio })
 })
 
+test("Index refresh rereads dossiers when the last catalog is kept", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(page.locator("html")).toHaveAttribute("data-dossier-reads", /^[1-9]/)
+  await page.evaluate(() => window.dispatchEvent(new Event("fail-index-catalog")))
+  await app.getByRole("button", { name: "Refresh Index" }).click()
+  await expect(app.getByRole("alert")).toHaveText("Index is temporarily unavailable.")
+  await expect(page.locator("html")).toHaveAttribute("data-dossiers-after-failed-catalog", "true")
+})
+
 test("a successful Index reload replaces the previous catalog error", async ({ page }) => {
   await page.goto("/epic-app.html?views=workspace,index&guide&initial=research&failFirstIndexCatalog")
   const app = page.frameLocator("iframe[title=Epic]")

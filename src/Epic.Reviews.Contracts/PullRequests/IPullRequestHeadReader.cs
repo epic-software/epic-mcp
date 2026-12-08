@@ -7,6 +7,9 @@ namespace Epic.Reviews.Contracts.PullRequests;
 /// </summary>
 public interface IPullRequestHeadReader
 {
+    /// <summary>Reports whether the selected origin has a configured head reader without a provider request.</summary>
+    bool SupportsOrigin(string origin) => true;
+
     /// <summary>
     /// Resolves the selected pull request at the checkout origin to one fetch ref and its observed head.
     /// </summary>

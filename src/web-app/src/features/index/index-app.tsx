@@ -78,6 +78,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
   const sourceViewRead = useRef<AbortController | null>(null)
   const documentReread = useRef<Reread["current"]>(undefined)
   const [refreshing, setRefreshing] = useState(false)
+  const dossierReread = useRef<Reread["current"]>(undefined)
   const dossierListReads = useRef(new Set<Promise<void>>())
   const trackDossierListRead = useCallback((read: Promise<void>) => {
     dossierListReads.current.add(read)
@@ -233,14 +234,17 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
   async function refreshIndex() {
     if (refreshing) return
     setRefreshing(true)
+    const earlierReads = new Set(dossierListReads.current)
     try {
       await Promise.all([
         catalogRead.refresh(),
         sourceWorkspaceId && sourceShortKey ? readSourceView({ workspaceId: sourceWorkspaceId, shortKey: sourceShortKey }) : undefined,
         documentReread.current?.(),
       ])
-      // The new catalog makes the dossier lists read again. Those reads have started by now and belong to this refresh.
-      await Promise.all(dossierListReads.current)
+      const refreshed = [...dossierListReads.current].filter(read => !earlierReads.has(read))
+      // A failed catalog read can retain the same list scope. Refresh that scope explicitly.
+      if (refreshed.length) await Promise.all(refreshed)
+      else await dossierReread.current?.()
     } finally { setRefreshing(false) }
   }
   // While its own refresh runs the button stays focusable and only reports that it is busy, so keyboard focus is not lost.
@@ -347,7 +351,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
     <DraftMarker label="Index" dirty={hasDraft} />
     {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit + reopened}
       sidebar={indexRail} workspace={workspace} actions={refreshAction} catalogFeedback={catalogFeedback}
-      activeIndex={index} indexes={dossierIndexes} sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen} onListRead={trackDossierListRead}
+      activeIndex={index} indexes={dossierIndexes} sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen} onListRead={trackDossierListRead} reread={dossierReread}
       uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={uploadSignal}
       onIndex={(item) => navigate(indexDestination("index", item))}
       refreshSources={refreshSources} sourceErrors={sourceErrors}

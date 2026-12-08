@@ -227,6 +227,7 @@ public sealed class Workspace
             throw new InvalidOperationException("This repository already uses the clone in the workspace folder.");
         }
 
+        WorkspaceGuard.ManagedCheckoutName(assignment.CheckoutName);
         assignment.Place(CheckoutPlacement.Managed);
         return assignment;
     }

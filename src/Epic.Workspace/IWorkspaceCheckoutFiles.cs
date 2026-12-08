@@ -17,6 +17,9 @@ public interface IWorkspaceCheckoutFiles
     /// </summary>
     bool IsCheckout(string path);
 
+    /// <summary>Identifies the existing layout before a checkout operation can reserve it.</summary>
+    string LayoutIdentity(WorkspaceLayout layout);
+
     /// <summary>
     /// Checks that a main checkout and its Git metadata live in the managed repositories directory.
     /// </summary>
@@ -59,10 +62,9 @@ public interface IWorkspaceCheckoutFiles
     /// <param name="layout">The workspace folder the clone was staged in.</param>
     /// <param name="operationId">The abandoned checkout operation that owned the clone.</param>
     /// <remarks>
-    /// Does nothing when the folder is gone. A folder that cannot be removed stays where it is: its name
-    /// starts with a period, so a synchronization skips it.
+    /// Returns true only when the staging folder is gone. A refusal keeps its operation available for recovery.
     /// </remarks>
-    void RemoveStagedClone(WorkspaceLayout layout, Guid operationId);
+    bool RemoveStagedClone(WorkspaceLayout layout, Guid operationId);
 }
 
 /// <summary>

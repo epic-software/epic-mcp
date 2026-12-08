@@ -136,6 +136,11 @@ public sealed record WorkspaceLayout
     public static bool IsDirectoryName(string? name) => WorkspaceGuard.IsDirectoryName(name);
 
     /// <summary>
+    /// Keeps managed checkout names out of the namespace reserved for private staging directories.
+    /// </summary>
+    public static bool IsManagedCheckoutName(string? name) => name is { Length: > 0 } && name[0] != '.' && IsDirectoryName(name);
+
+    /// <summary>
     /// Turns a branch name into the directory name of its working tree, so no typed text is ever joined into a path.
     /// </summary>
     /// <param name="branchName">A branch name such as <c>feature/login</c>.</param>

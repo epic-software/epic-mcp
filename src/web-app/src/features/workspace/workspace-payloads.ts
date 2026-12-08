@@ -55,7 +55,7 @@ export const repositoryPatch: Parser<TextPatch | Exclude<RepositoryPatch, { stat
     ? textPatch(value, path) : emptyPatch(value, path)
 
 export const checkoutOperation = shape<CheckoutOperation>({
-  checkoutName: text, state: oneOf("linking", "cloning", "failed"), error: optional(nullable(text)),
+  checkoutName: text, state: oneOf("linking", "cloning", "failed"), error: optional(nullable(text)), sourceKey: optional(nullable(text)),
 })
 
 export const workspaceRepositories = shape<WorkspaceRepositoryOverview>({
@@ -83,7 +83,7 @@ export const repositoryWorktrees = shape<RepositoryWorktrees>({
 
 export const repositoryCandidates = shape<RepositoryCandidates>({
   repositories: list(shape<RepositoryCandidates["repositories"][number]>({
-    connectionId: text, locator: text, name: text, provider: text, owner: text,
+    connectionId: text, locator: text, name: text, provider: text, owner: text, sourceKey: text,
   })),
   errors: list(shape<RepositoryCandidates["errors"][number]>({ connectionId: text, message: text })),
 })

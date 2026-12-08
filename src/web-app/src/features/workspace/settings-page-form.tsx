@@ -87,6 +87,7 @@ function SettingsForm({ page, workspace, draft: [values, setValues, draft], gate
   }, [onSavingChange])
   const validation = values && settingsValidationError(page, values)
   const changed = draft.dirty()
+  const canRepair = !changed && page.id === "workspace.folder" && initial.data?.state === "Missing"
   const ready = initial.status === "ready" && initial.data !== undefined
   function update(field: string, value: string | boolean) {
     setValues(current => ({ ...current, [field]: value }))
@@ -94,7 +95,7 @@ function SettingsForm({ page, workspace, draft: [values, setValues, draft], gate
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (saveRequest.current || !ready || !values || !changed || validation) return
+    if (saveRequest.current || !ready || !values || (!changed && !canRepair) || validation) return
     const controller = new AbortController()
     saveRequest.current = controller
     setSaving(true); onSavingChange(true); setError(undefined); setSaved(false)
@@ -149,7 +150,6 @@ function SettingsForm({ page, workspace, draft: [values, setValues, draft], gate
               <Button type="button" variant="outline" aria-haspopup="dialog" disabled={saving} onClick={() => setPicking(field.id)}><FolderOpen aria-hidden="true" /> Browse</Button>
             </div>
             <p id={id + "-help"} className="text-xs text-muted-foreground">A folder on the computer that runs Epic. Keep the path short: what Epic stores below it makes it longer.</p>
-            {length}
           </div>
           return <div key={field.id} className="grid gap-2">
             <label className="text-sm font-medium" htmlFor={id}>{field.label}</label>
@@ -162,7 +162,7 @@ function SettingsForm({ page, workspace, draft: [values, setValues, draft], gate
         {!ready && (initial.error
           ? <div className="space-y-3"><p role="alert">{initial.error.message}</p><Button type="button" variant="outline" onClick={initial.reload}>Try again</Button></div>
           : <p role="status" className="text-sm text-muted-foreground">Refreshing settings...</p>)}
-        <div className="flex items-center gap-3"><Button type="submit" disabled={saving || !ready || !changed || !!validation} className="bg-action text-action-foreground hover:bg-action/90">{saving ? "Saving..." : "Save settings"}</Button>{saved && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}</div>
+        <div className="flex items-center gap-3"><Button type="submit" disabled={saving || !ready || (!changed && !canRepair) || !!validation} className="bg-action text-action-foreground hover:bg-action/90">{saving ? "Saving..." : canRepair ? "Repair workspace folder" : "Save settings"}</Button>{saved && <p role="status" className="text-sm text-muted-foreground">Settings saved.</p>}</div>
       </form>
       {picking !== undefined && <FolderPicker title="Select folder" browseFolders={browseFolders}
         onSelect={path => { update(picking, path); setPicking(undefined) }} />}

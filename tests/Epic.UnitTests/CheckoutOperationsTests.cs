@@ -68,8 +68,8 @@ public sealed class CheckoutOperationsTests : IDisposable
         await _scheduler.SettleAsync().WaitAsync(cancellationToken);
 
         // Assert
-        await Assert.That(state).IsEqualTo(new CheckoutOperationState("billing", running));
-        await Assert.That(whileRunning).IsEquivalentTo([new CheckoutOperationState("billing", running)]);
+        await Assert.That(state).IsEqualTo(new CheckoutOperationState("billing", running, SourceKey: kind == CheckoutOperationKind.Link ? Subject : null));
+        await Assert.That(whileRunning).IsEquivalentTo([new CheckoutOperationState("billing", running, SourceKey: kind == CheckoutOperationKind.Link ? Subject : null)]);
         await Assert.That(gate.Operation!.Id).IsEqualTo(retained.Id);
         await Assert.That(retained.Kind).IsEqualTo(kind);
         await Assert.That(retained.Subject).IsEqualTo(Subject);
@@ -78,7 +78,7 @@ public sealed class CheckoutOperationsTests : IDisposable
         await Assert.That(_sut.Snapshot(_workspaceId, cancellationToken)).IsEmpty();
         await Assert.That(_sut.Snapshot(Guid.NewGuid(), cancellationToken)).IsEmpty();
         await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
-        await Assert.That(_disk.StagedCloneRemovals).IsEmpty();
+        await Assert.That(_disk.StagedCloneRemovals).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, retained.Id)]);
     }
 
     [Test]
@@ -124,16 +124,16 @@ public sealed class CheckoutOperationsTests : IDisposable
             cancellationToken);
         _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject, Fail(new WorkspaceSetupException("The folder is gone.")),
             cancellationToken);
-        _sut.Start(_workspaceId, "docs", CheckoutOperationKind.Link, Subject, Fail(storage), cancellationToken);
+        _sut.Start(_workspaceId, "docs", CheckoutOperationKind.Link, OtherSubject, Fail(storage), cancellationToken);
         await _scheduler.SettleAsync().WaitAsync(cancellationToken);
         _clock.Advance(TimeSpan.FromMinutes(5));
 
         // Assert
         await Assert.That(_otherHost.Snapshot(_workspaceId, cancellationToken)).IsEquivalentTo(
         [
-            new CheckoutOperationState("api", CheckoutOperationStatus.Failed, "The name is taken."),
+            new CheckoutOperationState("api", CheckoutOperationStatus.Failed, "The name is taken.", Subject),
             new CheckoutOperationState("billing", CheckoutOperationStatus.Failed, "The folder is gone."),
-            new CheckoutOperationState("docs", CheckoutOperationStatus.Failed, storage.Message),
+            new CheckoutOperationState("docs", CheckoutOperationStatus.Failed, storage.Message, OtherSubject),
         ], CollectionOrdering.Matching);
         await Assert.That(_store.StoredOperations(_workspaceId).All(static operation => operation.Heartbeat == s_start)).IsTrue();
     }
@@ -148,7 +148,7 @@ public sealed class CheckoutOperationsTests : IDisposable
 
         // Assert
         await Assert.That(_otherHost.Snapshot(_workspaceId, cancellationToken))
-            .IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Failed, GenericFailure)]);
+            .IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Failed, GenericFailure, Subject)]);
     }
 
     [Test]
@@ -258,6 +258,7 @@ public sealed class CheckoutOperationsTests : IDisposable
             cancellationToken);
         await _scheduler.SettleAsync().WaitAsync(cancellationToken);
         CheckoutOperationState[] before = _sut.Snapshot(_workspaceId, cancellationToken);
+        FakeCheckoutDisk.StagedCloneRemoval[] cleaned = _disk.StagedCloneRemovals.ToArray();
 
         // Act
         int result = await _otherHost.RunAsync(_workspaceId, "BILLING", _ => Task.FromResult(3), cancellationToken);
@@ -267,17 +268,18 @@ public sealed class CheckoutOperationsTests : IDisposable
         await Assert.That(result).IsEqualTo(3);
         await Assert.That(_sut.Snapshot(_workspaceId, cancellationToken)).IsEmpty();
         await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
-        await Assert.That(_disk.StagedCloneRemovals).IsEmpty();
+        await Assert.That(_disk.StagedCloneRemovals).IsEquivalentTo(cleaned);
     }
 
     [Test]
-    public async Task Start_FailedName_TakesTheNameWithoutRemovingAStagedClone(CancellationToken cancellationToken)
+    public async Task Start_FailedName_TakesTheNameWithoutRepeatingCompletedCleanup(CancellationToken cancellationToken)
     {
         // Arrange
         _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Link, Subject, Fail(new WorkspaceWorktreeException("failed")),
             cancellationToken);
         await _scheduler.SettleAsync().WaitAsync(cancellationToken);
         var gate = new Gate(_disk);
+        FakeCheckoutDisk.StagedCloneRemoval[] cleaned = _disk.StagedCloneRemovals.ToArray();
 
         // Act
         CheckoutOperationState state = _otherHost.Start(_workspaceId, "billing", CheckoutOperationKind.Link, OtherSubject, gate.Work,
@@ -285,13 +287,13 @@ public sealed class CheckoutOperationsTests : IDisposable
         await gate.Entered.WaitAsync(cancellationToken);
 
         // Assert
-        await Assert.That(state).IsEqualTo(new CheckoutOperationState("billing", CheckoutOperationStatus.Linking));
+        await Assert.That(state).IsEqualTo(new CheckoutOperationState("billing", CheckoutOperationStatus.Linking, SourceKey: OtherSubject));
         await Assert.That(_sut.Snapshot(_workspaceId, cancellationToken))
-            .IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Linking)]);
+            .IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Linking, SourceKey: OtherSubject)]);
         CheckoutOperation held = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
         await Assert.That(held.HostId).IsEqualTo(_otherScheduler.HostId);
         await Assert.That(held.Subject).IsEqualTo(OtherSubject);
-        await Assert.That(gate.RemovalsAtEntry).IsEmpty();
+        await Assert.That(gate.RemovalsAtEntry).IsEquivalentTo(cleaned);
         gate.Release();
         await _otherScheduler.SettleAsync().WaitAsync(cancellationToken);
     }
@@ -333,7 +335,7 @@ public sealed class CheckoutOperationsTests : IDisposable
         CheckoutOperationState[] abandoned = _sut.Snapshot(_workspaceId, cancellationToken);
 
         // Assert
-        await Assert.That(running).IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Linking)]);
+        await Assert.That(running).IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Linking, SourceKey: Subject)]);
         await Assert.That(atLease.Length).IsEqualTo(1);
         await Assert.That(abandoned).IsEmpty();
         await Assert.That(_store.StoredOperations(_workspaceId).Count).IsEqualTo(1);
@@ -356,14 +358,15 @@ public sealed class CheckoutOperationsTests : IDisposable
         await gate.Entered.WaitAsync(cancellationToken);
 
         // Assert
-        await Assert.That(state).IsEqualTo(new CheckoutOperationState("Billing", CheckoutOperationStatus.Linking));
+        await Assert.That(state).IsEqualTo(new CheckoutOperationState("Billing", CheckoutOperationStatus.Linking, SourceKey: Subject));
         await Assert.That(gate.RemovalsAtEntry).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, abandoned.Id)]);
         CheckoutOperation held = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
         await Assert.That(held.Id).IsEqualTo(gate.Operation!.Id);
         await Assert.That(held.HostId).IsEqualTo(_scheduler.HostId);
         gate.Release();
         await _scheduler.SettleAsync().WaitAsync(cancellationToken);
-        await Assert.That(_disk.StagedCloneRemovals.Count).IsEqualTo(1);
+        await Assert.That(_disk.StagedCloneRemovals).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, abandoned.Id),
+            new FakeCheckoutDisk.StagedCloneRemoval(s_folder, held.Id)]);
     }
 
     [Test]
@@ -422,6 +425,26 @@ public sealed class CheckoutOperationsTests : IDisposable
         await Assert.That(whileRunning.Length).IsEqualTo(4);
         await Assert.That(_store.StoredOperations(_workspaceId).Select(operation => operation.Id)).IsEquivalentTo([link.Id, change.Id, failed.Id]);
         await Assert.That(_store.StoredOperations(otherWorkspaceId).Single().Id).IsEqualTo(elsewhere.Id);
+    }
+
+    [Test]
+    public async Task Start_ExpiredCloneAfterFolderMove_CleansTheRecordedOriginalFolder(CancellationToken cancellationToken)
+    {
+        var original = CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Link, OtherSubject,
+            Guid.NewGuid(), s_start, folder: s_folder, layoutIdentity: s_folder);
+        _store.AddOperation(original);
+        string nextFolder = s_folder + "-moved";
+        _store.SetStoredFolder(_workspaceId, nextFolder);
+        _clock.Advance(CheckoutOperation.Lease + TimeSpan.FromSeconds(1));
+        var gate = new Gate(_disk);
+
+        _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Link, Subject, gate.Work, cancellationToken);
+        await gate.Entered.WaitAsync(cancellationToken);
+        gate.Release();
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+
+        await Assert.That(gate.RemovalsAtEntry).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, original.Id)]);
+        await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
     }
 
     [Test]
@@ -541,7 +564,7 @@ public sealed class CheckoutOperationsTests : IDisposable
         await Assert.That(kept.HasFailed).IsFalse();
         await Assert.That(kept.Heartbeat).IsEqualTo(s_start);
         await Assert.That(_sut.Snapshot(_workspaceId, cancellationToken))
-            .IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Linking)]);
+            .IsEquivalentTo([new CheckoutOperationState("billing", CheckoutOperationStatus.Linking, SourceKey: OtherSubject)]);
     }
 
     [Test]
@@ -646,8 +669,8 @@ public sealed class CheckoutOperationsTests : IDisposable
         await Assert.That(actual).IsEquivalentTo(
         [
             new CheckoutOperationState("Api", CheckoutOperationStatus.Cloning),
-            new CheckoutOperationState("docs", CheckoutOperationStatus.Failed, "The clone failed."),
-            new CheckoutOperationState("web", CheckoutOperationStatus.Linking),
+            new CheckoutOperationState("docs", CheckoutOperationStatus.Failed, "The clone failed.", Subject),
+            new CheckoutOperationState("web", CheckoutOperationStatus.Linking, SourceKey: Subject),
         ], CollectionOrdering.Matching);
     }
 

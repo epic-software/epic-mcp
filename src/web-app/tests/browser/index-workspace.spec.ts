@@ -516,6 +516,9 @@ test("Designer discovery hydrates the selected workspace's repositories", { tag:
   const workspace = { ...discovered, repositories: [{ id: "discovered-repo", name: "Discovered checkout" }] }
   await answerTools(page, {
     designer_workspace_list: { workspaces: [discovered, { id: "other", code: "OTHER", name: "Other workspace" }] },
+    workspace_repositories_list: { folder: null, canWrite: false, canCheckout: false, untracked: [], operations: [],
+      repositories: [{ ...workspace.repositories[0], checkoutName: "Discovered checkout", placement: "external",
+        shortKey: null, state: "ready", canAdopt: false, canClone: false }] },
     workspace_open: { mode: "workspace", firstWorkspace: false, draftId: null,
       workspace, workspaces: [workspace], selectionSource: "explicit", reviewsAvailable: false, canLinkWorkspaces: true },
   })

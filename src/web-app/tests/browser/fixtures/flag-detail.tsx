@@ -60,7 +60,6 @@ export function FlagDetails({ options }: { options: FlagDetailOptions }) {
     return {
       readReviewCatalog: unused,
       readPullRequestDetail: unused,
-      openPullRequestWorktree: unused,
       reviewPullRequest: unused,
       postFindingComment: unused,
       readFindingIssueTarget: unused,

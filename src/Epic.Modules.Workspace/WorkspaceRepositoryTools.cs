@@ -54,13 +54,14 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
     /// <param name="repositoryId">Repository ID from workspace_repositories_list.</param>
     /// <param name="cancellationToken">Stops the repository read and cancels outstanding Git commands.</param>
+    /// <param name="includeOutside">Whether to inspect statistics for worktrees outside the managed layout.</param>
     [McpServerTool(Name = "repository_worktrees_list", Title = "List repository worktrees", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryWorktreesResult))]
     [Description("Lists up to 50 Git worktrees and their local comparison statistics for a repository.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public partial Task<CallToolResult> Worktrees(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+    public partial Task<CallToolResult> Worktrees(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, bool includeOutside = true) =>
         RunAsync([WorkspaceActions.Read], false,
-            async () => RepositoryWorktreesResult.From(await overview.WorktreesAsync(workspaceId, repositoryId, cancellationToken)));
+            async () => RepositoryWorktreesResult.From(await overview.WorktreesAsync(workspaceId, repositoryId, cancellationToken, includeOutside)));
 
     /// <summary>
     /// Lists visible repositories that the workspace can link.

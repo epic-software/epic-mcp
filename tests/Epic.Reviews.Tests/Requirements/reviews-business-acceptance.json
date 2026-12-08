@@ -19,7 +19,7 @@
   },
   "requirements": {
     "BR-REVIEW-WORKTREE": {
-      "statement": "Opening a pull request in a worktree requires Reviews read and checkout write permission. Reviews resolves the repository assignment before provider access and uses the checkout origin to verify the selected pull request. Workspace receives the observed head and fetch ref, then creates a detached worktree only when Git fetched the reported commit.",
+      "statement": "Opening a pull request in a worktree requires Reviews read and checkout write permission. Reviews verifies managed checkout eligibility and selects a provider with head resolution before fetching a ref. Reviews uses the checkout origin to verify the selected pull request. Workspace receives the observed head and fetch ref, then creates a detached worktree only when Git fetched the reported commit.",
       "sources": [
         "src/Epic.Modules.Reviews/PullRequestWorktreeTools.cs",
         "src/Epic.Reviews/PullRequestWorktrees.cs",

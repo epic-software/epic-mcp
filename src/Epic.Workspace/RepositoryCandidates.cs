@@ -7,7 +7,7 @@ namespace Epic.Workspace;
 /// Lists repository candidates within a workspace's provider grants and excludes already assigned repositories.
 /// </summary>
 public sealed class RepositoryCandidates(IWorkspaceCheckoutStore store, IWorkspaceProviderConnections connections,
-    IWorkspaceHostedRepositories hosted)
+    IWorkspaceHostedRepositoryDiscovery hosted)
 {
     /// <summary>
     /// Lists candidates from every connection with independent failures.
@@ -39,7 +39,7 @@ public sealed class RepositoryCandidates(IWorkspaceCheckoutStore store, IWorkspa
                     GitRepository repository = RepositoryTracking.HostedCandidate(retained, candidate);
                     return RepositoryRelink.CanAssignOrigin(connection.WorkspaceId, repository, reader.SharingRemote(repository));
                 }).Select(candidate => new RepositoryCandidate(connection.Id, candidate.Locator, candidate.Name, connection.Provider,
-                    candidate.Identity.Organization)).ToArray();
+                    candidate.Identity.Organization, RepositoryLinking.LinkSubject(connection.Id, candidate.Identity.NativeRepositoryId))).ToArray();
             }, cancellationToken), null);
         }
         catch (WorkspaceProviderException error)
@@ -65,7 +65,8 @@ public sealed record RepositoryCandidateList(RepositoryCandidate[] Repositories,
 /// <param name="Name">Display name at the provider.</param>
 /// <param name="Provider">Provider of the connection.</param>
 /// <param name="Owner">Provider organization or owner address.</param>
-public sealed record RepositoryCandidate(Guid ConnectionId, string Locator, string Name, string Provider, string Owner);
+/// <param name="SourceKey">The stable provider identity scoped to the connection, shared with Link operations.</param>
+public sealed record RepositoryCandidate(Guid ConnectionId, string Locator, string Name, string Provider, string Owner, string SourceKey);
 
 /// <summary>
 /// Explains why one connection could not list repositories.

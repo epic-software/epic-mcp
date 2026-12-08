@@ -28,7 +28,7 @@ public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspace
                 && files.IsManagedCheckout(layout!, managedPath);
             return new RepositoryOverviewEntry(repository.Id, assignment.CheckoutName, assignment.CheckoutName, repository.ShortName,
                 managed ? RepositoryPlacement.Managed : RepositoryPlacement.External,
-                exists ? RepositoryCheckoutState.Ready : RepositoryCheckoutState.Missing, adopt, managed && repository.HostedCloneUrl is not null);
+                exists ? RepositoryCheckoutState.Ready : RepositoryCheckoutState.Missing, adopt, managed && HostedCheckoutOrigin.PinnedTarget(repository) is not null);
         }).ToArray();
         string[] untracked = layout is null ? [] : files.GitFolders(layout).Where(name => !current.Repositories.Any(repository =>
             repository.Assignment!.Placement.IsManaged && RepositorySelection.NameEquals(repository.Assignment.CheckoutName, name))).ToArray();
@@ -38,7 +38,7 @@ public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspace
     /// <summary>
     /// Reads one repository's worktrees and classifies which ones belong to the managed layout.
     /// </summary>
-    public async Task<RepositoryOverviewWorktrees> WorktreesAsync(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
+    public async Task<RepositoryOverviewWorktrees> WorktreesAsync(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, bool includeOutside = true)
     {
         WorkspaceCheckouts current = store.Read(checkouts => RepositorySelection.Require(checkouts, workspaceId), cancellationToken);
         GitRepository repository = RepositorySelection.Repository(current, repositoryId);
@@ -51,7 +51,8 @@ public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspace
             return new(null, false, []);
         }
 
-        RepositoryWorktreeList worktrees = await reader.ListAsync(path, cancellationToken).ConfigureAwait(false);
+        RepositoryWorktreeList worktrees = await reader.ListAsync(path, cancellationToken, includeOutside ? null
+            : location => Placement(files, layout, assignment.CheckoutName, path, location) != WorktreePlacement.Outside).ConfigureAwait(false);
         return new(worktrees.BaseRef, worktrees.Truncated,
             [.. worktrees.Worktrees.Select(tree => Row(files, layout, assignment.CheckoutName, path, tree))]);
     }
@@ -69,15 +70,19 @@ public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspace
         RepositoryWorktreeStatistics statistics)
     {
         RepositoryWorktreeLocation location = statistics.Location;
-        WorktreePlacement placement = RepositorySelection.NameEquals(checkoutPath, location.Path) ? WorktreePlacement.Main
-            : layout is not null && files.IsManagedWorktree(layout, checkoutName, location.Path) ? WorktreePlacement.Managed
-            : WorktreePlacement.Outside;
+        WorktreePlacement placement = Placement(files, layout, checkoutName, checkoutPath, location);
         return new(location.Id, location.Branch, placement, location.Missing, statistics.ChangedFiles, statistics.AddedLines,
             statistics.DeletedLines, statistics.CommitsAhead, statistics.Uncommitted, statistics.LastCommit, statistics.Author, statistics.StatsError);
     }
 
+    private static WorktreePlacement Placement(IWorkspaceCheckoutFiles files, WorkspaceLayout? layout,
+        string checkoutName, string? checkoutPath, RepositoryWorktreeLocation location) =>
+        string.Equals(checkoutPath, location.Path, StringComparison.Ordinal) ? WorktreePlacement.Main
+            : layout is not null && files.IsManagedWorktree(layout, checkoutName, location.Path) ? WorktreePlacement.Managed
+            : WorktreePlacement.Outside;
+
     private static string? WorkingPath(WorkspaceLayout? layout, string name) =>
-        layout is not null && WorkspaceLayout.IsDirectoryName(name) ? layout.MainCheckoutPath(name) : null;
+        layout is not null && WorkspaceLayout.IsManagedCheckoutName(name) ? layout.MainCheckoutPath(name) : null;
 }
 
 /// <summary>

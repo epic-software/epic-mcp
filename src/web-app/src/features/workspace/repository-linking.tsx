@@ -36,12 +36,12 @@ export function RepositoryLinking({ gateway, operations, repositoryIds, revision
       <TableHeader><TableRow><TableHead scope="col">Repository</TableHead><TableHead scope="col">Source</TableHead>
         <TableHead scope="col">Actions</TableHead></TableRow></TableHeader>
       <TableBody>{repositories.map(candidate => {
-        const operation = operations.find(item => item.checkoutName === candidate.name)
+        const operation = operations.find(item => item.sourceKey === candidate.sourceKey)
         return <TableRow key={JSON.stringify([candidate.connectionId, candidate.locator])}>
           <TableHead scope="row">{candidate.name}</TableHead>
           <TableCell>{candidate.provider} / {candidate.owner}</TableCell>
           <TableCell>{operation?.state === "linking" ? <span role="status">Linking...</span>
-            : canLink && <LinkDialog candidate={candidate} failed={operation?.state === "failed"} gateway={gateway} onStart={onStart} />}</TableCell>
+            : canLink && <LinkDialog candidate={candidate} retry={operation?.state === "failed" ? operation.checkoutName : undefined} gateway={gateway} onStart={onStart} />}</TableCell>
         </TableRow>
       })}</TableBody>
     </Table>}
@@ -53,9 +53,9 @@ export function RepositoryLinking({ gateway, operations, repositoryIds, revision
   </section>
 }
 
-function LinkDialog({ candidate, failed, gateway, onStart }: {
+function LinkDialog({ candidate, retry, gateway, onStart }: {
   candidate?: Candidate
-  failed?: boolean
+  retry?: string
   gateway: Gateway
   onStart: (operation: CheckoutOperation) => void
 }) {
@@ -66,8 +66,8 @@ function LinkDialog({ candidate, failed, gateway, onStart }: {
   const [url, setUrl] = useState("")
   const [name, setName] = useState<string>()
   const [shortKey, setShortKey] = useState<string>()
-  const defaultName = candidate?.name ?? suggestedCheckoutName(url)
-  const label = candidate ? failed ? "Link again" : "Link" : "Link by URL"
+  const defaultName = retry ?? candidate?.name ?? suggestedCheckoutName(url)
+  const label = candidate ? retry ? "Link again" : "Link" : "Link by URL"
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy) return

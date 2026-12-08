@@ -12,7 +12,7 @@ namespace Epic.Workspace.Data.Sql;
 /// </summary>
 public static class WorkspacePersistence
 {
-    private const string RequiredMigration = "RecordCheckoutLinks";
+    private const string RequiredMigration = "RetainCheckoutProvenance";
 
     /// <summary>
     /// Registers the storage adapters and the catalog against one database file.
@@ -38,7 +38,7 @@ public static class WorkspacePersistence
         services.AddDbContextFactory<WorkspaceDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<WorkspaceUnitOfWork>();
         services.AddSingleton<IWorkspaceHostedRemoteStore>(provider =>
-            new SqliteWorkspaceHostedRemoteStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+            new SqliteWorkspaceHostedRemoteStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit, provider.GetService<IWorkspaceCheckoutFiles>()));
         // Both ports must apply the same authorization and checkout snapshot policy.
         services.AddSingleton<IWorkspaceHostedCheckoutReader>(provider => provider.GetRequiredService<IWorkspaceHostedRemoteStore>());
         services.AddSingleton<IWorkspaceProviderConnections>(provider =>
@@ -55,7 +55,7 @@ public static class WorkspacePersistence
                 provider.GetService<IWorkspaceFolderFiles>(), provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddSingleton<IWorkspaceRegistrationStorageService>(provider =>
             provider.GetRequiredService<SqliteWorkspaceRegistrationStorageService>());
-        services.AddSingleton<IWorkspaceCheckoutLookup>(provider =>
+        services.TryAddSingleton<IWorkspaceCheckoutLookup>(provider =>
             provider.GetRequiredService<SqliteWorkspaceRegistrationStorageService>());
         services.AddSingleton<IWorkspaceContextStorageService>(provider =>
             new SqliteWorkspaceContextStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));

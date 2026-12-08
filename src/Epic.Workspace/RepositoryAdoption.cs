@@ -74,7 +74,7 @@ internal sealed class RepositoryAdoption(IWorkspaceCheckoutStore store, IWorkspa
     {
         WorkspaceRepository assignment = repository.Assignment!;
         if (snapshot.Workspace.Layout is not { } layout || assignment.Placement.IsManaged
-            || !WorkspaceLayout.IsDirectoryName(assignment.CheckoutName))
+            || !WorkspaceLayout.IsManagedCheckoutName(assignment.CheckoutName))
         {
             return new Refused(NoClone);
         }

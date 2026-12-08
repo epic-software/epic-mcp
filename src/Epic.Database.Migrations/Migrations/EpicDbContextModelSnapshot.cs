@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208163249_RecordCheckoutLinks";
+    public override string LastMigrationId => "20261208211748_RetainCheckoutProvenance";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1771,6 +1771,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("GitConfiguration")
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("GitDirectoryIdentity")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -1838,6 +1841,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("Failure")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("Folder")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("HeartbeatUtc")
                     .HasColumnType("INTEGER");
 
@@ -1847,6 +1853,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Kind")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LayoutIdentity")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("OrganizationId")

@@ -33,6 +33,8 @@ internal static class ReviewsToolPolicy
     /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
     internal static ModuleOperationFailure? Classify(Exception error) => error switch
     {
+        WorkspaceWorktreeException { OutcomeUnknown: true } =>
+            new(ModuleFailure.OutcomeUnknown, ModuleErrorCodes.OutcomeUnknown + ": " + error.Message, error),
         ReviewValidationException or WorkspaceWorktreeException => new(ModuleFailure.Validation, error.Message, error),
         ReviewNotFoundException => new(ModuleFailure.NotFound, error.Message, error),
         ReviewConflictException => new(ModuleFailure.Conflict, error.Message, error),
@@ -64,11 +66,12 @@ internal static class ReviewsToolPolicy
     /// <param name="authorization">Caller permission and operation-budget policy.</param>
     /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
     /// <param name="operation">The application operation to await once.</param>
+    /// <param name="writes">Declared write intent when it cannot be inferred from the Reviews actions.</param>
     /// <returns>
     /// The serialized result or the classified failure shared with the module's HTTP actions.
     /// </returns>
-    internal static Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<T>> operation) =>
-        s_envelope.RunAsync<T>(authorization, actions, Writes(actions), () => new ValueTask<T>(operation())).AsTask();
+    internal static Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<T>> operation, bool? writes = null) =>
+        s_envelope.RunAsync<T>(authorization, actions, writes ?? Writes(actions), () => new ValueTask<T>(operation())).AsTask();
 
     /// <summary>
     /// Demands every listed capability in order, then runs an operation that builds its own tool result.

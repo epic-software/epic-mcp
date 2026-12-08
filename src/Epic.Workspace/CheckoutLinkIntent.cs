@@ -25,7 +25,8 @@ public sealed record CheckoutLinkIntent(Guid Id, Guid WorkspaceId, string Checko
 /// </summary>
 /// <param name="Checkout">The staged checkout directory identity.</param>
 /// <param name="GitDirectory">The staged Git metadata directory identity.</param>
-public sealed record CheckoutCloneProof(string Checkout, string GitDirectory);
+/// <param name="GitConfiguration">Fingerprint of the fresh local configuration that retains the admitted origin.</param>
+public sealed record CheckoutCloneProof(string Checkout, string GitDirectory, string? GitConfiguration = null);
 
 /// <summary>
 /// Describes the destination of a durable link intent.

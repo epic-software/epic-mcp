@@ -71,7 +71,8 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string, w
   return {
     ...setup, ...changes,
     listRepositories: (signal?: AbortSignal) => scoped("workspace_repositories_list", {}, signal),
-    listWorktrees: (repositoryId: string, signal?: AbortSignal) => scoped("repository_worktrees_list", { repositoryId }, signal),
+    listWorktrees: (repositoryId: string, includeOutside: boolean, signal?: AbortSignal) =>
+      scoped("repository_worktrees_list", { repositoryId, includeOutside }, signal),
     syncRepositories: (signal?: AbortSignal) => scoped("workspace_repositories_sync", {}, signal),
     listCandidates: (signal?: AbortSignal) => scoped("workspace_repository_candidates_list", {}, signal),
     linkRepository: (request: RepositoryLinkRequest) => scoped("workspace_repository_link", request),

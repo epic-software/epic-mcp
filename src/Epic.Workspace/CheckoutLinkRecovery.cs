@@ -61,7 +61,7 @@ internal sealed class CheckoutLinkRecovery(IWorkspaceCheckoutStore store, IWorks
     /// Checks the destination against the verified publication while its checkout gate is held.
     /// </summary>
     internal CheckoutLinkDestination Inspect(WorkspaceLayout layout, CheckoutLinkIntent link) =>
-        RepositorySelection.NameEquals(layout.Folder, link.Folder) ? files.InspectLink(layout, link) : CheckoutLinkDestination.Conflict;
+        string.Equals(layout.Folder, link.Folder, StringComparison.Ordinal) ? files.InspectLink(layout, link) : CheckoutLinkDestination.Conflict;
 
     /// <summary>
     /// Completes the catalog assignment and consumes the intent as one commit.
@@ -77,7 +77,7 @@ internal sealed class CheckoutLinkRecovery(IWorkspaceCheckoutStore store, IWorks
             // The assignment and intent are committed together, so either both changes are observable or neither is.
             bool committed = store.Read(reader => Find(reader, link.WorkspaceId, link.CheckoutName) is null
                 && reader.Find(link.WorkspaceId) is { } current
-                && RepositorySelection.NameEquals(current.Workspace.Folder, link.Folder)
+                && string.Equals(current.Workspace.Folder, link.Folder, StringComparison.Ordinal)
                 && current.Find(link.RepositoryId)?.Assignment is { Placement.IsManaged: true } assignment
                 && RepositorySelection.NameEquals(assignment.CheckoutName, link.CheckoutName), token);
             if (!committed)
@@ -116,7 +116,7 @@ internal sealed class CheckoutLinkRecovery(IWorkspaceCheckoutStore store, IWorks
     /// </summary>
     internal Task<bool> AbandonAsync(Guid workspaceId, string name, CancellationToken cancellationToken)
     {
-        if (!WorkspaceLayout.IsDirectoryName(name) || name[0] == '.')
+        if (!WorkspaceLayout.IsManagedCheckoutName(name))
         {
             throw new WorkspaceWorktreeException("Choose a portable checkout name that does not start with a period.");
         }

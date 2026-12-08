@@ -266,7 +266,7 @@ public sealed class RepositoryOverviewTests : IAsyncDisposable
         DateTimeOffset now = _clock.GetUtcNow();
         _store.AddOperation(CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Link, s_address.AbsoluteUri, Guid.NewGuid(), now));
         _store.AddOperation(CheckoutOperation.Begin(_workspaceId, "pricing", CheckoutOperationKind.Change, null, Guid.NewGuid(), now));
-        _operations.Start(_workspaceId, "docs", CheckoutOperationKind.Link, s_address.AbsoluteUri,
+        _operations.Start(_workspaceId, "docs", CheckoutOperationKind.Link, "other-provider-repository",
             (_, _) => Task.FromException(new WorkspaceWorktreeException("Git could not clone the repository.")), cancellationToken);
         await _scheduler.SettleAsync().WaitAsync(cancellationToken);
         var counting = new CountingStore(_store);
@@ -278,8 +278,8 @@ public sealed class RepositoryOverviewTests : IAsyncDisposable
         // Assert
         await Assert.That(actual.Operations).IsEquivalentTo(
         [
-            new CheckoutOperationState("billing", CheckoutOperationStatus.Linking),
-            new CheckoutOperationState("docs", CheckoutOperationStatus.Failed, "Git could not clone the repository."),
+            new CheckoutOperationState("billing", CheckoutOperationStatus.Linking, SourceKey: s_address.AbsoluteUri),
+            new CheckoutOperationState("docs", CheckoutOperationStatus.Failed, "Git could not clone the repository.", "other-provider-repository"),
         ], CollectionOrdering.Matching);
         await Assert.That(actual.Repositories.Single().Id).IsEqualTo(repository.Id);
         await Assert.That(counting.Reads).IsEqualTo(1);

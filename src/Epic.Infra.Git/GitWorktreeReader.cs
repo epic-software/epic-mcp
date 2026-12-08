@@ -13,6 +13,7 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
     private const int ListLimit = 1024 * 1024;
     private const int MaxWorktrees = 50;
     private static readonly Version s_minimumVersion = new(2, 41, 0);
+    private static readonly SemaphoreSlim s_statisticsSlots = new(4);
 
     /// <summary>
     /// Lists current registrations for resolving an opaque worktree identity.
@@ -26,16 +27,43 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
     /// <summary>
     /// Returns bounded statistics while allowing other rows to complete if one cannot be read.
     /// </summary>
-    public async Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken)
+    public async Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken,
+        Func<RepositoryWorktreeLocation, bool>? inspect = null)
     {
-        GitCheckout main = await GitDiffCommand.OpenAsync(checkout, cancellationToken).ConfigureAwait(false);
-        RepositoryWorktreeLocation[] locations = await LocationsAsync(main, cancellationToken).ConfigureAwait(false);
-        (string Name, string Commit)? baseRef = await GitRevision.BaseAsync(main, cancellationToken).ConfigureAwait(false);
+        GitCheckout main;
+        RepositoryWorktreeLocation[] locations;
+        (string Name, string Commit)? baseRef;
+        await s_statisticsSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            main = await GitDiffCommand.OpenAsync(checkout, cancellationToken).ConfigureAwait(false);
+            locations = await LocationsAsync(main, cancellationToken).ConfigureAwait(false);
+            baseRef = await GitRevision.BaseAsync(main, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            s_statisticsSlots.Release();
+        }
         var results = new RepositoryWorktreeStatistics[Math.Min(locations.Length, MaxWorktrees)];
         var options = new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken };
         await Parallel.ForEachAsync(Enumerable.Range(0, results.Length), options, async (index, token) =>
         {
-            results[index] = await ReadStatisticsAsync(main, locations[index], baseRef?.Commit, token).ConfigureAwait(false);
+            RepositoryWorktreeLocation location = locations[index];
+            if (inspect?.Invoke(location) == false)
+            {
+                results[index] = new(location);
+                return;
+            }
+
+            await s_statisticsSlots.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                results[index] = await ReadStatisticsAsync(main, location, baseRef?.Commit, token).ConfigureAwait(false);
+            }
+            finally
+            {
+                s_statisticsSlots.Release();
+            }
         }).ConfigureAwait(false);
         return new(baseRef?.Name, locations.Length > results.Length, results);
     }
@@ -53,8 +81,8 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
     {
         GitCheckout main = await GitDiffCommand.OpenAsync(checkout, cancellationToken).ConfigureAwait(false);
         RepositoryWorktreeLocation[] locations = await LocationsAsync(main, cancellationToken).ConfigureAwait(false);
-        RepositoryWorktreeLocation location = locations.FirstOrDefault(entry => !entry.Missing && entry.Id == worktreeId)
-            ?? throw new RepositoryChangesException("This worktree no longer exists. Refresh the list.");
+        RepositoryWorktreeLocation location = RepositoryWorktreeLocation.Resolve(locations, worktreeId) is { Missing: false } resolved
+            ? resolved : throw new RepositoryChangesException("This worktree no longer exists. Refresh the list.");
         return await GitWorktreeTopology.OpenAsync(main, location.Path, cancellationToken).ConfigureAwait(false);
     }
 
@@ -66,11 +94,11 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
             throw new RepositoryChangesException($"Worktree operations require Git {s_minimumVersion} or later.");
         }
 
-        string listing = await ReadAsync(checkout, ["worktree", "list", "--porcelain", "-z"], cancellationToken).ConfigureAwait(false);
+        string listing = await ReadAsync(checkout, ["worktree", "list", "--porcelain", "-z"], cancellationToken, strictUtf8: true).ConfigureAwait(false);
         return listing.Split("\0\0", StringSplitOptions.RemoveEmptyEntries);
     }
 
-    private static async Task<RepositoryWorktreeLocation[]> LocationsAsync(GitCheckout checkout, CancellationToken cancellationToken)
+    internal static async Task<RepositoryWorktreeLocation[]> LocationsAsync(GitCheckout checkout, CancellationToken cancellationToken)
     {
         string[] entries = await RegistrationEntriesAsync(checkout, cancellationToken).ConfigureAwait(false);
         string mainPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(checkout.Path));
@@ -196,9 +224,9 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
         return count;
     }
 
-    private static async Task<string> ReadAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken, int limit = ListLimit)
+    private static async Task<string> ReadAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken, int limit = ListLimit, bool strictUtf8 = false)
     {
-        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, limit, null, cancellationToken).ConfigureAwait(false);
+        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, limit, null, cancellationToken, strictUtf8: strictUtf8).ConfigureAwait(false);
         if (result.ExitCode != 0 || result.Truncated)
         {
             throw new RepositoryChangesException("Git could not read this worktree. Check that the checkout and its index are accessible.");

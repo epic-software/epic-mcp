@@ -51,10 +51,11 @@ export interface CheckoutOperation {
   checkoutName: string
   state: "linking" | "cloning" | "failed"
   error?: string | null
+  sourceKey?: string | null
 }
 
 export interface RepositoryCandidates {
-  repositories: { connectionId: string; locator: string; name: string; provider: string; owner: string }[]
+  repositories: { connectionId: string; locator: string; name: string; provider: string; owner: string; sourceKey: string }[]
   errors: { connectionId: string; message: string }[]
 }
 

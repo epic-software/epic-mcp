@@ -206,6 +206,16 @@ for (const [state, variant] of [["Missing", "secondary"], ["Invalid", "destructi
   })
 }
 
+test("the missing workspace layout can be repaired without editing its folder", { tag: "@requirement:workspace-folder-browser-display" }, async ({ page }) => {
+  await page.goto(zulu + "&folderState=Missing")
+  const app = page.frameLocator("iframe")
+  await openFolderPage(app)
+  await expect(folder(app)).toHaveValue("/projects/zulu")
+  await app.getByRole("button", { name: "Repair workspace folder" }).click()
+  await expect(folderState(app)).toContainText("Ready")
+  await expect(folder(app)).toHaveValue("/projects/zulu")
+})
+
 test("the folder settings prompt for a workspace when the catalog has choices", { tag: "@requirement:workspace-folder-browser-display" }, async ({ page }) => {
   await page.goto(url + "&chooseWorkspace")
   const app = page.frameLocator("iframe")

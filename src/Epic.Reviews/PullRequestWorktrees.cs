@@ -7,7 +7,7 @@ namespace Epic.Reviews;
 /// <summary>
 /// Resolves a pull request through its registered checkout before asking Workspace to create its worktree.
 /// </summary>
-public sealed class PullRequestWorktrees(IWorkspaceRepositoryAssignments assignments, IGitOriginQueryService origins,
+public sealed class PullRequestWorktrees(IWorkspaceWorktreeEligibility checkouts, IGitOriginQueryService origins,
     IPullRequestHeadReader heads, IWorkspaceWorktrees worktrees)
 {
     /// <summary>
@@ -19,11 +19,19 @@ public sealed class PullRequestWorktrees(IWorkspaceRepositoryAssignments assignm
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        RepositoryCheckout checkout = assignments.ListReviewCheckouts(workspaceId, WorkspaceCatalogScope.OrganizationId, cancellationToken)
-            .SingleOrDefault(row => row.RepositoryId == repositoryId)
-            ?? throw new PullRequestAccessException("The repository is not registered in this workspace.", PullRequestFailureKind.Validation);
+        ReviewWorktreeCheckout checkout = checkouts.Resolve(workspaceId, repositoryId, cancellationToken);
+        if (checkout is not { Eligibility: ReviewWorktreeEligibility.Ready, Path: { } path })
+        {
+            string reason = checkout.Eligibility switch
+            {
+                ReviewWorktreeEligibility.RequiresManagedCheckout => "Adopt a matching managed checkout in Repositories to open a worktree.",
+                ReviewWorktreeEligibility.MissingCheckout => "Restore the managed checkout in Repositories to open a worktree.",
+                _ => "The repository is not registered in this workspace."
+            };
+            throw new PullRequestAccessException(reason, PullRequestFailureKind.Validation);
+        }
 
-        string origin = await origins.GetOriginAsync(checkout.CheckoutPath, cancellationToken);
+        string origin = await origins.GetOriginAsync(path, cancellationToken);
         WorkspaceReviewHead head = await heads.ReadHeadAsync(origin, identity, cancellationToken);
         return await worktrees.OpenReviewAsync(workspaceId, repositoryId, head, cancellationToken);
     }

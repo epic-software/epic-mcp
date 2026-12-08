@@ -36,7 +36,7 @@ public sealed class RepositorySyncTests : IAsyncDisposable
     {
         _store.AddWorkspace(_workspaceId, WorkspaceCatalogScope.OrganizationId, "one", "One", s_folder);
         _operations = new CheckoutOperations(_store, _disk, _scheduler, _clock);
-        _sync = new RepositorySync(_store, new RepositoryTracking(_store), _disk, _origins, _operations);
+        _sync = new RepositorySync(_store, _disk, _origins, _operations);
     }
 
     /// <summary>

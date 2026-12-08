@@ -13,7 +13,7 @@ namespace Epic.Workspace.Domain;
 public sealed class CheckoutOperation
 {
     private CheckoutOperation(Guid id, Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string? subject,
-        Guid hostId, DateTimeOffset heartbeat, string? failure)
+        Guid hostId, DateTimeOffset heartbeat, string? failure, string? folder, string? layoutIdentity)
     {
         WorkspaceGuard.Text(checkoutName, "A checkout operation needs a checkout name.", nameof(checkoutName));
         if (id == Guid.Empty || workspaceId == Guid.Empty || hostId == Guid.Empty)
@@ -44,6 +44,8 @@ public sealed class CheckoutOperation
         HostId = hostId;
         Heartbeat = heartbeat;
         Failure = failure;
+        Folder = folder;
+        LayoutIdentity = layoutIdentity;
     }
 
     /// <summary>
@@ -87,6 +89,19 @@ public sealed class CheckoutOperation
     /// <remarks>Two requests of the same kind for the same checkout name are the same request when their subjects are equal, compared ordinally.</remarks>
     public string? Subject { get; }
 
+    /// <summary>The original layout used by this operation, including after its lease expires.</summary>
+    public string? Folder { get; private set; }
+
+    /// <summary>The physical root identity captured before work could touch the layout.</summary>
+    public string? LayoutIdentity { get; private set; }
+
+    /// <summary>Releases the original layout after the operation has removed its staging files.</summary>
+    public void ReleaseLayout()
+    {
+        Folder = null;
+        LayoutIdentity = null;
+    }
+
     /// <summary>
     /// The host process that began the operation and is the only one to renew or end it.
     /// </summary>
@@ -129,11 +144,14 @@ public sealed class CheckoutOperation
     /// <param name="hostId">The host process that runs the operation.</param>
     /// <param name="now">The current time, which starts the lease.</param>
     /// <param name="operationId">The identity allocated before admission commits, or null to allocate one here.</param>
+    /// <param name="folder">The original layout used for the operation.</param>
+    /// <param name="layoutIdentity">The observed physical identity of the original layout.</param>
     /// <returns>A running operation with a new identity.</returns>
     /// <exception cref="WorkspaceRuleException">An identity is empty, the name is blank, the kind is unknown, or the subject does not fit the kind.</exception>
     /// <remarks>Whether the name is free is decided by <see cref="Admit"/> on the operation that holds it.</remarks>
     public static CheckoutOperation Begin(Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string? subject,
-        Guid hostId, DateTimeOffset now, Guid? operationId = null) => new(operationId ?? Guid.NewGuid(), workspaceId, checkoutName, kind, subject, hostId, now, null);
+        Guid hostId, DateTimeOffset now, Guid? operationId = null, string? folder = null, string? layoutIdentity = null) =>
+        new(operationId ?? Guid.NewGuid(), workspaceId, checkoutName, kind, subject, hostId, now, null, folder, layoutIdentity);
 
     /// <summary>
     /// Rebuilds a retained operation.
@@ -146,14 +164,16 @@ public sealed class CheckoutOperation
     /// <param name="hostId">The host process that began it.</param>
     /// <param name="heartbeat">The last renewal, or the time of the failure.</param>
     /// <param name="failure">The reason it failed, or null while it runs.</param>
+    /// <param name="folder">The original layout, while it is needed for recovery.</param>
+    /// <param name="layoutIdentity">The retained physical identity of that layout.</param>
     /// <returns>The operation in its retained state.</returns>
     /// <exception cref="WorkspaceRuleException">
     /// An identity is empty, the name is blank, the kind is unknown, the subject does not fit the kind, or
     /// a change carries a failure.
     /// </exception>
     public static CheckoutOperation Restore(Guid id, Guid workspaceId, string checkoutName, CheckoutOperationKind kind,
-        string? subject, Guid hostId, DateTimeOffset heartbeat, string? failure) =>
-        new(id, workspaceId, checkoutName, kind, subject, hostId, heartbeat, failure);
+        string? subject, Guid hostId, DateTimeOffset heartbeat, string? failure, string? folder = null, string? layoutIdentity = null) =>
+        new(id, workspaceId, checkoutName, kind, subject, hostId, heartbeat, failure, folder, layoutIdentity);
 
     /// <summary>
     /// Tells whether the operation holds its checkout name at a moment.

@@ -16,7 +16,8 @@ public interface IRepositoryWorktreeReader
     /// <summary>
     /// Reads the comparison and up to 50 worktrees, with an independent error for an unreadable worktree.
     /// </summary>
-    Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken);
+    Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken,
+        Func<RepositoryWorktreeLocation, bool>? inspect = null);
 
     /// <summary>
     /// Inspects the registered targets whose contents would be removed and records what would survive.
@@ -35,14 +36,21 @@ public interface IRepositoryWorktreeReader
 public sealed record RepositoryWorktreeLocation(string Id, string Path, string? Branch, bool Missing)
 {
     /// <summary>
+    /// Finds a unique registration. Ambiguous selections are treated as unavailable.
+    /// </summary>
+    public static RepositoryWorktreeLocation? Resolve(IEnumerable<RepositoryWorktreeLocation> locations, string worktreeId)
+    {
+        RepositoryWorktreeLocation[] matches = locations.Where(location => location.Id == worktreeId).Take(2).ToArray();
+        return matches is [var match] ? match : null;
+    }
+
+    /// <summary>
     /// Derives the opaque lookup key assigned to a Git registration at this path.
     /// </summary>
     public static string IdForPath(string path)
     {
         string normalized = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(path));
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OperatingSystem.IsWindows()
-            ? normalized.ToUpperInvariant()
-            : normalized)));
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
     }
 }
 

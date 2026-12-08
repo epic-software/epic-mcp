@@ -598,7 +598,8 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         }
 
         /// <inheritdoc />
-        public Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken) =>
+        public Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken,
+            Func<RepositoryWorktreeLocation, bool>? inspect = null) =>
             inner.ListAsync(checkout, cancellationToken);
 
         public Task<CheckoutDeletionInspection> InspectDeletionAsync(string checkout, IReadOnlyList<RepositoryWorktreeLocation> targets,

@@ -14,23 +14,23 @@
     },
     "workspace-folder-browser-display": {
       "suite": "browser",
-      "description": "Workspace folder settings display four labeled status badge treatments and prompt for workspace selection when the catalog has workspaces and none is selected. The folder picker enables selection only for a successful listing of the current address."
+      "description": "Workspace folder settings display four labeled status badge treatments and prompt for workspace selection when the catalog has workspaces and none is selected. The folder picker enables selection only for a successful listing of the current address. A missing layout can be repaired from Settings without editing its folder."
     },
     "workspace-repositories-browser-overview": {
       "suite": "browser",
-      "description": "Repositories opens Overview. The section menu offers Pull requests when Reviews is enabled. Overview shows worktree statistics and hides outside worktrees until requested. Details opens Changes for the chosen checkout. A workspace without a folder offers Settings."
+      "description": "Repositories opens Overview. The section menu offers Pull requests when Reviews is enabled. Overview shows worktree statistics and requests outside worktree statistics only after expansion. Details opens Changes for the chosen checkout. A workspace without a folder offers Settings."
     },
     "workspace-repositories-browser-linking": {
       "suite": "browser",
-      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. A user can link by URL or provider listing, sees progress and a clone failure, can retry a clone, and can check whether a managed clone is eligible for adoption. A verified clone can be adopted. A mismatch shows its reason without offering confirmation. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
+      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. A user can link by URL or provider listing, sees progress and a clone failure, can retry the same reserved checkout name, and can check whether a managed clone is eligible for adoption. A verified clone can be adopted. A mismatch shows its reason without offering confirmation. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
     },
     "workspace-repositories-browser-worktree-management": {
       "suite": "browser",
-      "description": "A user can create a worktree and remove it. Worktree changes and repository-local work require a second confirmation, and changed work requires a fresh preview and approval. Repository deletion removes it from Overview and reports the outside worktrees left on disk."
+      "description": "A user can create a worktree and remove it. Worktree changes and repository-local work require a second confirmation, and changed work requires a fresh preview and approval. Repository deletion updates Overview and the Changes repository list and reports the outside worktrees left on disk."
     },
     "workspace-repositories-browser-pull-request-worktree": {
       "suite": "browser",
-      "description": "An authorized reviewer with a managed checkout can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
+      "description": "An authorized reviewer with a managed checkout and a provider with head resolution can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
     },
     "epic-shell-browser-recent-workspace": {
       "suite": "browser",
@@ -38,7 +38,7 @@
     },
     "epic-shell-browser-index-refresh": {
       "suite": "browser",
-      "description": "Refresh Index in the breadcrumb header retries an unavailable catalog, refreshes the dashboard and index dossier lists in place, and reloads the open Sources view and its selected document. The button keeps keyboard focus and reports that it is busy until these reads have settled."
+      "description": "Refresh Index in the breadcrumb header retries an unavailable catalog, refreshes the dashboard and index dossier lists in place even when a refresh retains the last catalog after an error, and reloads the open Sources view and its selected document. The button keeps keyboard focus and reports that it is busy until these reads have settled."
     },
     "epic-shell-browser-workspace-link-errors": {
       "suite": "browser",

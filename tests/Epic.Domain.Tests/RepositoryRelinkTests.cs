@@ -92,7 +92,7 @@ public sealed class RepositoryRelinkTests
     }
 
     [Test]
-    public async Task Decide_CloneOnlyOrigin_MatchesByAddressAlsoAHostedRepository()
+    public async Task Decide_CloneOnlyOrigin_RequiresProviderVerificationBeforeRestoringHostedHistory()
     {
         // Arrange
         GitRepository retained = Retained(Hosted(s_address));
@@ -102,8 +102,8 @@ public sealed class RepositoryRelinkTests
         var actual = RepositoryRelink.Decide(_workspace, "billing", candidate, [retained]);
 
         // Assert
-        await Assert.That(actual.Outcome).IsEqualTo(RepositoryRelinkOutcome.Relink);
-        await Assert.That(actual.Repository).IsSameReferenceAs(retained);
+        await Assert.That(actual.Outcome).IsEqualTo(RepositoryRelinkOutcome.HostedIdentityRequired);
+        await Assert.That(actual.Repository).IsNull();
     }
 
     [Test]

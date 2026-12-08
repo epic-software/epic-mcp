@@ -5,7 +5,8 @@
       "locator": "fixture/library",
       "name": "Library",
       "provider": "GitHub",
-      "owner": "https://github.com/fixture"
+      "owner": "https://github.com/fixture",
+      "sourceKey": "10000000000000000000000000000050:42"
     }
   ],
   "errors": []

@@ -25,7 +25,7 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
 
-export function DossierPanel({ sidebar, actions, catalogFeedback, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange, onListRead }: {
+export function DossierPanel({ sidebar, actions, catalogFeedback, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange, onListRead, reread }: {
   sidebar: ReactNode
   actions?: ReactNode
   catalogFeedback?: ReactNode
@@ -45,6 +45,7 @@ export function DossierPanel({ sidebar, actions, catalogFeedback, workspace, act
   onEditingChange?: (editing: boolean) => void
   /** Receives each dossier list read that a changed catalog starts. The function must keep its identity between renders. */
   onListRead?: (read: Promise<void>) => void
+  reread?: { current?: () => Promise<unknown> }
 }) {
   const { call } = gateway
   const [groups, setGroups] = useState<ReadonlyMap<string, IndexDossiers>>(() => new Map())
@@ -97,6 +98,12 @@ export function DossierPanel({ sidebar, actions, catalogFeedback, workspace, act
       reads.clear()
     }
   }, [indexes, readGroup, onListRead])
+
+  useEffect(() => {
+    if (!reread) return
+    reread.current = () => Promise.all(indexes.map(readGroup))
+    return () => { reread.current = undefined }
+  }, [indexes, readGroup, reread])
 
   function readSources(index: KnowledgeIndex) {
     return refreshSources(index).catch(() => undefined)

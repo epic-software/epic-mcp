@@ -186,6 +186,45 @@ public sealed class GitWorktreeReaderTests
         await Assert.That(retained.LocalWork).DoesNotContain("The detached worktree has commits without a surviving branch or tag.");
     }
 
+    [Test]
+    public async Task InspectDeletion_OnlyLocalNotes_RequiresApproval(CancellationToken cancellationToken)
+    {
+        using var checkout = new GitCheckoutFixture();
+        await checkout.CommitAsync("tracked.txt", "content\n", cancellationToken);
+        string head = await checkout.GitAsync(["rev-parse", "HEAD"], cancellationToken);
+        await checkout.GitAsync(["update-ref", "refs/remotes/origin/main", head], cancellationToken);
+        await checkout.GitAsync(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "notes", "add", "-m", "keep this"], cancellationToken);
+        var reader = new GitWorktreeReader();
+        RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(checkout.Path, cancellationToken);
+
+        CheckoutDeletionInspection plan = await reader.InspectDeletionAsync(checkout.Path, locations, true, cancellationToken);
+
+        await Assert.That(plan.LocalWork).Contains("Repository: 1 local Git ref(s) outside branches, tags and remotes");
+    }
+
+    [Test]
+    public async Task InspectDeletion_CleanSubmoduleWithUnpublishedBranch_RequiresApproval(CancellationToken cancellationToken)
+    {
+        using var source = new GitCheckoutFixture();
+        await source.CommitAsync("library.txt", "published\n", cancellationToken);
+        string published = await source.GitAsync(["rev-parse", "HEAD"], cancellationToken);
+        using var parent = new GitCheckoutFixture();
+        await parent.CommitAsync("readme.txt", "parent\n", cancellationToken);
+        await parent.GitAsync(["-c", "protocol.file.allow=always", "submodule", "add", "--", source.Path, "modules/library"], cancellationToken);
+        await parent.GitAsync(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-m", "Add library"], cancellationToken);
+        string module = Path.Join(parent.Path, "modules", "library");
+        await parent.GitAsync(["-C", module, "switch", "-c", "retained-local"], cancellationToken);
+        await parent.GitAsync(["-C", module, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+            "commit", "--allow-empty", "-m", "Local branch commit"], cancellationToken);
+        await parent.GitAsync(["-C", module, "switch", "--detach", published], cancellationToken);
+        var reader = new GitWorktreeReader();
+        RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(parent.Path, cancellationToken);
+
+        CheckoutDeletionInspection plan = await reader.InspectDeletionAsync(parent.Path, locations, true, cancellationToken);
+
+        await Assert.That(plan.LocalWork).Contains("Submodule modules/library: local commits or stashes");
+    }
+
     /// <summary>
     /// The version gate rejects older or unreadable versions and admits Git for Windows at the minimum.
     /// </summary>

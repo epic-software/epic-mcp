@@ -957,9 +957,11 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
     /// A later host completes a sealed publication, but refuses a replacement Git directory even with the same origin.
     /// </summary>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task Sync_InterruptedLink_RequiresTheOriginalGitDirectory(bool replaced, CancellationToken cancellationToken)
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task Sync_InterruptedLink_RequiresTheOriginalGitDirectoryAndConfiguration(bool replaced, bool repointed,
+        CancellationToken cancellationToken)
     {
         const string renamed = "energy/renamed-pricing";
         const string name = "pricing";
@@ -1010,19 +1012,24 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
             Directory.Move(Path.Combine(layout.MainCheckoutPath(replacement), ".git"), metadata);
         }
 
+        if (repointed)
+        {
+            await origin.GitAsync(["-C", checkout, "remote", "set-url", "origin", "https://github.com/energy/replacement.git"], cancellationToken);
+        }
+
         string configBeforeSync = await File.ReadAllTextAsync(config.FullName, cancellationToken);
         await using ServiceProvider secondHost = Compose(database, WorkspaceAccess.Unrestricted);
         await using var runner = new CheckoutOperationRunner();
         IWorkspaceCheckoutStore reopened = secondHost.GetRequiredService<IWorkspaceCheckoutStore>();
         var operations = new CheckoutOperations(reopened, files, runner, TimeProvider.System);
-        var sync = new RepositorySync(reopened, new RepositoryTracking(reopened), files, new GitOriginQueryService(), operations);
+        var sync = new RepositorySync(reopened, files, new GitOriginQueryService(), operations);
 
         RepositorySyncResult result = await sync.SyncAsync(workspace, cancellationToken);
 
         await Assert.That(await File.ReadAllTextAsync(config.FullName, cancellationToken)).IsEqualTo(configBeforeSync);
         WorkspaceCheckouts assigned = reopened.Read(reader => reader.Find(workspace)!, cancellationToken);
         CheckoutLinkIntent[] pending = reopened.Read(reader => reader.Links(workspace), cancellationToken);
-        if (replaced)
+        if (replaced || repointed)
         {
             await Assert.That(result.Linked).IsEmpty();
             await Assert.That(result.Skipped.Single().CheckoutName).IsEqualTo(name);

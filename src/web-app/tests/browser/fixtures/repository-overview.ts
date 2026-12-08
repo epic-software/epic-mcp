@@ -12,7 +12,7 @@ const repository = (name: string, extra?: Partial<Repository>): Repository => ({
   state: "ready", canAdopt: false, canClone: true, ...extra,
 })
 
-export function repositoryOverviewTools(params: URLSearchParams, workspaceId: string): Record<string, Tool> {
+export function repositoryOverviewTools(params: URLSearchParams, workspaceId: string, registered: (workspaceId: string) => { id: string; name: string }[]): Record<string, Tool> {
   const overview = params.has("overview")
   const withFolder = overview && !params.has("noFolder")
   const permitted = withFolder && !params.has("overviewReadOnly")
@@ -23,6 +23,7 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   const worktrees = new Map<string, RepositoryWorktree[]>([
     ["repository", [worktree("worktree-main", "main", "main"), worktree("worktree-outside", "feature/outside", "outside")]],
   ])
+  const linkedCandidates = new Set<string>()
   let dropped = params.has("repositoryLifecycle")
   let operation: CheckoutOperation | undefined
   let polls = 0
@@ -35,7 +36,9 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   }
   const tools: Record<string, Tool> = {
     workspace_repositories_list: args => {
-      if (args?.workspaceId !== workspaceId) return reply({ folder: null, repositories: [], operations: [], untracked: [], canWrite: false, canCheckout: false })
+      if (!overview || args?.workspaceId !== workspaceId) return reply({ folder: null,
+        repositories: registered(String(args?.workspaceId)).map(item => repository(item.name, { id: item.id, placement: "external" })),
+        operations: [], untracked: [], canWrite: false, canCheckout: false })
       if (operation && failCatalog) {
         failCatalog = false
         return { isError: true, content: [{ type: "text", text: "Workspace storage is temporarily unavailable." }],
@@ -47,11 +50,12 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
           const missing = repositories.find(item => item.checkoutName === name)
           if (missing) missing.state = "ready"
           operation = undefined
-        } else if (name === "broken" && failNext) {
+        } else if (operation.sourceKey === "provider-broken" && failNext) {
           failNext = false
-          operation = { checkoutName: name, state: "failed", error: "Git sign-in is required." }
+          operation = { ...operation, state: "failed", error: "Git sign-in is required." }
         } else {
           repositories.push(repository(name))
+          if (operation.sourceKey) linkedCandidates.add(operation.sourceKey)
           operation = undefined
         }
       }
@@ -75,7 +79,9 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
     },
     repository_worktrees_list: args => {
       checkScope(args)
-      return reply({ ...sections, worktrees: worktrees.get(String(args?.repositoryId)) ?? [] })
+      mark("includeOutside", args?.includeOutside)
+      return reply({ ...sections, worktrees: (worktrees.get(String(args?.repositoryId)) ?? []).map(tree =>
+        tree.placement === "outside" && args?.includeOutside === false ? { id: tree.id, branch: tree.branch, placement: tree.placement, missing: tree.missing } : tree) })
     },
     repository_changes_list: args => {
       checkScope(args)
@@ -86,15 +92,17 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
     },
     workspace_repository_candidates_list: args => {
       checkScope(args)
-      const candidate = { connectionId: "test-connection", locator: "team/broken", name: "broken", provider: "GitHub", owner: "team" }
-      return reply({ repositories: repositories.some(item => item.checkoutName === candidate.name) ? [] : [candidate], errors: [] })
+      const candidate = { connectionId: "test-connection", locator: "team/broken", name: "broken", provider: "GitHub", owner: "team", sourceKey: "provider-broken" }
+      const candidates = params.has("sameNameCandidates") ? [candidate, { ...candidate, connectionId: "another-connection",
+        locator: "another/broken", owner: "another", sourceKey: "another-broken" }] : [candidate]
+      return reply({ repositories: candidates.filter(item => !linkedCandidates.has(item.sourceKey)), errors: [] })
     },
     workspace_repository_link: args => {
       checkScope(args)
       mark("linkRepository", args)
       const checkoutName = String(args?.name)
       polls = 0
-      operation = { checkoutName, state: "linking" }
+      operation = { checkoutName, state: "linking", sourceKey: args?.locator === "team/broken" ? "provider-broken" : undefined }
       return reply({ ...operation })
     },
     repository_clone: args => {

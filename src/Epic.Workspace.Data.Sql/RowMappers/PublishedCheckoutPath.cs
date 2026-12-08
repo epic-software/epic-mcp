@@ -37,7 +37,7 @@ internal static class PublishedCheckoutPath
             return CheckoutLocation.IsLocal(stored) ? stored : null;
         }
 
-        return WorkspaceLayout.TryCreate(workspaceFolder) is { } layout && WorkspaceLayout.IsDirectoryName(checkoutName)
+        return WorkspaceLayout.TryCreate(workspaceFolder) is { } layout && WorkspaceLayout.IsManagedCheckoutName(checkoutName)
             ? layout.MainCheckoutPath(checkoutName)
             : null;
     }
