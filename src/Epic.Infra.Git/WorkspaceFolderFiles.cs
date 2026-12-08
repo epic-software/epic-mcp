@@ -17,13 +17,18 @@ public sealed class WorkspaceFolderFiles : IWorkspaceFolderFiles
     public bool HasLayout(WorkspaceLayout layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
-        return Directory.Exists(layout.ReposPath()) && Directory.Exists(layout.WorktreesPath());
+        return HasSafePaths(layout) && Directory.Exists(layout.ReposPath()) && Directory.Exists(layout.WorktreesPath());
     }
 
     /// <inheritdoc/>
     public void EnsureLayout(WorkspaceLayout layout)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        if (!HasSafePaths(layout))
+        {
+            throw new WorkspaceSetupException("Choose a workspace folder with an accessible path free of filesystem links, junctions and cloud placeholders. Check its repos and worktrees folders too.");
+        }
+
         try
         {
             // Only the last segment is created, so a mistyped path cannot grow a new tree of folders.
@@ -45,4 +50,8 @@ public sealed class WorkspaceFolderFiles : IWorkspaceFolderFiles
             throw new WorkspaceSetupException("Epic could not create the workspace folder. Check the path and that you may write there.");
         }
     }
+
+    private static bool HasSafePaths(WorkspaceLayout layout) =>
+        WorkspacePath.IsSafeDescendant(layout.Folder, layout.ReposPath())
+        && WorkspacePath.IsSafeDescendant(layout.Folder, layout.WorktreesPath());
 }

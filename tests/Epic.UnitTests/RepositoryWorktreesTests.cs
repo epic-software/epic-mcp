@@ -272,6 +272,25 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CreateWorktree_RegistrationsCannotBeRead_LeavesGitUntouched(bool review)
+    {
+        GitRepository repository = AddManagedCheckout();
+        _origins.Set(_layout.MainCheckoutPath("pricing"), Origin);
+        _reader.Failure = new RepositoryChangesException("Worktree operations require Git 2.41.0 or later.");
+        var command = new CreateWorktree(_workspaceId, repository.Id, BranchSelection.Parse(null, "feature", "main"));
+
+        Func<Task> create = review
+            ? () => _worktrees.OpenReviewAsync(_workspaceId, repository.Id, Head(), CancellationToken.None)
+            : () => _worktrees.CreateAsync(command, CancellationToken.None);
+
+        WorkspaceWorktreeException refused = (await Assert.That(create).ThrowsExactly<WorkspaceWorktreeException>())!;
+        await Assert.That(refused.InnerException).IsSameReferenceAs(_reader.Failure);
+        await Assert.That(_writer.Worktrees).IsEmpty();
+    }
+
+    [Test]
     public async Task OpenReviewAsync_OriginChangedAfterVerification_ThrowsAndCreatesNothing()
     {
         // Arrange

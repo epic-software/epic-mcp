@@ -13,6 +13,16 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
     private static readonly TimeSpan s_cloneDeadline = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan s_fetchDeadline = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan s_worktreeDeadline = TimeSpan.FromMinutes(5);
+    private readonly Func<GitCheckout, WorkspaceReviewHead, CancellationToken, Task> _fetchReview = FetchReviewAsync;
+
+    /// <summary>
+    /// Lets tests supply a fetched ref without opening a network connection.
+    /// </summary>
+    internal GitCheckoutWriter(IWorkspaceCheckoutFiles files, Func<GitCheckout, WorkspaceReviewHead, CancellationToken, Task> fetchReview)
+        : this(files)
+    {
+        _fetchReview = fetchReview;
+    }
 
     /// <summary>
     /// Clones into the staging folder of the operation and publishes it only after Git succeeds.
@@ -101,9 +111,7 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
         }
 
         await RequireSafeConfigurationAsync(main, true, cancellationToken).ConfigureAwait(false);
-        _ = await GitWriteCommand.RunAsync(main.Path, main.Overrides, ["fetch", "--quiet", "--no-tags",
-            "--no-recurse-submodules", "--no-auto-maintenance", "--", head.FetchUrl.AbsoluteUri, head.RefName],
-            s_fetchDeadline, false, cancellationToken).ConfigureAwait(false);
+        await _fetchReview(main, head, cancellationToken).ConfigureAwait(false);
         string? fetched = await GitRevision.CommitAsync(main, "FETCH_HEAD", cancellationToken).ConfigureAwait(false);
         if (!string.Equals(fetched, head.Commit.Value, StringComparison.Ordinal))
         {
@@ -180,6 +188,11 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
             throw new WorkspaceWorktreeException("The managed destination is inaccessible or contains a filesystem link.");
         }
     }
+
+    private static async Task FetchReviewAsync(GitCheckout checkout, WorkspaceReviewHead head, CancellationToken cancellationToken) =>
+        _ = await GitWriteCommand.RunAsync(checkout.Path, checkout.Overrides, ["fetch", "--quiet", "--no-tags",
+            "--no-recurse-submodules", "--no-auto-maintenance", "--", head.FetchUrl.AbsoluteUri, head.RefName],
+            s_fetchDeadline, false, cancellationToken).ConfigureAwait(false);
 
     private static bool IsHttps(Uri address) =>
         address.IsAbsoluteUri && address.Scheme == Uri.UriSchemeHttps && address.Host.Length > 0

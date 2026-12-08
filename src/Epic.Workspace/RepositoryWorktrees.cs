@@ -21,7 +21,7 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
     {
         ArgumentNullException.ThrowIfNull(command);
         BranchSelection branch = command.Branch;
-        return WriteAsync(command.WorkspaceId, command.RepositoryId, async (layout, checkoutName, checkoutPath, token) =>
+        return WriteAsync(command.WorkspaceId, command.RepositoryId, async (layout, checkoutName, checkoutPath, _, token) =>
         {
             string target = await writer.AddBranchAsync(layout, checkoutName, branch.Name, branch.From, token);
             RepositoryWorktreeLocation location = await FindCreatedAsync(checkoutPath, target, token);
@@ -34,9 +34,8 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
     /// </summary>
     public Task<WorktreeRemoval> RemoveAsync(Guid workspaceId, Guid repositoryId, string worktreeId, bool discardChanges,
         CancellationToken cancellationToken) =>
-        WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, checkoutPath, token) =>
+        WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, _, locations, token) =>
         {
-            RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(checkoutPath, token);
             RepositoryWorktreeLocation location = locations.FirstOrDefault(tree => tree.Id == worktreeId)
                 ?? throw new WorkspaceWorktreeException("This worktree no longer exists. Refresh the list.");
             if (!files.IsManagedWorktree(layout, checkoutName, location.Path))
@@ -56,7 +55,7 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
     {
         try
         {
-            return await WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, checkoutPath, token) =>
+            return await WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, checkoutPath, _, token) =>
             {
                 string? origin = await origins.ReadAsync(checkoutPath, token);
                 if (head.Number <= 0 || !string.Equals(origin, head.Origin, StringComparison.Ordinal))
@@ -80,10 +79,10 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
     /// </summary>
     /// <param name="workspaceId">The workspace that holds the repository.</param>
     /// <param name="repositoryId">The repository whose main checkout the write goes through.</param>
-    /// <param name="write">The Git write. It receives the layout, the checkout name and the path of the main checkout.</param>
+    /// <param name="write">The Git write. It receives the layout, checkout name, main checkout path and current worktree registrations.</param>
     /// <param name="cancellationToken">Stops the storage reads and the write.</param>
     /// <returns>What the write returned.</returns>
-    private Task<T> WriteAsync<T>(Guid workspaceId, Guid repositoryId, Func<WorkspaceLayout, string, string, CancellationToken, Task<T>> write,
+    private Task<T> WriteAsync<T>(Guid workspaceId, Guid repositoryId, Func<WorkspaceLayout, string, string, RepositoryWorktreeLocation[], CancellationToken, Task<T>> write,
         CancellationToken cancellationToken)
     {
         string firstName = store.Read(checkouts => RepositorySelection.Repository(RepositorySelection.Require(checkouts, workspaceId), repositoryId)
@@ -102,7 +101,9 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
 
             try
             {
-                return await write(layout, assignment.CheckoutName, path, token);
+                // Creation also needs a readable registration to return an identity after Git writes.
+                RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(path, token);
+                return await write(layout, assignment.CheckoutName, path, locations, token);
             }
             catch (RepositoryChangesException error)
             {

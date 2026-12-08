@@ -31,12 +31,6 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
     public async Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken)
     {
         GitCheckout main = await GitDiffCommand.OpenAsync(checkout, cancellationToken).ConfigureAwait(false);
-        string version = await ReadAsync(main, ["version"], cancellationToken).ConfigureAwait(false);
-        if (!SupportsStatistics(version))
-        {
-            throw new RepositoryChangesException("Worktree statistics require Git 2.41.0 or later.");
-        }
-
         RepositoryWorktreeLocation[] locations = await LocationsAsync(main, cancellationToken).ConfigureAwait(false);
         (string Name, string Commit)? baseRef = await GitRevision.BaseAsync(main, cancellationToken).ConfigureAwait(false);
         var results = new RepositoryWorktreeStatistics[Math.Min(locations.Length, MaxWorktrees)];
@@ -95,11 +89,17 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
     /// <summary>
     /// Accepts Git versions that support the worktree reader's required command options.
     /// </summary>
-    internal static bool SupportsStatistics(string versionOutput) =>
+    internal static bool SupportsWorktrees(string versionOutput) =>
         Version.TryParse(GitVersion().Match(versionOutput).Value, out Version? installed) && installed >= s_minimumVersion;
 
     private static async Task<RepositoryWorktreeLocation[]> LocationsAsync(GitCheckout checkout, CancellationToken cancellationToken)
     {
+        string version = await ReadAsync(checkout, ["version"], cancellationToken).ConfigureAwait(false);
+        if (!SupportsWorktrees(version))
+        {
+            throw new RepositoryChangesException($"Worktree operations require Git {s_minimumVersion} or later.");
+        }
+
         string listing = await ReadAsync(checkout, ["worktree", "list", "--porcelain", "-z"], cancellationToken).ConfigureAwait(false);
         string mainPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(checkout.Path));
         var worktrees = new List<RepositoryWorktreeLocation>();

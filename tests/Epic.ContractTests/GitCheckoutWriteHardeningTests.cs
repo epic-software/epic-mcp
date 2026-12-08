@@ -298,6 +298,106 @@ public sealed class GitCheckoutWriteHardeningTests
         }
     }
 
+    /// <summary>
+    /// Rejects linked ancestors during setup, before Epic creates or reports a ready layout.
+    /// </summary>
+    [Test]
+    public async Task EnsureLayout_LinkAboveWorkspace_RefusesSetupAndReadiness(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        string parent = Path.GetDirectoryName(fixture.Path)!;
+        string target = Directory.CreateDirectory(Path.Join(parent, "folder-target")).FullName;
+        string alias = Path.Join(parent, "folder-alias");
+        var layout = WorkspaceLayout.Create(Path.Join(alias, "lab"));
+        var files = new WorkspaceFolderFiles();
+        await LinkDirectoryAsync(alias, target, cancellationToken);
+        try
+        {
+            WorkspaceSetupException refused = (await Assert.That(() => files.EnsureLayout(layout))
+                .ThrowsExactly<WorkspaceSetupException>())!;
+            await Assert.That(refused.Message).Contains("filesystem links", StringComparison.Ordinal);
+            await Assert.That(Directory.EnumerateFileSystemEntries(target)).IsEmpty();
+
+            Directory.CreateDirectory(Path.Join(target, "lab", "repos"));
+            Directory.CreateDirectory(Path.Join(target, "lab", "worktrees"));
+            await Assert.That(files.HasLayout(layout)).IsFalse();
+        }
+        finally
+        {
+            Directory.Delete(alias);
+        }
+    }
+
+    /// <summary>
+    /// Detached review checkouts must use the exact fetched commit verified by the provider.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AddReview_FetchedHead_RequiresTheVerifiedCommit(bool moved, CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        Uri bare = await BareAsync(fixture, cancellationToken);
+        string verified = await fixture.GitAsync(["rev-parse", "HEAD"], cancellationToken);
+        WorkspaceReviewHead head = ReviewHead(verified);
+        if (moved)
+        {
+            await fixture.CommitAsync("updated.txt", "New review commit\r\n", cancellationToken);
+        }
+
+        await fixture.GitAsync(["-C", bare.LocalPath, "fetch", "--quiet", "--", fixture.Path, $"refs/heads/main:{head.RefName}"], cancellationToken);
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles(), async (checkout, review, token) =>
+            _ = await fixture.GitAsync(["-C", checkout.Path, "fetch", "--quiet", "--", bare.LocalPath, review.RefName], token));
+        await writer.CloneAsync(layout, "pricing", bare, Guid.NewGuid(), cancellationToken);
+
+        string path = layout.WorktreePath("pricing", "pr-42");
+        if (moved)
+        {
+            WorkspaceWorktreeException refused = (await Assert.That(() => writer.AddReviewAsync(layout, "pricing", head, cancellationToken))
+                .ThrowsExactly<WorkspaceWorktreeException>())!;
+            await Assert.That(refused.Message).Contains("The pull request head changed.", StringComparison.Ordinal);
+            await Assert.That(Directory.Exists(path)).IsFalse();
+            return;
+        }
+
+        await Assert.That(await writer.AddReviewAsync(layout, "pricing", head, cancellationToken)).IsEqualTo(path);
+        await Assert.That(await fixture.GitAsync(["-C", path, "rev-parse", "HEAD"], cancellationToken)).IsEqualTo(verified);
+        await Assert.That(await fixture.GitAsync(["-C", path, "rev-parse", "--abbrev-ref", "HEAD"], cancellationToken)).IsEqualTo("HEAD");
+    }
+
+    /// <summary>
+    /// Network fetches accept installation settings and refuse network overrides from the checkout.
+    /// </summary>
+    [Test]
+    public async Task AddReview_LocalNetworkConfiguration_RefusesBeforeFetching(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        Uri bare = await BareAsync(fixture, cancellationToken);
+        string verified = await fixture.GitAsync(["rev-parse", "HEAD"], cancellationToken);
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles(), (_, _, _) =>
+            throw new InvalidOperationException("The network boundary must not be reached."));
+        await writer.CloneAsync(layout, "pricing", bare, Guid.NewGuid(), cancellationToken);
+        await fixture.GitAsync(["-C", layout.MainCheckoutPath("pricing"), "config", "--local", "http.version", "HTTP/1.1"], cancellationToken);
+
+        WorkspaceWorktreeException refused = (await Assert.That(() => writer.AddReviewAsync(layout, "pricing", ReviewHead(verified), cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>())!;
+        await Assert.That(refused.Message).Contains("Use installation Git settings", StringComparison.Ordinal);
+        await Assert.That(Directory.Exists(layout.WorktreePath("pricing", "pr-42"))).IsFalse();
+    }
+
+    private static WorkspaceReviewHead ReviewHead(string commit)
+    {
+        if (!GitObjectId.TryParse(commit, out GitObjectId? verified))
+        {
+            throw new InvalidOperationException("The fixture did not produce a commit ID.");
+        }
+
+        var address = new Uri("https://example.invalid/reviews.git");
+        return new(42, address.AbsoluteUri, address, "refs/pull/42/head", verified);
+    }
+
     private static WorkspaceLayout Layout(GitCheckoutFixture fixture)
     {
         var layout = WorkspaceLayout.Create(Path.Join(Path.GetDirectoryName(fixture.Path), "workspace"));

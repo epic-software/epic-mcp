@@ -154,9 +154,9 @@ public sealed class GitWorktreeReaderTests
     [Arguments("git version 2.41.0.windows.1", true)]
     [Arguments("git version 2.50.0", true)]
     [Arguments("unexpected response", false)]
-    public async Task Statistics_InstalledGitVersion_RequiresTheMinimum(string version, bool supported)
+    public async Task Worktrees_InstalledGitVersion_RequiresTheMinimum(string version, bool supported)
     {
-        await Assert.That(GitWorktreeReader.SupportsStatistics(version)).IsEqualTo(supported);
+        await Assert.That(GitWorktreeReader.SupportsWorktrees(version)).IsEqualTo(supported);
     }
 
     private static RepositoryWorktreeStatistics Row(RepositoryWorktreeList list, string path) =>
