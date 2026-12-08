@@ -267,7 +267,7 @@ internal sealed class WorkItemReader
             }
 
             comments.AddRange((page.Comments ?? []).Select(comment => new WorkItemComment(
-                comment.Id, comment.CreatedBy?.DisplayName ?? UnknownAuthor, ToUtc(comment.CreatedDate), comment.Text ?? string.Empty)));
+                comment.Id, comment.CreatedBy?.DisplayName ?? UnknownAuthor, AdoTimestamp.ToUtc(comment.CreatedDate), comment.Text ?? string.Empty)));
 
             // A repeated continuation cannot advance the report, even after intervening pages.
             if (page.ContinuationToken is { } next && !seen.Add(next))
@@ -297,13 +297,6 @@ internal sealed class WorkItemReader
         DateTime date => date.ToString("o", CultureInfo.InvariantCulture),
         _ => Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty
     };
-
-    /// <summary>
-    /// Reads a date of the SDK as UTC. The SDK leaves the kind unspecified for a date that is UTC.
-    /// </summary>
-    private static DateTimeOffset ToUtc(DateTime value) => value.Kind == DateTimeKind.Unspecified
-        ? new DateTimeOffset(DateTime.SpecifyKind(value, DateTimeKind.Utc))
-        : new DateTimeOffset(value.ToUniversalTime());
 
     /// <summary>
     /// What one answer says about a work item, before its discussion and its steps are read.

@@ -13,8 +13,7 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
     /// <param name="command">The operation identity, destination, original bytes and metadata.</param>
     /// <param name="cancellationToken">Cancels admission and the storage operation.</param>
     /// <returns>A durable receipt and whether this call created the document.</returns>
-    /// <exception cref="ArgumentException">The destination, identity, filename, content or metadata is invalid.</exception>
-    /// <exception cref="FormatException">The content is not valid base64.</exception>
+    /// <exception cref="Epic.Primitives.InputRuleException">The destination, identity, filename, content or metadata is invalid.</exception>
     /// <exception cref="UploadConflictException">The store ruled out a replay and could not admit the upload.</exception>
     /// <exception cref="IndexStorageException">Storage cannot commit or validate the retained receipt.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested; a lost response can leave the commit outcome uncertain.</exception>

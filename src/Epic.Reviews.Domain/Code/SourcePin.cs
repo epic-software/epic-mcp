@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Reviews.Domain.Code;
 
 /// <summary>
@@ -26,7 +28,7 @@ public sealed record SourcePin
     /// <param name="commit">Nonblank exact source revision; no hash format is imposed.</param>
     /// <param name="codeReference">Optional placement, which must match the repository and commit.</param>
     /// <exception cref="ArgumentNullException">The repository or commit is null.</exception>
-    /// <exception cref="ArgumentException">The commit is blank or the placement names a different repository or commit.</exception>
+    /// <exception cref="InputRuleException">The commit is blank or the placement names a different repository or commit.</exception>
     public SourcePin(RepositoryKey repositoryKey, string commit, CodeReference? codeReference = null)
     {
         RepositoryKey = repositoryKey ?? throw new ArgumentNullException(nameof(repositoryKey));
@@ -34,7 +36,7 @@ public sealed record SourcePin
         CodeReference = codeReference;
         if (codeReference is not null && (codeReference.RepositoryKey != repositoryKey || codeReference.Commit != commit))
         {
-            throw new ArgumentException("Code placement must match the pinned repository and commit.", nameof(codeReference));
+            throw new InputRuleException("Code placement must match the pinned repository and commit.", nameof(codeReference));
         }
     }
 }

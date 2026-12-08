@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;

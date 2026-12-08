@@ -1,5 +1,7 @@
 using System.Data.Common;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Threading.RateLimiting;
 using Epic.Database.Migrations;
 using Epic.Database.Migrations.Migrations;
@@ -68,6 +70,44 @@ public sealed class IndexStorageContractTests : IDisposable
     private static readonly Guid s_upload = new("50000000-0000-0000-0000-0000000000dd");
 
     public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// Pins the original revision time and request identity across a retry of an older retained dossier.
+    /// </summary>
+    [Test]
+    public async Task SaveDossier_RetriesAnUnversionedReceiptWithoutChangingTheRevision(CancellationToken cancellationToken)
+    {
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        DossierDraft draft = UncitedDraft();
+        var instant = new DateTimeOffset(2026, 8, 1, 10, 0, 0, TimeSpan.Zero);
+        var original = new IndexDossiers(store, new FixedClock(instant));
+        DossierEntry saved = original.SaveDossier(s_workspace, Index, draft, cancellationToken);
+
+        string canonicalHash = await StoredAsync(path, "SELECT RequestHash AS Value FROM IndexDossierRevisions");
+        await Assert.That(canonicalHash).StartsWith("index-dossier-v1/", StringComparison.Ordinal);
+
+        // A retained receipt originally used the normalized draft in the web serializer's property order.
+        string unversionedHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(draft, JsonSerializerOptions.Web)));
+        await ExecuteAsync(path, $"UPDATE IndexDossierRevisions SET RequestHash = {unversionedHash}");
+        var retry = new IndexDossiers(store, new FixedClock(instant.AddDays(1)));
+
+        await Assert.That(retry.SaveDossier(s_workspace, Index, draft, cancellationToken)).IsEqualTo(saved);
+        await Assert.That(() => retry.SaveDossier(s_workspace, Index, draft with { Title = "Different title" }, cancellationToken))
+            .ThrowsExactly<IndexConflictException>();
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        long retainedTicks = await db.Database.SqlQueryRaw<long>("SELECT CreatedAtUtc AS Value FROM IndexDossierRevisions")
+            .SingleAsync(cancellationToken);
+        await Assert.That(retainedTicks).IsEqualTo(instant.UtcTicks);
+    }
+
+    /// <summary>
+    /// Supplies a controlled clock for the retained-revision checks.
+    /// </summary>
+    private sealed class FixedClock(DateTimeOffset instant) : TimeProvider
+    {
+        /// <inheritdoc />
+        public override DateTimeOffset GetUtcNow() => instant;
+    }
 
     [Test]
     public async Task SaveDossier_StoresPageEmbedsInTheirFrozenForm()

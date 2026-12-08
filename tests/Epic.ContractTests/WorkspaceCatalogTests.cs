@@ -10,6 +10,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Exercises SQLite catalog queries and verifies the compiled Workspace boundary.
+/// </summary>
 [Property("Requirement", "workspace-catalog-contracts")]
 public sealed class WorkspaceCatalogTests : IDisposable
 {
@@ -131,6 +134,9 @@ public sealed class WorkspaceCatalogTests : IDisposable
         await Assert.That(repository.OutcomeUnknown).IsFalse();
     }
 
+    /// <summary>
+    /// Verifies the published Workspace types depend only on the framework and shared primitives.
+    /// </summary>
     [Test]
     public async Task PublishedContract_HasNoDomainPersistenceOrTransportDependency()
     {
@@ -140,10 +146,8 @@ public sealed class WorkspaceCatalogTests : IDisposable
         AssemblyName[] references = typeof(IWorkspaceCatalogQueryService).Assembly.GetReferencedAssemblies();
 
         // Assert
-        foreach (AssemblyName reference in references)
-        {
-            await Assert.That(reference.Name!).StartsWith("System.", StringComparison.Ordinal);
-        }
+        await Assert.That(references).DoesNotContain(reference =>
+            reference.Name != "Epic.Primitives" && reference.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
     }
 
     private static async Task<(Guid WorkspaceId, Guid RepositoryId)> SeedAsync(string path)

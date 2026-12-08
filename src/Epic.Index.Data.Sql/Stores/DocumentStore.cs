@@ -3,6 +3,7 @@ using Epic.Index;
 using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Domain;
+using Epic.Primitives;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Index.Data.Sql.Stores;
@@ -65,7 +66,7 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="documentId">The document identity within the index.</param>
     /// <returns>The verified bytes.</returns>
-    /// <exception cref="ArgumentException">The index holds no such document.</exception>
+    /// <exception cref="InputRuleException">The index holds no such document.</exception>
     /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
     internal byte[] Read(Guid workspace, string shortKey, string documentId) =>
         Verify(Payload(workspace, shortKey, documentId).SingleOrDefault());
@@ -78,7 +79,7 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="documentId">The document identity within the index.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The verified bytes.</returns>
-    /// <exception cref="ArgumentException">The index holds no such document.</exception>
+    /// <exception cref="InputRuleException">The index holds no such document.</exception>
     /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
     internal async Task<byte[]> ReadAsync(Guid workspace, string shortKey, string documentId, CancellationToken cancellationToken) =>
         Verify(await Payload(workspace, shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false));
@@ -147,7 +148,7 @@ internal sealed class DocumentStore(IndexDbContext db)
     {
         if (stored is null)
         {
-            throw new ArgumentException("The document is unavailable in this index.");
+            throw new InputRuleException("The document is unavailable in this index.");
         }
 
         byte[] bytes = stored.Bytes;

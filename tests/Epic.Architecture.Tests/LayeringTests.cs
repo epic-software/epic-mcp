@@ -22,7 +22,7 @@ public sealed class LayeringTests
     /// Keeps aggregate rules independent of application, adapter and transport code.
     /// </summary>
     [Test]
-    public async Task DomainProjects_DoNotDependOnOtherProjectsOrPackages()
+    public async Task DomainProjects_AllowOnlyDependencyFreePrimitives()
     {
         // Arrange
 
@@ -35,9 +35,12 @@ public sealed class LayeringTests
         await Assert.That(projects).IsNotEmpty();
         foreach (string project in projects)
         {
-            await Assert.That(ProjectDependencies(project)).IsEmpty();
+            await Assert.That(ProjectDependencies(project).All(dependency => dependency == "Epic.Primitives")).IsTrue();
             await Assert.That(Dependencies(project, "PackageReference")).IsEmpty();
         }
+
+        await Assert.That(ProjectDependencies("Epic.Primitives")).IsEmpty();
+        await Assert.That(Dependencies("Epic.Primitives", "PackageReference")).IsEmpty();
     }
 
     /// <summary>
@@ -59,7 +62,7 @@ public sealed class LayeringTests
         foreach (var dependency in dependencies)
         {
             await Assert.That(dependency.EndsWith(".Contracts", StringComparison.Ordinal)
-                || dependency == project + ".Domain").IsTrue().Because($"{project} depends on implementation {dependency} instead of its domain or a published boundary.");
+                || dependency == project + ".Domain" || dependency == "Epic.Primitives").IsTrue().Because($"{project} depends on implementation {dependency} instead of its domain or a published boundary.");
         }
     }
 
@@ -106,7 +109,7 @@ public sealed class LayeringTests
         {
             foreach (var dependency in ProjectDependencies(project))
             {
-                await Assert.That(dependency).EndsWith(".Contracts", StringComparison.Ordinal);
+                await Assert.That(dependency == "Epic.Primitives" || dependency.EndsWith(".Contracts", StringComparison.Ordinal)).IsTrue();
             }
             await Assert.That(Dependencies(project, "PackageReference")).IsEmpty();
         }
@@ -209,7 +212,7 @@ public sealed class LayeringTests
         // Assert
         foreach (var dependency in ProjectDependencies("Epic.Workspace.Data.Providers"))
         {
-            await Assert.That(dependency is "Epic.Workspace.Contracts" or "Epic.Providers.Http" || dependency.StartsWith("Epic.Connectors.", StringComparison.Ordinal)).IsTrue().Because($"Epic.Workspace.Data.Providers depends on {dependency}.");
+            await Assert.That(dependency is "Epic.Workspace.Contracts" or "Epic.Providers.Http" or "Epic.Primitives" || dependency.StartsWith("Epic.Connectors.", StringComparison.Ordinal)).IsTrue().Because($"Epic.Workspace.Data.Providers depends on {dependency}.");
         }
         await Assert.That(Dependencies("Epic.Workspace.Data.Providers", "PackageReference")).IsEmpty();
         await Assert.That(ProjectDependencies("Epic.Modules.Workspace")).Contains("Epic.Workspace.Data.Providers");

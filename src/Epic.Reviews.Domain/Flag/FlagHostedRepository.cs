@@ -1,9 +1,11 @@
+using Epic.Primitives;
+
 namespace Epic.Reviews.Domain.Flag;
 
 /// <summary>
 /// Preserves the hosted repository observation that qualified a <see cref="Flag"/> at registration.
 /// </summary>
-/// <exception cref="ArgumentException">An identity component is absent, the endpoint is invalid, or the commit URL is outside the verified service or contains credentials, a query or a fragment.</exception>
+/// <exception cref="InputRuleException">An identity component is absent, the endpoint is invalid, or the commit URL is outside the verified service or contains credentials, a query or a fragment.</exception>
 public sealed record FlagHostedRepository(string Provider, string Organization, string NativeRepositoryId, Uri ServiceUrl, Uri? CommitUrl)
 {
     /// <summary>
@@ -47,32 +49,20 @@ public sealed record FlagHostedRepository(string Provider, string Organization, 
 
         if (!IsWithinService(serviceUrl, commitUrl))
         {
-            throw new ArgumentException("Supply a commit URL within the verified service endpoint.", nameof(commitUrl));
+            throw new InputRuleException("Supply a commit URL within the verified service endpoint.", nameof(commitUrl));
         }
 
         return commitUrl;
     }
 
-    private static bool IsWithinService(Uri serviceUrl, Uri candidate)
-    {
-        if (!serviceUrl.IsAbsoluteUri || !candidate.IsAbsoluteUri || candidate.UserInfo.Length != 0
-            || candidate.Query.Length != 0 || candidate.Fragment.Length != 0)
-        {
-            return false;
-        }
-
-        // Treat the endpoint as a directory so the final path segment stays in scope.
-        Uri scope = serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri($"{serviceUrl.AbsoluteUri}/");
-        return scope.IsBaseOf(candidate);
-    }
+    private static bool IsWithinService(Uri serviceUrl, Uri candidate) => SourceIdentity.IsWithinHttpsEndpoint(serviceUrl, candidate);
 
     private static Uri RequireServiceUrl(Uri serviceUrl)
     {
         ArgumentNullException.ThrowIfNull(serviceUrl);
-        if (!serviceUrl.IsAbsoluteUri || serviceUrl.Scheme != Uri.UriSchemeHttps || serviceUrl.Host.Length == 0
-            || serviceUrl.UserInfo.Length != 0 || serviceUrl.Query.Length != 0 || serviceUrl.Fragment.Length != 0)
+        if (!SourceIdentity.IsCleanHttps(serviceUrl))
         {
-            throw new ArgumentException("Supply an HTTPS service endpoint without credentials, a query, or a fragment.", nameof(serviceUrl));
+            throw new InputRuleException("Supply an HTTPS service endpoint without credentials, a query, or a fragment.", nameof(serviceUrl));
         }
 
         return serviceUrl;

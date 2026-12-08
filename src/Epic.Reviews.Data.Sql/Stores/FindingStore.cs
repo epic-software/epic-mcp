@@ -146,7 +146,7 @@ internal sealed class FindingStore(ReviewsDbContext db, RevisionStore revisions)
     /// <param name="cancellationToken">Cancels the revision lookups.</param>
     /// <returns>Completion after everything is staged. Nothing is saved.</returns>
     /// <exception cref="ReviewConflictException">A revision identity already belongs to different evidence.</exception>
-    internal void Add(DomainFinding finding, Guid repositoryId, string? pullRequestId, CancellationToken cancellationToken)
+    internal void Add(DomainFinding finding, Guid repositoryId, Guid? pullRequestId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ContentRevisionRow initial = revisions

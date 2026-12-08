@@ -1,6 +1,6 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using Epic.Index.Domain;
+using Epic.Primitives;
 
 namespace Epic.Index;
 
@@ -76,16 +76,16 @@ public sealed record AdmittedUpload
         ArgumentNullException.ThrowIfNull(command.Destination);
         if (command.UploadId == Guid.Empty || command.Destination.WorkspaceId == Guid.Empty || command.FolderId == Guid.Empty)
         {
-            throw new ArgumentException("Supply nonempty upload, workspace and folder identities.", nameof(command));
+            throw new InputRuleException("Supply nonempty upload, workspace and folder identities.", nameof(command));
         }
-        ArgumentException.ThrowIfNullOrWhiteSpace(command.Destination.ShortKey);
+        InputRuleException.RequireText(command.Destination.ShortKey);
         byte[] bytes = MarkdownContent.DecodeUpload(command.ContentBase64, command.ContentText);
         var document = MarkdownDocument.Create(candidateId, command.FileName, bytes.Length, command.Title, command.Description);
-        var digest = Convert.ToHexString(SHA256.HashData(bytes));
+        var digest = RequestFingerprint.Digest(bytes);
         // Explicit field order keeps equality independent of JSON object member order.
         string[] identity = ["index-upload-v1", command.Destination.WorkspaceId.ToString("D"), command.Destination.ShortKey,
             command.FolderId.ToString("D"), document.OriginalFileName, document.Title, document.Description, digest];
-        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(identity)));
+        var hash = RequestFingerprint.Write(writer => JsonSerializer.Serialize(writer, identity));
         return new(command, document, bytes, digest, hash);
     }
 

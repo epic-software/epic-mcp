@@ -12,6 +12,9 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Checks settings discovery and access using controlled page owners and isolated persistence.
+/// </summary>
 [Property("Requirement", "owner-settings-storage")]
 public sealed class SettingsPageTests : IDisposable
 {
@@ -21,6 +24,9 @@ public sealed class SettingsPageTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    /// <summary>
+    /// Uses only live settings owners for discovery even when the database holds older unselected pages.
+    /// </summary>
     [Test]
     public async Task Discovery_PublishesSelectedOwnersAndExcludesStoredUnselectedOwners()
     {
@@ -40,8 +46,8 @@ public sealed class SettingsPageTests : IDisposable
         await Assert.That(actual).IsEqualTo("shared");
         await Assert.That((await storage.ListSpecificationsAsync(["shared", "unselected"], CancellationToken.None)).Count).IsEqualTo(2);
         await Assert.That(await new ConfigurationCatalog([], storage).ListPagesAsync(CancellationToken.None)).IsEmpty();
-        await Assert.That(() => catalog.GetService("unselected")).ThrowsExactly<ArgumentException>();
-        await Assert.That(async () => await catalog.GetSpecificationAsync("unselected", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => catalog.GetService("unselected")).ThrowsExactly<ConfigurationRequestException>();
+        await Assert.That(async () => await catalog.GetSpecificationAsync("unselected", CancellationToken.None)).ThrowsExactly<ConfigurationRequestException>();
         await Assert.That(first.Reads).IsEqualTo(0);
         await Assert.That(first.Writes).IsEqualTo(0);
     }

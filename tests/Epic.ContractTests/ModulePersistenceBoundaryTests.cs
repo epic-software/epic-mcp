@@ -5,6 +5,7 @@ using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
+using Epic.Primitives;
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Findings;
@@ -162,6 +163,6 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync()).IsEqualTo(1);
         await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(1);
         await Assert.That(() => index.CreateIndex(
-            new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None)).ThrowsExactly<ArgumentException>();
+            new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None)).ThrowsExactly<InputRuleException>();
     }
 }

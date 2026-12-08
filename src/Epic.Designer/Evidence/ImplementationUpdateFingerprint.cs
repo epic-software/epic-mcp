@@ -1,7 +1,5 @@
-using System.Buffers;
-using System.Security.Cryptography;
-using System.Text.Json;
 using Epic.Designer.Contracts;
+using Epic.Primitives;
 
 namespace Epic.Designer;
 
@@ -29,8 +27,7 @@ internal static class ImplementationUpdateFingerprint
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(actor);
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        return Convert.ToHexStringLower(RequestFingerprint.HashJson(writer =>
         {
             writer.WriteStartObject();
             writer.WriteNumber("Version", 1);
@@ -69,8 +66,6 @@ internal static class ImplementationUpdateFingerprint
             writer.WriteEndArray();
             writer.WriteString("Actor", actor);
             writer.WriteEndObject();
-        }
-
-        return Convert.ToHexStringLower(SHA256.HashData(buffer.WrittenSpan));
+        }));
     }
 }

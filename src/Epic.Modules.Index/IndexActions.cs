@@ -1,6 +1,7 @@
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
+using Epic.Primitives;
 
 namespace Epic.Modules.Index;
 
@@ -26,9 +27,14 @@ internal static class IndexActions
 internal static class IndexToolEnvelope
 {
     /// <summary>
-    /// Shared envelope: argument, format, conflict and storage faults reach the caller; programming errors propagate.
+    /// Shares the boundary for admitted input, conflicts and classified storage failures.
     /// </summary>
     internal static ToolEnvelope Instance { get; } = new("Index access is not authorized.", error =>
-        error is ArgumentException or FormatException or IndexConflictException or IndexStorageException,
-        error => error is IndexStorageException storage ? ToolResults.Error(storage.Message, null, storage) : null);
+        error is InputRuleException or IndexConflictException or IndexStorageException,
+        error => error switch
+        {
+            IndexConflictException => ToolResults.Error(ModuleFailure.Conflict, error.Message),
+            IndexStorageException => ToolResults.Error(ModuleFailure.Unavailable, error.Message, cause: error),
+            _ => null
+        });
 }

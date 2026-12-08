@@ -2,4 +2,7 @@
   <PropertyGroup>
     <Description>Review aggregates and immutable evidence without storage or transport dependencies.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Primitives/Epic.Primitives.csproj" />
+  </ItemGroup>
 </Project>

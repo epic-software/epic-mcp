@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Workspace.Domain;
 
 /// <summary>
@@ -105,7 +107,7 @@ public sealed class Workspace
         }
 
         WorkspaceGuard.CheckoutName(checkoutName);
-        var checkoutNameKey = checkoutName.ToUpperInvariant();
+        var checkoutNameKey = ModelName.Key(checkoutName);
         if (_repositories.Values.Any(item => item.CheckoutNameKey == checkoutNameKey))
         {
             throw new InvalidOperationException("The checkout name is already in use in this workspace.");
@@ -183,5 +185,5 @@ public sealed class WorkspaceRepository
     /// <summary>
     /// Shares the case-insensitive checkout comparison with persistence.
     /// </summary>
-    public string CheckoutNameKey => CheckoutName.ToUpperInvariant();
+    public string CheckoutNameKey => ModelName.Key(CheckoutName);
 }

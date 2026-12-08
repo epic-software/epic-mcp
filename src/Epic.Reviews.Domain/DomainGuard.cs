@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Reviews.Domain;
 
 /// <summary>
@@ -11,10 +13,10 @@ internal static class DomainGuard
     /// <param name="value">Required opaque text, retained exactly.</param>
     /// <param name="parameter">Caller parameter name for diagnostics.</param>
     /// <returns>The original text.</returns>
-    /// <exception cref="ArgumentException">Text is null, empty or whitespace.</exception>
+    /// <exception cref="InputRuleException">Text is null, empty or whitespace.</exception>
     internal static string Text(string value, string parameter)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameter);
+        InputRuleException.RequireText(value, parameter);
         return value;
     }
 
@@ -38,12 +40,12 @@ internal static class DomainGuard
     /// </summary>
     /// <param name="expected">Original admitted repository scope.</param>
     /// <param name="actual">Proposed revision scope.</param>
-    /// <exception cref="ArgumentException">The scopes differ.</exception>
+    /// <exception cref="InputRuleException">The scopes differ.</exception>
     internal static void SameRepository(RepositoryAdmissionScope expected, RepositoryAdmissionScope actual)
     {
         if (expected != actual)
         {
-            throw new ArgumentException("Content revisions must belong to the same repository scope.");
+            throw new InputRuleException("Content revisions must belong to the same repository scope.");
         }
     }
 }

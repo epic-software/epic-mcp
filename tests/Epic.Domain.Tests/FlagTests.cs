@@ -1,9 +1,13 @@
+using Epic.Primitives;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Exercises flag revision and terminal decision rules against in-memory domain objects.
+/// </summary>
 [Property("Requirement", "flag-decisions")]
 public sealed class FlagTests
 {
@@ -78,6 +82,9 @@ public sealed class FlagTests
         await Assert.That(Sut.DraftContentRevision.Content.Reporter).IsNull();
     }
 
+    /// <summary>
+    /// Updates a raised flag's evidence while preserving its scope, owner and provenance.
+    /// </summary>
     [Test]
     public async Task Revise_RaisedContent_ReplacesEvidenceWithoutChangingIdentityOrProvenance()
     {
@@ -98,8 +105,8 @@ public sealed class FlagTests
         await Assert.That(updated.DraftContentRevision).IsSameReferenceAs(next);
         await Assert.That(flag.DraftContentRevisionId.RevisionId.Value).IsEqualTo("revision-a");
         await Assert.That(flag.Revise(Samples.Revision())).IsSameReferenceAs(flag);
-        await Assert.That(() => flag.Revise(Samples.Revision("revision-b", "repository-b"))).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => flag.Revise(Samples.Revision(content: Samples.Content("Rewritten")))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => flag.Revise(Samples.Revision("revision-b", "repository-b"))).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => flag.Revise(Samples.Revision(content: Samples.Content("Rewritten")))).ThrowsExactly<InputRuleException>();
     }
 
     [Test]
@@ -222,6 +229,9 @@ public sealed class FlagTests
         await Assert.That(dismissed.Decision!.Reason).IsNull();
     }
 
+    /// <summary>
+    /// Preserves a raised flag when decision attribution, identity or chronology is invalid.
+    /// </summary>
     [Test]
     public async Task Decisions_InvalidInputsOrTime_LeaveRaisedStateUnchanged()
     {
@@ -234,15 +244,18 @@ public sealed class FlagTests
         // Assert
         await Assert.That(act).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => flag.Accept(new("finding-a"), null!, "authority", Samples.At)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), " ", Samples.At)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), " ", Samples.At)).ThrowsExactly<InputRuleException>();
         await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At.AddTicks(-1))).ThrowsExactly<ArgumentOutOfRangeException>();
         await Assert.That(() => flag.Dismiss(null!, "authority", Samples.At)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => flag.Dismiss(new("operation-a"), " ", Samples.At)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => flag.Dismiss(new("operation-a"), " ", Samples.At)).ThrowsExactly<InputRuleException>();
         await Assert.That(() => flag.Dismiss(new("operation-a"), "authority", Samples.At.AddTicks(-1))).ThrowsExactly<ArgumentOutOfRangeException>();
         await Assert.That(flag.State).IsEqualTo(FlagState.Raised);
         await Assert.That(flag.Decision).IsNull();
     }
 
+    /// <summary>
+    /// Requires identity, ownership, evidence and attribution when raising a flag.
+    /// </summary>
     [Test]
     public async Task Raise_MissingIdentityOwnerContentOrAttribution_IsRejected()
     {
@@ -255,6 +268,6 @@ public sealed class FlagTests
         await Assert.That(act).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => Flag.Raise(new("flag-a"), null!, Samples.Revision(), Samples.At, "raiser", Samples.FlagSource)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), null!, Samples.At, "raiser", Samples.FlagSource)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " ", Samples.FlagSource)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " ", Samples.FlagSource)).ThrowsExactly<InputRuleException>();
     }
 }

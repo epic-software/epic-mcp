@@ -11,6 +11,9 @@ internal sealed class DesignerDbContext(DbContextOptions<DesignerDbContext> opti
     /// <inheritdoc/>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
 
+    /// <inheritdoc/>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => DesignerDataModel.ConfigureRuntime(optionsBuilder);
+
     /// <inheritdoc />
     protected override void OnModelCreating(ModelBuilder modelBuilder) => DesignerDataModel.Configure(modelBuilder);
 }

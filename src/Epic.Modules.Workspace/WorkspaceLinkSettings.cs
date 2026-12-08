@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Epic.Configuration;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Modules.Workspace;
 
@@ -45,7 +46,7 @@ internal sealed class WorkspaceLinkSettings(IConfigurationStorage storage) : ICo
             || !values.TryGetProperty("askBeforeLinking", out JsonElement value)
             || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
-            throw new ArgumentException("Provide askBeforeLinking as a boolean.");
+            throw new ConfigurationRequestException("Provide askBeforeLinking as a boolean.");
         }
         return value.GetBoolean();
     }

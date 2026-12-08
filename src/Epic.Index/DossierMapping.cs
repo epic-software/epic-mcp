@@ -1,4 +1,5 @@
 using Epic.Index.Domain;
+using Epic.Primitives;
 
 namespace Epic.Index;
 
@@ -12,23 +13,28 @@ internal static class DossierMapping
     /// </summary>
     internal static DossierRevision ToDomain(DossierDraft draft, DateTimeOffset createdAt)
     {
-        ArgumentNullException.ThrowIfNull(draft);
-        ArgumentNullException.ThrowIfNull(draft.SourceIds);
-        ArgumentNullException.ThrowIfNull(draft.Subpages);
+        InputRuleException.RequireValue(draft);
+        InputRuleException.RequireValue(draft.SourceIds);
+        InputRuleException.RequireValue(draft.Subpages);
+        if (draft.ExecutiveSummary is null)
+        {
+            throw new InputRuleException("An executive summary is required.", nameof(draft));
+        }
+
         var dossier = Dossier.Create(draft.DossierId, draft.Title?.Trim()!, draft.Description ?? "", draft.ExecutiveSummary);
         IEnumerable<StatementRevision> statements = (draft.Statements ?? []).Select(statement =>
         {
-            ArgumentNullException.ThrowIfNull(statement);
-            ArgumentNullException.ThrowIfNull(statement.Sources);
+            InputRuleException.RequireValue(statement);
+            InputRuleException.RequireValue(statement.Sources);
             return new StatementRevision(dossier.Id, statement.Id, statement.Markdown, statement.Sources.Select(source =>
             {
-                ArgumentNullException.ThrowIfNull(source);
+                InputRuleException.RequireValue(source);
                 return source.ToDomain();
             }), createdAt, statement.RevisionId);
         });
         IEnumerable<DossierPageLink> links = draft.Subpages.Select(link =>
         {
-            ArgumentNullException.ThrowIfNull(link);
+            InputRuleException.RequireValue(link);
             return new DossierPageLink(ToDomain(link.Page), link.WhenToRead, link.ParentPageId);
         });
         return dossier.Compose(draft.RevisionId, draft.ExpectedRevisionId, ToDomain(draft.MainPage), links,
@@ -49,10 +55,11 @@ internal static class DossierMapping
 
     private static DossierPage ToDomain(DossierPageDraft page)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        InputRuleException.RequireValue(page);
+        InputRuleException.RequireValue(page.Markdown);
         return new(page.Id, page.Title, page.Markdown, (page.Embeds ?? []).Select(embed =>
         {
-            ArgumentNullException.ThrowIfNull(embed);
+            InputRuleException.RequireValue(embed);
             return new StatementPlacement(embed.StatementRevisionId, embed.Offset);
         }));
     }

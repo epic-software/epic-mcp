@@ -68,9 +68,9 @@ public static partial class ToolBoundary
                     if (failure is { Cause: not null, Outcome: not null } && tool?.Annotations?.ReadOnlyHint == true
                         && result.Meta is { } meta && meta.Remove(ToolResults.WriteOutcomeKey))
                     {
-                        if (meta.Count == 0)
+                        if (meta[ToolResults.FailureKey] is JsonObject details)
                         {
-                            result.Meta = null;
+                            details["writeOutcome"] = null;
                         }
 
                         failure = failure with { Outcome = null };

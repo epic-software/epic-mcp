@@ -89,7 +89,8 @@ public sealed class ToolResultsTests
         // Assert
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(actual.StructuredContent).IsNull();
-        await Assert.That(actual.Meta!.ToJsonString()).IsEqualTo($$"""{"epic/writeOutcome":"{{expected}}"}""");
+        await Assert.That(actual.Meta?[ToolResults.WriteOutcomeKey]?.GetValue<string>()).IsEqualTo(expected);
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["writeOutcome"]?.GetValue<string>()).IsEqualTo(expected);
         TextContentBlock text = (await Assert.That((await Assert.That(actual.Content).HasSingleItem())!).IsTypeOf<TextContentBlock>())!;
         await Assert.That(text.Text).IsEqualTo(message);
         await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(outcome);
@@ -126,7 +127,7 @@ public sealed class ToolResultsTests
         // Assert
         await Assert.That(actual.IsError).IsTrue();
         await Assert.That(actual.StructuredContent).IsNull();
-        await Assert.That(actual.Meta).IsNull();
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo("MOD103");
         await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsNull();
     }
 

@@ -1,4 +1,5 @@
 using Epic.Index.Domain;
+using Epic.Primitives;
 
 namespace Epic.Domain.Tests;
 
@@ -10,6 +11,9 @@ public sealed class KnowledgeIndexTests
 {
     private KnowledgeIndex Sut { get; } = CreateIndex();
 
+    /// <summary>
+    /// Verifies folder and dossier membership across the index aggregate.
+    /// </summary>
     [Test]
     public async Task Index_OwnsFlatFoldersAndRegistersDossiers()
     {
@@ -30,8 +34,8 @@ public sealed class KnowledgeIndexTests
         await Assert.That(folder.Name).IsEqualTo("Testing reports");
         await Assert.That(index.DossierIds.Single()).IsEqualTo(dossier.Id);
         await Assert.That(dossier.ExecutiveSummary).IsEqualTo("Check status codes.");
-        await Assert.That(() => index.CreateDossier("Incomplete", "", " ")).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => dossier.Edit("Incomplete", "", " ")).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => index.CreateDossier("Incomplete", "", " ")).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => dossier.Edit("Incomplete", "", " ")).ThrowsExactly<InputRuleException>();
         await Assert.That(() => index.CreateFolder("TESTING REPORTS")).ThrowsExactly<IndexConflictException>();
         await Assert.That(index.Folders).HasSingleItem();
     }
@@ -91,6 +95,9 @@ public sealed class KnowledgeIndexTests
         await Assert.That(DocumentId.New().Value).Matches("^[0123456789abcdefghjkmnpqrstvwxyz]{8}$");
     }
 
+    /// <summary>
+    /// Rejects registration outside the index and enforces document identity and filename uniqueness.
+    /// </summary>
     [Test]
     public async Task Registration_EnforcesFolderMembershipAndBothUniquenessScopes()
     {
@@ -108,7 +115,7 @@ public sealed class KnowledgeIndexTests
         Func<MarkdownDocument> act = () => index.RegisterDocument(foreign.Id, otherId, "Report.md", 0);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
         await Assert.That(() => index.RegisterDocument(second.Id, id, "Other.md", 0)).ThrowsExactly<IndexConflictException>();
         await Assert.That(() => index.RegisterDocument(first.Id, otherId, "REPORT.MD", 0)).ThrowsExactly<IndexConflictException>();
         MarkdownDocument document = index.RegisterDocument(second.Id, otherId, "Report.md", 0, "New title", "New description");
@@ -120,6 +127,9 @@ public sealed class KnowledgeIndexTests
         await Assert.That(foreign.Documents).IsEmpty();
     }
 
+    /// <summary>
+    /// Rejects short keys outside the index's storage identifier rules.
+    /// </summary>
     [Test]
     [Arguments("Research")]
     [Arguments("research/index")]
@@ -133,9 +143,12 @@ public sealed class KnowledgeIndexTests
         Func<KnowledgeIndex> act = () => new KnowledgeIndex(Guid.NewGuid(), key, "Research", "");
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 
+    /// <summary>
+    /// Rejects folder names that cannot be used as portable storage names.
+    /// </summary>
     [Test]
     [Arguments("..")]
     [Arguments("nested/folder")]
@@ -152,9 +165,12 @@ public sealed class KnowledgeIndexTests
         Func<Folder> act = () => Sut.CreateFolder(name);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 
+    /// <summary>
+    /// Rejects document identities outside the canonical alphabet and length.
+    /// </summary>
     [Test]
     [Arguments("7k3m9q2")]
     [Arguments("7K3M9Q2D")]
@@ -167,9 +183,12 @@ public sealed class KnowledgeIndexTests
         Func<DocumentId> act = () => new DocumentId(value);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 
+    /// <summary>
+    /// Preserves folder membership after an upload with invalid file metadata.
+    /// </summary>
     [Test]
     public async Task Registration_RejectsUnsupportedFileMetadataBeforeChangingTheFolder()
     {
@@ -182,8 +201,8 @@ public sealed class KnowledgeIndexTests
         Func<MarkdownDocument> act = () => index.RegisterDocument(folder.Id, id, "Report.txt", 0);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => index.RegisterDocument(folder.Id, id, "../Report.md", 0)).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => index.RegisterDocument(folder.Id, id, "../Report.md", 0)).ThrowsExactly<InputRuleException>();
         await Assert.That(() => index.RegisterDocument(folder.Id, id, "Report.md", -1)).ThrowsExactly<ArgumentOutOfRangeException>();
         await Assert.That(() =>
             index.RegisterDocument(folder.Id, id, "Report.md", MarkdownDocument.MaximumSize + 1)).ThrowsExactly<ArgumentOutOfRangeException>();

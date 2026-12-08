@@ -5,6 +5,9 @@ using Epic.Testing;
 
 namespace Epic.Process.Tests;
 
+/// <summary>
+/// Checks authentication and the finding action contract against one published loopback host.
+/// </summary>
 [Property("Boundary", "Process")]
 [ParallelGroup("Application")]
 [ClassDataSource<ApplicationHost>(Shared = SharedType.PerTestSession)]
@@ -25,6 +28,9 @@ public sealed class BehaviorTests(ApplicationHost host)
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
     }
 
+    /// <summary>
+    /// Reports the same typed validation code and write outcome that MCP uses for a rejected registration.
+    /// </summary>
     [Test, Property("Requirement", "http-input")]
     public async Task RegisterFinding_MissingRepository_ReturnsBadRequest(CancellationToken cancellationToken)
     {
@@ -36,6 +42,10 @@ public sealed class BehaviorTests(ApplicationHost host)
 
         // Assert
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.BadRequest);
+        JsonElement failure = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        await Assert.That(failure.GetProperty("code").GetString()).IsEqualTo("MOD103");
+        await Assert.That(failure.GetProperty("failure").GetString()).IsEqualTo("Validation");
+        await Assert.That(failure.GetProperty("writeOutcome").GetString()).IsEqualTo("Rejected");
     }
 
     [Test, Property("Requirement", "http-input")]

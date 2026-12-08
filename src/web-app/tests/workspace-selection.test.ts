@@ -158,7 +158,7 @@ test("confirming a draft discard clears it even when the project default is the 
 })
 
 test("a refused or failed link keeps the current workspace and a later attempt can still link", async () => {
-  const refused = new ToolError("rejected", "workspace_context_link_app", "MOD101: The workspace is not available.")
+  const refused = new ToolError("rejected", "workspace_context_link_app", "MOD101: The workspace is not available.", { code: "MOD101" })
   const { hook, links, commits } = await selection({
     replies: [refused, confirmationRequired, new Error("Link unavailable."), linked(second.id)],
   })

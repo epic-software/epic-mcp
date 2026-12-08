@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Index.Domain;
 
 /// <summary>
@@ -15,24 +17,24 @@ internal static class UploadName
     /// Keeps index keys, folder labels and upload filenames consistent across clients.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
-    /// <exception cref="ArgumentException">
+    /// <exception cref="InputRuleException">
     /// The value is blank, has surrounding whitespace, ends in a period, contains a control or forbidden
     /// filename character, or has a reserved device stem. Names are checked without changing their spelling.
     /// </exception>
     internal static void Validate(string value, string parameterName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);
+        InputRuleException.RequireText(value, parameterName);
         if (value != value.Trim() || value.EndsWith('.') ||
             value.Any(character => char.IsControl(character) || InvalidCharacters.Contains(character)))
         {
-            throw new ArgumentException("Use a single Windows-safe name.", parameterName);
+            throw new InputRuleException("Use a single Windows-safe name.", parameterName);
         }
 
         var firstDot = value.IndexOf('.');
         var stem = (firstDot < 0 ? value : value[..firstDot]).TrimEnd(' ');
         if (Reserved.Contains(stem) || IsNumberedDevice(stem))
         {
-            throw new ArgumentException("Windows device names cannot be used.", parameterName);
+            throw new InputRuleException("Windows device names cannot be used.", parameterName);
         }
     }
 

@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Designer.Domain;
 
 /// <summary>
@@ -86,7 +88,7 @@ public sealed class Domain
     /// </summary>
     /// <remarks>
     /// A null ID creates a concept; otherwise the ID must belong to this domain and expectedVersion
-    /// must match. Names are unique within the domain using ASCII case folding, matching SQLite NOCASE.
+    /// must match. Names are unique within the domain using invariant Unicode case folding.
     /// Removing an aggregate-root classification requires reassigning its contained members first.
     /// </remarks>
     public ConceptDefinition SaveConcept(string? id, string? name, string? definition, string? kind, string? notes, string? status, long? expectedVersion)
@@ -244,9 +246,8 @@ public sealed class Domain
 
     private static void UniqueName(string name, IEnumerable<string> names)
     {
-        // Match SQLite NOCASE so the aggregate and storage reject the same names.
-        static string Key(string text) => string.Concat(text.Select(character => character is >= 'A' and <= 'Z' ? (char)(character + 32) : character));
-        if (names.Any(existing => Key(existing) == Key(name)))
+        string key = ModelName.Key(name);
+        if (names.Any(existing => ModelName.Key(existing) == key))
         {
             throw new DefinitionRuleException("This name is already in use in the selected scope.");
         }

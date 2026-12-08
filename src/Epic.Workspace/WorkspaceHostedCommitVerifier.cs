@@ -1,3 +1,4 @@
+using Epic.Primitives;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 
@@ -143,11 +144,9 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         }
     }
 
-    private static bool IsWithinService(Uri scope, Uri address) => IsBrowserAddress(address) && scope.IsBaseOf(address);
+    private static bool IsWithinService(Uri scope, Uri address) => SourceIdentity.IsWithinHttpsEndpoint(scope, address);
 
-    private static bool IsBrowserAddress(Uri address) =>
-        address.IsAbsoluteUri && address.Scheme == Uri.UriSchemeHttps && address.Host.Length != 0
-        && address.UserInfo.Length == 0 && address.Query.Length == 0 && address.Fragment.Length == 0;
+    private static bool IsBrowserAddress(Uri address) => SourceIdentity.IsCleanHttps(address);
 
     private static string CommitUrl(Uri repositoryUrl, string commit) =>
         $"{repositoryUrl.AbsoluteUri.TrimEnd('/')}/commit/{commit}";

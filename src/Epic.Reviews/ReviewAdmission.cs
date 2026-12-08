@@ -1,3 +1,4 @@
+using Epic.Primitives;
 using Epic.Reviews.Contracts;
 
 namespace Epic.Reviews;
@@ -6,9 +7,8 @@ namespace Epic.Reviews;
 /// Turns a rule that caller input breaks into the validation failure that transports report.
 /// </summary>
 /// <remarks>
-/// Domain constructors signal a broken rule with <see cref="ArgumentException"/>. Only the places that build
-/// domain values from caller input go through this class, so an <see cref="ArgumentException"/> from anywhere
-/// else stays a programming error.
+/// Domain constructors signal a broken rule with <see cref="InputRuleException"/>. Unexpected argument
+/// exceptions stay programming errors and reach the host's internal error boundary.
 /// </remarks>
 internal static class ReviewAdmission
 {
@@ -25,7 +25,7 @@ internal static class ReviewAdmission
         {
             return build();
         }
-        catch (ArgumentException error)
+        catch (InputRuleException error)
         {
             throw new ReviewValidationException(Describe(error), error);
         }

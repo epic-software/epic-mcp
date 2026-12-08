@@ -25,6 +25,34 @@ internal static partial class OperationFailure
     internal const string GitStandardError = "epic.git.stderr";
 
     /// <summary>
+    /// Records the safe HTTP provider failure tags before the producer discards provider content.
+    /// </summary>
+    internal static void RecordProviderFailure(Activity? activity, string kind, Exception? cause, int? status, string? transportCause)
+    {
+        if (activity is null)
+        {
+            return;
+        }
+
+        activity.SetStatus(ActivityStatusCode.Error);
+        activity.SetTag(Kind, kind);
+        if (status.HasValue)
+        {
+            activity.SetTag(Status, status);
+        }
+
+        if (transportCause is not null)
+        {
+            activity.SetTag("epic.failure.cause", transportCause);
+        }
+
+        if (cause is not null)
+        {
+            Describe(activity, cause);
+        }
+    }
+
+    /// <summary>
     /// Records typed facts before a producer discards the original exception and its provider text.
     /// </summary>
     internal static void Describe(Activity activity, Exception cause, JsonTypeInfo? jsonType = null)

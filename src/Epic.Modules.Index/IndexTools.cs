@@ -256,15 +256,18 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     {
         // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
         return error is UploadConflictException
-            ? ToolResults.Error(message, WriteOutcome.NotCommitted)
+            ? ToolResults.Error(ModuleFailure.Conflict, message, WriteOutcome.NotCommitted)
             : WriteFailure(message, error);
     }
 
     // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
     private static CallToolResult WriteFailure(string message, Exception error) => error switch
     {
-        IndexCommitUnknownException => ToolResults.Error(message, WriteOutcome.Unknown, error),
-        IndexStorageException => ToolResults.Error(message, WriteOutcome.Rejected, error),
+        IndexCommitUnknownException => ToolResults.Error(ModuleFailure.OutcomeUnknown, message, WriteOutcome.Unknown, error),
+        IndexStorageException => ToolResults.Error(ModuleFailure.Unavailable, message, WriteOutcome.Rejected, error),
+        IndexConflictException => ToolResults.Error(ModuleFailure.Conflict, message, WriteOutcome.Rejected),
+        CapabilityDeniedException => ToolResults.Error(ModuleFailure.Forbidden, message, WriteOutcome.Rejected),
+        OperationBudgetExceededException => ToolResults.Error(ModuleFailure.Throttled, message, WriteOutcome.Rejected),
         _ => ToolResults.Rejected(message)
     };
 }

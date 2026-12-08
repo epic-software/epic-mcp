@@ -148,13 +148,10 @@ internal sealed record AdoPullRequest
             Reviewers = (pullRequest.Reviewers ?? [])
                 .Select(reviewer => new PullRequestReviewerDto(reviewer.DisplayName ?? "Unknown", reviewer.IsRequired, reviewer.Vote))
                 .ToArray(),
-            CreatedAtUtc = ToUtc(pullRequest.CreationDate),
-            ClosedAtUtc = pullRequest.ClosedDate == default ? null : ToUtc(pullRequest.ClosedDate)
+            CreatedAtUtc = AdoTimestamp.ToUtc(pullRequest.CreationDate),
+            ClosedAtUtc = pullRequest.ClosedDate == default ? null : AdoTimestamp.ToUtc(pullRequest.ClosedDate)
         };
     }
 
-    /// <summary>
-    /// Reads a date of the SDK, which carries UTC without saying so.
-    /// </summary>
-    private static DateTimeOffset ToUtc(DateTime value) => new(DateTime.SpecifyKind(value, DateTimeKind.Utc));
+
 }

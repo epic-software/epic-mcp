@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Testing;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Architecture.Tests;
 
@@ -13,11 +14,6 @@ namespace Epic.Architecture.Tests;
 public sealed partial class CapabilityActionTests
 {
     private static string Sut => RepositoryPaths.Root;
-
-    /// <summary>
-    /// Demanded by a tool, never dispatched over HTTP, so it is deliberately not a declared module capability.
-    /// </summary>
-    private static readonly string[] s_toolOnlyActions = ["reviews.publish"];
 
     [GeneratedRegex("""\.\s*(Demand|Allows)\s*\(\s*[$@]{0,2}\x22""", RegexOptions.CultureInvariant)]
     private static partial Regex LiteralDemand();
@@ -47,13 +43,16 @@ public sealed partial class CapabilityActionTests
         await Assert.That(LiteralDemand().IsMatch("authorization.Demand(WorkspaceActions.Read)")).IsFalse();
     }
 
+    /// <summary>
+    /// Verifies that HTTP and tool-only declarations account for every module action constant.
+    /// </summary>
     [Test, Property("Requirement", "authorization")]
     public async Task DeclaredCapabilities_MatchTheModuleActionConstants()
     {
         // Arrange
         IReadOnlyList<IMcpModule> modules = ModuleComposition.Create(ModuleCatalog.Registrations.Select(registration => registration.Id).ToArray(), ModuleCatalog.Registrations);
 
-        var constants = modules.Select(module => module.GetType().Assembly).Distinct()
+        var constants = modules.Select(module => module.GetType().Assembly).Append(typeof(WorkspaceActions).Assembly).Distinct()
             .SelectMany(assembly => assembly.GetTypes())
             .Where(type => type.IsClass && type.IsAbstract && type.IsSealed && type.Name.EndsWith("Actions", StringComparison.Ordinal))
             .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
@@ -62,11 +61,12 @@ public sealed partial class CapabilityActionTests
             .ToHashSet(StringComparer.Ordinal);
 
         // Act
-        var declared = modules.SelectMany(module => module.Capabilities.Select(capability => capability.Action)).ToHashSet(StringComparer.Ordinal);
+        var declared = modules.SelectMany(module => module.Capabilities.Select(capability => capability.Action)
+            .Concat(module.ToolOnlyActions)).ToHashSet(StringComparer.Ordinal);
 
         // Assert
         await Assert.That(declared).IsNotEmpty();
         await Assert.That(declared.IsSubsetOf(constants)).IsTrue().Because("Declared without a constant: " + string.Join(", ", declared.Except(constants)));
-        await Assert.That(constants.Except(declared).ToHashSet(StringComparer.Ordinal).SetEquals(s_toolOnlyActions)).IsTrue().Because("Constants without a declaration: " + string.Join(", ", constants.Except(declared).Except(s_toolOnlyActions)));
+        await Assert.That(constants.IsSubsetOf(declared)).IsTrue().Because("Constants without a declaration: " + string.Join(", ", constants.Except(declared)));
     }
 }

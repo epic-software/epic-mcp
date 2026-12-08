@@ -4,12 +4,16 @@ using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
+using Epic.Primitives;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Exercises Index admission against a temporary SQLite database to detect writes from rejected requests.
+/// </summary>
 [Property("Requirement", "index-domain")]
 [Property("Requirement", "knowledge-index")]
 public sealed class IndexAdmissionTests : IDisposable
@@ -20,6 +24,9 @@ public sealed class IndexAdmissionTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    /// <summary>
+    /// Identifies the document field when a citation contains an invalid document identity.
+    /// </summary>
     [Test]
     [Arguments("invalid")]
     [Arguments("ABCDEFGH")]
@@ -31,7 +38,7 @@ public sealed class IndexAdmissionTests : IDisposable
         var source = new SourceReferenceDraft("Report", "report.md", "Passage", DateTimeOffset.UtcNow, DocumentId: documentId);
 
         // Assert
-        await Assert.That(((await Assert.That(() => source.ToDomain()).ThrowsExactly<ArgumentException>())!).ParamName).IsEqualTo("documentId");
+        await Assert.That(((await Assert.That(() => source.ToDomain()).ThrowsExactly<InputRuleException>())!).ParamName).IsEqualTo("documentId");
     }
 
     [Test]
@@ -103,6 +110,9 @@ public sealed class IndexAdmissionTests : IDisposable
         await Assert.That(restarted.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None)).IsEqualTo(saved);
     }
 
+    /// <summary>
+    /// Rejects invalid dossier compositions before the SQLite adapter retains revision or statement rows.
+    /// </summary>
     [Test]
     [Arguments("cycle")]
     [Arguments("duplicatePage")]
@@ -125,7 +135,7 @@ public sealed class IndexAdmissionTests : IDisposable
         Func<DossierEntry> act = () => documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
         await Assert.That(await documents.Dossiers.ListDossiersAsync(workspace, "research", CancellationToken.None)).IsEmpty();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDossierRevisions").SingleAsync()).IsEqualTo(0);

@@ -9,6 +9,9 @@ using ModelContextProtocol.Server;
 
 namespace Epic.Architecture.Tests;
 
+/// <summary>
+/// Checks Workspace module composition and ownership through reflection and registration fixtures.
+/// </summary>
 [Property("Requirement", "workspace-module")]
 public sealed class WorkspaceModuleTests
 {
@@ -32,10 +35,8 @@ public sealed class WorkspaceModuleTests
         await Assert.That(typeof(IWorkItemReportService).Assembly).IsSameReferenceAs(contracts);
         await Assert.That(typeof(WorkItemReportDto).Assembly).IsSameReferenceAs(contracts);
         await Assert.That(typeof(WorkItemReportAccessException).Assembly).IsSameReferenceAs(contracts);
-        foreach (AssemblyName reference in contracts.GetReferencedAssemblies())
-        {
-            await Assert.That(reference.Name!).StartsWith("System.", StringComparison.Ordinal);
-        }
+        await Assert.That(contracts.GetReferencedAssemblies()).DoesNotContain(reference =>
+            reference.Name != "Epic.Primitives" && reference.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
         await Assert.That(typeof(WorkItemReports).Assembly.GetReferencedAssemblies()).DoesNotContain(reference =>
             reference.Name!.StartsWith("Epic.Reviews", StringComparison.Ordinal));
     }

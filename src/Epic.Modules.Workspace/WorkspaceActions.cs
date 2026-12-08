@@ -1,28 +1,14 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Epic.Configuration;
 using Epic.Mcp;
+using Epic.Primitives;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Modules.Workspace;
-
-/// <summary>
-/// Names the capability actions the Workspace module declares and demands.
-/// </summary>
-internal static class WorkspaceActions
-{
-    /// <summary>
-    /// Reads workspaces, repositories, context links, changes and work items.
-    /// </summary>
-    internal const string Read = "workspace.read";
-
-    /// <summary>
-    /// Creates workspaces, links contexts and browses host folders for setup.
-    /// </summary>
-    internal const string Write = "workspace.write";
-}
 
 /// <summary>
 /// Applies the Workspace module's one failure policy to every tool.
@@ -32,21 +18,27 @@ internal static class WorkspaceToolEnvelope
     private const string WriteReferenceKey = "epic/reference";
 
     /// <summary>
-    /// Shared envelope: setup, repository, work item, argument and JSON faults reach the caller; everything else propagates.
+    /// Shares the boundary for declared setup, repository, work item, settings and storage failures.
     /// </summary>
     internal static ToolEnvelope Instance { get; } = new("Workspace access is not authorized.", error =>
         error is WorkspaceSetupException or WorkspaceStorageException or RepositoryChangesException or WorkItemReportAccessException
-            or ArgumentException or JsonException or KeyNotFoundException,
-        error => error is WorkspaceStorageException storage
-            ? ToolResults.Error(storage.Message, StorageOutcome(storage, storage.ReadFailure), storage)
-            : null);
+            or ConfigurationRequestException or InputRuleException,
+        error => error switch
+        {
+            WorkspaceStorageException storage => ToolResults.Error(
+                storage.OutcomeUnknown ? ModuleFailure.OutcomeUnknown : ModuleFailure.Unavailable,
+                storage.Message, StorageOutcome(storage, storage.ReadFailure), storage),
+            WorkItemReportAccessException => ToolResults.Error(ModuleFailure.Unavailable, error.Message),
+            _ => null
+        });
 
     /// <summary>
     /// Supplies a recovery reference and the write outcome when storage can state it.
     /// </summary>
     internal static CallToolResult WriteFailure<T>(WorkspaceStorageException error, T reference, bool readBeforeWrite = false)
     {
-        CallToolResult result = ToolResults.Error(error.Message, StorageOutcome(error, error.ReadFailure && !readBeforeWrite), error);
+        CallToolResult result = ToolResults.Error(error.OutcomeUnknown ? ModuleFailure.OutcomeUnknown : ModuleFailure.Unavailable,
+            error.Message, StorageOutcome(error, error.ReadFailure && !readBeforeWrite), error);
 
         result.Meta ??= new JsonObject();
         result.Meta[WriteReferenceKey] = JsonSerializer.SerializeToNode(reference, ModuleContract.Json);
@@ -60,7 +52,7 @@ internal static class WorkspaceToolEnvelope
     /// <returns>The result, with a rejection added if the failure has no recovery reference or outcome.</returns>
     internal static CallToolResult Write(CallToolResult result) =>
         result.IsError == true && ToolResults.WriteOutcomeOf(result) is null && result.Meta?.ContainsKey(WriteReferenceKey) != true
-            ? ToolResults.Rejected(string.Join(" ", result.Content.OfType<TextContentBlock>().Select(block => block.Text)))
+            ? ToolResults.WithWriteOutcome(result, WriteOutcome.Rejected)
             : result;
 
     private static WriteOutcome? StorageOutcome(WorkspaceStorageException error, bool read) =>

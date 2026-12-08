@@ -1,7 +1,11 @@
 using Epic.Index.Domain;
+using Epic.Primitives;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Checks Index aggregate admission and rehydration using in-memory compositions.
+/// </summary>
 [Property("Requirement", "index-domain")]
 [Property("Requirement", "knowledge-index")]
 public sealed class IndexAdmissionTests
@@ -10,6 +14,9 @@ public sealed class IndexAdmissionTests
 
     private static readonly DateTimeOffset CapturedAt = new(2026, 11, 3, 9, 0, 0, TimeSpan.Zero);
 
+    /// <summary>
+    /// Rejects an empty dossier, statement or revision identity before admitting a statement.
+    /// </summary>
     [Test]
     [Arguments("dossierId")]
     [Arguments("statementId")]
@@ -25,10 +32,13 @@ public sealed class IndexAdmissionTests
             field == "revisionId" ? Guid.Empty : Guid.NewGuid());
 
         // Assert
-        ArgumentException error = (await Assert.That(act).ThrowsExactly<ArgumentException>())!;
+        ArgumentException error = (await Assert.That(act).ThrowsExactly<InputRuleException>())!;
         await Assert.That(error.ParamName).IsEqualTo(field);
     }
 
+    /// <summary>
+    /// Requires a nonblank executive summary and identifies its parameter when a null value is supplied.
+    /// </summary>
     [Test]
     public async Task Dossier_RejectsNullSummaryWithThePublicParameterName()
     {
@@ -43,7 +53,7 @@ public sealed class IndexAdmissionTests
         await Assert.That(((await Assert.That(() =>
             Dossier.Create(Guid.NewGuid(), "Dossier", "", null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("executiveSummary");
         await Assert.That(((await Assert.That(() =>
-            dossier.Edit("Dossier", "", " ")).ThrowsExactly<ArgumentException>())!).Message).Contains("executive summary is required");
+            dossier.Edit("Dossier", "", " ")).ThrowsExactly<InputRuleException>())!).Message).Contains("executive summary is required");
     }
 
     [Test]
@@ -95,6 +105,9 @@ public sealed class IndexAdmissionTests
         await Assert.That((saved.MainPage.StatementEmbeds.Single()).RevisionId).IsEqualTo((await Assert.That(saved.Statements).HasSingleItem()).RevisionId);
     }
 
+    /// <summary>
+    /// Rejects dossier compositions whose pages, statements or cited uploads disagree.
+    /// </summary>
     [Test]
     [Arguments("revision")]
     [Arguments("baseline")]
@@ -144,9 +157,12 @@ public sealed class IndexAdmissionTests
             defect == "baseline" ? Guid.Empty : null, main, links, sources, statements, CapturedAt);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 
+    /// <summary>
+    /// Rejects orphaned, cyclic or otherwise invalid dossier subpage hierarchies.
+    /// </summary>
     [Test]
     [Arguments("missing")]
     [Arguments("self")]
@@ -165,9 +181,12 @@ public sealed class IndexAdmissionTests
         Func<DossierRevision> act = () => dossier.Compose(Guid.NewGuid(), null, main, links, [], [], CapturedAt);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 
+    /// <summary>
+    /// Rejects embed offsets outside the Markdown or inside a character or line ending.
+    /// </summary>
     [Test]
     [Arguments("abc", 4)]
     [Arguments("a\r\nb", 2)]
@@ -181,9 +200,12 @@ public sealed class IndexAdmissionTests
             [new StatementPlacement(Guid.NewGuid(), offset)]);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 
+    /// <summary>
+    /// Preserves restored dossier and document membership without sharing mutable folders.
+    /// </summary>
     [Test]
     public async Task Restoration_PreservesMembershipWithoutSharingMutableFolders()
     {
@@ -205,13 +227,16 @@ public sealed class IndexAdmissionTests
         await Assert.That(() => restored.CreateFolder("REPORTS")).ThrowsExactly<IndexConflictException>();
         await Assert.That(restored.TryRegisterDocument(folder.Id, document.Id, "Other.md", 0)).IsNull();
         await Assert.That(((await Assert.That(() =>
-            restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).ThrowsExactly<ArgumentException>())!).Message).Contains("Choose a folder");
+            restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).ThrowsExactly<InputRuleException>())!).Message).Contains("Choose a folder");
         await Assert.That(() => restored.RegisterDocument(folder.Id, new("abcdefgj"), "REPORT.MD", 0)).ThrowsExactly<IndexConflictException>();
         restored.RegisterDocument(folder.Id, new("abcdefgj"), "Other.md", 0);
         await Assert.That(folder.Documents).HasSingleItem();
         await Assert.That((restored.Folders.Single()).Documents.Count).IsEqualTo(2);
     }
 
+    /// <summary>
+    /// Rejects invalid retained index membership during restoration.
+    /// </summary>
     [Test]
     [Arguments("folderId")]
     [Arguments("folderName")]
@@ -238,7 +263,7 @@ public sealed class IndexAdmissionTests
             folders, dossierIds);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 }
 

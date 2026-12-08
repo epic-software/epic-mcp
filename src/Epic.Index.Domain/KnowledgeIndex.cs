@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Index.Domain;
 
 /// <summary>
@@ -51,22 +53,22 @@ public sealed class KnowledgeIndex
     /// <param name="title">A nonblank display title.</param>
     /// <param name="description">A non-null description; an empty value is allowed.</param>
     /// <exception cref="ArgumentNullException">A required string is null.</exception>
-    /// <exception cref="ArgumentException">The workspace identity, key or title is invalid.</exception>
+    /// <exception cref="InputRuleException">The workspace identity, key or title is invalid.</exception>
     public KnowledgeIndex(Guid workspaceId, string shortKey, string title, string description)
     {
         if (workspaceId == Guid.Empty)
         {
-            throw new ArgumentException("A workspace identity is required.", nameof(workspaceId));
+            throw new InputRuleException("A workspace identity is required.", nameof(workspaceId));
         }
 
         UploadName.Validate(shortKey, nameof(shortKey));
         if (shortKey.Length > 20 ||
             !shortKey.All(static character => character is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'))
         {
-            throw new ArgumentException("Use up to 20 lowercase ASCII letters, digits or hyphens.", nameof(shortKey));
+            throw new InputRuleException("Use up to 20 lowercase ASCII letters, digits or hyphens.", nameof(shortKey));
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        InputRuleException.RequireText(title);
         ArgumentNullException.ThrowIfNull(description);
 
         WorkspaceId = workspaceId;
@@ -80,7 +82,7 @@ public sealed class KnowledgeIndex
     /// Restores a complete catalog inside its owner's transaction so admission sees retained state.
     /// </summary>
     /// <exception cref="ArgumentNullException">A required string, sequence or folder entry is null.</exception>
-    /// <exception cref="ArgumentException">Metadata or retained identities and membership are invalid.</exception>
+    /// <exception cref="InputRuleException">Metadata or retained identities and membership are invalid.</exception>
     public static KnowledgeIndex Restore(Guid workspaceId, string shortKey, string title, string description,
         IEnumerable<Folder> folders, IEnumerable<Guid> dossierIds)
     {
@@ -93,7 +95,7 @@ public sealed class KnowledgeIndex
             if (index._folders.ContainsKey(folder.Id) ||
                 index._folders.Values.Any(existing => IndexNameKey.Write(existing.Name) == IndexNameKey.Write(folder.Name)))
             {
-                throw new ArgumentException("Folder identities and names must be unique.", nameof(folders));
+                throw new InputRuleException("Folder identities and names must be unique.", nameof(folders));
             }
 
             var owned = Folder.Restore(folder.Id, folder.Name, folder.Documents);
@@ -101,7 +103,7 @@ public sealed class KnowledgeIndex
             {
                 if (!index._documentIds.Add(document.Id))
                 {
-                    throw new ArgumentException("Document identities must be unique within the index.", nameof(folders));
+                    throw new InputRuleException("Document identities must be unique within the index.", nameof(folders));
                 }
             }
 
@@ -112,7 +114,7 @@ public sealed class KnowledgeIndex
         {
             if (dossierId == Guid.Empty || index._dossierIds.Contains(dossierId))
             {
-                throw new ArgumentException("Dossier identities must be nonempty and unique.", nameof(dossierIds));
+                throw new InputRuleException("Dossier identities must be nonempty and unique.", nameof(dossierIds));
             }
 
             index._dossierIds.Add(dossierId);
@@ -127,7 +129,7 @@ public sealed class KnowledgeIndex
     /// <param name="name">A nonblank Windows-safe name without surrounding whitespace or a trailing period.</param>
     /// <returns>The new folder, already added to this index.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="name"/> is null.</exception>
-    /// <exception cref="ArgumentException">The name contains invalid characters or uses a reserved device name.</exception>
+    /// <exception cref="InputRuleException">The name contains invalid characters or uses a reserved device name.</exception>
     /// <exception cref="IndexConflictException">The name already exists, compared without case.</exception>
     public Folder CreateFolder(string name)
     {
@@ -149,7 +151,7 @@ public sealed class KnowledgeIndex
     /// <param name="executiveSummary">A nonblank summary, trimmed before storage.</param>
     /// <returns>A separate dossier aggregate whose identity is registered in <see cref="DossierIds"/>.</returns>
     /// <exception cref="ArgumentNullException">The title, description or executive summary is null.</exception>
-    /// <exception cref="ArgumentException">The title or executive summary is blank.</exception>
+    /// <exception cref="InputRuleException">The title or executive summary is blank.</exception>
     public Dossier CreateDossier(string title, string description, string executiveSummary)
     {
         var dossier = new Dossier(title, description, executiveSummary);
@@ -168,7 +170,7 @@ public sealed class KnowledgeIndex
     /// <param name="description">A description, or null to store an empty string.</param>
     /// <returns>The metadata registered in the owning folder. No payload bytes are written.</returns>
     /// <exception cref="ArgumentNullException">The document identity or filename is null.</exception>
-    /// <exception cref="ArgumentException">The folder is unknown, or a supplied name or title is invalid.</exception>
+    /// <exception cref="InputRuleException">The folder is unknown, or a supplied name or title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the allowed byte range.</exception>
     /// <exception cref="IndexConflictException">The document identity or folder-local filename is already registered.</exception>
     public MarkdownDocument RegisterDocument(Guid folderId, DocumentId documentId, string originalFileName,
@@ -181,7 +183,7 @@ public sealed class KnowledgeIndex
     /// </summary>
     /// <returns>The registered metadata, or null when the identity already belongs to this index.</returns>
     /// <exception cref="ArgumentNullException">The document identity or filename is null.</exception>
-    /// <exception cref="ArgumentException">The folder, filename or supplied title is invalid.</exception>
+    /// <exception cref="InputRuleException">The folder, filename or supplied title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the permitted byte range.</exception>
     /// <exception cref="IndexConflictException">The folder-local filename already exists.</exception>
     public MarkdownDocument? TryRegisterDocument(Guid folderId, DocumentId documentId, string originalFileName,
@@ -189,7 +191,7 @@ public sealed class KnowledgeIndex
     {
         if (!_folders.TryGetValue(folderId, out Folder? folder))
         {
-            throw new ArgumentException("Choose a folder in this index.", nameof(folderId));
+            throw new InputRuleException("Choose a folder in this index.", nameof(folderId));
         }
 
         var document = MarkdownDocument.Create(documentId, originalFileName, size, title, description);

@@ -1,14 +1,15 @@
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Epic.Index.Domain;
+using Epic.Primitives;
 
 namespace Epic.Index;
 
 /// <summary>
 /// Admits and projects complete dossier compositions independently of catalog and summary operations.
 /// </summary>
-public sealed partial class IndexDossiers(IDossierStore store)
+/// <param name="store">The dossier revision store.</param>
+/// <param name="clock">Supplies the revision instant, or uses the system clock when omitted.</param>
+public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clock = null)
 {
     /// <summary>
     /// Lists current dossier metadata without loading authored page bodies.
@@ -28,7 +29,7 @@ public sealed partial class IndexDossiers(IDossierStore store)
     /// <param name="draft">A complete composition with distinct page identities and an acyclic parent map.</param>
     /// <param name="cancellationToken">Cancels before admission and during storage operations.</param>
     /// <returns>The saved revision, or its previous result for the same revision ID and normalized request hash.</returns>
-    /// <exception cref="ArgumentException">Required metadata, identities, source membership or embed placements are invalid.</exception>
+    /// <exception cref="InputRuleException">Required metadata, identities, source membership or embed placements are invalid.</exception>
     /// <exception cref="IndexConflictException">Storage rejects a stale expected revision or a conflicting retry.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
     /// <remarks>
@@ -39,9 +40,8 @@ public sealed partial class IndexDossiers(IDossierStore store)
     public DossierEntry SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        DossierRevision revision = DossierMapping.ToDomain(draft, DateTimeOffset.UtcNow);
-        var hash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
-            DossierMapping.ToDraft(revision), JsonSerializerOptions.Web)));
+        DossierRevision revision = DossierMapping.ToDomain(draft, (clock ?? TimeProvider.System).GetUtcNow());
+        string hash = IndexRequestFingerprint.Dossier(revision);
         return store.SaveDossier(workspaceId, shortKey, revision, hash, cancellationToken);
     }
 
@@ -67,8 +67,7 @@ public sealed partial class IndexDossiers(IDossierStore store)
     /// <param name="executiveSummary">The dossier summary, required when the dossier has none.</param>
     /// <param name="cancellationToken">Cancels before and during storage.</param>
     /// <returns>The new dossier revision, or the earlier one for an identical retry.</returns>
-    /// <exception cref="ArgumentException">The identities, filename, title or content are invalid, or both or neither content forms are given.</exception>
-    /// <exception cref="FormatException">The base64 content is not valid base64.</exception>
+    /// <exception cref="InputRuleException">The identities, filename, title or content are invalid, or both or neither content forms are given.</exception>
     /// <exception cref="UploadConflictException">The store ruled out a replay and could not admit the upload.</exception>
     public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, string fileName, string? contentBase64, string? contentText, string? title, string? executiveSummary,
@@ -77,7 +76,7 @@ public sealed partial class IndexDossiers(IDossierStore store)
         cancellationToken.ThrowIfCancellationRequested();
         if (dossierId == Guid.Empty || uploadRevisionId == Guid.Empty)
         {
-            throw new ArgumentException("Supply valid dossier and upload revision identities.");
+            throw new InputRuleException("Supply valid dossier and upload revision identities.");
         }
 
         var bytes = MarkdownContent.DecodeUpload(contentBase64, contentText);

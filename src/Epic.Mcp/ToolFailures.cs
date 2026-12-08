@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using ModelContextProtocol;
 
 namespace Epic.Mcp;
@@ -35,8 +36,17 @@ public sealed class OperationBudgetExceededException() : McpException(Text)
 /// <summary>
 /// Classifies a module operation failure so hosts map it to a status without reading message text.
 /// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ModuleFailure>))]
 public enum ModuleFailure
 {
+    /// <summary>
+    /// The caller is not allowed to invoke the requested action.
+    /// </summary>
+    Forbidden,
+    /// <summary>
+    /// The operation or publication budget refused the attempt before dispatch.
+    /// </summary>
+    Throttled,
     /// <summary>
     /// The caller's input or request state is invalid.
     /// </summary>
@@ -92,4 +102,42 @@ public static class ModuleErrorCodes
     /// A write outcome is uncertain and must be reconciled with the same operation key.
     /// </summary>
     public const string OutcomeUnknown = "MOD102";
+
+    /// <summary>
+    /// Derives the external code from the typed failure independently of its message.
+    /// </summary>
+    public static string For(ModuleFailure failure) => failure switch
+    {
+        ModuleFailure.Unavailable => Unavailable,
+        ModuleFailure.OutcomeUnknown => OutcomeUnknown,
+        ModuleFailure.Validation => "MOD103",
+        ModuleFailure.NotFound => "MOD104",
+        ModuleFailure.Conflict => "MOD105",
+        ModuleFailure.Forbidden => "MOD106",
+        ModuleFailure.Throttled => "MOD107",
+        _ => throw new ArgumentOutOfRangeException(nameof(failure))
+    };
+}
+
+/// <summary>
+/// Describes a known application failure without exposing the original exception.
+/// </summary>
+/// <param name="Code">The stable machine-readable code.</param>
+/// <param name="Failure">The classification used for transport and recovery decisions.</param>
+/// <param name="Message">The safe explanation for the caller.</param>
+/// <param name="WriteOutcome">The settled write outcome, or null when the operation has no stated outcome.</param>
+public sealed record ToolFailure(string Code, ModuleFailure Failure, string Message, WriteOutcome? WriteOutcome)
+{
+    /// <summary>
+    /// Builds the same failure details for both MCP results and HTTP responses.
+    /// </summary>
+    public static ToolFailure Create(ModuleFailure failure, string message, WriteOutcome? outcome = null) =>
+        new(ModuleErrorCodes.For(failure), failure, message, outcome);
+
+    /// <summary>
+    /// States what a classified refusal established about a write attempt.
+    /// </summary>
+    public static WriteOutcome? OutcomeFor(ModuleFailure failure, bool writes) => writes
+        ? failure == ModuleFailure.OutcomeUnknown ? Epic.Mcp.WriteOutcome.Unknown : Epic.Mcp.WriteOutcome.Rejected
+        : null;
 }

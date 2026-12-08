@@ -58,6 +58,17 @@ public static class ToolResults
     public const string WriteOutcomeKey = "epic/writeOutcome";
 
     /// <summary>
+    /// Names the structured failure metadata member without imposing a tool output schema.
+    /// </summary>
+    public const string FailureKey = "epic/failure";
+
+    /// <summary>
+    /// Serializes known failure details and retains the cause on the server for diagnostics.
+    /// </summary>
+    public static CallToolResult Error(ModuleFailure failure, string message, WriteOutcome? outcome = null, Exception? cause = null) =>
+        CreateError(message, outcome, cause, failure);
+
+    /// <summary>
     /// Returns a caller-visible failure without exposing server internals.
     /// </summary>
     /// <param name="message">Caller-readable message.</param>
@@ -73,7 +84,8 @@ public static class ToolResults
     /// An error result with one text block and no structured content, whose <c>_meta</c> states the outcome under
     /// <see cref="WriteOutcomeKey"/>. The shape is the same whether or not the tool declares an output schema.
     /// </returns>
-    public static CallToolResult Error(string message, WriteOutcome outcome) => CreateError(message, outcome, null);
+    public static CallToolResult Error(string message, WriteOutcome outcome) =>
+        CreateError(message, outcome, null, outcome == WriteOutcome.Unknown ? ModuleFailure.OutcomeUnknown : ModuleFailure.Validation);
 
     /// <summary>
     /// Keeps the cause available to the server's call boundary without putting it on the wire.
@@ -83,20 +95,31 @@ public static class ToolResults
     /// <param name="cause">Server-side exception safe for local logging.</param>
     /// <returns>The same wire result as the overload without a cause.</returns>
     public static CallToolResult Error(string message, WriteOutcome? outcome, Exception cause) =>
-        CreateError(message, outcome, cause);
+        CreateError(message, outcome, cause, outcome == WriteOutcome.Unknown ? ModuleFailure.OutcomeUnknown : ModuleFailure.Unavailable);
 
     /// <summary>
     /// Finds the server-only cause of an Epic error result independently of SDK-generated failures.
     /// </summary>
     internal static ToolFailureRecord? FailureOf(CallToolResult result) => s_failures.TryGetValue(result, out ToolFailureRecord? failure) ? failure : null;
 
-    private static CallToolResult CreateError(string message, WriteOutcome? outcome, Exception? cause)
+    private static CallToolResult CreateError(string message, WriteOutcome? outcome, Exception? cause,
+        ModuleFailure failure = ModuleFailure.Validation)
     {
+        var details = ToolFailure.Create(failure, message, outcome);
+        var metadata = new JsonObject
+        {
+            [FailureKey] = JsonSerializer.SerializeToNode(details, ModuleContract.Json)
+        };
+        if (outcome is { } known)
+        {
+            metadata[WriteOutcomeKey] = known.ToString();
+        }
+
         var result = new CallToolResult
         {
             IsError = true,
             Content = [new TextContentBlock { Text = message }],
-            Meta = outcome is { } known ? new JsonObject { [WriteOutcomeKey] = known.ToString() } : null
+            Meta = metadata
         };
         s_failures.Add(result, new ToolFailureRecord(message, outcome, cause));
         return result;
@@ -126,6 +149,24 @@ public static class ToolResults
             : null;
     }
 
+    /// <summary>
+    /// Adds the outcome of an existing failure without replacing its diagnostic details or recovery metadata.
+    /// </summary>
+    public static CallToolResult WithWriteOutcome(CallToolResult result, WriteOutcome outcome)
+    {
+        if (result.Meta is { } metadata && metadata[FailureKey] is JsonObject failure)
+        {
+            metadata[WriteOutcomeKey] = outcome.ToString();
+            failure["writeOutcome"] = outcome.ToString();
+            if (FailureOf(result) is { } recorded)
+            {
+                s_failures.AddOrUpdate(result, recorded with { Outcome = outcome });
+            }
+        }
+
+        return result;
+    }
+
     // A reader must meet the notice before the text it frames, so it leads the JSON of the result.
     private static void RequireLeadingNotice(IThirdPartyTextResult result, JsonElement content)
     {
@@ -144,6 +185,9 @@ public static class ToolResults
 /// <summary>
 /// Keeps the original failure details only as long as the corresponding result is in use.
 /// </summary>
+/// <param name="Message">The safe failure text shown to the caller.</param>
+/// <param name="Outcome">The known state of the attempted write, when available.</param>
+/// <param name="Cause">The original failure for local logging only.</param>
 internal sealed record ToolFailureRecord(string Message, WriteOutcome? Outcome, Exception? Cause);
 
 /// <summary>
@@ -188,14 +232,14 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
             }
             catch (McpException error) when (IsBudgetRefusal(error))
             {
-                return errorResult?.Invoke(error.Message, error) ?? ToolResults.Rejected(error.Message);
+                return errorResult?.Invoke(error.Message, error) ?? ToolResults.Error(ModuleFailure.Throttled, error.Message, WriteOutcome.Rejected);
             }
 
             return operation();
         }
         catch (CapabilityDeniedException error)
         {
-            return errorResult?.Invoke(deniedMessage, error) ?? ToolResults.Error(deniedMessage);
+            return errorResult?.Invoke(deniedMessage, error) ?? ToolResults.Error(ModuleFailure.Forbidden, deniedMessage);
         }
         catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
         {
@@ -223,8 +267,8 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
     public ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<ValueTask<CallToolResult>> operation) =>
         RunAsync(authorization, actions, operation, (message, error) => error switch
         {
-            CapabilityDeniedException => ToolResults.Error(message),
-            _ when IsBudgetRefusal(error) => ToolResults.Rejected(message),
+            CapabilityDeniedException => ToolResults.Error(ModuleFailure.Forbidden, message),
+            _ when IsBudgetRefusal(error) => ToolResults.Error(ModuleFailure.Throttled, message, WriteOutcome.Rejected),
             _ => storageFailure?.Invoke(error) ?? ToolResults.Error(message)
         });
 
@@ -267,6 +311,37 @@ public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isC
         catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
         {
             return failure(error.Message, error);
+        }
+    }
+
+    /// <summary>
+    /// Runs a module operation and maps its declared failures to the shared result without catching programming errors.
+    /// </summary>
+    public static async Task<CallToolResult> RunClassifiedAsync(ICapabilityAuthorization authorization,
+        IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation, string deniedMessage,
+        Func<Exception, ModuleOperationException?> classify, bool write)
+    {
+        try
+        {
+            foreach (string action in actions)
+            {
+                authorization.Demand(action);
+            }
+
+            return await operation().ConfigureAwait(false);
+        }
+        catch (CapabilityDeniedException)
+        {
+            return ToolResults.Error(ModuleFailure.Forbidden, deniedMessage, write ? WriteOutcome.Rejected : null);
+        }
+        catch (Exception error) when (IsBudgetRefusal(error))
+        {
+            return ToolResults.Error(ModuleFailure.Throttled, error.Message, WriteOutcome.Rejected);
+        }
+        catch (Exception error) when (error is not OperationCanceledException && classify(error) is { } failure)
+        {
+            return ToolResults.Error(failure.Failure, failure.Message, ToolFailure.OutcomeFor(failure.Failure, write),
+                failure.Failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown ? failure.InnerException : null);
         }
     }
 

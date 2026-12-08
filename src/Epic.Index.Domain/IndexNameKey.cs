@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Index.Domain;
 
 /// <summary>
@@ -14,5 +16,5 @@ public static class IndexNameKey
     /// </summary>
     /// <param name="name">The folder name or filename as it was admitted.</param>
     /// <returns>The ordinal key domain admission and storage lookups share.</returns>
-    public static string Write(string name) => name.ToUpperInvariant();
+    public static string Write(string name) => ModelName.Key(name);
 }

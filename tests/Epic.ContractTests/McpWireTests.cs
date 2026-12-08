@@ -23,6 +23,9 @@ using TUnit.Core.Interfaces;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Checks Reviews tool contracts over a connected in-process MCP client and host.
+/// </summary>
 [Property("Boundary", "Contract")]
 [ParallelGroup("Reviews wire")]
 [ClassDataSource<ReviewsWireHost>(Shared = SharedType.PerTestSession)]
@@ -233,6 +236,9 @@ public sealed class McpWireTests(ReviewsWireHost host)
         }
     }
 
+    /// <summary>
+    /// Checks the structured validation classification returned over MCP for a blank finding title.
+    /// </summary>
     [Test, Property("Requirement", "mcp-wire")]
     public async Task CallToolAsync_FindingWithEmptyTitle_ReturnsValidationError()
     {
@@ -249,10 +255,14 @@ public sealed class McpWireTests(ReviewsWireHost host)
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("empty string", StringComparison.OrdinalIgnoreCase);
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["failure"]?.GetValue<string>()).IsEqualTo(nameof(ModuleFailure.Validation));
+        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("nonblank", StringComparison.OrdinalIgnoreCase);
     }
 }
 
+/// <summary>
+/// Opens the in-process MCP and temporary SQL dependencies shared by the wire suite.
+/// </summary>
 public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
 {
     internal WireFixture Fixture { get; private set; } = null!;

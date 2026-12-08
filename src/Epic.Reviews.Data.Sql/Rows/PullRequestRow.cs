@@ -8,7 +8,7 @@ internal sealed class PullRequestRow
     /// <summary>
     /// The local identity of the row, generated when the pull request is first retained. The key.
     /// </summary>
-    public required string PullRequestId { get; init; }
+    public required Guid PullRequestId { get; init; }
 
     /// <summary>
     /// The stored identity of the catalog repository the observation is retained for.

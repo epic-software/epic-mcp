@@ -7,16 +7,22 @@ using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Checks compiled aggregate ownership and dependency direction through assembly metadata.
+/// </summary>
 [Property("Requirement", "domain-dependencies")]
 public sealed class BoundaryTests
 {
     private static System.Reflection.Assembly Sut => typeof(KnowledgeIndex).Assembly;
 
+    /// <summary>
+    /// Permits framework dependencies and the dependency-free shared primitives.
+    /// </summary>
     [Test]
     [Arguments(typeof(WorkspaceAggregate))]
     [Arguments(typeof(Finding))]
     [Arguments(typeof(KnowledgeIndex))]
-    public async Task ModelAssembly_HasOnlyFrameworkDependencies(Type model)
+    public async Task ModelAssembly_DependsOnlyOnFrameworkAndSharedPrimitives(Type model)
     {
         // Arrange
 
@@ -24,10 +30,8 @@ public sealed class BoundaryTests
         AssemblyName[] dependencies = model.Assembly.GetReferencedAssemblies();
 
         // Assert
-        foreach (AssemblyName dependency in dependencies)
-        {
-            await Assert.That(dependency.Name!).StartsWith("System.", StringComparison.Ordinal);
-        }
+        await Assert.That(dependencies).DoesNotContain(dependency =>
+            dependency.Name != "Epic.Primitives" && dependency.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
     }
 
     [Test]

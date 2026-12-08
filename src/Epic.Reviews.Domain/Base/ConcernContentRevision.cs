@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
+using Epic.Primitives;
 
 namespace Epic.Reviews.Domain.Base;
 
@@ -51,7 +52,7 @@ public sealed class ConcernContentRevision
     /// <param name="reportBytes">Exact valid UTF-8 bytes. Every CR or LF must be part of CRLF. Empty reports are allowed.</param>
     /// <param name="blockMetadata">Optional opaque exact block metadata; null and empty remain distinct.</param>
     /// <exception cref="ArgumentNullException">The reference, content or report byte array is null.</exception>
-    /// <exception cref="ArgumentException">UTF-8 is invalid or the report contains a lone CR or LF.</exception>
+    /// <exception cref="InputRuleException">UTF-8 is invalid or the report contains a lone CR or LF.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The schema version is not positive.</exception>
     public ConcernContentRevision(RevisionReference reference, int schemaVersion, ConcernContent content, byte[] reportBytes, string? blockMetadata = null)
     {
@@ -66,7 +67,7 @@ public sealed class ConcernContentRevision
         }
         catch (DecoderFallbackException error)
         {
-            throw new ArgumentException("Report bytes must be valid UTF-8.", nameof(reportBytes), error);
+            throw new InputRuleException("Report bytes must be valid UTF-8.", nameof(reportBytes), error);
         }
 
         for (var index = 0; index < _reportBytes.Length; index++)
@@ -75,7 +76,7 @@ public sealed class ConcernContentRevision
             if (value == 13 && (index + 1 == _reportBytes.Length || _reportBytes[index + 1] != 10) ||
                 value == 10 && (index == 0 || _reportBytes[index - 1] != 13))
             {
-                throw new ArgumentException("Report bytes must use CRLF line endings.", nameof(reportBytes));
+                throw new InputRuleException("Report bytes must use CRLF line endings.", nameof(reportBytes));
             }
         }
 

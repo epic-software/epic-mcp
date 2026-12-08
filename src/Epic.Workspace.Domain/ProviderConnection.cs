@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Workspace.Domain;
 
 /// <summary>
@@ -62,8 +64,7 @@ public sealed class ProviderConnection
         }
 
         ArgumentNullException.ThrowIfNull(serviceUrl);
-        if (!serviceUrl.IsAbsoluteUri || serviceUrl.Scheme != Uri.UriSchemeHttps || serviceUrl.Host.Length == 0
-            || serviceUrl.UserInfo.Length != 0 || serviceUrl.Query.Length != 0 || serviceUrl.Fragment.Length != 0)
+        if (!SourceIdentity.IsCleanHttps(serviceUrl))
         {
             throw new ArgumentException("Use an absolute HTTPS service URL without user information, query or fragment.", nameof(serviceUrl));
         }

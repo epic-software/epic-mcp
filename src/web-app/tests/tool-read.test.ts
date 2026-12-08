@@ -36,7 +36,7 @@ test("a local write cancels a read in flight so its late reply cannot replace th
 test("a transient rejection can retain the latest data and reload can repair it", async () => {
   const read = createToolRead<string>()
   await read.load(async () => "last good")
-  const error = new ToolError("rejected", "example", "MOD101: temporarily unavailable")
+  const error = new ToolError("rejected", "example", "The service is temporarily unavailable.", { code: "MOD101" })
   await read.load(async () => { throw error }, { keepLastOn: failure => failure.code === "MOD101" })
   assert.deepEqual(read.getSnapshot(), { status: "failed", data: "last good", error })
   await read.load(async () => "restored")

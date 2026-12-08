@@ -1,6 +1,4 @@
-using System.Buffers;
-using System.Security.Cryptography;
-using System.Text.Json;
+using Epic.Primitives;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Issues;
 using Epic.Reviews.Contracts.PullRequests;
@@ -31,8 +29,7 @@ public static class RegistrationFingerprint
     public static byte[] ForFinding(FindingRegistration registration)
     {
         ArgumentNullException.ThrowIfNull(registration);
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        return RequestFingerprint.HashJson(writer =>
         {
             writer.WriteStartObject();
             writer.WriteNumber("Version", 1);
@@ -56,9 +53,7 @@ public static class RegistrationFingerprint
             }
 
             writer.WriteEndObject();
-        }
-
-        return SHA256.HashData(buffer.WrittenSpan);
+        });
     }
 
     /// <summary>
@@ -72,8 +67,7 @@ public static class RegistrationFingerprint
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(target);
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        return RequestFingerprint.HashJson(writer =>
         {
             writer.WriteStartObject();
             writer.WriteStartObject("command");
@@ -106,9 +100,7 @@ public static class RegistrationFingerprint
             writer.WriteString("reference", target.Reference);
             writer.WriteEndObject();
             writer.WriteEndObject();
-        }
-
-        return SHA256.HashData(buffer.WrittenSpan);
+        });
     }
 
     /// <summary>
@@ -123,8 +115,7 @@ public static class RegistrationFingerprint
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(repository);
-        var buffer = new ArrayBufferWriter<byte>();
-        using (var writer = new Utf8JsonWriter(buffer))
+        return RequestFingerprint.HashJson(writer =>
         {
             writer.WriteStartObject();
             writer.WriteNumber("version", 1);
@@ -148,8 +139,6 @@ public static class RegistrationFingerprint
             writer.WriteString("nativeRepositoryId", repository.NativeRepositoryId);
             writer.WriteEndObject();
             writer.WriteEndObject();
-        }
-
-        return SHA256.HashData(buffer.WrittenSpan);
+        });
     }
 }

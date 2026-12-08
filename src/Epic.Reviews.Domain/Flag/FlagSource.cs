@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Reviews.Domain.Flag;
 
 /// <summary>
@@ -37,12 +39,12 @@ public sealed record FlagSource
     {
         if (branch is not null && (string.IsNullOrWhiteSpace(branch) || branch == "HEAD"))
         {
-            throw new ArgumentException("Supply the Git branch under review or omit it when unknown.", nameof(branch));
+            throw new InputRuleException("Supply the Git branch under review or omit it when unknown.", nameof(branch));
         }
 
-        if (commit is not { Length: 40 or 64 } || !commit.All(Uri.IsHexDigit))
+        if (!SourceIdentity.IsFullGitObjectId(commit))
         {
-            throw new ArgumentException("Supply the full Git commit SHA under review.", nameof(commit));
+            throw new InputRuleException("Supply the full Git commit SHA under review.", nameof(commit));
         }
 
         Branch = branch;

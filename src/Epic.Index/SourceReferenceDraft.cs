@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Epic.Index.Domain;
+using Epic.Primitives;
 
 namespace Epic.Index;
 
@@ -27,8 +28,7 @@ public sealed record SourceReferenceDraft(
     /// <summary>
     /// Reports malformed upload identities using the input field rather than a nested constructor parameter.
     /// </summary>
-    /// <exception cref="ArgumentNullException">A required citation string is null.</exception>
-    /// <exception cref="ArgumentException">A citation string is blank or the document input is invalid.</exception>
+    /// <exception cref="InputRuleException">A citation string is blank or the document input is invalid.</exception>
     public SourceReference ToDomain()
     {
         DocumentId? identity = null;
@@ -38,9 +38,9 @@ public sealed record SourceReferenceDraft(
             {
                 identity = new DocumentId(DocumentId);
             }
-            catch (ArgumentException error)
+            catch (InputRuleException error)
             {
-                throw new ArgumentException("The document identity is invalid.", "documentId", error);
+                throw new InputRuleException("The document identity is invalid.", "documentId", error);
             }
         }
 

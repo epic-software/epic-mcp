@@ -16,7 +16,8 @@ internal sealed class FieldConfiguration : IEntityTypeConfiguration<FieldRow>
         builder.HasKey(row => row.Id);
         builder.Property(row => row.Version).IsConcurrencyToken();
         builder.Property(row => row.Name).UseCollation("NOCASE");
-        builder.HasIndex(row => new { row.DomainId, row.ConceptId, row.Name }).IsUnique();
+        builder.Property<string>(DesignerNameKeys.Column).HasComputedColumnSql(DesignerNameKeys.Expression, stored: false);
+        builder.HasIndex(nameof(FieldRow.DomainId), nameof(FieldRow.ConceptId), DesignerNameKeys.Column).IsUnique();
         builder.HasOne<ConceptRow>().WithMany().HasForeignKey(row => new { row.DomainId, row.ConceptId })
             .HasPrincipalKey(row => new { row.DomainId, row.Id }).OnDelete(DeleteBehavior.Restrict);
     }

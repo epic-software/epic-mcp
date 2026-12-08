@@ -1,8 +1,12 @@
+using Epic.Primitives;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Checks finding lifecycle, immutable evidence and note ownership against in-memory domain objects.
+/// </summary>
 [Property("Requirement", "finding-boundary")]
 public sealed class FindingTests
 {
@@ -72,6 +76,9 @@ public sealed class FindingTests
         await Assert.That(original.CurrentContentRevisionId.RevisionId.Value).IsEqualTo("revision-a");
     }
 
+    /// <summary>
+    /// Rejects a finding revision that changes scope or rewrites a retained identity.
+    /// </summary>
     [Test]
     [Arguments("repository-b", "revision-b", "Concern")]
     [Arguments("repository-a", "revision-a", "Changed under an old identity")]
@@ -84,7 +91,7 @@ public sealed class FindingTests
         Func<Finding> act = () => finding.Revise(Samples.Revision(revision, repository, Samples.Content(title)), Samples.At);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
         await Assert.That(finding.CurrentContentRevisionId.RevisionId.Value).IsEqualTo("revision-a");
     }
 
@@ -101,6 +108,9 @@ public sealed class FindingTests
         await Assert.That(actual).IsSameReferenceAs(finding);
     }
 
+    /// <summary>
+    /// Requires a fresh revision identity even when a finding returns to its first evidence content.
+    /// </summary>
     [Test]
     public async Task Revise_ReturnToInitialIdentity_RequiresANewRevision()
     {
@@ -112,7 +122,7 @@ public sealed class FindingTests
         Func<Finding> act = () => updated.Revise(original.InitialContentRevision, Samples.At);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
     }
 
     [Test]
@@ -128,6 +138,9 @@ public sealed class FindingTests
         await Assert.That(act).ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
+    /// <summary>
+    /// Keeps note changes within their finding and preserves the evidence revision.
+    /// </summary>
     [Test]
     [Property("Requirement", "finding-note-ownership")]
     public async Task Notes_ChangeThroughFindingWithoutChangingEvidence()
@@ -156,13 +169,16 @@ public sealed class FindingTests
         await Assert.That((cleared.Notes.Single()).Placement).IsNull();
         await Assert.That(removed.Notes).IsEmpty();
         await Assert.That(removed.CurrentContentRevision).IsSameReferenceAs(finding.CurrentContentRevision);
-        await Assert.That(() => added.AddNote(id, "Duplicate", Samples.At)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => finding.EditNote(id, "Absent", Samples.At)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => finding.RemoveNote(id, Samples.At)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => added.EditNote(id, " ", Samples.At)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => added.AddNote(id, "Duplicate", Samples.At)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => finding.EditNote(id, "Absent", Samples.At)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => finding.RemoveNote(id, Samples.At)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => added.EditNote(id, " ", Samples.At)).ThrowsExactly<InputRuleException>();
         await Assert.That(() => edited.RemoveNote(id, Samples.At)).ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
+    /// <summary>
+    /// Rejects retained notes whose owner, identity or lifetime conflicts with the finding.
+    /// </summary>
     [Test]
     [Property("Requirement", "finding-note-ownership")]
     public async Task Rehydrate_RejectsForeignDuplicateOrOutOfLifetimeNotes()
@@ -181,8 +197,8 @@ public sealed class FindingTests
         Finding Restore(params Note[] notes) => Finding.Rehydrate(finding.Id, finding.Owner, null,
             finding.InitialContentRevision, finding.CurrentContentRevision, finding.CreatedAt, finding.UpdatedAt, notes);
 
-        await Assert.That(() => Restore(foreign)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => Restore(note, note)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => Restore(late)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => Restore(foreign)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => Restore(note, note)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => Restore(late)).ThrowsExactly<InputRuleException>();
     }
 }

@@ -183,7 +183,7 @@ public sealed class ReviewsToolResultTests
         collection.AddSingleton<IRepositoryPullRequestService>(services);
         collection.AddSingleton<IFindingService>(services);
         collection.AddSingleton<IFlagRegistrationService>(services);
-        collection.AddSingleton<IDecisionActor>(services);
+        collection.AddSingleton<IHostActor>(services);
         collection.AddSingleton<ICapabilityAuthorization>(services);
     };
 
@@ -237,7 +237,7 @@ public sealed class ReviewsToolResultTests
         [0x41, 0x42], null);
 
     private sealed class Services : IReviewQueryService, IFlagDecisionService, IFindingCommentService, IFindingIssueService, IPullRequestReviewService,
-        IRepositoryPullRequestService, IFindingService, IFlagRegistrationService, IDecisionActor, ICapabilityAuthorization
+        IRepositoryPullRequestService, IFindingService, IFlagRegistrationService, IHostActor, ICapabilityAuthorization
     {
         internal bool Missing { get; init; }
 

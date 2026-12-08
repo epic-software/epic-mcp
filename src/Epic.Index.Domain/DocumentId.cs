@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Epic.Primitives;
 
 namespace Epic.Index.Domain;
 
@@ -20,13 +21,13 @@ public sealed record DocumentId
     /// </summary>
     /// <param name="value">Exactly eight characters from <c>0123456789abcdefghjkmnpqrstvwxyz</c>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
-    /// <exception cref="ArgumentException">The length or alphabet is invalid. Input is not normalized.</exception>
+    /// <exception cref="InputRuleException">The length or alphabet is invalid. Input is not normalized.</exception>
     public DocumentId(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         if (value.Length != Length || !value.All(Alphabet.Contains))
         {
-            throw new ArgumentException("Use eight lowercase Crockford Base32 characters.", nameof(value));
+            throw new InputRuleException("Use eight lowercase Crockford Base32 characters.", nameof(value));
         }
 
         Value = value;

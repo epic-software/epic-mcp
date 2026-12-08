@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using Epic.Diagnostics;
 using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 
@@ -72,15 +73,10 @@ internal static class GitHubFailure
     /// <summary>
     /// Chooses the recovery kind from the status code and the rate limit headers alone.
     /// </summary>
-    internal static PullRequestFailureKind Classify(HttpResponseMessage response) => response.StatusCode switch
-    {
-        HttpStatusCode.Unauthorized => PullRequestFailureKind.Authentication,
-        HttpStatusCode.TooManyRequests => PullRequestFailureKind.RateLimit,
-        HttpStatusCode.Forbidden when ProviderThrottling.IsGitHubThrottle(response) => PullRequestFailureKind.RateLimit,
-        HttpStatusCode.Forbidden => PullRequestFailureKind.Permission,
-        HttpStatusCode.UnprocessableEntity or HttpStatusCode.BadRequest => PullRequestFailureKind.Validation,
-        _ => PullRequestFailureKind.Unavailable
-    };
+    internal static PullRequestFailureKind Classify(HttpResponseMessage response) =>
+        response.StatusCode == HttpStatusCode.Forbidden && ProviderThrottling.IsGitHubThrottle(response)
+            ? PullRequestFailureKind.RateLimit
+            : ProviderHttpFailure.Classify(response.StatusCode);
 
     /// <summary>
     /// Describes a refused request in the connector's own words.

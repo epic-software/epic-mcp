@@ -6,6 +6,7 @@ using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Primitives;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,9 @@ using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Exercises upload admission and durable replay against a temporary SQLite database.
+/// </summary>
 [Property("Requirement", "index-upload-replay")]
 public sealed class IndexUploadTests : IDisposable
 {
@@ -259,6 +263,9 @@ public sealed class IndexUploadTests : IDisposable
         await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents.Count).IsEqualTo(2);
     }
 
+    /// <summary>
+    /// Rejects an empty upload operation identity before SQLite retains a document.
+    /// </summary>
     [Test]
     public async Task Upload_RejectsAnEmptyOperationIdBeforeWriting()
     {
@@ -270,7 +277,7 @@ public sealed class IndexUploadTests : IDisposable
             documents.Documents.Upload(new(Guid.Empty, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<InputRuleException>();
         await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents).IsEmpty();
     }
 

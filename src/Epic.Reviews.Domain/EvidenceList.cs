@@ -1,4 +1,5 @@
 using System.Collections;
+using Epic.Primitives;
 
 namespace Epic.Reviews.Domain;
 
@@ -15,14 +16,14 @@ public sealed class EvidenceList<T> : IReadOnlyList<T>, IEquatable<EvidenceList<
     /// Detaches evidence from caller-owned collections without fabricating missing evidence.
     /// </summary>
     /// <param name="items">Non-null sequence; empty is allowed, null elements are rejected.</param>
-    /// <exception cref="ArgumentException">The sequence or one of its elements is null.</exception>
+    /// <exception cref="InputRuleException">The sequence or one of its elements is null.</exception>
     public EvidenceList(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
         _items = items.ToArray();
         if (_items.Any(item => item is null))
         {
-            throw new ArgumentException("Evidence cannot contain null elements.", nameof(items));
+            throw new InputRuleException("Evidence cannot contain null elements.", nameof(items));
         }
     }
     /// <inheritdoc/>

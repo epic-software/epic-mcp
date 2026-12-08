@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207073539_ScopeProviderConnectionsToWorkspaces";
+    public override string LastMigrationId => "20261208004817_CanonicalDesignerNames";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -120,6 +120,11 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<string>("NameKey")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("TEXT")
+                    .HasComputedColumnSql("epic_name_key(\"Name\")", false);
+
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -134,7 +139,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "Name")
+                b.HasIndex("DomainId", "NameKey")
                     .IsUnique();
 
                 b.ToTable("DesignerConcepts");
@@ -206,6 +211,11 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<string>("NameKey")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("TEXT")
+                    .HasComputedColumnSql("epic_name_key(\"Name\")", false);
+
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -219,7 +229,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "ConceptId", "Name")
+                b.HasIndex("DomainId", "ConceptId", "NameKey")
                     .IsUnique();
 
                 b.ToTable("DesignerFields");

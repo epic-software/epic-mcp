@@ -1392,6 +1392,58 @@ public sealed class DesignerTests
     }
 
     /// <summary>
+    /// Checks stored Unicode uniqueness for concepts and fields after upgrading a populated database.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-domain-definitions")]
+    public async Task DesignerNameUpgrade_EnforcesUnicodeKeysAndPreservesOwnership(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "designer-names.db");
+        string workspace = Guid.NewGuid().ToString("D");
+        const string authoredName = "Résumé";
+        const string equivalent = "RÉSUMÉ";
+
+        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeDesignerNames, cancellationToken);
+        await using (EpicDbContext previous = EpicDbContextFactory.Create(path))
+        {
+            previous.InsertWorkspace(workspace, WorkspaceCatalogScope.OrganizationId.ToString("D"), "designer", "Designer");
+            await previous.Database.ExecuteSqlAsync($"""
+                INSERT INTO DesignerDomains (Id, WorkspaceId, Name, Purpose, Scope, Exclusions, Notes, ReviewStatus, Version)
+                VALUES ('orders', {workspace}, 'Orders', '', '', '', '', 'Draft', 0);
+                INSERT INTO DesignerConcepts (Id, DomainId, Name, Definition, Notes, ReviewStatus, Version)
+                VALUES ('record', 'orders', {authoredName}, '', '', 'Draft', 0),
+                       ('collision', 'orders', {equivalent}, '', '', 'Draft', 0);
+                INSERT INTO DesignerFields (Id, DomainId, ConceptId, Name, DataType, Required, Notes, Version)
+                VALUES ('field', 'orders', 'record', {authoredName}, 'Text', 0, '', 0);
+                """, cancellationToken);
+        }
+
+        await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(path, cancellationToken).AsTask()).ThrowsExactly<SqliteException>();
+        await using EpicDbContext current = EpicDbContextFactory.Create(path);
+        string[] history = [.. await current.Database.GetAppliedMigrationsAsync(cancellationToken)];
+        await Assert.That(history[^1]).IsEqualTo(SchemaUpgradeFixture.BeforeDesignerNames);
+        await Assert.That(await current.Database.SqlQueryRaw<int>(
+            "SELECT count(*) AS Value FROM DesignerConcepts").SingleAsync(cancellationToken)).IsEqualTo(2);
+        await current.Database.ExecuteSqlRawAsync("DELETE FROM DesignerConcepts WHERE Id = 'collision'", cancellationToken);
+
+        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+
+        await Assert.That(await current.Database.SqlQueryRaw<string>(
+            "SELECT Name AS Value FROM DesignerConcepts WHERE Id = 'record'").SingleAsync(cancellationToken)).IsEqualTo(authoredName);
+        await Assert.That(await current.Database.SqlQueryRaw<string>(
+            "SELECT NameKey AS Value FROM DesignerFields WHERE Id = 'field' AND ConceptId = 'record'").SingleAsync(cancellationToken)).IsEqualTo(equivalent);
+        await Assert.That(() => current.Database.ExecuteSqlAsync($"""
+            INSERT INTO DesignerConcepts (Id, DomainId, Name, Definition, Notes, ReviewStatus, Version)
+            VALUES ('collision', 'orders', {equivalent}, '', '', 'Draft', 0);
+            """, cancellationToken)).ThrowsExactly<SqliteException>();
+        await Assert.That(() => current.Database.ExecuteSqlAsync($"""
+            INSERT INTO DesignerFields (Id, DomainId, ConceptId, Name, DataType, Required, Notes, Version)
+            VALUES ('collision', 'orders', 'record', {equivalent}, 'Text', 0, '', 0);
+            """, cancellationToken)).ThrowsExactly<SqliteException>();
+    }
+
+    /// <summary>
     /// Verifies the placement upgrade preserves existing scenario rows and gives unnamed sections the order used by authoring.
     /// </summary>
     [Test]
@@ -1506,7 +1558,7 @@ public sealed class DesignerTests
         }
 
         // Act
-        CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [DesignerActions.WorkspaceWrite, DesignerActions.Write],
+        CallToolResult result = await DesignerToolPolicy.Run(new Epic.Mcp.Host.CapabilityAuthorization(null), [WorkspaceActions.Write, DesignerActions.Write],
             () => app.Sources.RegisterProvider(new(s_workspace, "github", new("https://github.com")), Cancellation));
 
         // Assert
@@ -1832,7 +1884,7 @@ public sealed class DesignerTests
     private static Task<InMemoryMcpSession> StartToolsAsync(Fixture app) => InMemoryMcpSession.StartAsync(new DesignerModule(), services =>
     {
         services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
-        services.AddSingleton<IAssessmentActor, HostAccountAssessmentActor>();
+        services.AddHostActor();
         services.AddSingleton(app.Evidence);
         services.AddSingleton(app.Sources);
         services.AddSingleton(app.Traces);

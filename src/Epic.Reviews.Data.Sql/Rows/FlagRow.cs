@@ -59,7 +59,7 @@ internal sealed class FlagRow
     /// The local identity of the retained pull request the Flag belongs to, or null.
     /// This adapter leaves it null when it adds a Flag.
     /// </summary>
-    public string? PullRequestId { get; init; }
+    public Guid? PullRequestId { get; init; }
 
     /// <summary>
     /// The evidence revision. Null unless a query included it.

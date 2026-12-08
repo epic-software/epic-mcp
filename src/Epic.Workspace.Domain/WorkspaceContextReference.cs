@@ -1,3 +1,5 @@
+using Epic.Primitives;
+
 namespace Epic.Workspace.Domain;
 
 /// <summary>
@@ -24,12 +26,13 @@ public sealed record WorkspaceContextReference
     /// <param name="authority">A provider and account namespace, at most 256 characters.</param>
     /// <param name="scope">Thread or project, using the lowercase wire value.</param>
     /// <param name="externalId">An opaque external ID, at most 512 characters.</param>
+    /// <exception cref="InputRuleException">A scope or external identity violates the link rules.</exception>
     public WorkspaceContextReference(string authority, string scope, string externalId)
     {
         Authority = Validate(authority, 256, nameof(authority));
         if (scope is not ("thread" or "project"))
         {
-            throw new ArgumentException("Choose thread or project scope.", nameof(scope));
+            throw new InputRuleException("Choose thread or project scope.", nameof(scope));
         }
         Scope = scope;
         ExternalId = Validate(externalId, 512, nameof(externalId));
@@ -40,7 +43,7 @@ public sealed record WorkspaceContextReference
         if (string.IsNullOrWhiteSpace(value) || value.Length > limit
             || value.Any(character => char.IsControl(character) || character is '\u2028' or '\u2029'))
         {
-            throw new ArgumentException($"Use a nonblank single-line identifier of at most {limit} characters.", parameter);
+            throw new InputRuleException($"Use a nonblank single-line identifier of at most {limit} characters.", parameter);
         }
         return value;
     }
