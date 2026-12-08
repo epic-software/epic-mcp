@@ -1,5 +1,7 @@
 # Epic Designer MCP tool design recommendations
 
+**Design proposal.** The sample commands and evaluation gates describe proposals. Use the Designer module for the shipped tool contracts. [Designer module](../src/Epic.Modules.Designer/DesignerModule.cs).
+
 Research synthesis recorded on 7 December 2026. Scope covers conversational authoring of scenarios, flows, steps, decisions, and requirement links. The recommendations describe candidate changes to Designer.
 
 ## Executive summary

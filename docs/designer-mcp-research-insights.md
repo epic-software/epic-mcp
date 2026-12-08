@@ -1,5 +1,7 @@
 # Epic Designer MCP Tool Design and Evaluation
 
+**Design proposal.** Proposed tool shapes and thresholds are evaluation inputs. Use the Designer module for the shipped tool contracts. [Designer module](../src/Epic.Modules.Designer/DesignerModule.cs).
+
 The primary acceptance criterion is whether the final saved Designer state matches the user's latest agreed intent, including preservation of unrelated state. A valid tool call can still target the wrong step, alter a link, or encode the wrong threshold. Evaluate the domain state and use the tool call trace to explain the result.
 
 Start with scoped identity resolution and clearer write contracts. Epic now previews and creates one complete scenario per call. Evaluate conversation drafts and larger compound operations against that baseline. This is a design reference based on the 7 December 2026 research report. The patterns and benchmark thresholds are candidates for Epic. Protocol behavior is tied to MCP revision `2026-07-28`.
