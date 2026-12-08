@@ -27,14 +27,9 @@ internal static class SchemaUpgradeFixture
     internal const string BeforeWorkspaceProviderConnections = _20261207024823_StoreIndexTimesInUtc.Id;
 
     /// <summary>
-    /// Identifies the last schema whose workspaces had no folder.
+    /// Identifies the last schema before workspace folders and persisted checkout operations.
     /// </summary>
-    internal const string BeforeWorkspaceFolders = "20261207073539_ScopeProviderConnectionsToWorkspaces";
-
-    /// <summary>
-    /// Identifies the last schema whose checkout operations lived only in the memory of each host.
-    /// </summary>
-    internal const string BeforeWorkspaceCheckoutOperations = "20261207215159_AddWorkspaceFolder";
+    internal const string BeforeWorkspaceCheckoutStorage = "20261207073539_ScopeProviderConnectionsToWorkspaces";
 
     /// <summary>
     /// Prepares the recorded legacy schema for an upgrade through the production path.
@@ -48,19 +43,19 @@ internal static class SchemaUpgradeFixture
         await db.Database.OpenConnectionAsync(cancellationToken);
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(
             db, migrations, Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id), cancellationToken);
-        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections or BeforeWorkspaceFolders or BeforeWorkspaceCheckoutOperations)
+        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections or BeforeWorkspaceCheckoutStorage)
         {
             await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(
                 db, migrations, Array.IndexOf(migrations, BeforeIndexTimestamps), cancellationToken);
-            if (target is BeforeWorkspaceProviderConnections or BeforeWorkspaceFolders or BeforeWorkspaceCheckoutOperations)
+            if (target is BeforeWorkspaceProviderConnections or BeforeWorkspaceCheckoutStorage)
             {
                 await EpicDatabaseMigrator.ApplyIndexUtcUpgradeAsync(
                     db, migrations, Array.IndexOf(migrations, BeforeWorkspaceProviderConnections), cancellationToken, cancellationToken);
             }
 
-            if (target is BeforeWorkspaceFolders or BeforeWorkspaceCheckoutOperations)
+            if (target == BeforeWorkspaceCheckoutStorage)
             {
-                // No migration between the Index time upgrade and these schemas needs a path of its own.
+                // Advance past the Index time upgrade through the last schema before workspace checkout storage.
                 await migrator.MigrateAsync(target, cancellationToken);
             }
         }

@@ -5,18 +5,23 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Migrations.Migrations;
 
 /// <inheritdoc />
-public partial class _20261208101410_AddWorkspaceCheckoutOperations : Migration
+public partial class _20261208101410_AddWorkspaceCheckoutStorage : Migration
 {
     /// <summary>
-    /// Gives the checkout operations of a workspace a table, so that every host sharing the database sees
-    /// which checkout name a host works on and why a link or a clone failed.
+    /// Lets workspaces store a managed root folder and share checkout operation state across hosts.
     /// </summary>
     /// <remarks>
-    /// Operations were held in the memory of each host before, so there is nothing to carry over and the
-    /// table starts empty. A workspace retains one operation per checkout name key.
+    /// Existing checkouts keep their paths and workspaces start without folders. Operations were held
+    /// in host memory, so the shared table starts empty.
     /// </remarks>
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.AddColumn<string>(
+            name: "Folder",
+            table: "Workspaces",
+            type: "TEXT",
+            nullable: true);
+
         migrationBuilder.CreateTable(
             name: "WorkspaceCheckoutOperations",
             columns: table => new
@@ -58,5 +63,5 @@ public partial class _20261208101410_AddWorkspaceCheckoutOperations : Migration
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder) =>
-        throw new NotSupportedException("The AddWorkspaceCheckoutOperations migration cannot be downgraded. Restore a matching database backup.");
+        throw new NotSupportedException("The workspace checkout storage migration cannot be downgraded. Restore a matching database backup.");
 }

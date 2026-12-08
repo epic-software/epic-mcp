@@ -12,7 +12,7 @@ namespace Epic.Workspace.Data.Sql;
 /// </summary>
 public static class WorkspacePersistence
 {
-    private const string RequiredMigration = "AddWorkspaceCheckoutOperations";
+    private const string RequiredMigration = "AddWorkspaceCheckoutStorage";
 
     /// <summary>
     /// Registers the storage adapters and the catalog against one database file.

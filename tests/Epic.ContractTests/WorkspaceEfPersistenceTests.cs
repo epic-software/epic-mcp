@@ -339,15 +339,15 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
     }
 
     /// <summary>
-    /// A database of the release before workspace folders is refused until deployment migrates it. The
-    /// migration keeps every workspace and every checkout path, and no workspace has a folder afterwards.
+    /// Deployment must prepare the previous schema before Workspace can use it. Preparation preserves
+    /// existing workspaces and checkout paths, and starts with unset folders and no checkout operations.
     /// </summary>
     [Test]
-    public async Task Upgrade_DatabaseFromBeforeWorkspaceFolders_IsRefusedUntilMigratedAndKeepsItsRows()
+    public async Task Upgrade_DatabaseFromBeforeWorkspaceCheckoutStorage_IsRefusedUntilMigratedAndKeepsItsRows()
     {
         // Arrange
         string path = Path.Combine(_directory.Path, "epic.db");
-        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeWorkspaceFolders, CancellationToken.None);
+        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeWorkspaceCheckoutStorage, CancellationToken.None);
         var workspace = Guid.NewGuid();
         var repository = Guid.NewGuid();
         string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
@@ -371,45 +371,11 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         await Assert.That(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces().Single().Id).IsEqualTo(workspace);
         await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutLookup>()
             .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo("C:/repo");
+        await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutStore>()
+            .Read(reader => reader.Operations(workspace), CancellationToken.None)).IsEmpty();
         await using EpicDbContext migrated = EpicDbContextFactory.Create(path);
         await Assert.That(await migrated.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Workspaces WHERE Folder IS NULL").SingleAsync())
             .IsEqualTo(1);
-    }
-
-    /// <summary>
-    /// A database of the release before checkout operations were stored is refused until deployment
-    /// migrates it. The migration keeps every workspace and checkout and starts with no operation.
-    /// </summary>
-    [Test]
-    public async Task Upgrade_DatabaseFromBeforeCheckoutOperations_IsRefusedUntilMigratedAndKeepsItsRows()
-    {
-        // Arrange
-        string path = Path.Combine(_directory.Path, "epic.db");
-        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeWorkspaceCheckoutOperations, CancellationToken.None);
-        var workspace = Guid.NewGuid();
-        var repository = Guid.NewGuid();
-        string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
-        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
-        {
-            db.InsertWorkspace(workspace.ToString("D"), organization, "first", "First");
-            db.InsertRepository(repository.ToString("D"), organization, "Local");
-            db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
-        }
-
-        // Act
-        Func<Task> act = () => WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None).AsTask();
-
-        // Assert
-        await Assert.That(act).ThrowsExactly<SqliteSchemaException>();
-
-        await EpicDatabaseMigrator.ApplyAsync(path, CancellationToken.None);
-
-        await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
-        await using ServiceProvider provider = Sut;
-        await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutLookup>()
-            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo("C:/repo");
-        await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutStore>()
-            .Read(reader => reader.Operations(workspace), CancellationToken.None)).IsEmpty();
     }
 
     private static ServiceProvider Services(string path)
