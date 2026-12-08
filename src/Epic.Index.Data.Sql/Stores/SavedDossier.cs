@@ -3,7 +3,6 @@ using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Domain;
-using Epic.Primitives;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Index.Data.Sql.Stores;
@@ -72,7 +71,7 @@ internal sealed class SavedDossier
     /// <param name="pageId">The page identity, independent of its revisions.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The page with its unexpanded Markdown and statement placements.</returns>
-    /// <exception cref="InputRuleException">This revision does not pin the page.</exception>
+    /// <exception cref="IndexNotFoundException">This revision does not pin the page.</exception>
     internal Task<DossierPageSnapshot> PageAsync(Guid pageId, CancellationToken cancellationToken) =>
         ReadPageAsync(Pages().Where(page => page.RecordingId == pageId
             && (page.RecordingRevisionId == _mainPage || _db.DossierPageLinks.Any(link =>
@@ -143,14 +142,14 @@ internal sealed class SavedDossier
     /// <param name="documentId">The document identity within the index.</param>
     /// <param name="cancellationToken">Cancels the queries.</param>
     /// <returns>The original bytes, verified against the retained size and digest.</returns>
-    /// <exception cref="InputRuleException">This revision does not attach the document.</exception>
+    /// <exception cref="IndexNotFoundException">This revision does not attach the document.</exception>
     /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
     internal async Task<byte[]> SourceAsync(DocumentId documentId, CancellationToken cancellationToken)
     {
         var id = documentId.Value;
         return await AttachedSources().AnyAsync(source => source.DocumentId == id, cancellationToken).ConfigureAwait(false)
             ? await _documents.ReadAsync(_workspace, _shortKey, id, cancellationToken).ConfigureAwait(false)
-            : throw new InputRuleException("This source is unavailable in the saved dossier revision.");
+            : throw new IndexNotFoundException("This source is unavailable in the saved dossier revision.");
     }
 
     /// <summary>
@@ -191,7 +190,7 @@ internal sealed class SavedDossier
     {
         var row = await pages.Select(page => new { Page = page, StorageClass = IndexDbContext.TimestampStorageClass(page.CreatedAtUtc) })
             .SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
-            ?? throw new InputRuleException("This page is unavailable in the saved dossier revision.");
+            ?? throw new IndexNotFoundException("This page is unavailable in the saved dossier revision.");
         IndexDbContext.RequireTimestampStorage(row.StorageClass);
         return PageRowMapper.ToSnapshot(row.Page);
     }

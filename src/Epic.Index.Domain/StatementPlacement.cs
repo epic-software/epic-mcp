@@ -1,5 +1,3 @@
-using Epic.Primitives;
-
 namespace Epic.Index.Domain;
 
 /// <summary>
@@ -20,17 +18,17 @@ public sealed record StatementPlacement
     /// <summary>
     /// Rejects missing identities and negative offsets before composition.
     /// </summary>
-    /// <exception cref="InputRuleException">The offset is negative or the revision identity is empty.</exception>
+    /// <exception cref="IndexRuleException">The offset is negative or the revision identity is empty.</exception>
     public StatementPlacement(Guid revisionId, int markdownOffset)
     {
         if (revisionId == Guid.Empty)
         {
-            throw new InputRuleException("A statement revision ID is required.", nameof(revisionId));
+            throw new IndexRuleException("A statement revision ID is required.", nameof(revisionId));
         }
 
         if (markdownOffset < 0)
         {
-            throw new InputRuleException("Choose a nonnegative Markdown offset.", nameof(markdownOffset));
+            throw new IndexRuleException("Choose a nonnegative Markdown offset.", nameof(markdownOffset));
         }
         RevisionId = revisionId;
         MarkdownOffset = markdownOffset;

@@ -4,7 +4,6 @@ using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
-using Epic.Primitives;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,6 +21,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
 
     private const string DefaultSourceFolder = "Dossier sources";
     private const string UnavailableRevision = "This dossier revision is unavailable in the selected index.";
+    private const string UnavailableDestination = "Choose an index and an unused dossier identity.";
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
@@ -60,9 +60,14 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             Guid dossierRowId;
             if (head is null)
             {
-                if (!new IndexStore(db).Exists(workspace, shortKey) || revisions.IsDossierUsed(workspace, subject.Id))
+                if (!new IndexStore(db).Exists(workspace, shortKey))
                 {
-                    throw new InputRuleException("Choose an index and an unused dossier identity.");
+                    throw new IndexNotFoundException(UnavailableDestination);
+                }
+
+                if (revisions.IsDossierUsed(workspace, subject.Id))
+                {
+                    throw new IndexRuleException(UnavailableDestination);
                 }
 
                 dossierRowId = revisions.AddDossier(subject.Id, workspace, shortKey);
@@ -75,10 +80,12 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             foreach (IGrouping<DocumentId, SourceReference> cited in CitationsByDocument(revision.Statements))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var markdown = Encoding.UTF8.GetString(documents.Read(workspace, shortKey, cited.Key.Value));
+                // The draft refers to this document; the dossier it addresses was found, so an absent citation breaks a rule.
+                var markdown = Encoding.UTF8.GetString(documents.Find(workspace, shortKey, cited.Key.Value)
+                    ?? throw new IndexRuleException(DocumentStore.Unavailable));
                 if (cited.Any(citation => !markdown.Contains(citation.ExactPassage, StringComparison.Ordinal)))
                 {
-                    throw new InputRuleException("A cited passage does not match its uploaded source.");
+                    throw new IndexRuleException("A cited passage does not match its uploaded source.");
                 }
             }
 
@@ -97,7 +104,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             string[] sourceIds = revision.SourceIds.Select(id => id.Value).ToArray();
             if (!documents.ContainsAll(workspace, shortKey, sourceIds))
             {
-                throw new InputRuleException("Choose source documents from this index.");
+                throw new IndexRuleException("Choose source documents from this index.");
             }
 
             revisions.AddSources(revisionRowId, workspace, shortKey, sourceIds);
@@ -126,7 +133,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
             var revisions = new DossierRevisionStore(db, new DocumentStore(db));
             SavedDossier head = await revisions.FindAsync(workspace, shortKey, dossierId, null, cancellationToken).ConfigureAwait(false)
-                ?? throw new InputRuleException(UnavailableRevision);
+                ?? throw new IndexNotFoundException(UnavailableRevision);
             DossierActivitySnapshot[] activity = await revisions.HistoryAsync(workspace, shortKey, head.Revision, beforeSequence, limit,
                 cancellationToken).ConfigureAwait(false);
             return activity;
@@ -154,7 +161,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
         _work.Write<DossierEntry>(db =>
         {
             Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
-            var digest = RequestFingerprint.Digest(bytes);
+            var digest = IndexRequestFingerprint.Digest(bytes);
             var requestHash = IndexRequestFingerprint.DossierSource(folderId, document, digest, executiveSummary);
             var documents = new DocumentStore(db);
             var revisions = new DossierRevisionStore(db, documents);
@@ -214,7 +221,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             var revisions = new DossierRevisionStore(db, new DocumentStore(db));
             SavedDossier saved = await revisions.FindAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, dossierId, revisionId,
                     cancellationToken).ConfigureAwait(false)
-                ?? throw new InputRuleException(UnavailableRevision);
+                ?? throw new IndexNotFoundException(UnavailableRevision);
             T result = await read(saved).ConfigureAwait(false);
             return result;
         }, IndexStorageFailures.Translate, cancellationToken);

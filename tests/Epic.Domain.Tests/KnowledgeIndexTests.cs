@@ -1,5 +1,4 @@
 using Epic.Index.Domain;
-using Epic.Primitives;
 
 namespace Epic.Domain.Tests;
 
@@ -34,8 +33,8 @@ public sealed class KnowledgeIndexTests
         await Assert.That(folder.Name).IsEqualTo("Testing reports");
         await Assert.That(index.DossierIds.Single()).IsEqualTo(dossier.Id);
         await Assert.That(dossier.ExecutiveSummary).IsEqualTo("Check status codes.");
-        await Assert.That(() => index.CreateDossier("Incomplete", "", " ")).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => dossier.Edit("Incomplete", "", " ")).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => index.CreateDossier("Incomplete", "", " ")).ThrowsExactly<IndexRuleException>();
+        await Assert.That(() => dossier.Edit("Incomplete", "", " ")).ThrowsExactly<IndexRuleException>();
         await Assert.That(() => index.CreateFolder("TESTING REPORTS")).ThrowsExactly<IndexConflictException>();
         await Assert.That(index.Folders).HasSingleItem();
     }
@@ -115,7 +114,7 @@ public sealed class KnowledgeIndexTests
         Func<MarkdownDocument> act = () => index.RegisterDocument(foreign.Id, otherId, "Report.md", 0);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
         await Assert.That(() => index.RegisterDocument(second.Id, id, "Other.md", 0)).ThrowsExactly<IndexConflictException>();
         await Assert.That(() => index.RegisterDocument(first.Id, otherId, "REPORT.MD", 0)).ThrowsExactly<IndexConflictException>();
         MarkdownDocument document = index.RegisterDocument(second.Id, otherId, "Report.md", 0, "New title", "New description");
@@ -143,7 +142,7 @@ public sealed class KnowledgeIndexTests
         Func<KnowledgeIndex> act = () => new KnowledgeIndex(Guid.NewGuid(), key, "Research", "");
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 
     /// <summary>
@@ -165,7 +164,7 @@ public sealed class KnowledgeIndexTests
         Func<Folder> act = () => Sut.CreateFolder(name);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 
     /// <summary>
@@ -183,7 +182,7 @@ public sealed class KnowledgeIndexTests
         Func<DocumentId> act = () => new DocumentId(value);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 
     /// <summary>
@@ -201,8 +200,8 @@ public sealed class KnowledgeIndexTests
         Func<MarkdownDocument> act = () => index.RegisterDocument(folder.Id, id, "Report.txt", 0);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => index.RegisterDocument(folder.Id, id, "../Report.md", 0)).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
+        await Assert.That(() => index.RegisterDocument(folder.Id, id, "../Report.md", 0)).ThrowsExactly<IndexRuleException>();
         await Assert.That(() => index.RegisterDocument(folder.Id, id, "Report.md", -1)).ThrowsExactly<ArgumentOutOfRangeException>();
         await Assert.That(() =>
             index.RegisterDocument(folder.Id, id, "Report.md", MarkdownDocument.MaximumSize + 1)).ThrowsExactly<ArgumentOutOfRangeException>();

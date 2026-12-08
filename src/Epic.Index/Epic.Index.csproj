@@ -6,7 +6,4 @@
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Index.Domain/Epic.Index.Domain.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Epic.Primitives/Epic.Primitives.csproj" />
-  </ItemGroup>
 </Project>

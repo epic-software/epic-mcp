@@ -1,6 +1,5 @@
 using System.Text;
 using Epic.Index.Domain;
-using Epic.Primitives;
 
 namespace Epic.Index;
 
@@ -18,12 +17,12 @@ internal static class MarkdownContent
     /// <param name="contentBase64">The file bytes, base64-encoded; null when the content is given as text.</param>
     /// <param name="contentText">The file content as text, stored as UTF-8 without a byte order mark; null when given as base64.</param>
     /// <returns>The bytes to store, at most <see cref="MarkdownDocument.MaximumSize"/> and valid UTF-8.</returns>
-    /// <exception cref="InputRuleException">Both or neither form is given, the content is too large, or it is not valid UTF-8 or Unicode.</exception>
+    /// <exception cref="IndexRuleException">Both or neither form is given, the content is too large, or it is not valid UTF-8 or Unicode.</exception>
     internal static byte[] DecodeUpload(string? contentBase64, string? contentText)
     {
         if ((contentBase64 is null) == (contentText is null))
         {
-            throw new InputRuleException("Supply the file content once: as contentText or as contentBase64, not both and not neither.");
+            throw new IndexRuleException("Supply the file content once: as contentText or as contentBase64, not both and not neither.");
         }
 
         return contentText is null ? DecodeUpload(contentBase64!) : EncodeUpload(contentText);
@@ -37,7 +36,7 @@ internal static class MarkdownContent
         ArgumentNullException.ThrowIfNull(contentBase64);
         if (contentBase64.Length > (MarkdownDocument.MaximumSize + 2) / 3 * 4)
         {
-            throw new InputRuleException(SizeError);
+            throw new IndexRuleException(SizeError);
         }
 
         byte[] bytes;
@@ -47,15 +46,15 @@ internal static class MarkdownContent
         }
         catch (FormatException error)
         {
-            throw new InputRuleException("The Markdown content must be valid base64.", nameof(contentBase64), error);
+            throw new IndexRuleException("The Markdown content must be valid base64.", nameof(contentBase64), error);
         }
         if (bytes.Length > MarkdownDocument.MaximumSize)
         {
-            throw new InputRuleException(SizeError);
+            throw new IndexRuleException(SizeError);
         }
 
         try { s_utf8.GetCharCount(bytes); }
-        catch (DecoderFallbackException) { throw new InputRuleException("The Markdown file must contain valid UTF-8."); }
+        catch (DecoderFallbackException) { throw new IndexRuleException("The Markdown file must contain valid UTF-8."); }
         return bytes;
     }
 
@@ -70,12 +69,12 @@ internal static class MarkdownContent
     {
         if (contentText.Length > MarkdownDocument.MaximumSize)
         {
-            throw new InputRuleException(SizeError);
+            throw new IndexRuleException(SizeError);
         }
 
         byte[] bytes;
         try { bytes = s_utf8.GetBytes(contentText); }
-        catch (EncoderFallbackException) { throw new InputRuleException("The Markdown text must be valid Unicode."); }
-        return bytes.Length > MarkdownDocument.MaximumSize ? throw new InputRuleException(SizeError) : bytes;
+        catch (EncoderFallbackException) { throw new IndexRuleException("The Markdown text must be valid Unicode."); }
+        return bytes.Length > MarkdownDocument.MaximumSize ? throw new IndexRuleException(SizeError) : bytes;
     }
 }

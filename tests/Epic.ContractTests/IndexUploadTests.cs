@@ -6,7 +6,6 @@ using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
-using Epic.Primitives;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
@@ -277,7 +276,7 @@ public sealed class IndexUploadTests : IDisposable
             documents.Documents.Upload(new(Guid.Empty, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
         await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents).IsEmpty();
     }
 

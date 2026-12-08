@@ -1,5 +1,4 @@
 using Epic.Index.Domain;
-using Epic.Primitives;
 
 namespace Epic.Domain.Tests;
 
@@ -32,8 +31,8 @@ public sealed class IndexAdmissionTests
             field == "revisionId" ? Guid.Empty : Guid.NewGuid());
 
         // Assert
-        ArgumentException error = (await Assert.That(act).ThrowsExactly<InputRuleException>())!;
-        await Assert.That(error.ParamName).IsEqualTo(field);
+        IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(error.Member).IsEqualTo(field);
     }
 
     /// <summary>
@@ -53,7 +52,28 @@ public sealed class IndexAdmissionTests
         await Assert.That(((await Assert.That(() =>
             Dossier.Create(Guid.NewGuid(), "Dossier", "", null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("executiveSummary");
         await Assert.That(((await Assert.That(() =>
-            dossier.Edit("Dossier", "", " ")).ThrowsExactly<InputRuleException>())!).Message).Contains("executive summary is required");
+            dossier.Edit("Dossier", "", " ")).ThrowsExactly<IndexRuleException>())!).Message).Contains("executive summary is required");
+    }
+
+    /// <summary>
+    /// States a blank required string as an Index rule that names the member, in the message and on the exception.
+    /// </summary>
+    [Test]
+    [Arguments("title")]
+    [Arguments("locator")]
+    [Arguments("exactPassage")]
+    public async Task SourceReference_BlankRequiredText_NamesTheMemberInTheRule(string member)
+    {
+        // Arrange
+
+        // Act
+        Func<SourceReference> act = () => new SourceReference(
+            member == "title" ? " " : "Report", member == "locator" ? "" : "report.md", member == "exactPassage" ? null! : "Passage", CapturedAt);
+
+        // Assert
+        IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(error.Message).IsEqualTo($"Supply nonblank text for '{member}'.");
+        await Assert.That(error.Member).IsEqualTo(member);
     }
 
     [Test]
@@ -157,7 +177,7 @@ public sealed class IndexAdmissionTests
             defect == "baseline" ? Guid.Empty : null, main, links, sources, statements, CapturedAt);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 
     /// <summary>
@@ -181,7 +201,7 @@ public sealed class IndexAdmissionTests
         Func<DossierRevision> act = () => dossier.Compose(Guid.NewGuid(), null, main, links, [], [], CapturedAt);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 
     /// <summary>
@@ -200,7 +220,7 @@ public sealed class IndexAdmissionTests
             [new StatementPlacement(Guid.NewGuid(), offset)]);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 
     /// <summary>
@@ -227,7 +247,7 @@ public sealed class IndexAdmissionTests
         await Assert.That(() => restored.CreateFolder("REPORTS")).ThrowsExactly<IndexConflictException>();
         await Assert.That(restored.TryRegisterDocument(folder.Id, document.Id, "Other.md", 0)).IsNull();
         await Assert.That(((await Assert.That(() =>
-            restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).ThrowsExactly<InputRuleException>())!).Message).Contains("Choose a folder");
+            restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).ThrowsExactly<IndexRuleException>())!).Message).Contains("Choose a folder");
         await Assert.That(() => restored.RegisterDocument(folder.Id, new("abcdefgj"), "REPORT.MD", 0)).ThrowsExactly<IndexConflictException>();
         restored.RegisterDocument(folder.Id, new("abcdefgj"), "Other.md", 0);
         await Assert.That(folder.Documents).HasSingleItem();
@@ -263,7 +283,7 @@ public sealed class IndexAdmissionTests
             folders, dossierIds);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 }
 

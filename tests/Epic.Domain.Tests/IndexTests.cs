@@ -1,5 +1,4 @@
 using Epic.Index.Domain;
-using Epic.Primitives;
 
 namespace Epic.Domain.Tests;
 
@@ -73,6 +72,6 @@ public sealed class IndexTests
             new DossierPage(Guid.NewGuid(), "Draft", "abc", [new(Guid.NewGuid(), 2), new(Guid.NewGuid(), 1)]);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 }

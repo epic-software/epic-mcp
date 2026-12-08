@@ -3,7 +3,6 @@ using Epic.Index;
 using Epic.Index.Data.Sql.RowMappers;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Domain;
-using Epic.Primitives;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Index.Data.Sql.Stores;
@@ -15,6 +14,11 @@ namespace Epic.Index.Data.Sql.Stores;
 /// <param name="db">The operation-owned context.</param>
 internal sealed class DocumentStore(IndexDbContext db)
 {
+    /// <summary>
+    /// States that an index holds no document under the given identity.
+    /// </summary>
+    internal const string Unavailable = "The document is unavailable in this index.";
+
     /// <summary>
     /// Admits an upload against retained membership and stages its metadata and bytes.
     /// </summary>
@@ -60,16 +64,15 @@ internal sealed class DocumentStore(IndexDbContext db)
     }
 
     /// <summary>
-    /// Reads the original bytes of a document and verifies them against the retained size and digest.
+    /// Reads the original bytes of a document a request refers to and verifies them against the retained size and digest.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="documentId">The document identity within the index.</param>
-    /// <returns>The verified bytes.</returns>
-    /// <exception cref="InputRuleException">The index holds no such document.</exception>
+    /// <returns>The verified bytes, or null when the index holds no such document.</returns>
     /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
-    internal byte[] Read(Guid workspace, string shortKey, string documentId) =>
-        Verify(Payload(workspace, shortKey, documentId).SingleOrDefault());
+    internal byte[]? Find(Guid workspace, string shortKey, string documentId) =>
+        Payload(workspace, shortKey, documentId).SingleOrDefault() is { } stored ? Verify(stored) : null;
 
     /// <summary>
     /// Reads the original bytes of a document for a read operation and verifies them against the retained size and digest.
@@ -79,10 +82,11 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="documentId">The document identity within the index.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The verified bytes.</returns>
-    /// <exception cref="InputRuleException">The index holds no such document.</exception>
+    /// <exception cref="IndexNotFoundException">The index holds no such document.</exception>
     /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
     internal async Task<byte[]> ReadAsync(Guid workspace, string shortKey, string documentId, CancellationToken cancellationToken) =>
-        Verify(await Payload(workspace, shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false));
+        Verify(await Payload(workspace, shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new IndexNotFoundException(Unavailable));
 
     /// <summary>
     /// Lists source metadata of the selected index by title.
@@ -144,13 +148,8 @@ internal sealed class DocumentStore(IndexDbContext db)
         .Where(payload => payload.WorkspaceId == workspace && payload.IndexKey == shortKey && payload.DocumentId == documentId)
         .Select(payload => new StoredPayload(payload.MarkdownBytes, payload.Document.Size, payload.Document.Digest));
 
-    private static byte[] Verify(StoredPayload? stored)
+    private static byte[] Verify(StoredPayload stored)
     {
-        if (stored is null)
-        {
-            throw new InputRuleException("The document is unavailable in this index.");
-        }
-
         byte[] bytes = stored.Bytes;
         if (bytes.Length != stored.Size || bytes.Length > MarkdownDocument.MaximumSize
             || Convert.ToHexString(SHA256.HashData(bytes)) != stored.Digest)

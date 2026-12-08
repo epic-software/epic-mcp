@@ -1,6 +1,5 @@
 using System.Text;
 using Epic.Index.Domain;
-using Epic.Primitives;
 
 namespace Epic.Index;
 
@@ -29,7 +28,7 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     /// <param name="draft">A complete composition with distinct page identities and an acyclic parent map.</param>
     /// <param name="cancellationToken">Cancels before admission and during storage operations.</param>
     /// <returns>The saved revision, or its previous result for the same revision ID and normalized request hash.</returns>
-    /// <exception cref="InputRuleException">Required metadata, identities, source membership or embed placements are invalid.</exception>
+    /// <exception cref="IndexRuleException">Required metadata, identities, source membership or embed placements are invalid.</exception>
     /// <exception cref="IndexConflictException">Storage rejects a stale expected revision or a conflicting retry.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
     /// <remarks>
@@ -67,7 +66,7 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     /// <param name="executiveSummary">The dossier summary, required when the dossier has none.</param>
     /// <param name="cancellationToken">Cancels before and during storage.</param>
     /// <returns>The new dossier revision, or the earlier one for an identical retry.</returns>
-    /// <exception cref="InputRuleException">The identities, filename, title or content are invalid, or both or neither content forms are given.</exception>
+    /// <exception cref="IndexRuleException">The identities, filename, title or content are invalid, or both or neither content forms are given.</exception>
     /// <exception cref="UploadConflictException">The store ruled out a replay and could not admit the upload.</exception>
     public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, string fileName, string? contentBase64, string? contentText, string? title, string? executiveSummary,
@@ -76,7 +75,7 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
         cancellationToken.ThrowIfCancellationRequested();
         if (dossierId == Guid.Empty || uploadRevisionId == Guid.Empty)
         {
-            throw new InputRuleException("Supply valid dossier and upload revision identities.");
+            throw new IndexRuleException("Supply valid dossier and upload revision identities.");
         }
 
         var bytes = MarkdownContent.DecodeUpload(contentBase64, contentText);

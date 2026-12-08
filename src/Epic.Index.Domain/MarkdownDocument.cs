@@ -1,5 +1,3 @@
-using Epic.Primitives;
-
 namespace Epic.Index.Domain;
 
 /// <summary>
@@ -41,7 +39,7 @@ public sealed class MarkdownDocument
     /// Admits upload metadata before bytes enter an index transaction.
     /// </summary>
     /// <exception cref="ArgumentNullException">The identity or filename is null.</exception>
-    /// <exception cref="InputRuleException">The filename or supplied title is invalid.</exception>
+    /// <exception cref="IndexRuleException">The filename or supplied title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the permitted byte range.</exception>
     public static MarkdownDocument Create(DocumentId id, string originalFileName, long size,
         string? title = null, string? description = null) => new(id, originalFileName, size, title, description);
@@ -59,13 +57,13 @@ public sealed class MarkdownDocument
         UploadName.Validate(originalFileName, nameof(originalFileName));
         if (originalFileName.Length <= 3 || !originalFileName.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
         {
-            throw new InputRuleException("Use a filename ending in .md.", nameof(originalFileName));
+            throw new IndexRuleException("Use a filename ending in .md.", nameof(originalFileName));
         }
 
         ArgumentOutOfRangeException.ThrowIfNegative(size);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(size, MaximumSize);
         title ??= originalFileName[..^3];
-        InputRuleException.RequireText(title);
+        IndexRuleException.RequireText(title);
 
         Id = id;
         OriginalFileName = originalFileName;

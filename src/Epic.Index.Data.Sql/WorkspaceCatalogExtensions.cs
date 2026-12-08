@@ -1,4 +1,3 @@
-using Epic.Primitives;
 using Epic.Workspace.Contracts;
 
 namespace Epic.Index.Data.Sql;
@@ -15,9 +14,9 @@ internal static class WorkspaceCatalogExtensions
     /// <param name="workspaceId">The workspace named by the caller.</param>
     /// <param name="cancellationToken">Cancels the lookup.</param>
     /// <returns>The identity of the registered workspace.</returns>
-    /// <exception cref="InputRuleException">The workspace is unknown or outside the operator's limit.</exception>
+    /// <exception cref="IndexNotFoundException">The workspace is unknown or outside the operator's limit.</exception>
     internal static Guid RequireWorkspace(this IWorkspaceCatalogQueryService catalog, Guid workspaceId,
         CancellationToken cancellationToken = default) =>
         catalog.FindWorkspace(workspaceId, cancellationToken)?.Id
-        ?? throw new InputRuleException("Choose a registered Epic workspace.");
+        ?? throw new IndexNotFoundException("Choose a registered Epic workspace.");
 }

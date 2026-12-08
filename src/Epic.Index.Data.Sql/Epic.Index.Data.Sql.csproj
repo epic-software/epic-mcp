@@ -6,7 +6,4 @@
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Epic.Primitives/Epic.Primitives.csproj" />
-  </ItemGroup>
 </Project>

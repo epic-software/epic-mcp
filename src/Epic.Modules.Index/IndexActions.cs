@@ -1,7 +1,6 @@
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
-using Epic.Primitives;
 
 namespace Epic.Modules.Index;
 
@@ -38,7 +37,8 @@ internal static class IndexToolEnvelope
     /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
     internal static ModuleOperationException? Classify(Exception error) => error switch
     {
-        InputRuleException => new(ModuleFailure.Validation, error.Message),
+        IndexRuleException => new(ModuleFailure.Validation, error.Message),
+        IndexNotFoundException => new(ModuleFailure.NotFound, error.Message),
         IndexConflictException => new(ModuleFailure.Conflict, error.Message),
         // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
         IndexCommitUnknownException => new(ModuleFailure.OutcomeUnknown, error.Message, error),

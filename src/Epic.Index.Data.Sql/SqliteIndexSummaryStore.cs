@@ -3,7 +3,6 @@ using Epic.Index.Data.Sql.Projections;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
-using Epic.Primitives;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,5 +71,5 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
         // A request ID names no workspace, so it must not reach a document outside the operator's limit.
         request is not null && catalog.Access.Allows(request.WorkspaceId)
             ? request
-            : throw new InputRuleException("The Index summary request is unavailable or superseded.");
+            : throw new IndexNotFoundException("The Index summary request is unavailable or superseded.");
 }

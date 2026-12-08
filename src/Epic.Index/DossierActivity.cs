@@ -1,4 +1,4 @@
-using Epic.Primitives;
+using Epic.Index.Domain;
 
 namespace Epic.Index;
 
@@ -58,13 +58,13 @@ public sealed partial class IndexDossiers
     /// <param name="beforeSequence">A positive exclusive upper bound, or null for the newest revisions.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>At most 25 revisions in descending sequence order and an optional continuation cursor.</returns>
-    /// <exception cref="InputRuleException">The cursor is zero or negative.</exception>
+    /// <exception cref="IndexRuleException">The cursor is zero or negative.</exception>
     public async Task<DossierActivityResult> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence,
         CancellationToken cancellationToken)
     {
         if (beforeSequence is <= 0)
         {
-            throw new InputRuleException("Choose a positive revision number.", nameof(beforeSequence));
+            throw new IndexRuleException("Choose a positive revision number.", nameof(beforeSequence));
         }
 
         DossierActivitySnapshot[] snapshots = await store.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence,

@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using Epic.Primitives;
 
 namespace Epic.Index.Domain;
 
@@ -32,20 +31,20 @@ public sealed class DossierPage
     /// Admits a page only when every placement preserves its Markdown.
     /// </summary>
     /// <exception cref="ArgumentNullException">The title or content is null.</exception>
-    /// <exception cref="InputRuleException">The identity, title, placement entries or offsets are invalid.</exception>
+    /// <exception cref="IndexRuleException">The identity, title, placement entries or offsets are invalid.</exception>
     public DossierPage(Guid id, string title, string content, IEnumerable<StatementPlacement>? statementEmbeds = null)
     {
         if (id == Guid.Empty)
         {
-            throw new InputRuleException("A page ID is required.", nameof(id));
+            throw new IndexRuleException("A page ID is required.", nameof(id));
         }
 
-        InputRuleException.RequireText(title);
+        IndexRuleException.RequireText(title);
         ArgumentNullException.ThrowIfNull(content);
         StatementEmbeds = statementEmbeds?.ToImmutableArray() ?? [];
         if (StatementEmbeds.Any(embed => embed is null))
         {
-            throw new InputRuleException("Embeds cannot contain null entries.", nameof(statementEmbeds));
+            throw new IndexRuleException("Embeds cannot contain null entries.", nameof(statementEmbeds));
         }
 
         MarkdownOffsets.Validate(content, StatementEmbeds.Select(embed => embed.MarkdownOffset), nameof(statementEmbeds));
