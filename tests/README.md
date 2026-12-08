@@ -92,13 +92,16 @@
 
 ## Failure tracing
 
-- Published startup tests verify the diagnostic and inner cause when a comma-only workspace list fails startup. Blank workspace access denies every workspace. Formatter tests verify that early startup diagnostics mask all three configured tokens, including overlapping values.
-- The MCP boundary logs one entry for an Epic error result. Published and in-process tests check the severity, the retained storage cause, and the same scope on tool logs and SDK exception logs. A storage failure on a read keeps its cause and omits the write outcome. An Index write that fails before commit keeps its cause and reports Rejected. A spent budget preserves the refusal outcome.
+- Published startup tests verify the diagnostic and inner cause when a comma-only workspace list fails startup. An unknown action in the allow-list fails before protocol output. The live settings owners contribute their read and write actions. Blank workspace access denies every workspace. Formatter tests verify that early startup diagnostics mask all three configured tokens, including overlapping values.
+- Classified MCP and HTTP failures expose the same code, classification and write outcome independently of the caller-facing message. The MCP boundary logs one entry for an Epic error result. Published and in-process tests check the severity, the retained storage cause, and the same scope on tool logs and SDK exception logs. A storage failure on a read keeps its cause and omits the write outcome. An Index storage failure before commit keeps its cause and reports Rejected for the current attempt. Document and dossier source uploads check for a committed replay before checking the destination. After ruling out replay, a missing scoped destination reports MOD104 with NotCommitted and a genuine conflict reports MOD105 with NotCommitted. A spent budget reports Rejected on both transports even for a read. Settings tools classify a null or blank page ID as validation and an unknown page ID as not found.
 - Fake provider tests verify HTTP, socket, TLS, and JSON facts without retaining provider text or carrying an earlier HTTP status into a failed retry. Real Git tests distinguish unexpected exits and an origin output limit from expected probes and bounded patches. Local logging tests verify that only Debug includes masked Git standard error. Trace configuration is covered by the host telemetry suite.
 
 ## Index SQL query contract
 
+- Null Index document IDs and null source IDs are validation failures, with Rejected on write tools. A cataloged document with missing payload bytes is a storage failure for reads and dossier citations. Dossier replay tests pin both the unversioned and current retained fingerprints.
+
 - Domain and SQLite compare folder names and filenames using the same invariant uppercase key.
+- Dossier saves hash normalized content with a versioned layout. A retained request from the previous layout still returns its original revision on an identical retry. Retrying preserves the timestamp recorded from the host clock.
 
 - Dossier activity reads use the requested limit and an exclusive sequence cursor. The browser validates non-null activity timestamps before formatting them, with null reserved for unknown dates. Activity reads retain attachments from each saved revision in filename and document identity order.
 - Source lookups must search by revision identity so their cost follows the requested window instead of every attachment in the index. Workspace and index filters retain ownership checks.
@@ -152,8 +155,8 @@
 - The [Designer catalog](Epic.ContractTests/Requirements/designer-business-acceptance.json) and the [Epic shell catalog](Epic.ContractTests/Requirements/epic-shell-browser-acceptance.json) assign browser rules to Playwright cases. Browser runs check unfiltered discovery first so missing and unknown requirement tags fail even when the requested run filters cases. Designer browser case titles identify which tests require a tag.
 - [Workspace access checks](Epic.Process.Tests/WorkspaceAccessTests.cs) cover launcher policy propagation and protection of existing context bindings.
 - The [runtime and deployment models](Epic.ContractTests/ModulePersistenceBoundaryTests.cs) agree on column types, nullability and supplied keys. Existing Reviews repository keys keep their text representation and continue to scope retained reads.
-- [Module ownership checks](Epic.Architecture.Tests/WorkspaceModuleTests.cs) cover settings contributions and Workspace reporting contracts. [Settings contracts](Epic.ContractTests/SettingsPageTests.cs) verify owner uniqueness across module selections.
-- [Domain admission tests](Epic.Domain.Tests/IndexAdmissionTests.cs) and [evidence pinning tests](Epic.Domain.Tests/IndexTests.cs) cover retained dossier rules. [Published Changes tests](Epic.Process.Tests/RepositoryChangesTests.cs) verify the Git workflow.
+- [Module ownership checks](Epic.Architecture.Tests/WorkspaceModuleTests.cs) cover settings contributions and Workspace reporting contracts. [Settings contracts](Epic.ContractTests/SettingsPageTests.cs) verify owner uniqueness across module selections and classified rejection from a replacement Azure DevOps settings service.
+- [Domain admission tests](Epic.Domain.Tests/IndexAdmissionTests.cs) and [evidence pinning tests](Epic.Domain.Tests/IndexTests.cs) cover retained dossier rules. The [argument failure guard](Epic.Architecture.Tests/RuleFailureTests.cs) checks resolved runtime exception types, including qualified or aliased calls, while ignoring comments. [Published Changes tests](Epic.Process.Tests/RepositoryChangesTests.cs) verify the Git workflow.
 
 ## Sources
 

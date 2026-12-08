@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -50,7 +51,7 @@ internal sealed partial class WorkItemTools(WorkItemReports reports, ICapability
         CancellationToken cancellationToken,
         [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
         [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit) =>
-        WorkspaceToolEnvelope.Instance.RunAsync(authorization, WorkspaceActions.Read, async () =>
+        WorkspaceToolEnvelope.Instance.RunAsync(authorization, [WorkspaceActions.Read], writes: false, async () =>
         {
             await ReportAsync(requestContext, 0, string.Create(CultureInfo.InvariantCulture,
                 $"Reading work item {workItemId} and its direct links from the provider."), cancellationToken);

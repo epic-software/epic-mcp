@@ -12,27 +12,32 @@ internal static class DossierMapping
     /// </summary>
     internal static DossierRevision ToDomain(DossierDraft draft, DateTimeOffset createdAt)
     {
-        ArgumentNullException.ThrowIfNull(draft);
-        ArgumentNullException.ThrowIfNull(draft.SourceIds);
-        ArgumentNullException.ThrowIfNull(draft.Subpages);
+        IndexRuleException.RequireValue(draft);
+        IndexRuleException.RequireValue(draft.SourceIds);
+        IndexRuleException.RequireValue(draft.Subpages);
+        if (draft.ExecutiveSummary is null)
+        {
+            throw new IndexRuleException("An executive summary is required.", nameof(draft.ExecutiveSummary));
+        }
+
         var dossier = Dossier.Create(draft.DossierId, draft.Title?.Trim()!, draft.Description ?? "", draft.ExecutiveSummary);
         IEnumerable<StatementRevision> statements = (draft.Statements ?? []).Select(statement =>
         {
-            ArgumentNullException.ThrowIfNull(statement);
-            ArgumentNullException.ThrowIfNull(statement.Sources);
+            IndexRuleException.RequireValue(statement);
+            IndexRuleException.RequireValue(statement.Sources);
             return new StatementRevision(dossier.Id, statement.Id, statement.Markdown, statement.Sources.Select(source =>
             {
-                ArgumentNullException.ThrowIfNull(source);
+                IndexRuleException.RequireValue(source);
                 return source.ToDomain();
             }), createdAt, statement.RevisionId);
         });
         IEnumerable<DossierPageLink> links = draft.Subpages.Select(link =>
         {
-            ArgumentNullException.ThrowIfNull(link);
+            IndexRuleException.RequireValue(link);
             return new DossierPageLink(ToDomain(link.Page), link.WhenToRead, link.ParentPageId);
         });
         return dossier.Compose(draft.RevisionId, draft.ExpectedRevisionId, ToDomain(draft.MainPage), links,
-            draft.SourceIds.Select(id => new DocumentId(id)), statements, createdAt);
+            draft.SourceIds.Select(id => IndexDocuments.AdmitId(id, nameof(draft.SourceIds))), statements, createdAt);
     }
 
     /// <summary>
@@ -49,10 +54,11 @@ internal static class DossierMapping
 
     private static DossierPage ToDomain(DossierPageDraft page)
     {
-        ArgumentNullException.ThrowIfNull(page);
+        IndexRuleException.RequireValue(page);
+        IndexRuleException.RequireValue(page.Markdown);
         return new(page.Id, page.Title, page.Markdown, (page.Embeds ?? []).Select(embed =>
         {
-            ArgumentNullException.ThrowIfNull(embed);
+            IndexRuleException.RequireValue(embed);
             return new StatementPlacement(embed.StatementRevisionId, embed.Offset);
         }));
     }

@@ -2,6 +2,7 @@ using Epic.Index;
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Epic.Index.Data.Sql;
@@ -24,6 +25,7 @@ public static class IndexSqlRegistration
     /// </remarks>
     public static void AddIndexDataSql(this IServiceCollection services, string databasePath)
     {
+        services.TryAddSingleton(TimeProvider.System);
         services.AddDbContextFactory<IndexDbContext>(options => EpicDatabase.Configure(options, databasePath));
         services.AddSingleton<IIndexCatalogStore, SqliteIndexCatalogStore>();
         services.AddSingleton<IIndexDocumentStore, SqliteIndexDocumentStore>();

@@ -43,7 +43,15 @@ public sealed class AdoSettingsService : IAdoSettingsService
     /// <inheritdoc/>
     public async ValueTask<AdoSettings> SaveSettingsAsync(Uri? organizationUrl, string commentWritingStyle, CancellationToken cancellationToken)
     {
-        var settings = new AdoSettings(organizationUrl, commentWritingStyle);
+        AdoSettings settings;
+        try
+        {
+            settings = new AdoSettings(organizationUrl, commentWritingStyle);
+        }
+        catch (ArgumentException error) when (error is not ArgumentNullException)
+        {
+            throw new ConfigurationRequestException(error.Message, innerException: error);
+        }
         var document = new JsonObject
         {
             [AdoSettingsFields.OrganizationUrl] = settings.OrganizationUrl?.AbsoluteUri,

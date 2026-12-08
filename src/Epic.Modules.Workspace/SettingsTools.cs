@@ -81,6 +81,11 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
 
     private async Task<CallToolResult> Run(string pageId, bool write, Func<IConfigurationOwner, ValueTask<JsonElement>> operation, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(pageId))
+        {
+            return ToolResults.Error(ModuleFailure.Validation, "Supply a settings page ID.", write ? WriteOutcome.Rejected : null);
+        }
+
         IConfigurationOwner service;
         ConfigurationSpec definition;
         try
@@ -88,13 +93,12 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
             service = catalog.GetService(pageId);
             definition = await catalog.GetSpecificationAsync(pageId, cancellationToken);
         }
-        catch (ArgumentException error)
+        catch (ConfigurationRequestException error)
         {
-            return write ? ToolResults.Rejected(error.Message) : ToolResults.Error(error.Message);
+            return ToolResults.Error(ModuleFailure.NotFound, error.Message, write ? WriteOutcome.Rejected : null);
         }
 
-        CallToolResult result = await WorkspaceToolEnvelope.Instance.RunAsync(authorization, write ? definition.SaveAction : definition.ReadAction,
+        return await WorkspaceToolEnvelope.Instance.RunAsync(authorization, [write ? definition.SaveAction : definition.ReadAction], write,
             async () => ToolResults.Ok(await operation(service)));
-        return write ? WorkspaceToolEnvelope.Write(result) : result;
     }
 }

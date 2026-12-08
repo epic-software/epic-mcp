@@ -92,42 +92,54 @@ public sealed class PolicyTests
         await Assert.That(limiter.Lease.Disposals).IsEqualTo(1);
     }
 
-    [Test, Property("Requirement", "rate-budget")]
-    public async Task Run_BudgetRefusesBeforeDispatch_FormatsTheKnownRefusal()
-    {
-        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), new LimiterDouble(false));
-        var envelope = new ToolEnvelope("Access denied", _ => false);
-        var called = false;
-        Exception? refusal = null;
-
-        CallToolResult result = envelope.Run(authorization, "index.write", () =>
-        {
-            called = true;
-            return ToolResults.Ok(new { });
-        }, (message, error) =>
-        {
-            refusal = error;
-            return ToolResults.Error(message);
-        });
-
-        await Assert.That(called).IsFalse();
-        await Assert.That(refusal).IsTypeOf<OperationBudgetExceededException>();
-        await Assert.That(result.IsError).IsTrue();
-    }
-
     /// <summary>
-    /// A spent operation budget refuses a synchronous call before it runs and tells the caller nothing was written.
+    /// An operation with its own response format gets the budget refusal classified, before the operation runs.
     /// </summary>
     [Test, Property("Requirement", "rate-budget")]
-    public async Task Run_BudgetSpentWithoutFormatter_ReturnsRejectedWriteOutcome()
+    public async Task RunAsync_BudgetRefusesBeforeDispatch_FormatsTheKnownRefusal()
     {
         // Arrange
         using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), new LimiterDouble(false));
-        var envelope = new ToolEnvelope("Access denied", _ => false);
+        var envelope = new ToolEnvelope("Access denied", _ => null);
+        var called = false;
+        ToolFailure? refusal = null;
+
+        // Act
+        string result = await envelope.RunAsync(authorization, ["index.write"], () =>
+        {
+            called = true;
+            return ValueTask.FromResult("done");
+        }, (failure, _) =>
+        {
+            refusal = failure;
+            return failure.Message;
+        });
+
+        // Assert
+        await Assert.That(called).IsFalse();
+        await Assert.That(refusal?.Failure).IsEqualTo(ModuleFailure.Throttled);
+        await Assert.That(refusal?.Code).IsEqualTo(ModuleErrorCodes.Throttled);
+        await Assert.That(refusal?.WriteOutcome).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That(result).IsEqualTo(OperationBudgetExceededException.Text);
+    }
+
+    /// <summary>
+    /// A spent operation budget refuses a synchronous call before it runs and tells the caller nothing was written,
+    /// also when the tool only reads.
+    /// </summary>
+    /// <param name="writes">Whether the tool can change state.</param>
+    [Test, Property("Requirement", "rate-budget")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Run_BudgetSpent_ReturnsRejectedWriteOutcome(bool writes)
+    {
+        // Arrange
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization("index.write"), new LimiterDouble(false));
+        var envelope = new ToolEnvelope("Access denied", _ => null);
         var called = false;
 
         // Act
-        CallToolResult result = envelope.Run(authorization, "index.write", () =>
+        CallToolResult result = envelope.Run(authorization, ["index.write"], writes, () =>
         {
             called = true;
             return ToolResults.Ok(new { });
@@ -136,8 +148,88 @@ public sealed class PolicyTests
         // Assert
         await Assert.That(called).IsFalse();
         await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Throttled);
         await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo(OperationBudgetExceededException.Text);
+    }
+
+    /// <summary>
+    /// A denied capability is a refusal the caller may be told about; only a tool that writes states an outcome.
+    /// </summary>
+    /// <param name="writes">Whether the tool can change state.</param>
+    /// <param name="expected">The write outcome the refusal states.</param>
+    [Test, Property("Requirement", "authorization")]
+    [Arguments(true, WriteOutcome.Rejected)]
+    [Arguments(false, null)]
+    public async Task Run_CapabilityDenied_ReturnsTheDeniedMessage(bool writes, WriteOutcome? expected)
+    {
+        // Arrange
+        var authorization = new CapabilityAuthorization("index.read");
+        var envelope = new ToolEnvelope("Access denied", _ => null);
+
+        // Act
+        CallToolResult result = envelope.Run(authorization, ["index.read", "index.write"], writes, () => ToolResults.Ok(new { }));
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Forbidden);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(expected);
+        await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo("Access denied");
+    }
+
+    /// <summary>
+    /// The module's classifier alone decides the code of a failure, and the envelope derives the write outcome from it.
+    /// </summary>
+    /// <param name="failure">The classification the module gives the failure.</param>
+    /// <param name="writes">Whether the tool can change state.</param>
+    /// <param name="code">The stable code on the wire.</param>
+    /// <param name="expected">The write outcome the failure states.</param>
+    [Test, Property("Requirement", "failure-contract")]
+    [Arguments(ModuleFailure.Validation, true, "MOD103", WriteOutcome.Rejected)]
+    [Arguments(ModuleFailure.NotFound, true, "MOD104", WriteOutcome.Rejected)]
+    [Arguments(ModuleFailure.Conflict, true, "MOD105", WriteOutcome.Rejected)]
+    [Arguments(ModuleFailure.Unavailable, true, "MOD101", WriteOutcome.Rejected)]
+    [Arguments(ModuleFailure.OutcomeUnknown, true, "MOD102", WriteOutcome.Unknown)]
+    [Arguments(ModuleFailure.Validation, false, "MOD103", null)]
+    [Arguments(ModuleFailure.Unavailable, false, "MOD101", null)]
+    public async Task Run_ClassifiedFailure_StatesItsCodeAndWriteOutcome(ModuleFailure failure, bool writes, string code, WriteOutcome? expected)
+    {
+        // Arrange
+        var authorization = new CapabilityAuthorization("*");
+        var envelope = new ToolEnvelope("Access denied", error =>
+            error is FormatException ? new ModuleOperationFailure(failure, "Known: " + error.Message, error) : null);
+
+        // Act
+        CallToolResult result = envelope.Run(authorization, ["index.write"], writes, () => throw new FormatException("broken"));
+
+        // Assert
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(code);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(expected);
+        await Assert.That(((TextContentBlock)result.Content.Single()).Text).IsEqualTo("Known: broken");
+    }
+
+    /// <summary>
+    /// A failure the classifier does not name is a programming error and stays one, and a cancelled call is never
+    /// reported as a failure of the tool, whatever the classifier says.
+    /// </summary>
+    [Test, Property("Requirement", "failure-contract")]
+    public async Task RunAsync_UnclassifiedFailureOrCancellation_Propagates()
+    {
+        // Arrange
+        var authorization = new CapabilityAuthorization("*");
+        var envelope = new ToolEnvelope("Access denied", error =>
+            error is InvalidOperationException ? null : new ModuleOperationFailure(ModuleFailure.Validation, error.Message));
+
+        // Act
+        Func<Task<CallToolResult?>> unclassified = async () =>
+            await envelope.RunAsync(authorization, ["index.read"], false, () => throw new InvalidOperationException("Internal detail"));
+        Func<Task<CallToolResult?>> cancelled = async () =>
+            await envelope.RunAsync(authorization, ["index.read"], false, () => throw new OperationCanceledException());
+
+        // Assert
+        await Assert.That(unclassified).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(cancelled).ThrowsExactly<OperationCanceledException>();
     }
 
     /// <summary>
@@ -153,11 +245,11 @@ public sealed class PolicyTests
         // Arrange
         McpException spent = publishing ? new PublishBudgetExceededException(TimeSpan.FromSeconds(10)) : new OperationBudgetExceededException();
         var authorization = new SpentBudget(spent);
-        var envelope = new ToolEnvelope("Access denied", _ => false);
+        var envelope = new ToolEnvelope("Access denied", _ => null);
         var called = false;
 
         // Act
-        CallToolResult result = await envelope.RunAsync(authorization, "reviews.publish", () =>
+        CallToolResult result = await envelope.RunAsync(authorization, ["reviews.publish"], true, () =>
         {
             called = true;
             return ValueTask.FromResult(ToolResults.Ok(new { }));

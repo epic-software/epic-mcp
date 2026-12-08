@@ -85,9 +85,9 @@ public sealed class Flag
     /// <param name="reason">The retained dismissal reason, or null.</param>
     /// <returns>Validated state with the supplied provenance unchanged.</returns>
     /// <exception cref="ArgumentNullException">A required reference is null.</exception>
-    /// <exception cref="ArgumentException">
-    /// The state is undefined, a Raised Flag carries decision data, a terminal Flag lacks it, an Accepted Flag has
-    /// no Finding, or a Dismissed Flag has one.
+    /// <exception cref="ReviewRuleException">
+    /// Raising or required decision attribution is missing or blank, the state is undefined, a Raised Flag carries
+    /// decision data, a terminal Flag lacks it, an Accepted Flag has no Finding, or a Dismissed Flag has one.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">The decision precedes raising.</exception>
     public static Flag Rehydrate(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt,
@@ -102,7 +102,7 @@ public sealed class Flag
         {
             if (operationKey is not null || decidedBy is not null || decidedAt is not null || findingId is not null || reason is not null)
             {
-                throw new ArgumentException("A Raised Flag cannot carry a decision.", nameof(state));
+                throw new ReviewRuleException("A Raised Flag cannot carry a decision.", nameof(state));
             }
 
             return new(id, owner, content, raisedAt, raisedBy, source, state, null);
@@ -110,19 +110,19 @@ public sealed class Flag
 
         if (state is not (FlagState.Accepted or FlagState.Dismissed))
         {
-            throw new ArgumentException("The Flag state is not defined.", nameof(state));
+            throw new ReviewRuleException("The Flag state is not defined.", nameof(state));
         }
 
         if (operationKey is null || decidedAt is not { } decided)
         {
-            throw new ArgumentException("A terminal Flag requires its decision.", nameof(state));
+            throw new ReviewRuleException("A terminal Flag requires its decision.", nameof(state));
         }
 
         DomainGuard.Text(decidedBy!, nameof(decidedBy));
         DomainGuard.Chronology(decided, raisedAt, nameof(decidedAt));
         if ((state == FlagState.Accepted) != (findingId is not null))
         {
-            throw new ArgumentException("Only an Accepted Flag references a Finding.", nameof(findingId));
+            throw new ReviewRuleException("Only an Accepted Flag references a Finding.", nameof(findingId));
         }
 
         var decision = new FlagDecision(operationKey, decidedBy!, decided, findingId,
@@ -140,7 +140,8 @@ public sealed class Flag
     /// <param name="raisedBy">Nonblank explicit raising attribution; not authenticated by this library.</param>
     /// <param name="source">Branch and commit under review.</param>
     /// <returns>A Raised observation without a decision.</returns>
-    /// <exception cref="ArgumentException">Required identity, ownership, content or attribution is absent.</exception>
+    /// <exception cref="ArgumentNullException">The identity, owner, content or source is null.</exception>
+    /// <exception cref="ReviewRuleException">Raising attribution is missing or blank.</exception>
     public static Flag Raise(FlagId id, OwnerReference owner, ConcernContentRevision content, DateTimeOffset raisedAt, string raisedBy, FlagSource source)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -175,7 +176,8 @@ public sealed class Flag
     /// <param name="content">Immutable replacement in the same repository.</param>
     /// <returns>Replacement Raised state; identical current content returns this instance.</returns>
     /// <exception cref="InvalidOperationException">A terminal verdict already exists.</exception>
-    /// <exception cref="ArgumentException">Content is null, crosses repository scope, or rewrites a revision identity.</exception>
+    /// <exception cref="ArgumentNullException">Content is null.</exception>
+    /// <exception cref="ReviewRuleException">Content crosses repository scope or rewrites a revision identity.</exception>
     public Flag Revise(ConcernContentRevision content)
     {
         if (State != FlagState.Raised)
@@ -189,7 +191,7 @@ public sealed class Flag
         {
             if (!content.HasSameContent(DraftContentRevision))
             {
-                throw new ArgumentException("A revision identity cannot be rewritten.", nameof(content));
+                throw new ReviewRuleException("A revision identity cannot be rewritten.", nameof(content));
             }
 
             return this;
@@ -205,7 +207,8 @@ public sealed class Flag
     /// <param name="decidedBy">Explicit nonblank decision attribution.</param>
     /// <param name="decidedAt">Decision time and offset, no earlier than RaisedAt.</param>
     /// <returns>Accepted Flag and initial Finding creation intent sharing the exact revision instance.</returns>
-    /// <exception cref="ArgumentException">A required identity or decision attribution is absent.</exception>
+    /// <exception cref="ArgumentNullException">The Finding identity or operation key is null.</exception>
+    /// <exception cref="ReviewRuleException">Decision attribution is missing or blank.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Decision time precedes raising.</exception>
     /// <exception cref="InvalidOperationException">A different terminal decision or replay payload already exists.</exception>
     /// <remarks>O(1). Persist both outputs and the operation receipt atomically. A failed provider publication cannot undo this local decision.</remarks>
@@ -233,7 +236,8 @@ public sealed class Flag
     /// <param name="decidedAt">Decision time and offset, no earlier than RaisedAt.</param>
     /// <param name="reason">Optional exact reason; no mandatory-reason policy is inferred.</param>
     /// <returns>Dismissed state, or this instance for an identical terminal replay.</returns>
-    /// <exception cref="ArgumentException">A required key or decision attribution is absent.</exception>
+    /// <exception cref="ArgumentNullException">The operation key is null.</exception>
+    /// <exception cref="ReviewRuleException">Decision attribution is missing or blank.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Decision time precedes raising.</exception>
     /// <exception cref="InvalidOperationException">A different terminal decision or replay payload already exists.</exception>
     public Flag Dismiss(OperationKey operationKey, string decidedBy, DateTimeOffset decidedAt, string? reason = null)

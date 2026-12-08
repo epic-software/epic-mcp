@@ -24,7 +24,8 @@ public sealed class WorkspaceTests
         Func<WorkspaceAggregate> act = () => NewWorkspace(code);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        WorkspaceRuleException error = (await Assert.That(act).ThrowsExactly<WorkspaceRuleException>())!;
+        await Assert.That(error.Member).IsEqualTo("code");
     }
 
     [Test]
@@ -39,9 +40,10 @@ public sealed class WorkspaceTests
         Func<WorkspaceAggregate> act = () => NewWorkspace("lab-1", name);
 
         // Assert
-        await Assert.That(act).Throws<ArgumentException>();
+        WorkspaceRuleException error = (await Assert.That(act).ThrowsExactly<WorkspaceRuleException>())!;
+        await Assert.That(error.Member).IsEqualTo("name");
         WorkspaceAggregate workspace = NewWorkspace("lab-1", " Lab ");
-        await Assert.That(() => workspace.Rename(name)).Throws<ArgumentException>();
+        await Assert.That(() => workspace.Rename(name)).ThrowsExactly<WorkspaceRuleException>();
 
         await Assert.That(workspace.Name).IsEqualTo("Lab");
         workspace.Rename(" New name ");
@@ -67,7 +69,7 @@ public sealed class WorkspaceTests
         Func<GitRepository> act = () => workspace.CreateRepository(name);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(workspace.Repositories).IsEmpty();
     }
 

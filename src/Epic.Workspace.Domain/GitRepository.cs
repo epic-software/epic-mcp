@@ -10,6 +10,8 @@ namespace Epic.Workspace.Domain;
 /// </remarks>
 public sealed class GitRepository
 {
+    private const string LocatorRule = "A hosted remote needs the provider's locator of its repository.";
+
     private readonly List<RepositoryRemote> _remotes = [];
 
     /// <summary>
@@ -54,7 +56,7 @@ public sealed class GitRepository
     /// <param name="organizationId">A nonempty organization identity.</param>
     /// <param name="origin">A defined provenance value.</param>
     /// <param name="shortName">A nonblank label, trimmed before retention, or null when absent.</param>
-    /// <exception cref="ArgumentException">An identity is empty or a supplied short name is blank.</exception>
+    /// <exception cref="WorkspaceRuleException">An identity is empty or a supplied short name is blank.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The origin is undefined.</exception>
     public GitRepository(Guid id, Guid organizationId, RepositoryOrigin origin = RepositoryOrigin.Unknown, string? shortName = null)
     {
@@ -67,7 +69,7 @@ public sealed class GitRepository
 
         if (shortName is not null)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(shortName);
+            WorkspaceGuard.Text(shortName, "Supply a nonblank repository short name or leave it out.", nameof(shortName));
         }
 
         ShortName = shortName?.Trim();
@@ -81,7 +83,7 @@ public sealed class GitRepository
     /// <param name="cloneUrl">An absolute HTTPS URL without user information, or an absolute file URL.</param>
     /// <returns>The linked remote. The first configured remote becomes <see cref="PrimaryRemote"/>.</returns>
     /// <exception cref="ArgumentNullException">The clone URL is null.</exception>
-    /// <exception cref="ArgumentException">The URL does not meet the clone-only address policy.</exception>
+    /// <exception cref="WorkspaceRuleException">The URL does not meet the clone-only address policy.</exception>
     /// <exception cref="InvalidOperationException">An identical clone-only URL is already linked, compared ordinally.</exception>
     public RepositoryRemote LinkRemote(Uri cloneUrl) => AddRemote(new(Guid.NewGuid(), cloneUrl, null));
 
@@ -93,13 +95,14 @@ public sealed class GitRepository
     /// <param name="repositoryLocator">A nonblank provider-specific locator, retained verbatim.</param>
     /// <param name="identity">The non-null provider-resolved identity.</param>
     /// <returns>The linked remote with its provider routing target.</returns>
-    /// <exception cref="ArgumentException">A required value or clone URL is invalid.</exception>
+    /// <exception cref="ArgumentNullException">The clone URL, the connection or the identity is null.</exception>
+    /// <exception cref="WorkspaceRuleException">The locator is blank or the clone URL is invalid.</exception>
     /// <exception cref="InvalidOperationException">The organization differs, or this connection already has the identity or locator.</exception>
     /// <remarks>Provider resolution and identity canonicalization are caller responsibilities.</remarks>
     public RepositoryRemote LinkHostedRemote(Uri cloneUrl, ProviderConnection connection, string repositoryLocator, RepositoryIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryLocator);
+        WorkspaceGuard.Text(repositoryLocator, LocatorRule, nameof(repositoryLocator));
         ArgumentNullException.ThrowIfNull(identity);
         if (connection.OrganizationId != OrganizationId)
         {
@@ -121,7 +124,7 @@ public sealed class GitRepository
     /// A retained remote was judged when it was linked and is not judged against the others again. Use this
     /// only to rebuild the repository from storage before an edit.
     /// </remarks>
-    /// <exception cref="ArgumentException">
+    /// <exception cref="WorkspaceRuleException">
     /// The clone address is invalid, or the connection, the locator and the identity are not given together.
     /// </exception>
     public RepositoryRemote RestoreRemote(Uri cloneUrl, Guid? connectionId = null, string? repositoryLocator = null,
@@ -129,7 +132,7 @@ public sealed class GitRepository
     {
         if (connectionId is null != repositoryLocator is null || connectionId is null != identity is null)
         {
-            throw new ArgumentException("A hosted remote needs its connection, its locator and its identity together.", nameof(connectionId));
+            throw new WorkspaceRuleException("A hosted remote needs its connection, its locator and its identity together.", nameof(connectionId));
         }
 
         var remote = new RepositoryRemote(Guid.NewGuid(), cloneUrl,
@@ -158,12 +161,13 @@ public sealed class GitRepository
     /// A pin is deliberately stricter than <see cref="LinkHostedRemote"/>, which also admits a mirror on
     /// another connection: a checkout has one origin.
     /// </remarks>
-    /// <exception cref="ArgumentException">A required value or the clone address is invalid.</exception>
+    /// <exception cref="ArgumentNullException">The clone address, the connection or the identity is null.</exception>
+    /// <exception cref="WorkspaceRuleException">The locator is blank or the clone address is invalid.</exception>
     /// <exception cref="InvalidOperationException">The connection belongs to another organization.</exception>
     public bool TryPinHostedRemote(Uri cloneUrl, ProviderConnection connection, string repositoryLocator, RepositoryIdentity identity)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryLocator);
+        WorkspaceGuard.Text(repositoryLocator, LocatorRule, nameof(repositoryLocator));
         ArgumentNullException.ThrowIfNull(identity);
         if (connection.OrganizationId != OrganizationId)
         {
@@ -234,7 +238,7 @@ public sealed class RepositoryRemote
             || !(cloneUrl.Scheme == Uri.UriSchemeHttps && cloneUrl.Host.Length > 0 && cloneUrl.UserInfo.Length == 0
                 || hostedTarget is null && cloneUrl.IsFile))
         {
-            throw new ArgumentException("Use an absolute HTTPS URL without user information, or a file URL for a clone-only remote.", nameof(cloneUrl));
+            throw new WorkspaceRuleException("Use an absolute HTTPS URL without user information, or a file URL for a clone-only remote.", nameof(cloneUrl));
         }
 
         Id = id;

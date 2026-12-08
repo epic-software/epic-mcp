@@ -197,6 +197,25 @@ public sealed class WorkspaceContextLinkTests
         await Assert.That(await LinkedWorkspace(wire, "model", cancellationToken)).IsNull();
     }
 
+    /// <summary>
+    /// A context identifier that breaks a Workspace rule is refused with the rule itself, in words the caller can act on.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Resolve_ContextIdentifierBreaksARule_ReportsTheRule(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(cancellationToken: cancellationToken);
+
+        // Act
+        CallToolResult actual = await wire.CallAsync("workspace_context_resolve", new() { ["context"] = WorkspaceWire.Context("two\nlines") },
+            cancellationToken);
+
+        // Assert
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(WorkspaceWire.Text(actual)).IsEqualTo("Use a nonblank single-line identifier of at most 512 characters.");
+    }
+
     private static Task<CallToolResult> Link(WorkspaceWire wire, string thread, CancellationToken cancellationToken, bool confirmed = false)
     {
         var arguments = new Dictionary<string, object?> { ["workspaceId"] = WorkspaceWire.Workspace, ["context"] = WorkspaceWire.Context(thread) };

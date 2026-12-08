@@ -29,8 +29,15 @@ internal static class WorkspaceRequestContext
         JsonObject? meta = request.Params?.Meta;
         if (meta?["epic/context"] is { } value)
         {
-            return value.Deserialize<WorkspaceContextInput>(ModuleContract.Json)
-                ?? throw new WorkspaceSetupException("The host supplied an empty Epic context.");
+            try
+            {
+                return value.Deserialize<WorkspaceContextInput>(ModuleContract.Json)
+                    ?? throw new WorkspaceSetupException("The host supplied an empty Epic context.");
+            }
+            catch (JsonException)
+            {
+                throw new WorkspaceSetupException("The host supplied an invalid Epic context.");
+            }
         }
         if (meta?["openai/session"]?.GetValue<string>() is not { Length: > 0 } session)
         {

@@ -72,7 +72,7 @@ public sealed class ConfigurationCatalog
     /// <param name="pageId">Selected page identifier.</param>
     /// <param name="cancellationToken">Checked before the owner is asked.</param>
     /// <returns>The owner's current specification; storage is not consulted.</returns>
-    /// <exception cref="ArgumentException">No selected owner contributes the page.</exception>
+    /// <exception cref="ConfigurationRequestException">No selected owner contributes the page.</exception>
     /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
     public ValueTask<ConfigurationSpec> GetSpecificationAsync(string pageId, CancellationToken cancellationToken)
     {
@@ -85,7 +85,7 @@ public sealed class ConfigurationCatalog
     /// </summary>
     /// <param name="pageId">Selected page identifier.</param>
     /// <returns>The contributing owner.</returns>
-    /// <exception cref="ArgumentException">No selected owner contributes the page.</exception>
+    /// <exception cref="ConfigurationRequestException">No selected owner contributes the page.</exception>
     public IConfigurationOwner GetService(string pageId) => _pages.TryGetValue(pageId, out IConfigurationOwner? service)
-        ? service : throw new ArgumentException("Settings page is unavailable.");
+        ? service : throw new ConfigurationRequestException("Settings page is unavailable.");
 }

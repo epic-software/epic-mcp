@@ -30,8 +30,8 @@ public sealed record CodeExcerpt
     /// <param name="codeReference">Source placement; admission must be checked separately.</param>
     /// <param name="text">Exact nonblank excerpt, including supplied whitespace and line endings.</param>
     /// <param name="id">Optional identity scoped to the content revision.</param>
-    /// <exception cref="ArgumentNullException">The code reference or text is null.</exception>
-    /// <exception cref="ArgumentException">The text or a supplied excerpt ID is blank.</exception>
+    /// <exception cref="ArgumentNullException">The code reference is null.</exception>
+    /// <exception cref="ReviewRuleException">The text is missing or blank, or a supplied excerpt ID is blank.</exception>
     public CodeExcerpt(CodeReference codeReference, string text, string? id = null)
     {
         CodeReference = codeReference ?? throw new ArgumentNullException(nameof(codeReference));

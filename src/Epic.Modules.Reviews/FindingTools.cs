@@ -67,10 +67,7 @@ public sealed partial class FindingTools(IFindingService findings, ICapabilityAu
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FindingResponse))]
     [Description("Read a persisted Finding by retained identity or short display ID.")]
     public partial Task<CallToolResult> GetAsync(string id, CancellationToken cancellationToken) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], async () =>
-            await findings.GetAsync(id, cancellationToken) is { } finding
-                ? ToolResults.Ok(finding)
-                : ToolResults.Error($"Finding '{id}' does not exist."));
+        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], () => findings.GetAsync(id, cancellationToken).AsTask());
 
     /// <summary>
     /// Lists the most recent Findings, optionally filtered by title or description.
@@ -95,7 +92,8 @@ public sealed partial class FindingTools(IFindingService findings, ICapabilityAu
     [Description("The 100 most recently registered Findings as a JSON list, newest first, without evidence detail. The same list reviews_findings_query returns without search text.")]
     public async ValueTask<string> RecentAsync(CancellationToken cancellationToken)
     {
-        IReadOnlyList<FindingResponse> recent = await ReviewsToolPolicy.ExecuteAsync(authorization, ReviewsActions.Query, () => findings.QueryAsync(null, cancellationToken));
+        IReadOnlyList<FindingResponse> recent = await ReviewsToolPolicy.ReadResourceAsync(authorization, ReviewsActions.Query,
+            () => findings.QueryAsync(null, cancellationToken));
         return JsonSerializer.Serialize(recent, ModuleContract.Json);
     }
 }
@@ -103,7 +101,7 @@ public sealed partial class FindingTools(IFindingService findings, ICapabilityAu
 /// <summary>
 /// Dispatches the Reviews HTTP actions to the Finding use cases.
 /// </summary>
-/// <remarks>The host answers malformed JSON input with its own invalid-input response; this class reports business failures.</remarks>
+/// <remarks>The module invocation handles authorization and classification before the host formats the response.</remarks>
 /// <param name="findings">The Finding use cases.</param>
 /// <param name="authorization">Caller permission and operation-budget policy.</param>
 internal sealed class FindingActions(IFindingService findings, ICapabilityAuthorization authorization) : IModuleActions
@@ -115,18 +113,23 @@ internal sealed class FindingActions(IFindingService findings, ICapabilityAuthor
     public string ModuleId => ReviewsModule.ModuleId;
 
     /// <inheritdoc/>
-    public async ValueTask<object?> InvokeAsync(string action, JsonElement input, CancellationToken cancellationToken)
-    {
-        authorization.Demand(action);
-        return await ReviewsToolPolicy.ExecuteAsync<object?>(async () => action switch
+    public ValueTask<ModuleResult<object?>> InvokeAsync(ModuleCapability capability, JsonElement input, CancellationToken cancellationToken) =>
+        ReviewsToolPolicy.InvokeAsync<object?>(authorization, capability, async () =>
         {
-            ReviewsActions.Register => await findings.RegisterAsync(Registration(input), cancellationToken),
-            ReviewsActions.Read => await findings.GetAsync(
-                Text(input, IdProperty) ?? throw new ReviewValidationException($"Action input requires the text property '{IdProperty}'."), cancellationToken),
-            ReviewsActions.Query => await findings.QueryAsync(Text(input, TextProperty), cancellationToken),
-            _ => throw new ArgumentException("Unknown action.", nameof(action))
+            if (input.ValueKind != JsonValueKind.Object)
+            {
+                throw new ReviewValidationException("Invalid action input.");
+            }
+
+            return capability.Action switch
+            {
+                ReviewsActions.Register => await findings.RegisterAsync(Registration(input), cancellationToken),
+                ReviewsActions.Read => await findings.GetAsync(
+                    Text(input, IdProperty) ?? throw new ReviewValidationException($"Action input requires the text property '{IdProperty}'."), cancellationToken),
+                ReviewsActions.Query => await findings.QueryAsync(Text(input, TextProperty), cancellationToken),
+                _ => throw new InvalidOperationException("The selected Reviews action has no handler.")
+            };
         });
-    }
 
     private static RegisterFindingRequest Registration(JsonElement input)
     {
@@ -144,11 +147,6 @@ internal sealed class FindingActions(IFindingService findings, ICapabilityAuthor
     // Reads an optional text property. An absent property and a JSON null both mean "not given".
     private static string? Text(JsonElement input, string property)
     {
-        if (input.ValueKind != JsonValueKind.Object)
-        {
-            throw new ReviewValidationException("Action input must be a JSON object.");
-        }
-
         if (!input.TryGetProperty(property, out JsonElement value) || value.ValueKind == JsonValueKind.Null)
         {
             return null;

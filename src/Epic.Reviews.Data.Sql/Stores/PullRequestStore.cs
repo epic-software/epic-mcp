@@ -70,7 +70,7 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
     /// <param name="pullRequestId">The local identity of the linked row, or null when there is no link.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The retained observation, or null when there is no link.</returns>
-    internal PullRequestRow? FindLinked(string? pullRequestId, CancellationToken cancellationToken)
+    internal PullRequestRow? FindLinked(Guid? pullRequestId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return pullRequestId is null
@@ -113,7 +113,7 @@ internal sealed class PullRequestStore(ReviewsDbContext db)
         {
             // The local identity is a storage key. Other Reviews rows reference it, and its value never
             // leaves this adapter.
-            PullRequestRow added = PullRequestRowMapper.ToRow(observation, repositoryId, Guid.NewGuid().ToString("D"));
+            PullRequestRow added = PullRequestRowMapper.ToRow(observation, repositoryId, Guid.NewGuid());
             db.PullRequests.Add(added);
             return added;
         }

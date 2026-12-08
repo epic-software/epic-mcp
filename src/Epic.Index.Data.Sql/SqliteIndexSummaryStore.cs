@@ -71,5 +71,5 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
         // A request ID names no workspace, so it must not reach a document outside the operator's limit.
         request is not null && catalog.Access.Allows(request.WorkspaceId)
             ? request
-            : throw new ArgumentException("The Index summary request is unavailable or superseded.");
+            : throw new IndexNotFoundException("The Index summary request is unavailable or superseded.");
 }

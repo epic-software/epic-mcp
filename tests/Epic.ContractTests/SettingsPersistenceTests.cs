@@ -10,6 +10,9 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Checks connector preference admission and retained values against a temporary SQLite database.
+/// </summary>
 [Property("Requirement", "owner-settings-storage")]
 public sealed class SettingsPersistenceTests : IDisposable
 {
@@ -56,6 +59,9 @@ public sealed class SettingsPersistenceTests : IDisposable
         await Assert.That(retained.CommentWritingStyle).IsEqualTo(style);
     }
 
+    /// <summary>
+    /// Retains the saved writing style after an invalid edit.
+    /// </summary>
     [Test]
     public async Task Settings_RejectInvalidEditsBeforeReplacingSavedValues()
     {
@@ -69,7 +75,7 @@ public sealed class SettingsPersistenceTests : IDisposable
         Func<Task> act = () => service.SaveSettingsAsync(null, new string('x', 1001), CancellationToken.None).AsTask();
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<ConfigurationRequestException>();
         await Assert.That((await service.GetSettingsAsync(CancellationToken.None)).CommentWritingStyle).IsEqualTo("Original style");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(() => db.Database.ExecuteSqlAsync($"INSERT INTO SettingsDocuments (OwnerId, Json) VALUES ({"invalid"}, {"not-json"})")).ThrowsExactly<SqliteException>();

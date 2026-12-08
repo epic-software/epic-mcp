@@ -27,7 +27,7 @@ public sealed record Reporter
     /// <param name="displayName">Nonblank supplied display name; not authenticated identity.</param>
     /// <param name="initials">Optional supplied initials; null and empty are retained.</param>
     /// <param name="externalSubject">Optional subject only when genuinely supplied; no identity is inferred.</param>
-    /// <exception cref="ArgumentException">The display name is null or blank.</exception>
+    /// <exception cref="ReviewRuleException">The display name is null or blank.</exception>
     public Reporter(string displayName, string? initials = null, string? externalSubject = null)
     {
         DisplayName = DomainGuard.Text(displayName, nameof(displayName));

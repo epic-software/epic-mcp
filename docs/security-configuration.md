@@ -33,6 +33,7 @@ Publishing to a provider (posting a review comment, opening an issue) draws on i
 
 ## Telemetry
 
+- Classified action failures expose a stable code, a failure classification, a message and any known write outcome. MCP exposes these fields under `_meta["epic/failure"]` and the loopback HTTP action returns them in its response body.
 - The host writes JSON logs to standard error. Tool failures carry the tool name, JSON-RPC request ID, and caller-facing message. Failed writes also carry the outcome when available. When Epic classifies an exception, the local tool log keeps its cause. Early startup failures report up to eight inner causes and mask the configured GitHub, Azure DevOps, and HTTP UI tokens.
 - Provider warnings use the operation or route template, duration, HTTP status, failure kind, exception type chain, request and socket errors, and a JSON path with unrecognized keys masked. They omit provider messages, bodies, request URLs, headers, and credentials.
 - Git warnings report the command verb, duration, exit code, and reason. Set `Logging__LogLevel__Epic.Operations=Debug` to include up to 2,048 characters of Git standard error. That local text can include paths and remote names. Epic masks URL user information and keeps Git standard error out of exported traces.
@@ -43,7 +44,7 @@ Trace export is off by default. The host exports traces over OTLP only when the 
 
 | Setting | Default | To restrict access |
 | --- | --- | --- |
-| `MCP_ALLOWED_ACTIONS` | All selected actions | Set a comma-separated allowlist. |
+| `MCP_ALLOWED_ACTIONS` | All selected actions | Set a comma-separated allowlist of actions declared by the selected modules or settings pages. Unknown actions stop startup. |
 | `MCP_ALLOWED_WORKSPACES` | All workspaces in the database | Supply a comma-separated list of workspace IDs. An empty value allows none. |
 
 Treat host configuration as the boundary. A workspace ID supplied by a client is not a permission check. Workspace restrictions do not isolate installation-wide settings or the DOMAIN model. Designer update IDs and Index dossier, page, revision, and upload IDs belong to one workspace. A matching retry can recover a receipt only in that workspace. Run the normal database preparation step before serving a database created by an earlier release. Workspace identity preparation rechecks migration history under the SQLite writer lock and only applies missing migrations, so a concurrent preparer cannot downgrade newer data. Flag IDs and Finding operation keys are unique across the database; use random UUIDs to avoid guessable identities. See the [workspace access tests](../tests/Epic.ContractTests/WorkspaceAccessTests.cs).

@@ -1,6 +1,7 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Workspace.Contracts;
 
@@ -123,7 +124,7 @@ public sealed class PullRequestReviews(IWorkspaceRepositoryAssignments catalog, 
         {
             return PullRequestMapping.ToDomain(observation);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             // The provider answered, but with facts the model cannot hold. That is its fault, not the caller's.
             throw new PullRequestAccessException("The provider returned an invalid pull request.", PullRequestFailureKind.InvalidResponse, error);

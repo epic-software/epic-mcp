@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -50,7 +51,7 @@ internal sealed partial class DesignerRequirementTools(IDesignerRequirements ser
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RequirementList))]
     [Description("Lists the shared requirements of a workspace with their IDs, wording and wording versions. A requirement can apply to steps in any context of the workspace.")]
     public partial Task<CallToolResult> ListRequirements(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
             new RequirementList(service.ListRequirements(workspaceId, cancellationToken)));
 
     /// <summary>
@@ -63,7 +64,7 @@ internal sealed partial class DesignerRequirementTools(IDesignerRequirements ser
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(StepRequirementLinkReceipt))]
     [Description("Applies a shared requirement to one active step, or reactivates an earlier link. A new requirement ID with a description creates the requirement in the same step.")]
     public partial Task<CallToolResult> LinkRequirement(LinkStepRequirement request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
             service.LinkRequirement(request, cancellationToken));
 
     /// <summary>
@@ -78,7 +79,7 @@ internal sealed partial class DesignerRequirementTools(IDesignerRequirements ser
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerSaved))]
     [Description("Unlinks a requirement from one step while retaining its implementation history. Unlinking a link that is not active changes nothing.")]
     public partial Task<CallToolResult> UnlinkRequirement(Guid workspaceId, Guid stepId, string requirementId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
         {
             service.UnlinkRequirement(workspaceId, stepId, requirementId, cancellationToken);
             return DesignerSaved.Instance;
@@ -94,6 +95,6 @@ internal sealed partial class DesignerRequirementTools(IDesignerRequirements ser
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RequirementDetail))]
     [Description("Edits shared requirement wording using the current wording version. The change applies to every step that uses the requirement; earlier assessments are then marked as made against earlier wording.")]
     public partial Task<CallToolResult> EditRequirement(EditRequirement request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
             service.EditRequirement(request, cancellationToken));
 }

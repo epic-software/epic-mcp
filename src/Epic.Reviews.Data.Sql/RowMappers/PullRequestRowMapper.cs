@@ -1,5 +1,6 @@
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 
 namespace Epic.Reviews.Data.Sql.RowMappers;
@@ -21,7 +22,7 @@ internal static class PullRequestRowMapper
     /// <param name="repositoryId">The stored identity of the catalog repository the observation is retained for.</param>
     /// <param name="pullRequestId">The local identity of the new row.</param>
     /// <returns>A new row.</returns>
-    internal static PullRequestRow ToRow(PullRequest pullRequest, Guid repositoryId, string pullRequestId)
+    internal static PullRequestRow ToRow(PullRequest pullRequest, Guid repositoryId, Guid pullRequestId)
     {
         var row = new PullRequestRow
         {
@@ -87,7 +88,7 @@ internal static class PullRequestRowMapper
                 webUrl: row.WebUrl is null ? null : new Uri(row.WebUrl),
                 observedAtUtc: row.ObservedAtUtc);
         }
-        catch (Exception error) when (error is ArgumentException or UriFormatException)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException or UriFormatException)
         {
             throw new InvalidDataException("Stored pull request breaks the rules of its observation.", error);
         }

@@ -58,12 +58,11 @@ internal static class AdoDiagnostics
             return;
         }
 
-        activity.SetStatus(ActivityStatusCode.Error);
-        activity.SetTag(OperationFailure.Kind, kind.ToString());
+        OperationFailure.RecordProviderFailure(activity, kind.ToString(), cause, (int?)status,
+            ReadTransportCause(cause, callerCancelled)?.ToString());
 
         if (cause is not null)
         {
-            OperationFailure.Describe(activity, cause);
             Exception? error = cause;
             for (int depth = 0; error is not null && depth < 5; depth++, error = error.InnerException)
             {
@@ -75,15 +74,6 @@ internal static class AdoDiagnostics
             }
         }
 
-        if (ReadTransportCause(cause, callerCancelled) is { } stopped)
-        {
-            activity.SetTag("epic.failure.cause", stopped.ToString());
-        }
-
-        if (status is { } code)
-        {
-            activity.SetTag(OperationFailure.Status, (int)code);
-        }
     }
 
     // A request without an answer ends an operation in one of three shapes: the failure of the transport, a

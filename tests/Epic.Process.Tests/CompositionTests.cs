@@ -8,6 +8,9 @@ using ModelContextProtocol.Protocol;
 
 namespace Epic.Process.Tests;
 
+/// <summary>
+/// Exercises published host composition, startup and capability dispatch through stdio and loopback HTTP.
+/// </summary>
 [Property("Boundary", "Process")]
 [ParallelGroup("Published hosts")]
 public sealed class CompositionTests
@@ -147,12 +150,18 @@ public sealed class CompositionTests
         await Assert.That(result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()!)).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews" }, CollectionOrdering.Matching);
         await Assert.That(actions).IsEquivalentTo(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
 
+        object registration = CompositionCases.ValidArguments("reviews_finding_register")["request"]!;
+        using HttpResponseMessage registered = await server.ActionAsync("reviews.register", registration);
+        await Assert.That(registered.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        JsonElement finding = await registered.Content.ReadFromJsonAsync<JsonElement>();
+        string? id = finding.GetProperty("id").GetString();
+
         foreach (var action in actions)
         {
             object input = action switch
             {
-                "reviews.read" => new { id = "unknown" },
-                "reviews.register" => CompositionCases.ValidArguments("reviews_finding_register")["request"]!,
+                "reviews.read" => new { id },
+                "reviews.register" => registration,
                 "reviews.query" => new { },
                 _ => throw new InvalidOperationException($"Missing HTTP test input for {action}.")
             };
@@ -224,6 +233,20 @@ public sealed class CompositionTests
         CallToolResult setup = await server.Client.CallToolAsync("workspace_create");
         await Assert.That(setup.IsError == true).IsFalse();
         await Assert.That(setup.StructuredContent!.Value.GetProperty("mode").GetString()).IsEqualTo("setup");
+    }
+
+    /// <summary>
+    /// Rejects a misspelled allow-list action before the published host serves either transport.
+    /// </summary>
+    [Test, Property("Requirement", "startup-failures")]
+    public async Task Start_UnknownAction_ExitsBeforeProtocolOutput()
+    {
+        (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync("workspace", Sut,
+            new() { ["MCP_ALLOWED_ACTIONS"] = "workspace.reed" });
+
+        await Assert.That(exitCode).IsEqualTo(1);
+        await Assert.That(error).StartsWith("MOD023:", StringComparison.Ordinal);
+        await Assert.That(output).IsEmpty();
     }
 
     [Test, Property("Requirement", "startup-failures")]

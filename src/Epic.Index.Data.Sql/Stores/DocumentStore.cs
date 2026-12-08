@@ -15,6 +15,11 @@ namespace Epic.Index.Data.Sql.Stores;
 internal sealed class DocumentStore(IndexDbContext db)
 {
     /// <summary>
+    /// States that an index holds no document under the given identity.
+    /// </summary>
+    internal const string Unavailable = "The document is unavailable in this index.";
+
+    /// <summary>
     /// Admits an upload against retained membership and stages its metadata and bytes.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
@@ -23,52 +28,50 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="document">The validated metadata with its candidate identity.</param>
     /// <param name="bytes">The original file bytes.</param>
     /// <param name="digest">The SHA-256 digest of the bytes, as uppercase hexadecimal.</param>
-    /// <returns>False when the candidate identity already belongs to the index; nothing is staged then.</returns>
-    /// <exception cref="UploadConflictException">The destination is unavailable or already holds that filename.</exception>
+    /// <returns>The rejection reason, or null when the document was staged.</returns>
     /// <remarks>
     /// Call it under the writer lock after checking for a committed replay. Each rule is one indexed
     /// lookup. The document key and the folder filename index remain the final guards.
     /// </remarks>
-    internal bool TryAdd(Guid workspace, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes, string digest)
+    internal UploadRejection? StageUpload(Guid workspace, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes, string digest)
     {
         var documentId = document.Id.Value;
         var fileNameKey = IndexNameKey.Write(document.OriginalFileName);
         if (!new IndexStore(db).Exists(workspace, shortKey))
         {
-            throw new UploadConflictException("Choose an index in this workspace.");
+            return new UploadRejection.DestinationMissing("Choose an index in this workspace.");
         }
 
         if (!new FolderStore(db).Exists(workspace, shortKey, folderId))
         {
-            throw new UploadConflictException("Choose a folder in this index.");
+            return new UploadRejection.DestinationMissing("Choose a folder in this index.");
         }
 
         if (db.IndexDocuments.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId))
         {
-            return false;
+            return new UploadRejection.IdentityCollision();
         }
 
         if (db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey))
         {
-            throw new UploadConflictException("A document with that filename already exists in this folder.");
+            return new UploadRejection.Conflict("A document with that filename already exists in this folder.");
         }
 
         db.IndexDocuments.Add(DocumentRowMapper.ToRow(document, workspace, shortKey, folderId, digest));
         db.IndexDocumentPayloads.Add(DocumentRowMapper.ToPayloadRow(document, workspace, shortKey, bytes));
-        return true;
+        return null;
     }
 
     /// <summary>
-    /// Reads the original bytes of a document and verifies them against the retained size and digest.
+    /// Reads the original bytes of a document a request refers to and verifies them against the retained size and digest.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="documentId">The document identity within the index.</param>
-    /// <returns>The verified bytes.</returns>
-    /// <exception cref="ArgumentException">The index holds no such document.</exception>
-    /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
-    internal byte[] Read(Guid workspace, string shortKey, string documentId) =>
-        Verify(Payload(workspace, shortKey, documentId).SingleOrDefault());
+    /// <returns>The verified bytes, or null when the index holds no such document.</returns>
+    /// <exception cref="IndexStorageException">The stored bytes are missing or no longer match the upload.</exception>
+    internal byte[]? Find(Guid workspace, string shortKey, string documentId) =>
+        Payload(workspace, shortKey, documentId).SingleOrDefault() is { } stored ? Verify(stored) : null;
 
     /// <summary>
     /// Reads the original bytes of a document for a read operation and verifies them against the retained size and digest.
@@ -78,10 +81,11 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="documentId">The document identity within the index.</param>
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The verified bytes.</returns>
-    /// <exception cref="ArgumentException">The index holds no such document.</exception>
-    /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
+    /// <exception cref="IndexNotFoundException">The index holds no such document.</exception>
+    /// <exception cref="IndexStorageException">The stored bytes are missing or no longer match the upload.</exception>
     internal async Task<byte[]> ReadAsync(Guid workspace, string shortKey, string documentId, CancellationToken cancellationToken) =>
-        Verify(await Payload(workspace, shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false));
+        Verify(await Payload(workspace, shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
+            ?? throw new IndexNotFoundException(Unavailable));
 
     /// <summary>
     /// Lists source metadata of the selected index by title.
@@ -139,18 +143,17 @@ internal sealed class DocumentStore(IndexDbContext db)
     internal void AddReceipt(UploadReceipt receipt, Guid workspace, string requestHash) =>
         db.IndexUploadReceipts.Add(DocumentRowMapper.ToReceiptRow(receipt, workspace, requestHash));
 
-    private IQueryable<StoredPayload> Payload(Guid workspace, string shortKey, string documentId) => db.IndexDocumentPayloads
-        .Where(payload => payload.WorkspaceId == workspace && payload.IndexKey == shortKey && payload.DocumentId == documentId)
-        .Select(payload => new StoredPayload(payload.MarkdownBytes, payload.Document.Size, payload.Document.Digest));
+    private IQueryable<StoredPayload> Payload(Guid workspace, string shortKey, string documentId) =>
+        from document in db.IndexDocuments
+        where document.WorkspaceId == workspace && document.IndexKey == shortKey && document.DocumentId == documentId
+        join payload in db.IndexDocumentPayloads on new { document.WorkspaceId, document.IndexKey, document.DocumentId }
+            equals new { payload.WorkspaceId, payload.IndexKey, payload.DocumentId } into payloads
+        from payload in payloads.DefaultIfEmpty()
+        select new StoredPayload(payload == null ? null : payload.MarkdownBytes, document.Size, document.Digest);
 
-    private static byte[] Verify(StoredPayload? stored)
+    private static byte[] Verify(StoredPayload stored)
     {
-        if (stored is null)
-        {
-            throw new ArgumentException("The document is unavailable in this index.");
-        }
-
-        byte[] bytes = stored.Bytes;
+        byte[] bytes = stored.Bytes ?? throw new IndexStorageException("The stored Markdown payload is missing.");
         if (bytes.Length != stored.Size || bytes.Length > MarkdownDocument.MaximumSize
             || Convert.ToHexString(SHA256.HashData(bytes)) != stored.Digest)
         {
@@ -161,5 +164,5 @@ internal sealed class DocumentStore(IndexDbContext db)
     }
 
     // The retained bytes of a document with the size and digest they must match.
-    private sealed record StoredPayload(byte[] Bytes, long Size, string Digest);
+    private sealed record StoredPayload(byte[]? Bytes, long Size, string Digest);
 }

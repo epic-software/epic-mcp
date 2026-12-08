@@ -50,8 +50,8 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
         Use<IIndexCatalogStore, Folder>(store => store.CreateFolder(workspaceId, shortKey, name));
 
     /// <inheritdoc/>
-    public UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken) =>
-        Use<IIndexDocumentStore, UploadStoreResult>(store => store.Upload(upload, cancellationToken));
+    public UploadStoreResult<UploadResult> Upload(AdmittedUpload upload, CancellationToken cancellationToken) =>
+        Use<IIndexDocumentStore, UploadStoreResult<UploadResult>>(store => store.Upload(upload, cancellationToken));
 
     /// <inheritdoc/>
     public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>
@@ -98,8 +98,8 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
         UseAsync<IDossierStore, byte[]>(store => store.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, documentId, cancellationToken));
 
     /// <inheritdoc/>
-    public DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId, Guid? folderId, MarkdownDocument document, byte[] bytes, string? executiveSummary, CancellationToken cancellationToken) =>
-        Use<IDossierStore, DossierEntry>(store => store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, executiveSummary, cancellationToken));
+    public UploadStoreResult<DossierEntry> UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId, Guid? folderId, MarkdownDocument document, byte[] bytes, string? executiveSummary, CancellationToken cancellationToken) =>
+        Use<IDossierStore, UploadStoreResult<DossierEntry>>(store => store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, executiveSummary, cancellationToken));
 
     /// <inheritdoc/>
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
