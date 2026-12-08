@@ -112,10 +112,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, RepositoryTrac
     {
         var candidate = new GitRepository(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, RepositoryOrigin.Local);
         string? origin = await origins.ReadAsync(path, cancellationToken);
-        // An origin with credentials, a query or a fragment, or on a network share, is not retained: the clone is tracked without a remote.
-        if (Uri.TryCreate(origin, UriKind.Absolute, out Uri? address)
-            && (address.Scheme == Uri.UriSchemeHttps && address.UserInfo.Length == 0 && address.Query.Length == 0 && address.Fragment.Length == 0
-                || address.IsFile && !address.IsUnc))
+        if (CheckoutOriginAddress.Parse(origin) is { } address)
         {
             candidate.LinkRemote(address);
         }

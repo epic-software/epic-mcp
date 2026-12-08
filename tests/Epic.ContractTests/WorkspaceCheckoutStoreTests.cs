@@ -1032,7 +1032,7 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
             GitRepository stillRetained = reopened.Read(reader => reader.SharingRemote(original).Single(), cancellationToken);
             await Assert.That(stillRetained.Id).IsEqualTo(original.Id);
             await Assert.That(stillRetained.PrimaryRemote!.CloneUrl.AbsoluteUri).IsEqualTo(CloneAddress);
-            await Assert.That(secondHost.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace, null, cancellationToken)).IsFalse();
+            await Assert.That(secondHost.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace, null, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.CheckoutWorkPending);
         }
         else
         {
@@ -1072,7 +1072,7 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
         }
 
         var layout = WorkspaceLayout.Create(Path.Combine(_directory.Path, code));
-        if (!host.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace.Id, layout, cancellation))
+        if (host.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace.Id, layout, cancellation) != WorkspaceFolderSaveOutcome.Saved)
         {
             throw new InvalidOperationException("The fixture folder could not be stored.");
         }

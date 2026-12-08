@@ -51,29 +51,9 @@ public sealed class WorkspaceFolders(IWorkspaceFolderStorage storage, IWorkspace
     /// </remarks>
     public WorkspaceFolderStatus Save(Guid workspaceId, string? folder, CancellationToken cancellationToken)
     {
-        StoredWorkspaceFolder stored = storage.Find(workspaceId, cancellationToken)
-            ?? throw new WorkspaceSetupException("This workspace is not available on this Epic host.");
-        WorkspaceLayout? layout = null;
-        if (string.IsNullOrWhiteSpace(folder))
-        {
-            if (stored.HasManagedCheckout)
-            {
-                throw new WorkspaceSetupException(
-                    "This workspace has repositories in its folder. Delete them, or save the folder's new place, before you clear the folder.");
-            }
-        }
-        else
-        {
-            layout = WorkspaceLayout.TryCreate(folder.Trim()) ?? throw new WorkspaceSetupException(NotAFolder);
-        }
-
-        if (!storage.Save(workspaceId, layout, cancellationToken))
-        {
-            throw new WorkspaceSetupException(layout is null
-                ? "The workspace changed while its folder was cleared. Check its managed checkouts and try again."
-                : "This folder overlaps the folder of another workspace or the workspace has changed. Check the folder and try again.");
-        }
-
+        WorkspaceLayout? layout = string.IsNullOrWhiteSpace(folder) ? null
+            : WorkspaceLayout.TryCreate(folder.Trim()) ?? throw new WorkspaceSetupException(NotAFolder);
+        WorkspaceFolderPolicy.RequireSaved(storage.Save(workspaceId, layout, cancellationToken));
         return Describe(layout?.Folder);
     }
 
@@ -152,18 +132,13 @@ public interface IWorkspaceFolderStorage
     string[] OtherFolders(Guid workspaceId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Stores or clears the folder when the facts the caller judged still hold.
+    /// Judges and stores the folder in the same write as the checkout state it depends on.
     /// </summary>
     /// <param name="workspaceId">The workspace.</param>
     /// <param name="layout">The admitted folder, or null to clear it.</param>
     /// <param name="cancellationToken">Cancels the write.</param>
-    /// <returns>
-    /// True when the folder is stored. False, with nothing stored, when the workspace is unknown or outside
-    /// the host's workspace limit, when the folder overlaps the folder another workspace has by now, or
-    /// when a folder is cleared while a managed checkout exists.
-    /// </returns>
-    /// <remarks>The rules are judged again in the same write, so two concurrent saves cannot both pass.</remarks>
-    bool Save(Guid workspaceId, WorkspaceLayout? layout, CancellationToken cancellationToken);
+    /// <returns>The committed change or the reason the workspace's folder could not be saved.</returns>
+    WorkspaceFolderSaveOutcome Save(Guid workspaceId, WorkspaceLayout? layout, CancellationToken cancellationToken);
 }
 
 /// <summary>

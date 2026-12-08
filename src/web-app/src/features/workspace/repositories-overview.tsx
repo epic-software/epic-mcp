@@ -7,7 +7,7 @@ import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
 import { RepositoryLinking } from "./repository-linking"
-import { ConfirmCheckoutDelete, CreateWorktree } from "./worktree-operations"
+import { AdoptCheckout, ConfirmCheckoutDelete, CreateWorktree } from "./worktree-operations"
 import { settingsHref, worktreeHref } from "./routes"
 import type { RepositoryWorktree, WorkspaceRepositoryOverview } from "./workspace-contracts"
 import type { createWorkspaceTools } from "./workspace-tools"
@@ -171,8 +171,9 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
         }} />}
         {workspaceFolder && canCheckout && !ready && repository.canClone && <Button variant="outline" type="button" size="sm"
           disabled={writing} onClick={() => void update(async () => onCheckoutStarted(await gateway.cloneRepository(repository.id)))}>Clone again</Button>}
-        {canWrite && repository.canAdopt && <Button variant="outline" type="button" size="sm"
-          disabled={writing} onClick={() => void update(() => gateway.adoptRepository(repository.id))}>Adopt</Button>}
+        {canWrite && repository.canAdopt && <AdoptCheckout disabled={writing}
+          check={signal => gateway.checkAdoption(repository.id, signal)}
+          adopt={() => gateway.adoptRepository(repository.id)} onAdopted={onRepositoryChanged} />}
         {!worktrees.some(worktree => worktree.placement === "main") && deleteRepository}
       </div>
     </header>

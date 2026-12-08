@@ -74,8 +74,23 @@ test("Overview syncs clones, tracks clone failures, retries and adopts", { tag: 
   await expect(missing.getByRole("status")).toContainText("Cloning...")
   await expect(missing.getByRole("button", { name: "Clone again" })).toHaveCount(0)
   const external = app.getByRole("region", { name: "External", exact: true })
-  await external.getByRole("button", { name: "Adopt" }).click()
+  await external.getByRole("button", { name: "Check adoption" }).click()
+  await dialog.getByRole("button", { name: "Adopt", exact: true }).click()
   await expect(external.getByText("Managed", { exact: true })).toBeVisible()
+})
+
+test("Adoption explains a different origin and offers no confirmation", { tag: linking }, async ({ page }) => {
+  await page.goto(overview + "&repositoryLifecycle&adoptionMismatch&page=%23%2Fworkspace%2Frepositories")
+  const app = page.frameLocator("iframe")
+  const external = app.getByRole("region", { name: "External", exact: true })
+  const check = external.getByRole("button", { name: "Check adoption" })
+  await check.click()
+  const dialog = app.getByRole("dialog", { name: "Check adoption" })
+  await expect(dialog.getByRole("status")).toHaveText("The managed clone and the original repository have different Git origins.")
+  await expect(dialog.getByRole("button", { name: "Adopt", exact: true })).toHaveCount(0)
+  await dialog.getByRole("button", { name: "Close", exact: true }).click()
+  await expect(check).toBeFocused()
+  await expect(external.getByText("External", { exact: true }).last()).toBeVisible()
 })
 
 test("An accepted clone keeps polling after the first catalog read fails", { tag: linking }, async ({ page }) => {

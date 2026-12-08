@@ -580,7 +580,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
         IWorkspaceFolderStorage all = open.GetRequiredService<IWorkspaceFolderStorage>();
         string taken = Path.Combine(_directory.Path, "hidden-folder");
-        await Assert.That(all.Save(arranged.Hidden, WorkspaceLayout.Create(taken), default)).IsTrue();
+        await Assert.That(all.Save(arranged.Hidden, WorkspaceLayout.Create(taken), default)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         IWorkspaceFolderStorage subject = limited.GetRequiredService<IWorkspaceFolderStorage>();
 
         // Act
@@ -588,16 +588,16 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         // Assert
         await Assert.That(actual).IsNull();
-        await Assert.That(subject.Save(arranged.Hidden, WorkspaceLayout.Create(Path.Combine(_directory.Path, "other")), default)).IsFalse();
-        await Assert.That(subject.Save(arranged.Hidden, null, default)).IsFalse();
+        await Assert.That(subject.Save(arranged.Hidden, WorkspaceLayout.Create(Path.Combine(_directory.Path, "other")), default)).IsEqualTo(WorkspaceFolderSaveOutcome.WorkspaceUnavailable);
+        await Assert.That(subject.Save(arranged.Hidden, null, default)).IsEqualTo(WorkspaceFolderSaveOutcome.WorkspaceUnavailable);
         await Assert.That(subject.OtherFolders(arranged.Hidden, default)).IsEmpty();
         await Assert.That(all.Find(arranged.Hidden, default)).IsEqualTo(new StoredWorkspaceFolder(taken, false));
 
         // The hidden workspace's folder still counts for the permitted one, because both share the host's disk.
-        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(Path.Combine(taken, "inner")), default)).IsFalse();
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(Path.Combine(taken, "inner")), default)).IsEqualTo(WorkspaceFolderSaveOutcome.FolderUnavailable);
         await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(null, false));
         string own = Path.Combine(_directory.Path, "permitted-folder");
-        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(own), default)).IsTrue();
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(own), default)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(own, false));
     }
 

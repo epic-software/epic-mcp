@@ -99,7 +99,7 @@ public sealed record WorkspaceRepositoryOverview(string? Folder, RepositoryOverv
 /// <param name="ShortKey">Optional compact label.</param>
 /// <param name="Placement">Whether the main checkout is managed or external.</param>
 /// <param name="State">Whether the checkout is ready or missing.</param>
-/// <param name="CanAdopt">Whether a matching managed checkout folder exists.</param>
+/// <param name="CanAdopt">Whether a same-named managed clone exists and can be checked for adoption.</param>
 /// <param name="CanClone">Whether the repository has a retained hosted clone address.</param>
 public sealed record RepositoryOverviewEntry(Guid Id, string Name, string CheckoutName, string? ShortKey, RepositoryPlacement Placement,
     RepositoryCheckoutState State, bool CanAdopt, bool CanClone);

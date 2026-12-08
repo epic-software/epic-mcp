@@ -1,7 +1,7 @@
 import type { ToolBridge } from "@epic/web-ui/tools"
 import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { RepositoryFolderListing, RepositoryLinkRequest, WorkspaceChangesGateway, WorktreeStart } from "./workspace-contracts.ts"
-import { checkoutOperation, repositoryAdopted, repositoryCandidates, repositoryChangeList, repositoryCommits, repositoryDeleted,
+import { checkoutOperation, repositoryAdopted, repositoryAdoption, repositoryCandidates, repositoryChangeList, repositoryCommits, repositoryDeleted,
   repositoryFolderListing, repositoryPatch, repositorySync, repositoryWorktrees, workspaceIdentity, workspaceRepositories, worktree, worktreeRemoved } from "./workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
 
@@ -29,6 +29,7 @@ export const workspaceParsers = {
   workspace_repository_candidates_list: repositoryCandidates,
   workspace_repository_link: checkoutOperation,
   repository_clone: checkoutOperation,
+  workspace_repository_adoption_preview: repositoryAdoption,
   workspace_repository_adopt: repositoryAdopted,
   repository_worktree_create: worktree,
   repository_worktree_remove: worktreeRemoved,
@@ -75,6 +76,7 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string, w
     listCandidates: (signal?: AbortSignal) => scoped("workspace_repository_candidates_list", {}, signal),
     linkRepository: (request: RepositoryLinkRequest) => scoped("workspace_repository_link", request),
     cloneRepository: (repositoryId: string) => scoped("repository_clone", { repositoryId }),
+    checkAdoption: (repositoryId: string, signal?: AbortSignal) => scoped("workspace_repository_adoption_preview", { repositoryId }, signal),
     adoptRepository: (repositoryId: string) => scoped("workspace_repository_adopt", { repositoryId }),
     createWorktree: (repositoryId: string, start: WorktreeStart) => scoped("repository_worktree_create", { repositoryId, ...start }, undefined, undefined, checkoutWriteTimeout),
     removeWorktree: (repositoryId: string, id: string, confirmation?: string) =>

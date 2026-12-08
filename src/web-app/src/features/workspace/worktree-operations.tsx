@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
 import { errorMessage } from "@epic/web-ui/tools"
+import { useToolRead } from "@epic/web-ui/tool-read"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
@@ -55,6 +56,54 @@ export function CreateWorktree({ create }: { create: (start: WorktreeStart) => P
           <Button type="submit" disabled={busy}>{busy ? "Creating..." : "Create worktree"}</Button>
         </DialogFooter>
       </form>
+    </DialogContent>
+  </Dialog>
+}
+
+export function AdoptCheckout({ disabled, check, adopt, onAdopted }: {
+  disabled: boolean
+  check: (signal: AbortSignal) => Promise<{ eligible: boolean; reason: string | null }>
+  adopt: () => Promise<unknown>
+  onAdopted: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  const preview = useToolRead(open ? ["workspace_repository_adoption_preview"] : null, check)
+
+  async function confirm() {
+    if (busy || disabled || !preview.data?.eligible) return
+    setBusy(true)
+    try {
+      await adopt()
+      setOpen(false)
+      onAdopted()
+    } catch (failure) {
+      setError(errorMessage(failure, "Epic could not adopt this checkout."))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <Dialog open={open} onOpenChange={value => {
+    if (busy) return
+    setOpen(value)
+    setError("")
+  }}>
+    <DialogTrigger asChild><Button variant="outline" type="button" size="sm" disabled={disabled}>Check adoption</Button></DialogTrigger>
+    <DialogContent showCloseButton={false}>
+      <DialogHeader><DialogTitle>Check adoption</DialogTitle>
+        <DialogDescription>Verify the managed clone before switching this repository to it.</DialogDescription>
+      </DialogHeader>
+      {preview.status === "loading" && <p role="status" className="text-sm text-muted-foreground">Checking the checkout origins...</p>}
+      {preview.data?.reason && <p role="status" className="text-sm">{preview.data.reason}</p>}
+      {(error || preview.error) && <p role="alert" className="text-sm">{error || preview.error?.message}</p>}
+      <DialogFooter>
+        <DialogClose asChild><Button variant="outline" type="button" disabled={busy}>Close</Button></DialogClose>
+        {preview.data?.eligible && !error && <Button type="button" disabled={busy || disabled} onClick={() => void confirm()}>
+          {busy ? "Adopting..." : "Adopt"}
+        </Button>}
+      </DialogFooter>
     </DialogContent>
   </Dialog>
 }

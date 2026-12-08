@@ -22,7 +22,7 @@
     },
     "workspace-repositories-browser-linking": {
       "suite": "browser",
-      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. A user can link by URL or provider listing, sees progress and a clone failure, can retry a clone, and can adopt a matching managed checkout. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
+      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. A user can link by URL or provider listing, sees progress and a clone failure, can retry a clone, and can check whether a managed clone is eligible for adoption. A verified clone can be adopted. A mismatch shows its reason without offering confirmation. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
     },
     "workspace-repositories-browser-worktree-management": {
       "suite": "browser",

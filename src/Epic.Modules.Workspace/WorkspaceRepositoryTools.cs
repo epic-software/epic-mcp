@@ -31,7 +31,7 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     internal static IReadOnlyList<string> Names { get; } =
     [
         ListName, "repository_worktrees_list", "workspace_repository_candidates_list", "workspace_repositories_sync",
-        "workspace_repository_link", "workspace_repository_link_abandon", "repository_clone", "workspace_repository_adopt", CreateName,
+        "workspace_repository_link", "workspace_repository_link_abandon", "repository_clone", "workspace_repository_adoption_preview", "workspace_repository_adopt", CreateName,
         "repository_worktree_remove", "workspace_repository_delete"
     ];
 
@@ -134,13 +134,26 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
             () => Task.FromResult(CheckoutOperationResult.From(linking.Clone(workspaceId, repositoryId, cancellationToken))));
 
     /// <summary>
+    /// Verifies the managed candidate before the app offers to change placement.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
+    /// <param name="repositoryId">ID of the repository whose checkout is external.</param>
+    /// <param name="cancellationToken">Stops reading the checkout origins.</param>
+    [McpServerTool(Name = "workspace_repository_adoption_preview", Title = "Check eligibility to adopt a managed clone", ReadOnly = true,
+        Destructive = false, Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryAdoptionPreview))]
+    [Description("Checks whether the managed clone matches the registered repository and reports why adoption is refused.")]
+    [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
+    public partial Task<CallToolResult> PreviewAdoption(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+        RunAsync([WorkspaceActions.Write], false, () => linking.PreviewAdoptionAsync(workspaceId, repositoryId, cancellationToken));
+
+    /// <summary>
     /// Changes an external registration to use a matching clone in the managed folder.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
     /// <param name="repositoryId">External repository ID from workspace_repositories_list.</param>
     /// <param name="cancellationToken">Stops before the assignment is updated.</param>
     [McpServerTool(Name = "workspace_repository_adopt", Title = "Adopt a managed clone", ReadOnly = false, Destructive = false,
-        Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryAdoptionResult))]
+        Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryAdoptionResult))]
     [Description("Uses an existing managed clone in place of the previously registered external checkout.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Adopt(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>

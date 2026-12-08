@@ -90,6 +90,7 @@ export const repositoryCandidates = shape<RepositoryCandidates>({
 export const repositorySync = shape<{ linked: string[]; skipped: { checkoutName: string; message: string }[] }>({
   linked: list(text), skipped: list(shape<{ checkoutName: string; message: string }>({ checkoutName: text, message: text })),
 })
+export const repositoryAdoption = shape<{ eligible: boolean; reason: string | null }>({ eligible: flag, reason: nullable(text) })
 export const repositoryAdopted = shape<{ adopted: true }>({ adopted: oneOf(true) })
 export const repositoryDeleted = shape<{ deleted: boolean; localWork: string[]; outsideWorktrees: string[]; cleanupError?: string | null; confirmation?: string | null }>({
   deleted: flag, localWork: list(text), outsideWorktrees: list(text), cleanupError: optional(nullable(text)), confirmation: optional(nullable(text)),

@@ -52,7 +52,7 @@ public static class WorkspacePersistence
         services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
         services.AddSingleton(provider =>
             new SqliteWorkspaceRegistrationStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit,
-                provider.GetService<IWorkspaceFolderFiles>()));
+                provider.GetService<IWorkspaceFolderFiles>(), provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddSingleton<IWorkspaceRegistrationStorageService>(provider =>
             provider.GetRequiredService<SqliteWorkspaceRegistrationStorageService>());
         services.AddSingleton<IWorkspaceCheckoutLookup>(provider =>

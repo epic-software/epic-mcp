@@ -1,4 +1,5 @@
 using Epic.Workspace.Data.Sql.Rows;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace.Data.Sql.Stores;
 
@@ -42,6 +43,21 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     /// <returns>True when at least one checkout of the workspace stores no path.</returns>
     internal bool HasManagedCheckout(Guid workspaceId) =>
         db.WorkspaceRepositories.Any(row => row.WorkspaceId == workspaceId && row.CheckoutPath == null);
+
+    /// <summary>
+    /// Supplies Workspace's folder rule with the claims and checkout activity retained under the writer lock.
+    /// </summary>
+    internal WorkspaceFolderSaveOutcome AdmitFolder(Guid workspaceId, WorkspaceRow? current, WorkspaceLayout? requested,
+        IWorkspaceFolderFiles? files, TimeProvider clock, CancellationToken cancellationToken)
+    {
+        DateTimeOffset cutoff = clock.GetUtcNow() - CheckoutOperation.Lease;
+        bool hasCheckoutWork = current is not null && (db.WorkspaceCheckoutLinks.Any(link => link.WorkspaceId == workspaceId)
+            || db.WorkspaceCheckoutDeletions.Any(deletion => deletion.WorkspaceId == workspaceId)
+            || db.WorkspaceCheckoutOperations.Any(operation => operation.WorkspaceId == workspaceId && operation.Failure == null
+                && operation.HeartbeatUtc >= cutoff));
+        return WorkspaceFolderPolicy.Evaluate(current?.Folder, requested, current is not null && HasManagedCheckout(workspaceId),
+            hasCheckoutWork, layout => files?.TryEnsureLayout(layout, OtherFolders(workspaceId, cancellationToken), cancellationToken) == true);
+    }
 
     /// <summary>
     /// Reads the retained checkout fields used to recognize a registration retry.

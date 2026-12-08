@@ -103,6 +103,13 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
       operation = { checkoutName: String(args?.repositoryId), state: "cloning" }
       return reply({ ...operation })
     },
+    workspace_repository_adoption_preview: args => {
+      checkScope(args)
+      if (!repositories.find(item => item.id === args?.repositoryId)?.canAdopt) throw new Error("Unexpected adoption check.")
+      return params.has("adoptionMismatch")
+        ? reply({ eligible: false, reason: "The managed clone and the original repository have different Git origins." })
+        : reply({ eligible: true, reason: null })
+    },
     workspace_repository_adopt: args => {
       checkScope(args)
       const external = repositories.find(item => item.id === args?.repositoryId)

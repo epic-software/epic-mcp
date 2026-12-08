@@ -43,7 +43,7 @@ internal sealed record WorkspaceRepositoriesResult(
 /// <param name="ShortKey">Optional compact label.</param>
 /// <param name="Placement">Whether the main checkout is managed or external.</param>
 /// <param name="State">Whether the checkout is ready or missing.</param>
-/// <param name="CanAdopt">Whether a matching managed checkout folder exists.</param>
+/// <param name="CanAdopt">Whether a same-named managed clone exists and can be checked for adoption.</param>
 /// <param name="CanClone">Whether the repository has a retained hosted clone address.</param>
 internal sealed record RepositoryEntryResult(
     [property: Description("ID of the repository. Pass it as repositoryId to the repository tools.")] Guid Id,
@@ -52,7 +52,7 @@ internal sealed record RepositoryEntryResult(
     [property: Description("Compact label of the repository; null when it has none.")] string? ShortKey,
     [property: Description("Where the main checkout lives: managed below the workspace folder, or external at a path of its own.")] RepositoryPlacementName Placement,
     [property: Description("Whether the main checkout is on disk: ready or missing.")] RepositoryStateName State,
-    [property: Description("True when the checkout is external and a clone of the same name is in the workspace folder. workspace_repository_adopt switches to it.")] bool CanAdopt,
+    [property: Description("True when the checkout is external and a clone of the same name is in the workspace folder. Check it with workspace_repository_adoption_preview.")] bool CanAdopt,
     [property: Description("True when the checkout is managed and the repository has a hosted address that repository_clone can clone from.")] bool CanClone)
 {
     /// <summary>

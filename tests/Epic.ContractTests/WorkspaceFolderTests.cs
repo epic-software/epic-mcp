@@ -246,19 +246,19 @@ public sealed class WorkspaceFolderTests : IDisposable
         string own = Path.Combine(_directory.Path, "own");
         await using ServiceProvider provider = Sut;
         IWorkspaceFolderStorage storage = provider.GetRequiredService<IWorkspaceFolderStorage>();
-        await Assert.That(storage.Save(first, WorkspaceLayout.Create(taken), CancellationToken.None)).IsTrue();
-        await Assert.That(storage.Save(second, WorkspaceLayout.Create(own), CancellationToken.None)).IsTrue();
+        await Assert.That(storage.Save(first, WorkspaceLayout.Create(taken), CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        await Assert.That(storage.Save(second, WorkspaceLayout.Create(own), CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
 
         // Act
-        bool actual = storage.Save(second, WorkspaceLayout.Create(Path.Combine(taken, "inner")), CancellationToken.None);
+        WorkspaceFolderSaveOutcome actual = storage.Save(second, WorkspaceLayout.Create(Path.Combine(taken, "inner")), CancellationToken.None);
 
         // Assert
-        await Assert.That(actual).IsFalse();
-        await Assert.That(storage.Save(second, null, CancellationToken.None)).IsFalse();
-        await Assert.That(storage.Save(Guid.NewGuid(), WorkspaceLayout.Create(Path.Combine(_directory.Path, "free")), CancellationToken.None)).IsFalse();
+        await Assert.That(actual).IsEqualTo(WorkspaceFolderSaveOutcome.FolderUnavailable);
+        await Assert.That(storage.Save(second, null, CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.ManagedCheckouts);
+        await Assert.That(storage.Save(Guid.NewGuid(), WorkspaceLayout.Create(Path.Combine(_directory.Path, "free")), CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.WorkspaceUnavailable);
         await Assert.That(storage.Find(second, CancellationToken.None)).IsEqualTo(new StoredWorkspaceFolder(own, true));
         await Assert.That(storage.OtherFolders(second, CancellationToken.None)).IsEquivalentTo(new[] { taken });
-        await Assert.That(storage.Save(first, null, CancellationToken.None)).IsTrue();
+        await Assert.That(storage.Save(first, null, CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         await Assert.That(storage.Find(first, CancellationToken.None)).IsEqualTo(new StoredWorkspaceFolder(null, false));
     }
 
@@ -271,12 +271,12 @@ public sealed class WorkspaceFolderTests : IDisposable
         string variant = Path.Combine(_directory.Path, "workspaceroot");
         await using ServiceProvider provider = Sut;
         IWorkspaceFolderStorage storage = provider.GetRequiredService<IWorkspaceFolderStorage>();
-        await Assert.That(storage.Save(first, WorkspaceLayout.Create(original), CancellationToken.None)).IsTrue();
+        await Assert.That(storage.Save(first, WorkspaceLayout.Create(original), CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         bool sameDirectory = Directory.Exists(variant);
 
-        bool accepted = storage.Save(second, WorkspaceLayout.Create(variant), CancellationToken.None);
+        WorkspaceFolderSaveOutcome accepted = storage.Save(second, WorkspaceLayout.Create(variant), CancellationToken.None);
 
-        await Assert.That(accepted).IsEqualTo(!sameDirectory);
+        await Assert.That(accepted).IsEqualTo(sameDirectory ? WorkspaceFolderSaveOutcome.FolderUnavailable : WorkspaceFolderSaveOutcome.Saved);
         await Assert.That(storage.Find(second, CancellationToken.None)?.Folder).IsEqualTo(sameDirectory ? null : variant);
     }
 
@@ -288,11 +288,11 @@ public sealed class WorkspaceFolderTests : IDisposable
         var layout = WorkspaceLayout.Create(Path.Combine(_directory.Path, "reserved"));
         await using ServiceProvider one = Sut;
         await using ServiceProvider two = Sut;
-        var results = await Task.WhenAll(
+        WorkspaceFolderSaveOutcome[] results = await Task.WhenAll(
             Task.Run(() => one.GetRequiredService<IWorkspaceFolderStorage>().Save(first, layout, CancellationToken.None)),
             Task.Run(() => two.GetRequiredService<IWorkspaceFolderStorage>().Save(second, layout, CancellationToken.None)));
 
-        await Assert.That(results.Where(accepted => accepted)).HasSingleItem();
+        await Assert.That(results.Where(accepted => accepted == WorkspaceFolderSaveOutcome.Saved)).HasSingleItem();
     }
 
     [Test]
@@ -306,8 +306,8 @@ public sealed class WorkspaceFolderTests : IDisposable
         await using ServiceProvider provider = Compose(Database, files: files);
         IWorkspaceFolderStorage storage = provider.GetRequiredService<IWorkspaceFolderStorage>();
 
-        await Assert.That(storage.Save(first, WorkspaceLayout.Create(original), CancellationToken.None)).IsTrue();
-        await Assert.That(storage.Save(second, WorkspaceLayout.Create(alias), CancellationToken.None)).IsFalse();
+        await Assert.That(storage.Save(first, WorkspaceLayout.Create(original), CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        await Assert.That(storage.Save(second, WorkspaceLayout.Create(alias), CancellationToken.None)).IsEqualTo(WorkspaceFolderSaveOutcome.FolderUnavailable);
         await Assert.That(storage.Find(second, CancellationToken.None)?.Folder).IsNull();
         await Assert.That(Directory.Exists(Path.Combine(alias, "repos"))).IsFalse();
     }
@@ -330,6 +330,84 @@ public sealed class WorkspaceFolderTests : IDisposable
         await Assert.That(actual).IsTrue();
         await Assert.That(provider.GetRequiredService<IWorkspaceFolderStorage>().Find(workspace.Id, CancellationToken.None))
             .IsEqualTo(new StoredWorkspaceFolder(folder, false));
+    }
+
+    [Test]
+    public async Task RegistrationAndSettings_ConcurrentClaims_CommitThroughTheSameRule(CancellationToken cancellationToken)
+    {
+        Guid existing = await ArrangeWorkspaceAsync("existing");
+        var proposed = new WorkspaceAggregate(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, "new", "New");
+        var layout = WorkspaceLayout.Create(Path.Combine(_directory.Path, "shared"));
+        proposed.ChooseFolder(layout.Folder);
+        await using ServiceProvider registrationHost = Sut;
+        await using ServiceProvider settingsHost = Sut;
+        IWorkspaceFolderStorage settings = settingsHost.GetRequiredService<IWorkspaceFolderStorage>();
+        IWorkspaceRegistrationStorageService registration = registrationHost.GetRequiredService<IWorkspaceRegistrationStorageService>();
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<WorkspaceFolderSaveOutcome> setFolder = Task.Run(async () =>
+        {
+            await ready.Task.WaitAsync(cancellationToken);
+            return settings.Save(existing, layout, cancellationToken);
+        }, cancellationToken);
+        Task<WorkspaceFolderSaveOutcome> createWorkspace = Task.Run(async () =>
+        {
+            await ready.Task.WaitAsync(cancellationToken);
+            try
+            {
+                if (!registration.TryRegister(proposed, new Dictionary<Guid, (string, string?)>(), cancellationToken))
+                {
+                    throw new InvalidOperationException("The registration did not run.");
+                }
+
+                return WorkspaceFolderSaveOutcome.Saved;
+            }
+            catch (WorkspaceSetupException error)
+            {
+                await Assert.That(error.Message).Contains("overlaps");
+                return WorkspaceFolderSaveOutcome.FolderUnavailable;
+            }
+        }, cancellationToken);
+
+        ready.SetResult();
+        await Assert.That(await Task.WhenAll(setFolder, createWorkspace)).IsEquivalentTo(
+            new[] { WorkspaceFolderSaveOutcome.Saved, WorkspaceFolderSaveOutcome.FolderUnavailable });
+        string?[] retained =
+        [
+            settings.Find(existing, cancellationToken)?.Folder,
+            settings.Find(proposed.Id, cancellationToken)?.Folder
+        ];
+        await Assert.That(retained.Where(folder => folder == layout.Folder)).HasSingleItem();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Save_LiveLeaseOrPendingDeletion_ProtectsTheLayout(bool deletion, CancellationToken cancellationToken)
+    {
+        Guid workspace = await ArrangeWorkspaceAsync("existing");
+        await using ServiceProvider provider = Sut;
+        IWorkspaceFolderStorage folders = provider.GetRequiredService<IWorkspaceFolderStorage>();
+        var layout = WorkspaceLayout.Create(Path.Combine(_directory.Path, "current"));
+        await Assert.That(folders.Save(workspace, layout, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        provider.GetRequiredService<IWorkspaceCheckoutStore>().Write(writer =>
+        {
+            if (deletion)
+            {
+                writer.SaveDeletion(new(Guid.NewGuid(), workspace, "checkout", layout.Folder, []));
+            }
+            else
+            {
+                writer.Save(CheckoutOperation.Begin(workspace, "checkout", CheckoutOperationKind.Change, null, Guid.NewGuid(), DateTimeOffset.UtcNow));
+            }
+
+            return true;
+        }, cancellationToken);
+
+        var destination = WorkspaceLayout.Create(Path.Combine(_directory.Path, "other"));
+        await Assert.That(folders.Save(workspace, destination, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.CheckoutWorkPending);
+        await Assert.That(folders.Save(workspace, null, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.CheckoutWorkPending);
+        await Assert.That(folders.Save(workspace, layout, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        await Assert.That(Directory.Exists(destination.Folder)).IsFalse();
     }
 
     [Test]

@@ -39,35 +39,22 @@ internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWor
 
     /// <inheritdoc/>
     /// <remarks>The writer lock serializes the checks with the update, so they hold when the row is written.</remarks>
-    public bool Save(Guid workspaceId, WorkspaceLayout? layout, CancellationToken cancellationToken) => access.Allows(workspaceId)
-        && unitOfWork.Write(db =>
+    public WorkspaceFolderSaveOutcome Save(Guid workspaceId, WorkspaceLayout? layout, CancellationToken cancellationToken) =>
+        access.Allows(workspaceId) ? unitOfWork.Write(db =>
         {
             var workspaces = new WorkspaceStore(db);
             WorkspaceRow? row = workspaces.FindInOrganization(workspaceId, WorkspaceCatalogScope.OrganizationId);
             if (row is null)
             {
-                return false;
+                return WorkspaceFolderSaveOutcome.WorkspaceUnavailable;
             }
 
-            bool moving = !string.Equals(row.Folder, layout?.Folder, WorkspaceLayout.NameComparison);
-            DateTimeOffset now = clock.GetUtcNow();
-            if (moving && (db.WorkspaceCheckoutLinks.Any(link => link.WorkspaceId == workspaceId)
-                || db.WorkspaceCheckoutDeletions.Any(deletion => deletion.WorkspaceId == workspaceId)
-                || db.WorkspaceCheckoutOperations.Any(operation => operation.WorkspaceId == workspaceId && operation.Failure == null
-                    && operation.HeartbeatUtc >= now - CheckoutOperation.Lease)))
+            WorkspaceFolderSaveOutcome outcome = workspaces.AdmitFolder(workspaceId, row, layout, files, clock, cancellationToken);
+            if (outcome == WorkspaceFolderSaveOutcome.Saved)
             {
-                return false;
+                row.Folder = layout?.Folder;
             }
 
-            bool refused = layout is null
-                ? workspaces.HasManagedCheckout(workspaceId)
-                : !files.TryEnsureLayout(layout, workspaces.OtherFolders(workspaceId, cancellationToken), cancellationToken);
-            if (refused)
-            {
-                return false;
-            }
-
-            row.Folder = layout?.Folder;
-            return true;
-        }, cancellationToken);
+            return outcome;
+        }, cancellationToken) : WorkspaceFolderSaveOutcome.WorkspaceUnavailable;
 }

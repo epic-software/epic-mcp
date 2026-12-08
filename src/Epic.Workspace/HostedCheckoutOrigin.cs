@@ -1,4 +1,5 @@
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace;
 
@@ -7,6 +8,12 @@ namespace Epic.Workspace;
 /// </summary>
 internal static class HostedCheckoutOrigin
 {
+    /// <summary>
+    /// Selects the retained provider identity of a hosted checkout.
+    /// </summary>
+    internal static HostedRepositoryTarget? PinnedTarget(GitRepository repository) =>
+        repository.Remotes.FirstOrDefault(remote => remote.HostedTarget?.Identity is not null && remote.HttpsCloneUrl is not null)?.HostedTarget;
+
     /// <summary>
     /// Resolves the origin through the first adapter that recognizes the selected connection and origin.
     /// </summary>

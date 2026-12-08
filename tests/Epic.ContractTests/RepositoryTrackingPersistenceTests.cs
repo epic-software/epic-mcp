@@ -336,7 +336,7 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
         }
 
         var layout = WorkspaceLayout.Create(Path.Combine(_directory.Path, code));
-        if (!host.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace.Id, layout, cancellation))
+        if (host.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace.Id, layout, cancellation) != WorkspaceFolderSaveOutcome.Saved)
         {
             throw new InvalidOperationException("The fixture workspace folder could not be retained.");
         }

@@ -36,7 +36,7 @@ public sealed class WorkspaceRepositoryWireTests
             services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         });
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
-        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
+        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         await writer.CloneAsync(layout, "Api", HostedFixture.Address, Guid.NewGuid(), cancellationToken);
         wire.Services.GetRequiredService<IWorkspaceCheckoutStore>().Write(store =>
         {
@@ -87,6 +87,7 @@ public sealed class WorkspaceRepositoryWireTests
         await Capture("workspace_repositories_list", scope);
         await Capture("workspace_repository_candidates_list", scope);
         await Capture("workspace_repositories_sync", scope);
+        await Capture("workspace_repository_adoption_preview", registered);
         await Capture("workspace_repository_adopt", registered);
         JsonElement trees = await Capture("repository_worktrees_list", registered, value =>
         {
@@ -139,7 +140,7 @@ public sealed class WorkspaceRepositoryWireTests
         using var workspaceDisk = new GitCheckoutFixture();
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
-        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
+        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
         await writer.CloneAsync(layout, "Managed", new Uri(origin.Path), Guid.NewGuid(), cancellationToken);
         string managed = layout.MainCheckoutPath("Managed");
@@ -216,7 +217,7 @@ public sealed class WorkspaceRepositoryWireTests
         var authorization = new Epic.Mcp.Host.CapabilityAuthorization("workspace.read,workspace.write");
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, authorization: authorization, cancellationToken: cancellationToken);
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
-        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
+        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
         await writer.CloneAsync(layout, "Managed", new Uri(origin.Path), Guid.NewGuid(), cancellationToken);
         await wire.CallAsync("workspace_repositories_sync", new() { ["workspaceId"] = WorkspaceWire.Workspace }, cancellationToken);
@@ -251,7 +252,7 @@ public sealed class WorkspaceRepositoryWireTests
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(cancellationToken: cancellationToken);
         var layout = WorkspaceLayout.Create(disk.Path);
         IWorkspaceFolderStorage folders = wire.Services.GetRequiredService<IWorkspaceFolderStorage>();
-        await Assert.That(folders.Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
+        await Assert.That(folders.Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
         string checkout = Directory.CreateDirectory(layout.MainCheckoutPath(name)).FullName;
         await File.WriteAllTextAsync(Path.Combine(checkout, "work.txt"), "keep\r\n", cancellationToken);
         IWorkspaceCheckoutStore store = wire.Services.GetRequiredService<IWorkspaceCheckoutStore>();
@@ -277,7 +278,47 @@ public sealed class WorkspaceRepositoryWireTests
         await Assert.That(cleared.StructuredContent!.Value.GetProperty("abandoned").GetBoolean()).IsTrue();
         await Assert.That(replay.StructuredContent!.Value.GetProperty("abandoned").GetBoolean()).IsFalse();
         await Assert.That(await File.ReadAllTextAsync(Path.Combine(kept, "work.txt"), cancellationToken)).IsEqualTo("keep\r\n");
-        await Assert.That(folders.Save(WorkspaceWire.Workspace, null, cancellationToken)).IsTrue();
+        await Assert.That(folders.Save(WorkspaceWire.Workspace, null, cancellationToken)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+    }
+
+    [Test]
+    public async Task Adopt_NormalRegistration_VerifiesTheOriginalCheckoutAndKeepsItsRepositoryId(CancellationToken cancellationToken)
+    {
+        using var origin = new GitCheckoutFixture();
+        using var external = new GitCheckoutFixture();
+        using var disk = new GitCheckoutFixture();
+        await origin.CommitAsync("application.txt", "managed\r\n", cancellationToken);
+        await external.CommitAsync("local.txt", "external\r\n", cancellationToken);
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
+        RegisteredWorkspace workspace = wire.Services.GetRequiredService<WorkspaceRegistration>().Launch(
+            Guid.NewGuid(), "Registered", [new(external.Path, "Api", "API")], cancellationToken);
+        Guid repositoryId = workspace.Repositories.Single().Id;
+        var layout = WorkspaceLayout.Create(disk.Path);
+        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace.Id, layout, cancellationToken))
+            .IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
+        await writer.CloneAsync(layout, "Api", new Uri(origin.Path), Guid.NewGuid(), cancellationToken);
+        await WriteOriginAsync(external.Path, "https://github.com/example/different.git", cancellationToken);
+        var scope = new Dictionary<string, object?> { ["workspaceId"] = workspace.Id, ["repositoryId"] = repositoryId };
+
+        CallToolResult mismatch = await wire.CallAsync("workspace_repository_adoption_preview", scope, cancellationToken);
+        await Assert.That(mismatch.StructuredContent!.Value.GetProperty("eligible").GetBoolean()).IsFalse();
+        await Assert.That(mismatch.StructuredContent.Value.GetProperty("reason").GetString()).Contains("different Git origins");
+        await WriteOriginAsync(external.Path, new Uri(origin.Path).AbsoluteUri, cancellationToken);
+        CallToolResult eligible = await wire.CallAsync("workspace_repository_adoption_preview", scope, cancellationToken);
+        await Assert.That(eligible.StructuredContent!.Value.GetProperty("eligible").GetBoolean()).IsTrue();
+
+        await WriteOriginAsync(external.Path, "https://github.com/example/changed.git", cancellationToken);
+        CallToolResult stale = await wire.CallAsync("workspace_repository_adopt", scope, cancellationToken);
+        await Assert.That(stale.IsError).IsTrue();
+        await WriteOriginAsync(external.Path, new Uri(origin.Path).AbsoluteUri, cancellationToken);
+        CallToolResult adopted = await wire.CallAsync("workspace_repository_adopt", scope, cancellationToken);
+        await Assert.That(adopted.StructuredContent!.Value.GetProperty("adopted").GetBoolean()).IsTrue();
+        IWorkspaceCheckoutStore store = wire.Services.GetRequiredService<IWorkspaceCheckoutStore>();
+        GitRepository saved = store.Read(reader => reader.Find(workspace.Id)!.Repositories.Single(), cancellationToken);
+        await Assert.That(saved.Id).IsEqualTo(repositoryId);
+        await Assert.That(saved.Assignment!.Placement.IsManaged).IsTrue();
+        await Assert.That(await File.ReadAllTextAsync(Path.Combine(external.Path, "local.txt"), cancellationToken)).IsEqualTo("external\r\n");
     }
 
     private static IReadOnlyList<GitRepository> Assigned(WorkspaceWire wire, CancellationToken cancellationToken) =>

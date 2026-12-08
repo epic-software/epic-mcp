@@ -1,3 +1,4 @@
+using System.Threading.Channels;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
@@ -463,6 +464,39 @@ public sealed class CheckoutOperationsTests : IDisposable
     }
 
     [Test]
+    public async Task Start_RenewalSucceedsThenStorageFails_CancelsAtTheRenewedDeadline(CancellationToken cancellationToken)
+    {
+        var clock = new RenewalClock(s_start);
+        var operations = new CheckoutOperations(_store, _disk, _scheduler, clock);
+        var gate = new Gate(_disk);
+        _ = operations.Start(_workspaceId, "billing", CheckoutOperationKind.Link, Subject, gate.Work, cancellationToken);
+        await gate.Entered.WaitAsync(cancellationToken);
+        await clock.WaitForRenewalTimerAsync(cancellationToken);
+
+        clock.Advance(CheckoutOperations.RenewInterval);
+        await clock.WaitForRenewalTimerAsync(cancellationToken);
+        DateTimeOffset renewed = s_start + CheckoutOperations.RenewInterval;
+        await Assert.That(_store.StoredOperations(_workspaceId).Single().Heartbeat).IsEqualTo(renewed);
+
+        while (clock.GetUtcNow() < s_start + CheckoutOperation.Lease)
+        {
+            _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.Unavailable(), InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
+            clock.Advance(CheckoutOperations.RenewInterval);
+            await clock.WaitForRenewalTimerAsync(cancellationToken);
+            await Assert.That(_store.StoredOperations(_workspaceId).Single().Heartbeat).IsEqualTo(renewed);
+        }
+
+        await Assert.That(gate.Token.IsCancellationRequested).IsFalse();
+        _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.Unavailable(), InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
+        clock.Advance(renewed + CheckoutOperation.Lease - clock.GetUtcNow() - TimeSpan.FromTicks(1));
+        await Assert.That(gate.Token.IsCancellationRequested).IsFalse();
+
+        clock.Advance(TimeSpan.FromTicks(1));
+        await _scheduler.SettleAsync().WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await Assert.That(gate.Token.IsCancellationRequested).IsTrue();
+    }
+
+    [Test]
     public async Task RunAsync_AnotherHostTookTheNameOver_CancelsTheWorkAndLeavesTheirOperation(CancellationToken cancellationToken)
     {
         // Arrange
@@ -627,6 +661,32 @@ public sealed class CheckoutOperationsTests : IDisposable
         {
             await Task.Delay(TimeSpan.FromMilliseconds(5), timeout.Token);
         }
+    }
+
+    /// <summary>
+    /// Lets a test advance time after the preceding renewal has settled and the next tick is scheduled.
+    /// </summary>
+    private sealed class RenewalClock(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        private readonly Channel<bool> _timers = Channel.CreateUnbounded<bool>();
+
+        /// <inheritdoc />
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            ITimer timer = base.CreateTimer(callback, state, dueTime, period);
+            if (dueTime == CheckoutOperations.RenewInterval)
+            {
+                _timers.Writer.TryWrite(true);
+            }
+
+            return timer;
+        }
+
+        /// <summary>
+        /// Waits for the renewal delay rather than racing the timer reset after a database write.
+        /// </summary>
+        internal Task WaitForRenewalTimerAsync(CancellationToken token) =>
+            _timers.Reader.ReadAsync(token).AsTask().WaitAsync(TimeSpan.FromSeconds(5), token);
     }
 
     /// <summary>

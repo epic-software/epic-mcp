@@ -131,14 +131,14 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     /// Commits a checkout decision under the same fence as the filesystem publication.
     /// </summary>
     internal T WriteHeld<T>(CheckoutOperation operation, WorkspaceLayout expected, Func<IWorkspaceCheckoutWriter, T> write,
-        CancellationToken cancellationToken) =>
+        CancellationToken cancellationToken, string? refusal = null) =>
         store.Write(writer =>
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (Retained(writer, operation)?.Holds(clock.GetUtcNow()) != true
                 || !RepositorySelection.NameEquals(writer.Find(operation.WorkspaceId)?.Workspace.Folder, expected.Folder))
             {
-                throw new WorkspaceWorktreeException("The checkout reservation or workspace folder changed before publication.");
+                throw new WorkspaceWorktreeException(refusal ?? "The checkout reservation or workspace folder changed before publication.");
             }
 
             return write(writer);
