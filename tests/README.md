@@ -139,9 +139,16 @@
 | `artifacts/integration/<run-id>/work/` | Isolated databases, workspaces, shutdown evidence and host logs. |
 | `artifacts/integration/<run-id>/packages/` | The prepared production and fixture packages, plus preparation metadata. |
 
-- CI runs integration on Windows and Ubuntu in parallel with the default .NET jobs. Frontend and browser jobs remain separate. The Ubuntu browser job also opens the published Index over the stdio bridge and renders an uploaded diagram using its packaged resource.
-- Integration participates in the existing reusable verification workflow. Release packaging waits for that workflow to succeed.
-- CI retains timings, logs and TRX results for every integration run, plus workspaces on failure. Local run directories remain available for diagnosis and IDE execution.
+When a PR opens, CI selects checks from the files changed in the PR. On subsequent pushes, it reruns a platform check if the push changes an input to that check or if CI cannot verify a previous pass for that platform. For example, after a docs-only push, a passing Ubuntu integration check can be reused while a failed or unfinished Windows integration check runs again. A clean merge from `main` does not add checks solely for upstream files. Release builds run full CI before packaging and test the installers against the release packages.
+
+To find evidence for a reused check:
+
+1. In the current Actions run, open the **changes** job and expand **Select CI checks**. Find the line `Verified passes from run <id>:` that lists your check and platform, such as `integration@ubuntu-latest`.
+2. From the repository checkout, run `gh run view <id> --web` with that run ID. If this run also reused the same check, follow its **Select CI checks** log in turn until you reach the run that executed the test step.
+3. On that run’s **Summary** page, open **Artifacts** and download the bundle for your platform, such as `integration-evidence-ubuntu-latest` or `dotnet-test-evidence-windows-latest`. A reused pass leaves the artifacts in the run that produced them.
+
+Integration artifacts contain timings, logs and TRX results. Failed integration jobs also retain their workspaces. Local run directories remain available for diagnosis and IDE execution.
+
 - Reviews business requirements remain in their existing canonical catalog. Method-level requirement metadata follows each case to its owning suite.
 - Frontend gateways require provider receipts for successful writes and an affirmative Designer unlink acknowledgement. Workspace review data keeps the verified commit link and derives review errors from membership. Index activity rejects invalid timestamps in the Epic app.
 - Markdown edits and undo preserve independent line breaks and claim offsets. Closing a gap between a bare CR and an LF keeps both breaks. Removing a pin preserves text undo and redo with the surviving claims' offsets.
