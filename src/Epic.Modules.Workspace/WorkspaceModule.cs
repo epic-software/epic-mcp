@@ -108,6 +108,8 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();
         services.AddSingleton<IRepositoryWorktreeReader, GitWorktreeReader>();
         services.AddSingleton<IRepositoryCheckoutWriter, GitCheckoutWriter>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ICheckoutOperationScheduler, CheckoutOperationRunner>();
         services.AddSingleton<CheckoutOperations>();
         services.AddSingleton<RepositoryOverview>();
         services.AddSingleton<RepositoryCandidates>();

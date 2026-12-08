@@ -1,5 +1,7 @@
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.UnitTests;
 
@@ -23,7 +25,9 @@ public sealed class RepositoryOverviewTests : IAsyncDisposable
     private readonly InMemoryWorkspaceCheckoutStore _store = new();
     private readonly FakeCheckoutDisk _disk = new();
     private readonly FakeWorktreeReader _reader = new();
-    private readonly CheckoutOperations _operations = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
+    private readonly FakeCheckoutScheduler _scheduler = new();
+    private readonly CheckoutOperations _operations;
     private readonly RepositoryOverview _overview;
 
     /// <summary>
@@ -34,13 +38,18 @@ public sealed class RepositoryOverviewTests : IAsyncDisposable
         _connection = new(Guid.NewGuid(), _organizationId, RemoteProvider.GitHub, new Uri("https://github.com"));
         _store.AddWorkspace(_workspaceId, _organizationId, "lab", "Lab", s_folder);
         _store.LinkConnection(_workspaceId, _connection);
-        _overview = new RepositoryOverview(_store, _disk, _reader, _operations);
+        _operations = new CheckoutOperations(_store, _disk, _scheduler, _clock);
+        _overview = new RepositoryOverview(_store, _disk, _reader, _clock);
     }
 
     /// <summary>
     /// Stops the checkout operations the tests started.
     /// </summary>
-    public ValueTask DisposeAsync() => _operations.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _scheduler.StopAsync();
+        _scheduler.Dispose();
+    }
 
     [Test]
     public async Task List_ManagedCheckoutOnDisk_ReportsItReady()
@@ -249,6 +258,51 @@ public sealed class RepositoryOverviewTests : IAsyncDisposable
     }
 
     [Test]
+    public async Task List_RunningLinkOfAnotherHostAndARetainedFailure_ReportsBothFromTheReadOfTheCheckouts(CancellationToken cancellationToken)
+    {
+        // Arrange
+        GitRepository repository = Hosted();
+        _store.AddRepository(repository, _workspaceId, "pricing");
+        DateTimeOffset now = _clock.GetUtcNow();
+        _store.AddOperation(CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Link, s_address.AbsoluteUri, Guid.NewGuid(), now));
+        _store.AddOperation(CheckoutOperation.Begin(_workspaceId, "pricing", CheckoutOperationKind.Change, null, Guid.NewGuid(), now));
+        _operations.Start(_workspaceId, "docs", CheckoutOperationKind.Link, s_address.AbsoluteUri,
+            (_, _) => Task.FromException(new WorkspaceWorktreeException("Git could not clone the repository.")), cancellationToken);
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+        var counting = new CountingStore(_store);
+        var overview = new RepositoryOverview(counting, _disk, _reader, _clock);
+
+        // Act
+        WorkspaceRepositoryOverview actual = overview.List(_workspaceId, cancellationToken);
+
+        // Assert
+        await Assert.That(actual.Operations).IsEquivalentTo(
+        [
+            new CheckoutOperationState("billing", CheckoutOperationStatus.Linking),
+            new CheckoutOperationState("docs", CheckoutOperationStatus.Failed, "Git could not clone the repository."),
+        ], CollectionOrdering.Matching);
+        await Assert.That(actual.Repositories.Single().Id).IsEqualTo(repository.Id);
+        await Assert.That(counting.Reads).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task List_LinkOfAHostThatStopped_IsNoLongerReportedOnceItsLeasePassed()
+    {
+        // Arrange
+        _store.AddOperation(CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Link, s_address.AbsoluteUri, Guid.NewGuid(),
+            _clock.GetUtcNow()));
+        CheckoutOperationState[] running = _overview.List(_workspaceId, CancellationToken.None).Operations;
+
+        // Act
+        _clock.Advance(CheckoutOperation.Lease + TimeSpan.FromSeconds(1));
+        WorkspaceRepositoryOverview actual = _overview.List(_workspaceId, CancellationToken.None);
+
+        // Assert
+        await Assert.That(running.Length).IsEqualTo(1);
+        await Assert.That(actual.Operations).IsEmpty();
+    }
+
+    [Test]
     public async Task WorktreesAsync_NoLocalPath_ThrowsRepositoryChangesException()
     {
         // Arrange
@@ -352,5 +406,26 @@ public sealed class RepositoryOverviewTests : IAsyncDisposable
         var repository = new GitRepository(Guid.NewGuid(), _organizationId, RepositoryOrigin.GitHub, shortName);
         repository.LinkHostedRemote(s_address, _connection, "energy/pricing", new RepositoryIdentity("github", "https://github.com/energy", "42"));
         return repository;
+    }
+
+    /// <summary>
+    /// Passes every operation to the in-memory store and counts the reads.
+    /// </summary>
+    private sealed class CountingStore(InMemoryWorkspaceCheckoutStore inner) : IWorkspaceCheckoutStore
+    {
+        /// <summary>
+        /// The number of reads so far.
+        /// </summary>
+        internal int Reads { get; private set; }
+
+        /// <inheritdoc />
+        public T Read<T>(Func<IWorkspaceCheckoutReader, T> read, CancellationToken cancellationToken)
+        {
+            Reads++;
+            return inner.Read(read, cancellationToken);
+        }
+
+        /// <inheritdoc />
+        public T Write<T>(Func<IWorkspaceCheckoutWriter, T> write, CancellationToken cancellationToken) => inner.Write(write, cancellationToken);
     }
 }

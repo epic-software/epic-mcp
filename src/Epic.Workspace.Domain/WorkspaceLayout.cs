@@ -92,6 +92,16 @@ public sealed record WorkspaceLayout
     public string MainCheckoutPath(string checkoutName) => Path.Join(ReposPath(), Segment(checkoutName, nameof(checkoutName)));
 
     /// <summary>
+    /// The folder a clone is made in before it is published under its checkout name: <c>repos/.epic-clone-&lt;operation id&gt;</c>.
+    /// </summary>
+    /// <param name="operationId">The checkout operation that owns the clone.</param>
+    /// <remarks>
+    /// The name starts with a period, so a synchronization skips the folder. It names its operation, so
+    /// what an interrupted clone left behind can be found and removed.
+    /// </remarks>
+    public string CloneStagingPath(Guid operationId) => Path.Join(ReposPath(), $".epic-clone-{operationId:N}");
+
+    /// <summary>
     /// The path of one extra working tree: <c>worktrees/&lt;checkout name&gt;/&lt;worktree name&gt;</c>.
     /// </summary>
     /// <param name="checkoutName">The checkout name the workspace reserved for the repository.</param>

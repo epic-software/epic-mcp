@@ -40,6 +40,7 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     private readonly Lock _gate = new();
     private readonly List<Entry> _entries = [];
     private readonly List<FakeQuarantine> _quarantines = [];
+    private readonly List<StagedCloneRemoval> _stagedCloneRemovals = [];
     private bool _failNextRemove;
 
     /// <summary>
@@ -62,6 +63,20 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
             lock (_gate)
             {
                 return [.. _quarantines];
+            }
+        }
+    }
+
+    /// <summary>
+    /// Every <see cref="RemoveStagedClone"/> call so far, oldest first.
+    /// </summary>
+    internal IReadOnlyList<StagedCloneRemoval> StagedCloneRemovals
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _stagedCloneRemovals];
             }
         }
     }
@@ -195,6 +210,18 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
         }
     }
 
+    /// <summary>
+    /// Records the removal. A staged clone never carries a Git marker of its own on this disk, so nothing else changes.
+    /// </summary>
+    public void RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
+    {
+        ArgumentNullException.ThrowIfNull(layout);
+        lock (_gate)
+        {
+            _stagedCloneRemovals.Add(new StagedCloneRemoval(layout.Folder, operationId));
+        }
+    }
+
     private void Add(Entry entry)
     {
         lock (_gate)
@@ -213,6 +240,13 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     /// <param name="Path">The folder path, as given.</param>
     /// <param name="IsWorktree">Whether the folder is an extra worktree rather than a clone.</param>
     internal sealed record Entry(string Path, bool IsWorktree);
+
+    /// <summary>
+    /// One removal of the staging folder of an abandoned clone.
+    /// </summary>
+    /// <param name="Folder">The layout's workspace folder.</param>
+    /// <param name="OperationId">The abandoned operation whose staging folder was removed.</param>
+    internal sealed record StagedCloneRemoval(string Folder, Guid OperationId);
 
     /// <summary>
     /// One quarantine: the folders it moved and what became of them.
@@ -623,13 +657,14 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
     /// <summary>
     /// Records the clone, waits at the gate when one is set, then adds the managed checkout to the disk and reader.
     /// </summary>
-    public async Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, CancellationToken cancellationToken)
+    public async Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         TaskCompletionSource? gate;
         lock (_gate)
         {
-            _clones.Add(new CloneCall(layout.Folder, checkoutName, cloneUrl));
+            _clones.Add(new CloneCall(layout.Folder, checkoutName, cloneUrl, operationId));
             gate = _cloneGate;
             if (gate is not null)
             {
@@ -733,7 +768,8 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
     /// <param name="Folder">The layout's workspace folder.</param>
     /// <param name="CheckoutName">The checkout name.</param>
     /// <param name="CloneUrl">The address cloned from.</param>
-    internal sealed record CloneCall(string Folder, string CheckoutName, Uri CloneUrl);
+    /// <param name="OperationId">The checkout operation that owns the clone and names its staging folder.</param>
+    internal sealed record CloneCall(string Folder, string CheckoutName, Uri CloneUrl, Guid OperationId);
 
     /// <summary>
     /// One branch or review worktree call.
@@ -1006,5 +1042,145 @@ internal sealed class FakeProviderConnections : IWorkspaceProviderConnections
             _connections.Add(added);
             return added;
         }
+    }
+}
+
+/// <summary>
+/// Plays the host process for <see cref="CheckoutOperations"/>: runs started work on the thread pool, tracks
+/// all work so a test can await it, and can stop or refuse as a host that shuts down.
+/// </summary>
+/// <remarks>
+/// <see cref="Start"/> and <see cref="RunAsync"/> throw <see cref="ObjectDisposedException"/> once
+/// <see cref="Refuse"/> or <see cref="StopAsync"/> was called. One lock serializes the bookkeeping.
+/// </remarks>
+/// <param name="hostId">The identity of the host, or null for a new one.</param>
+internal sealed class FakeCheckoutScheduler(Guid? hostId = null) : ICheckoutOperationScheduler, IDisposable
+{
+    private readonly Lock _gate = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly List<Task> _running = [];
+    private bool _refusing;
+
+    /// <inheritdoc />
+    public Guid HostId { get; } = hostId ?? Guid.NewGuid();
+
+    /// <summary>
+    /// The number of <see cref="Start"/> calls that were accepted.
+    /// </summary>
+    internal int Started
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return field;
+            }
+        }
+        private set;
+    }
+
+    /// <summary>
+    /// The token the host cancels when it stops.
+    /// </summary>
+    internal CancellationToken Stopping => _stop.Token;
+
+    /// <summary>
+    /// Runs the work on the thread pool with the host token, or refuses when the host stops.
+    /// </summary>
+    public void Start(Func<CancellationToken, Task> work)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_refusing, this);
+            Started++;
+            _running.Add(Task.Run(() => work(_stop.Token)));
+        }
+    }
+
+    /// <summary>
+    /// Runs the work with a token that the request and the host stop, or refuses when the host stops.
+    /// </summary>
+    public async Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationTokenSource linked;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_refusing, this);
+            linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, cancellationToken);
+            _running.Add(completion.Task);
+        }
+
+        using (linked)
+        {
+            try
+            {
+                return await work(linked.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                completion.SetResult();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Awaits every piece of work started so far, also work that settling it started, and rethrows what escaped it.
+    /// </summary>
+    /// <returns>Completion when no tracked work runs any more.</returns>
+    internal async Task SettleAsync()
+    {
+        Task[] pending;
+        do
+        {
+            lock (_gate)
+            {
+                pending = [.. _running];
+            }
+
+            await Task.WhenAll(pending).ConfigureAwait(false);
+        }
+        while (pending.Length != Count());
+
+        int Count()
+        {
+            lock (_gate)
+            {
+                return _running.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Makes every later call throw <see cref="ObjectDisposedException"/>, as a disposed host does, without stopping running work.
+    /// </summary>
+    internal void Refuse()
+    {
+        lock (_gate)
+        {
+            _refusing = true;
+        }
+    }
+
+    /// <summary>
+    /// Stops the host: refuses new work, cancels the host token and awaits the running work.
+    /// </summary>
+    /// <returns>Completion when no tracked work runs any more.</returns>
+    internal async Task StopAsync()
+    {
+        Refuse();
+        await _stop.CancelAsync().ConfigureAwait(false);
+        await SettleAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Cancels the host token so no work outlives a test, and releases it.
+    /// </summary>
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
     }
 }

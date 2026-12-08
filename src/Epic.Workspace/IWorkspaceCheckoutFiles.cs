@@ -31,6 +31,17 @@ public interface IWorkspaceCheckoutFiles
     /// Moves a clone and its managed worktree directory aside together or restores any completed move on failure.
     /// </summary>
     ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName);
+
+    /// <summary>
+    /// Removes what an interrupted clone left in the staging folder of its operation.
+    /// </summary>
+    /// <param name="layout">The workspace folder the clone was staged in.</param>
+    /// <param name="operationId">The abandoned checkout operation that owned the clone.</param>
+    /// <remarks>
+    /// Does nothing when the folder is gone. A folder that cannot be removed stays where it is: its name
+    /// starts with a period, so a synchronization skips it.
+    /// </remarks>
+    void RemoveStagedClone(WorkspaceLayout layout, Guid operationId);
 }
 
 /// <summary>

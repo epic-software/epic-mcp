@@ -12,8 +12,8 @@ namespace Epic.Workspace.Data.Sql;
 /// Rebuilds the Workspace aggregates of one checkout operation from its SQLite context and stages what the use case saves.
 /// </summary>
 /// <remarks>
-/// Bound to the context of one operation and not safe for concurrent use. A workspace and a repository
-/// are rebuilt once: every method hands out the same instance for the same identity, so what the use
+/// Bound to the context of one operation and not safe for concurrent use. A workspace, a repository and
+/// a checkout operation are rebuilt once: every method hands out the same instance for the same identity, so what the use
 /// case changed on an aggregate is what a later call sees. Nothing is judged when it is stored. A
 /// retained value that an aggregate refuses is reported as <see cref="InvalidDataException"/>, which the
 /// unit of work reports as a storage failure.
@@ -31,6 +31,9 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
     private readonly Dictionary<Guid, RepositoryRow> _repositoryRows = [];
     private readonly Dictionary<Guid, WorkspaceRepositoryRow> _assignmentRows = [];
     private readonly HashSet<Guid> _released = [];
+    private readonly Dictionary<Guid, (CheckoutOperation Operation, WorkspaceCheckoutOperationRow Row)> _operations = [];
+    private readonly HashSet<Guid> _listedOperations = [];
+    private readonly HashSet<Guid> _removedOperations = [];
 
     /// <inheritdoc/>
     /// <remarks>
@@ -251,6 +254,120 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
         }
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The rows of the workspace are read once per session, in checkout name key order. Later calls return
+    /// the same instances, without the operations this session removed and with the ones it saved, again
+    /// ordered by checkout name key.
+    /// </remarks>
+    public CheckoutOperation[] Operations(Guid workspaceId)
+    {
+        if (!access.Allows(workspaceId))
+        {
+            return [];
+        }
+
+        if (_listedOperations.Add(workspaceId))
+        {
+            Guid organization = WorkspaceCatalogScope.OrganizationId;
+            IQueryable<WorkspaceCheckoutOperationRow> retained = db.WorkspaceCheckoutOperations
+                .Where(row => row.WorkspaceId == workspaceId && row.OrganizationId == organization)
+                .OrderBy(row => row.CheckoutNameKey);
+            WorkspaceCheckoutOperationRow[] rows = CancellableRows.Read(retained, cancellationToken).ToArray();
+            Rebuilt(() =>
+            {
+                foreach (WorkspaceCheckoutOperationRow row in rows)
+                {
+                    if (_operations.ContainsKey(row.OperationId) || _removedOperations.Contains(row.OperationId))
+                    {
+                        continue;
+                    }
+
+                    var operation = CheckoutOperation.Restore(row.OperationId, row.WorkspaceId, row.CheckoutName, row.Kind,
+                        row.Subject, row.HostId, row.HeartbeatUtc, row.Failure);
+                    _operations.Add(row.OperationId, (operation, row));
+                }
+
+                return true;
+            });
+        }
+
+        return _operations.Values.Select(known => known.Operation)
+            .Where(operation => operation.WorkspaceId == workspaceId)
+            .OrderBy(operation => operation.CheckoutNameKey, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A retained operation takes its heartbeat and failure into its row, which is all an operation can
+    /// change. A new operation is added as a row of the workspace in the catalog organization. The unique
+    /// checkout name key is checked at commit, and EF Core orders the removal of a row before the addition
+    /// of a row with the same key, so one write can replace the operation of a name.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">
+    /// The operation has the identity of one this session handed out or removed but is not that instance,
+    /// or a new operation belongs to a workspace outside the host's workspace limit.
+    /// </exception>
+    public void Save(CheckoutOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        if (_operations.TryGetValue(operation.Id, out (CheckoutOperation Operation, WorkspaceCheckoutOperationRow Row) known))
+        {
+            if (!ReferenceEquals(known.Operation, operation))
+            {
+                throw new InvalidOperationException(NotLoaded);
+            }
+
+            known.Row.HeartbeatUtc = operation.Heartbeat;
+            known.Row.Failure = operation.Failure;
+            return;
+        }
+
+        if (_removedOperations.Contains(operation.Id))
+        {
+            throw new InvalidOperationException("This operation removed the checkout operation and cannot store it again.");
+        }
+
+        if (!access.Allows(operation.WorkspaceId))
+        {
+            throw new InvalidOperationException("The workspace of the checkout operation is outside the host's workspace limit.");
+        }
+
+        var row = new WorkspaceCheckoutOperationRow
+        {
+            OperationId = operation.Id,
+            WorkspaceId = operation.WorkspaceId,
+            OrganizationId = WorkspaceCatalogScope.OrganizationId,
+            CheckoutName = operation.CheckoutName,
+            CheckoutNameKey = operation.CheckoutNameKey,
+            Kind = operation.Kind,
+            Subject = operation.Subject,
+            HostId = operation.HostId,
+            HeartbeatUtc = operation.Heartbeat,
+            Failure = operation.Failure
+        };
+        db.WorkspaceCheckoutOperations.Add(row);
+        _operations.Add(operation.Id, (operation, row));
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>An operation this session added is not stored at all.</remarks>
+    /// <exception cref="InvalidOperationException">This session did not hand out or add the operation.</exception>
+    public void Remove(CheckoutOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        if (!_operations.TryGetValue(operation.Id, out (CheckoutOperation Operation, WorkspaceCheckoutOperationRow Row) known)
+            || !ReferenceEquals(known.Operation, operation))
+        {
+            throw new InvalidOperationException(NotLoaded);
+        }
+
+        db.WorkspaceCheckoutOperations.Remove(known.Row);
+        _operations.Remove(operation.Id);
+        _removedOperations.Add(operation.Id);
+    }
+
     // Rebuilds a repository once per operation. The rows of its remotes must be loaded.
     private GitRepository Repository(RepositoryRow row)
     {
@@ -320,7 +437,7 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
         }
         catch (Exception error) when (error is ArgumentException or UriFormatException)
         {
-            throw new InvalidDataException("A retained Workspace workspace, repository or endpoint is invalid.", error);
+            throw new InvalidDataException("A retained Workspace workspace, repository, endpoint or checkout operation is invalid.", error);
         }
     }
 

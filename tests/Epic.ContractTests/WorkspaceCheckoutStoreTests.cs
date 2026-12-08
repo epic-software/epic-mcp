@@ -18,6 +18,9 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
     private const string CloneAddress = "https://github.com/" + Locator + ".git";
     private const string Organization = "https://github.com/energy";
     private const string NativeId = "42";
+    private static readonly Guid s_hostId = Guid.NewGuid();
+    private static readonly Guid s_otherHostId = Guid.NewGuid();
+    private static readonly DateTimeOffset s_started = new DateTimeOffset(2026, 12, 8, 10, 0, 0, TimeSpan.FromHours(2)).AddTicks(1234567);
     private readonly TemporaryDirectory _directory = new();
 
     /// <summary>
@@ -564,6 +567,390 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
         await Assert.That(failure.InnerException!.InnerException).IsTypeOf<ArgumentException>();
     }
 
+    /// <summary>
+    /// A host that opens the database later reads every field of a retained operation, its heartbeat to the tick and its failure.
+    /// </summary>
+    [Test]
+    public async Task Operations_SavedByOneHost_AreReadByAnotherWithEveryField()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        var clone = CheckoutOperation.Begin(workspace, "Pricing", CheckoutOperationKind.Link, CloneAddress, s_hostId, s_started);
+        clone.Fail("The clone of energy/pricing failed: the remote refused the credentials.", s_started.AddTicks(7));
+        var change = CheckoutOperation.Begin(workspace, "Billing", CheckoutOperationKind.Change, null, s_otherHostId, s_started.AddTicks(3));
+        store.Write(writer =>
+        {
+            writer.Save(clone);
+            writer.Save(change);
+            return true;
+        }, cancellation);
+        await using ServiceProvider reopened = Compose(path, WorkspaceAccess.Unrestricted);
+
+        // Act
+        CheckoutOperation[] read = reopened.GetRequiredService<IWorkspaceCheckoutStore>().Read(reader => reader.Operations(workspace), cancellation);
+
+        // Assert
+        await Assert.That(read.Length).IsEqualTo(2);
+        CheckoutOperation billing = read[0];
+        await Assert.That(billing.Id).IsEqualTo(change.Id);
+        await Assert.That(billing.WorkspaceId).IsEqualTo(workspace);
+        await Assert.That(billing.CheckoutName).IsEqualTo("Billing");
+        await Assert.That(billing.Kind).IsEqualTo(CheckoutOperationKind.Change);
+        await Assert.That(billing.Subject).IsNull();
+        await Assert.That(billing.HostId).IsEqualTo(s_otherHostId);
+        await Assert.That(billing.Heartbeat.UtcTicks).IsEqualTo(s_started.AddTicks(3).UtcTicks);
+        await Assert.That(billing.Failure).IsNull();
+        CheckoutOperation pricing = read[1];
+        await Assert.That(pricing.Id).IsEqualTo(clone.Id);
+        await Assert.That(pricing.WorkspaceId).IsEqualTo(workspace);
+        await Assert.That(pricing.CheckoutName).IsEqualTo("Pricing");
+        await Assert.That(pricing.CheckoutNameKey).IsEqualTo("PRICING");
+        await Assert.That(pricing.Kind).IsEqualTo(CheckoutOperationKind.Link);
+        await Assert.That(pricing.Subject).IsEqualTo(CloneAddress);
+        await Assert.That(pricing.HostId).IsEqualTo(s_hostId);
+        await Assert.That(pricing.Heartbeat).IsEqualTo(s_started.AddTicks(7));
+        await Assert.That(pricing.Heartbeat.UtcTicks).IsEqualTo(s_started.AddTicks(7).UtcTicks);
+        await Assert.That(pricing.Failure).IsEqualTo("The clone of energy/pricing failed: the remote refused the credentials.");
+    }
+
+    /// <summary>
+    /// A renewal and a failure of a retained operation reach storage through Save.
+    /// </summary>
+    [Test]
+    public async Task Save_RenewedAndThenFailedOperation_StoresItsHeartbeatAndFailure()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        store.Write(writer =>
+        {
+            writer.Save(CheckoutOperation.Begin(workspace, "pricing", CheckoutOperationKind.Link, CloneAddress, s_hostId, s_started));
+            return true;
+        }, cancellation);
+        DateTimeOffset renewed = s_started.AddSeconds(20).AddTicks(1);
+        DateTimeOffset failed = s_started.AddSeconds(40).AddTicks(2);
+
+        // Act
+        store.Write(writer =>
+        {
+            CheckoutOperation operation = writer.Operations(workspace).Single();
+            operation.Renew(renewed);
+            writer.Save(operation);
+            return true;
+        }, cancellation);
+        CheckoutOperation afterRenewal = store.Read(reader => reader.Operations(workspace).Single(), cancellation);
+        store.Write(writer =>
+        {
+            CheckoutOperation operation = writer.Operations(workspace).Single();
+            operation.Fail("The remote is gone.", failed);
+            writer.Save(operation);
+            return true;
+        }, cancellation);
+        CheckoutOperation afterFailure = store.Read(reader => reader.Operations(workspace).Single(), cancellation);
+
+        // Assert
+        await Assert.That(afterRenewal.Heartbeat.UtcTicks).IsEqualTo(renewed.UtcTicks);
+        await Assert.That(afterRenewal.Failure).IsNull();
+        await Assert.That(afterFailure.Heartbeat.UtcTicks).IsEqualTo(failed.UtcTicks);
+        await Assert.That(afterFailure.Failure).IsEqualTo("The remote is gone.");
+        await Assert.That(afterFailure.Id).IsEqualTo(afterRenewal.Id);
+    }
+
+    /// <summary>
+    /// A removed operation is gone for every later operation, and its checkout name can be taken again.
+    /// </summary>
+    [Test]
+    public async Task Remove_RetainedOperation_FreesTheCheckoutName()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Begin(store, workspace, "pricing", cancellation);
+
+        // Act
+        CheckoutOperation[] withinTheWrite = store.Write(writer =>
+        {
+            writer.Remove(writer.Operations(workspace).Single());
+            return writer.Operations(workspace);
+        }, cancellation);
+        CheckoutOperation[] afterRemoval = store.Read(reader => reader.Operations(workspace), cancellation);
+        Guid next = Begin(store, workspace, "PRICING", cancellation);
+
+        // Assert
+        await Assert.That(withinTheWrite).IsEmpty();
+        await Assert.That(afterRemoval).IsEmpty();
+        CheckoutOperation taken = await Assert.That(store.Read(reader => reader.Operations(workspace), cancellation)).HasSingleItem();
+        await Assert.That(taken!.Id).IsEqualTo(next);
+    }
+
+    /// <summary>
+    /// One write removes the retained operation of a checkout name and stores a new one for the same name key,
+    /// which needs the delete to reach SQLite before the insert under the unique name key.
+    /// </summary>
+    [Test]
+    public async Task Write_RemoveAndSaveOfTheSameNameKey_ReplacesTheOperation()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid retained = Begin(store, workspace, "pricing", cancellation);
+        var replacement = CheckoutOperation.Begin(workspace, "Pricing", CheckoutOperationKind.Clone, CloneAddress, s_otherHostId,
+            s_started.AddMinutes(5));
+
+        // Act
+        (bool sameInstances, CheckoutOperation[] withinTheWrite) = store.Write(writer =>
+        {
+            CheckoutOperation[] first = writer.Operations(workspace);
+            bool same = ReferenceEquals(first.Single(), writer.Operations(workspace).Single());
+            writer.Remove(first.Single());
+            writer.Save(replacement);
+            return (same, writer.Operations(workspace));
+        }, cancellation);
+        CheckoutOperation[] stored = store.Read(reader => reader.Operations(workspace), cancellation);
+
+        // Assert
+        await Assert.That(sameInstances).IsTrue();
+        CheckoutOperation listed = await Assert.That(withinTheWrite).HasSingleItem();
+        await Assert.That(listed).IsSameReferenceAs(replacement);
+        CheckoutOperation kept = await Assert.That(stored).HasSingleItem();
+        await Assert.That(kept!.Id).IsEqualTo(replacement.Id);
+        await Assert.That(kept.Id).IsNotEqualTo(retained);
+        await Assert.That(kept.CheckoutName).IsEqualTo("Pricing");
+        await Assert.That(kept.Kind).IsEqualTo(CheckoutOperationKind.Clone);
+        await Assert.That(kept.HostId).IsEqualTo(s_otherHostId);
+    }
+
+    /// <summary>
+    /// Two operations for one checkout name key in one workspace are refused when the write commits, and nothing of that write is stored.
+    /// </summary>
+    [Test]
+    public async Task Write_TwoOperationsWithTheSameNameKey_IsRefusedAndStoresNothing()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+
+        // Act
+        Func<bool> act = () => store.Write(writer =>
+        {
+            writer.Save(CheckoutOperation.Begin(workspace, "billing", CheckoutOperationKind.Change, null, s_hostId, s_started));
+            writer.Save(CheckoutOperation.Begin(workspace, "pricing", CheckoutOperationKind.Change, null, s_hostId, s_started));
+            writer.Save(CheckoutOperation.Begin(workspace, "PRICING", CheckoutOperationKind.Change, null, s_hostId, s_started));
+            return true;
+        }, cancellation);
+
+        // Assert
+        WorkspaceStorageException? failure = await Assert.That(act).ThrowsExactly<WorkspaceStorageException>();
+        await Assert.That(failure!.OutcomeUnknown).IsFalse();
+        await Assert.That(store.Read(reader => reader.Operations(workspace), cancellation)).IsEmpty();
+    }
+
+    /// <summary>
+    /// A checkout name key is unique per workspace, so two workspaces each retain an operation for the same name.
+    /// </summary>
+    [Test]
+    public async Task Save_SameNameKeyInTwoWorkspaces_StoresBoth()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid first, _) = Register(host, "one", cancellation);
+        (Guid second, _) = Register(host, "two", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+
+        // Act
+        Guid inFirst = Begin(store, first, "pricing", cancellation);
+        Guid inSecond = Begin(store, second, "Pricing", cancellation);
+
+        // Assert
+        CheckoutOperation firstOperation = await Assert.That(store.Read(reader => reader.Operations(first), cancellation)).HasSingleItem();
+        CheckoutOperation secondOperation = await Assert.That(store.Read(reader => reader.Operations(second), cancellation)).HasSingleItem();
+        await Assert.That(firstOperation!.Id).IsEqualTo(inFirst);
+        await Assert.That(secondOperation!.Id).IsEqualTo(inSecond);
+    }
+
+    /// <summary>
+    /// A host limited to one workspace lists no operation of another workspace and cannot store one for it.
+    /// </summary>
+    [Test]
+    public async Task Operations_WorkspaceOutsideTheLimit_ListsNothingAndRefusesANewOperation()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid permitted, _) = Register(host, "one", cancellation);
+        (Guid hidden, _) = Register(host, "two", cancellation);
+        Begin(host.GetRequiredService<IWorkspaceCheckoutStore>(), hidden, "pricing", cancellation);
+        await using ServiceProvider limited = Compose(path, WorkspaceAccess.Only(permitted));
+        IWorkspaceCheckoutStore store = limited.GetRequiredService<IWorkspaceCheckoutStore>();
+
+        // Act
+        CheckoutOperation[] read = store.Read(reader => reader.Operations(hidden), cancellation);
+        CheckoutOperation[] readInWrite = store.Write(writer => writer.Operations(hidden), cancellation);
+        Func<bool> act = () => store.Write(writer =>
+        {
+            writer.Save(CheckoutOperation.Begin(hidden, "billing", CheckoutOperationKind.Change, null, s_hostId, s_started));
+            return true;
+        }, cancellation);
+
+        // Assert
+        await Assert.That(read).IsEmpty();
+        await Assert.That(readInWrite).IsEmpty();
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
+        CheckoutOperation kept = await Assert.That(host.GetRequiredService<IWorkspaceCheckoutStore>()
+            .Read(reader => reader.Operations(hidden), cancellation)).HasSingleItem();
+        await Assert.That(kept!.CheckoutName).IsEqualTo("pricing");
+    }
+
+    /// <summary>
+    /// A retained operation that the domain refuses is reported as a storage read failure, not as a caller's mistake.
+    /// </summary>
+    /// <param name="name">The stored checkout name.</param>
+    /// <param name="kind">The stored kind name.</param>
+    /// <param name="subject">The stored subject.</param>
+    /// <param name="failure">The stored failure.</param>
+    [Test]
+    [Arguments(" ", "Link", CloneAddress, null)]
+    [Arguments("pricing", "Change", null, "A change retains no failure.")]
+    [Arguments("pricing", "Clone", null, null)]
+    public async Task Operations_RetainedOperationIsRefused_FailsAsAStorageReadFailure(string name, string kind, string? subject, string? failure)
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertCheckoutOperation(Guid.NewGuid().ToString("D"), workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"),
+                name, name.ToUpperInvariant(), kind, subject, s_hostId.ToString("D"), s_started.UtcTicks, failure);
+        }
+
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+
+        // Act
+        Func<CheckoutOperation[]> act = () => store.Read(reader => reader.Operations(workspace), cancellation);
+
+        // Assert
+        WorkspaceStorageException? error = await Assert.That(act).ThrowsExactly<WorkspaceStorageException>();
+        await Assert.That(error!.ReadFailure).IsTrue();
+        await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
+        await Assert.That(error.InnerException!.InnerException).IsTypeOf<ArgumentException>();
+    }
+
+    /// <summary>
+    /// The operations of a workspace are listed by checkout name key, also with one this write has just saved.
+    /// </summary>
+    [Test]
+    public async Task Operations_SeveralNames_AreOrderedByNameKey()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Begin(store, workspace, "zeta", cancellation);
+        Begin(store, workspace, "Alpha", cancellation);
+
+        // Act
+        string[] withinTheWrite = store.Write(writer =>
+        {
+            writer.Operations(workspace);
+            writer.Save(CheckoutOperation.Begin(workspace, "beta", CheckoutOperationKind.Change, null, s_hostId, s_started));
+            return writer.Operations(workspace).Select(operation => operation.CheckoutName).ToArray();
+        }, cancellation);
+        string[] stored = store.Read(reader => reader.Operations(workspace).Select(operation => operation.CheckoutName).ToArray(), cancellation);
+
+        // Assert
+        await Assert.That(withinTheWrite).IsEquivalentTo(new[] { "Alpha", "beta", "zeta" }, CollectionOrdering.Matching);
+        await Assert.That(stored).IsEquivalentTo(new[] { "Alpha", "beta", "zeta" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A use case that saves and removes operations and then stops with an error leaves the operations as they were.
+    /// </summary>
+    [Test]
+    public async Task Write_UseCaseThrowsAfterStagingOperations_StoresNothing()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Guid retained = Begin(store, workspace, "pricing", cancellation);
+
+        // Act
+        Func<bool> act = () => store.Write<bool>(writer =>
+        {
+            CheckoutOperation operation = writer.Operations(workspace).Single();
+            operation.Renew(s_started.AddSeconds(30));
+            writer.Save(operation);
+            writer.Save(CheckoutOperation.Begin(workspace, "billing", CheckoutOperationKind.Change, null, s_hostId, s_started));
+            writer.Remove(operation);
+            throw new InvalidOperationException("The use case stopped.");
+        }, cancellation);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<InvalidOperationException>();
+        CheckoutOperation kept = await Assert.That(store.Read(reader => reader.Operations(workspace), cancellation)).HasSingleItem();
+        await Assert.That(kept!.Id).IsEqualTo(retained);
+        await Assert.That(kept.Heartbeat.UtcTicks).IsEqualTo(s_started.UtcTicks);
+    }
+
+    /// <summary>
+    /// Only an operation that this write handed out or added can be stored again or removed.
+    /// </summary>
+    [Test]
+    public async Task SaveAndRemove_OperationFromAnotherWrite_AreRefused()
+    {
+        // Arrange
+        CancellationToken cancellation = TestContext.Current!.Execution.CancellationToken;
+        string path = await PrepareAsync(cancellation);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, _) = Register(host, "one", cancellation);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        Begin(store, workspace, "pricing", cancellation);
+        CheckoutOperation elsewhere = store.Read(reader => reader.Operations(workspace).Single(), cancellation);
+
+        // Act
+        Func<bool> remove = () => store.Write(writer =>
+        {
+            writer.Remove(elsewhere);
+            return true;
+        }, cancellation);
+        Func<bool> save = () => store.Write(writer =>
+        {
+            writer.Operations(workspace);
+            writer.Save(elsewhere);
+            return true;
+        }, cancellation);
+
+        // Assert
+        await Assert.That(remove).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(save).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(store.Read(reader => reader.Operations(workspace), cancellation)).HasSingleItem();
+    }
+
     private async Task<string> PrepareAsync(CancellationToken cancellationToken)
     {
         string path = Path.Combine(_directory.Path, "epic.db");
@@ -628,6 +1015,15 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
             loaded.Workspace.UnassignRepository(repository);
             writer.RemoveAssignment(assignment);
             return true;
+        }, cancellation);
+
+    // Begins a change on a checkout name the way a use case does and stores it in a write of its own.
+    private static Guid Begin(IWorkspaceCheckoutStore store, Guid workspace, string checkoutName, CancellationToken cancellation) =>
+        store.Write(writer =>
+        {
+            var operation = CheckoutOperation.Begin(workspace, checkoutName, CheckoutOperationKind.Change, null, s_hostId, s_started);
+            writer.Save(operation);
+            return operation.Id;
         }, cancellation);
 
     private static GitRepository Candidate(string? cloneAddress)

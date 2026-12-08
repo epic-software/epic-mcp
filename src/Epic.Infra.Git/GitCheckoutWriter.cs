@@ -15,9 +15,10 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
     private static readonly TimeSpan s_worktreeDeadline = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Clones into a sibling temporary directory and publishes it only after Git succeeds.
+    /// Clones into the staging folder of the operation and publishes it only after Git succeeds.
     /// </summary>
-    public async Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, CancellationToken cancellationToken)
+    public async Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
+        CancellationToken cancellationToken)
     {
         bool local = cloneUrl.IsAbsoluteUri && cloneUrl.IsFile && !cloneUrl.IsUnc && CheckoutLocation.IsLocal(cloneUrl.LocalPath);
         if (!local && !IsHttps(cloneUrl))
@@ -26,7 +27,7 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
         }
 
         string target = layout.MainCheckoutPath(checkoutName);
-        string temporary = Path.Join(layout.ReposPath(), $".epic-clone-{Guid.NewGuid():N}");
+        string temporary = layout.CloneStagingPath(operationId);
         RequireSafe(layout, target);
         RequireSafe(layout, temporary);
         if (!Directory.Exists(layout.Folder))

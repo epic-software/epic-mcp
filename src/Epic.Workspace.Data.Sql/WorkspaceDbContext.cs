@@ -27,6 +27,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceRepositoryRow> WorkspaceRepositories => Set<WorkspaceRepositoryRow>();
 
     /// <summary>
+    /// The checkout operations that hosts run or that failed, one per checkout name key of a workspace.
+    /// </summary>
+    internal DbSet<WorkspaceCheckoutOperationRow> WorkspaceCheckoutOperations => Set<WorkspaceCheckoutOperationRow>();
+
+    /// <summary>
     /// The repositories.
     /// </summary>
     internal DbSet<RepositoryRow> Repositories => Set<RepositoryRow>();

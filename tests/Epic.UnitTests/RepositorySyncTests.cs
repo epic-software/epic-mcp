@@ -1,6 +1,7 @@
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.UnitTests;
 
@@ -23,7 +24,9 @@ public sealed class RepositorySyncTests : IAsyncDisposable
     private readonly InMemoryWorkspaceCheckoutStore _store = new();
     private readonly FakeCheckoutDisk _disk = new();
     private readonly FakeOriginReader _origins = new();
-    private readonly CheckoutOperations _operations = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
+    private readonly FakeCheckoutScheduler _scheduler = new();
+    private readonly CheckoutOperations _operations;
     private readonly RepositorySync _sync;
 
     /// <summary>
@@ -32,13 +35,18 @@ public sealed class RepositorySyncTests : IAsyncDisposable
     public RepositorySyncTests()
     {
         _store.AddWorkspace(_workspaceId, WorkspaceCatalogScope.OrganizationId, "one", "One", s_folder);
+        _operations = new CheckoutOperations(_store, _disk, _scheduler, _clock);
         _sync = new RepositorySync(_store, new RepositoryTracking(_store), _disk, _origins, _operations);
     }
 
     /// <summary>
     /// Stops the checkout operations the test started.
     /// </summary>
-    public ValueTask DisposeAsync() => _operations.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _scheduler.StopAsync();
+        _scheduler.Dispose();
+    }
 
     [Test]
     public async Task SyncAsync_UntrackedCloneWithAnHttpsOrigin_IsAssignedWithThatOrigin(CancellationToken cancellationToken)
@@ -57,7 +65,7 @@ public sealed class RepositorySyncTests : IAsyncDisposable
         await Assert.That(assignment.StoredPath).IsNull();
         await Assert.That(_store.StoredRemotes(assignment.RepositoryId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredRemote(new Uri(Origin), null, null, null) });
-        await Assert.That(_operations.Snapshot(_workspaceId)).IsEmpty();
+        await Assert.That(_operations.Snapshot(_workspaceId, cancellationToken)).IsEmpty();
     }
 
     [Test]
@@ -194,16 +202,17 @@ public sealed class RepositorySyncTests : IAsyncDisposable
         Clone("pricing", Origin);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _operations.Start(_workspaceId, "pricing", CheckoutOperationStatus.Cloning, token =>
+        _operations.Start(_workspaceId, "pricing", CheckoutOperationKind.Clone, Guid.NewGuid().ToString("N"), (_, token) =>
         {
             entered.SetResult();
             return release.Task.WaitAsync(token);
-        });
+        }, cancellationToken);
         await entered.Task.WaitAsync(cancellationToken);
 
         // Act
         RepositorySyncResult actual = await _sync.SyncAsync(_workspaceId, cancellationToken);
         release.SetResult();
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
 
         // Assert
         await Assert.That(actual.Linked).IsEmpty();

@@ -87,6 +87,27 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         return quarantine;
     }
 
+    /// <summary>
+    /// Removes the staging folder of an abandoned clone when it lies in the workspace folder without a link on its way.
+    /// </summary>
+    public void RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
+    {
+        string staged = layout.CloneStagingPath(operationId);
+        if (!WorkspacePath.IsSafeDescendant(layout.Folder, staged))
+        {
+            return;
+        }
+
+        try
+        {
+            RemoveTree(staged);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // A tool still holds a file. The folder has a period in front of its name, so nothing reads it as a checkout.
+        }
+    }
+
     private static void VerifyRemovable(string root)
     {
         if (!OperatingSystem.IsWindows())

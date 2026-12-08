@@ -306,6 +306,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
     [Arguments("RepositoryRemotes", "Ordinal")]
     [Arguments("ProviderConnections", "ServiceUrl")]
     [Arguments("WorkspaceContextBindings", "WorkspaceId")]
+    [Arguments("WorkspaceCheckoutOperations", "HeartbeatUtc")]
     public async Task SchemaVerification_RejectsAMissingColumnInEveryWorkspaceTable(string table, string column)
     {
         // Arrange
@@ -323,6 +324,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
                 ("RepositoryRemotes", "Ordinal") => "ALTER TABLE RepositoryRemotes RENAME COLUMN Ordinal TO MissingColumn",
                 ("ProviderConnections", "ServiceUrl") => "ALTER TABLE ProviderConnections RENAME COLUMN ServiceUrl TO MissingColumn",
                 ("WorkspaceContextBindings", "WorkspaceId") => "ALTER TABLE WorkspaceContextBindings RENAME COLUMN WorkspaceId TO MissingColumn",
+                ("WorkspaceCheckoutOperations", "HeartbeatUtc") => "ALTER TABLE WorkspaceCheckoutOperations RENAME COLUMN HeartbeatUtc TO MissingColumn",
                 _ => throw new ArgumentOutOfRangeException(nameof(table))
             });
         }
@@ -372,6 +374,42 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         await using EpicDbContext migrated = EpicDbContextFactory.Create(path);
         await Assert.That(await migrated.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Workspaces WHERE Folder IS NULL").SingleAsync())
             .IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A database of the release before checkout operations were stored is refused until deployment
+    /// migrates it. The migration keeps every workspace and checkout and starts with no operation.
+    /// </summary>
+    [Test]
+    public async Task Upgrade_DatabaseFromBeforeCheckoutOperations_IsRefusedUntilMigratedAndKeepsItsRows()
+    {
+        // Arrange
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeWorkspaceCheckoutOperations, CancellationToken.None);
+        var workspace = Guid.NewGuid();
+        var repository = Guid.NewGuid();
+        string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(workspace.ToString("D"), organization, "first", "First");
+            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
+        }
+
+        // Act
+        Func<Task> act = () => WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None).AsTask();
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<SqliteSchemaException>();
+
+        await EpicDatabaseMigrator.ApplyAsync(path, CancellationToken.None);
+
+        await WorkspacePersistence.VerifySchemaAsync(path, CancellationToken.None);
+        await using ServiceProvider provider = Sut;
+        await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutLookup>()
+            .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo("C:/repo");
+        await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutStore>()
+            .Read(reader => reader.Operations(workspace), CancellationToken.None)).IsEmpty();
     }
 
     private static ServiceProvider Services(string path)

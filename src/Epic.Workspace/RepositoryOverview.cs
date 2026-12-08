@@ -6,14 +6,16 @@ namespace Epic.Workspace;
 /// Projects registered checkouts separately from the Git reads that supply their worktree statistics.
 /// </summary>
 public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files, IRepositoryWorktreeReader reader,
-    CheckoutOperations operations)
+    TimeProvider clock)
 {
     /// <summary>
     /// Lists the workspace, its checkout states and pending operations without starting Git.
     /// </summary>
+    /// <remarks>The operations come from the same snapshot as the checkouts, so a link that just finished is not reported as both.</remarks>
     public WorkspaceRepositoryOverview List(Guid workspaceId, CancellationToken cancellationToken)
     {
-        WorkspaceCheckouts current = store.Read(checkouts => RepositorySelection.Require(checkouts, workspaceId), cancellationToken);
+        (WorkspaceCheckouts current, CheckoutOperation[] operations) = store.Read(
+            checkouts => (RepositorySelection.Require(checkouts, workspaceId), checkouts.Operations(workspaceId)), cancellationToken);
         WorkspaceLayout? layout = current.Workspace.Layout;
         RepositoryOverviewEntry[] repositories = current.Repositories.Select(repository =>
         {
@@ -30,7 +32,7 @@ public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspace
         }).ToArray();
         string[] untracked = layout is null ? [] : files.GitFolders(layout).Where(name => !current.Repositories.Any(repository =>
             repository.Assignment!.Placement.IsManaged && RepositorySelection.NameEquals(repository.Assignment.CheckoutName, name))).ToArray();
-        return new(layout?.Folder, repositories, untracked, operations.Snapshot(workspaceId));
+        return new(layout?.Folder, repositories, untracked, CheckoutOperations.Published(operations, clock.GetUtcNow()));
     }
 
     /// <summary>

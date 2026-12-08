@@ -37,8 +37,8 @@ public sealed class WorkspaceRepositoryWireTests
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
         new WorkspaceFolderFiles().EnsureLayout(layout);
         await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
-        await writer.CloneAsync(layout, "Api", HostedFixture.Address, cancellationToken);
-        await writer.CloneAsync(layout, "Local", HostedFixture.Address, cancellationToken);
+        await writer.CloneAsync(layout, "Api", HostedFixture.Address, Guid.NewGuid(), cancellationToken);
+        await writer.CloneAsync(layout, "Local", HostedFixture.Address, Guid.NewGuid(), cancellationToken);
         // The extra remote distinguishes the second manually cloned folder from the one already assigned.
         await WriteOriginAsync(layout.MainCheckoutPath("Local"), "https://github.com/test/local", cancellationToken);
         WorkspaceProviderConnection connection = wire.Services.GetRequiredService<IWorkspaceProviderConnections>()
@@ -169,7 +169,7 @@ public sealed class WorkspaceRepositoryWireTests
         new WorkspaceFolderFiles().EnsureLayout(layout);
         await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
         var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
-        await writer.CloneAsync(layout, "Managed", new Uri(origin.Path), cancellationToken);
+        await writer.CloneAsync(layout, "Managed", new Uri(origin.Path), Guid.NewGuid(), cancellationToken);
         await wire.CallAsync("workspace_repositories_sync", new() { ["workspaceId"] = WorkspaceWire.Workspace }, cancellationToken);
         Guid managed = Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Managed").Id;
 
@@ -201,7 +201,7 @@ public sealed class WorkspaceRepositoryWireTests
         CheckoutOperations operations = wire.Services.GetRequiredService<CheckoutOperations>();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
-        while (operations.Snapshot(WorkspaceWire.Workspace) is { Length: > 0 } pending)
+        while (operations.Snapshot(WorkspaceWire.Workspace, cancellationToken) is { Length: > 0 } pending)
         {
             await Assert.That(pending.Any(operation => operation.State == CheckoutOperationStatus.Failed)).IsFalse()
                 .Because(string.Join(" ", pending.Select(operation => operation.Error)));
@@ -221,8 +221,8 @@ public sealed class WorkspaceRepositoryWireTests
         private readonly GitCheckoutWriter _writer = new(new WorkspaceCheckoutFiles());
 
         /// <inheritdoc />
-        public Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, CancellationToken cancellationToken) =>
-            _writer.CloneAsync(layout, checkoutName, origin, cancellationToken);
+        public Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
+            CancellationToken cancellationToken) => _writer.CloneAsync(layout, checkoutName, origin, operationId, cancellationToken);
 
         /// <inheritdoc />
         public Task<string> AddBranchAsync(WorkspaceLayout layout, string checkoutName, string branch, string? newBranchFrom,

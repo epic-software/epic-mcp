@@ -6,7 +6,7 @@ using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 namespace Epic.UnitTests;
 
 /// <summary>
-/// Holds workspaces, assignments, repositories and connection links as plain rows, and rebuilds fresh
+/// Holds workspaces, assignments, repositories, connection links and checkout operations as plain rows, and rebuilds fresh
 /// aggregates for every operation, as a database adapter of <see cref="IWorkspaceCheckoutStore"/> does.
 /// </summary>
 /// <remarks>
@@ -155,6 +155,13 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             if (failure is not null && mode == WriteFailure.DiscardChanges)
             {
                 throw failure;
+            }
+
+            // The database checks its unique checkout name key per workspace at commit and reports a storage failure.
+            if (staged.Operations.Values.GroupBy(static row => (row.WorkspaceId, Key: CheckoutOperation.NameKey(row.CheckoutName)))
+                .Any(static group => group.Count() > 1))
+            {
+                throw Unavailable();
             }
 
             _committed = staged;
@@ -330,6 +337,41 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     }
 
     /// <summary>
+    /// Stores a copy of a checkout operation as another host would have left it, replacing any stored
+    /// operation with the same identity or the same checkout name key in its workspace.
+    /// </summary>
+    /// <param name="operation">The operation whose state is copied. Its workspace must be stored.</param>
+    internal void AddOperation(CheckoutOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        lock (_gate)
+        {
+            _committed.RequireWorkspace(operation.WorkspaceId);
+            string key = operation.CheckoutNameKey;
+            foreach (OperationRow held in _committed.Operations.Values.Where(row => row.WorkspaceId == operation.WorkspaceId
+                && CheckoutOperation.NameKey(row.CheckoutName) == key).ToArray())
+            {
+                _committed.Operations.Remove(held.Id);
+            }
+
+            _committed.Operations[operation.Id] = OperationRow.From(operation);
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds the stored checkout operations of a workspace, whatever the host's workspace limit.
+    /// </summary>
+    /// <param name="workspaceId">The workspace.</param>
+    /// <returns>New instances in checkout name key order; empty for an unknown workspace.</returns>
+    internal IReadOnlyList<CheckoutOperation> StoredOperations(Guid workspaceId)
+    {
+        lock (_gate)
+        {
+            return [.. _committed.OperationsOf(workspaceId).Select(static row => row.Restore())];
+        }
+    }
+
+    /// <summary>
     /// Holds one stored assignment as a test reads it.
     /// </summary>
     /// <param name="RepositoryId">The assigned repository.</param>
@@ -383,6 +425,24 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     private sealed record ConnectionRow(Guid WorkspaceId, Guid Id, Guid OrganizationId, RemoteProvider Provider, Uri ServiceUrl);
 
     /// <summary>
+    /// Holds one stored checkout operation.
+    /// </summary>
+    private sealed record OperationRow(Guid Id, Guid WorkspaceId, string CheckoutName, CheckoutOperationKind Kind, string? Subject,
+        Guid HostId, DateTimeOffset Heartbeat, string? Failure)
+    {
+        /// <summary>
+        /// Copies the state an operation has now.
+        /// </summary>
+        internal static OperationRow From(CheckoutOperation operation) => new(operation.Id, operation.WorkspaceId, operation.CheckoutName,
+            operation.Kind, operation.Subject, operation.HostId, operation.Heartbeat, operation.Failure);
+
+        /// <summary>
+        /// Rebuilds a new instance of the stored operation.
+        /// </summary>
+        internal CheckoutOperation Restore() => CheckoutOperation.Restore(Id, WorkspaceId, CheckoutName, Kind, Subject, HostId, Heartbeat, Failure);
+    }
+
+    /// <summary>
     /// Holds every stored row. Rows are immutable, so a copy only copies the collections.
     /// </summary>
     private sealed class Rows
@@ -395,6 +455,8 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
 
         internal List<ConnectionRow> Connections { get; private init; } = [];
 
+        internal Dictionary<Guid, OperationRow> Operations { get; private init; } = [];
+
         /// <summary>
         /// Copies the collections, so changes to the copy leave these rows as they are.
         /// </summary>
@@ -404,7 +466,16 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             Repositories = new(Repositories),
             Assignments = [.. Assignments],
             Connections = [.. Connections],
+            Operations = new(Operations),
         };
+
+        /// <summary>
+        /// Lists the checkout operations of a workspace, ordered by checkout name key.
+        /// </summary>
+        internal IEnumerable<OperationRow> OperationsOf(Guid workspaceId) => Operations.Values
+            .Where(row => row.WorkspaceId == workspaceId)
+            .OrderBy(static row => CheckoutOperation.NameKey(row.CheckoutName), StringComparer.Ordinal)
+            .ThenBy(static row => row.Id);
 
         /// <summary>
         /// Finds a stored workspace or fails as a caller bug.
@@ -430,6 +501,9 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     {
         private readonly Dictionary<Guid, GitRepository> _repositories = [];
         private readonly Dictionary<Guid, WorkspaceCheckouts> _workspaces = [];
+        private readonly Dictionary<Guid, CheckoutOperation> _operations = [];
+        private readonly HashSet<Guid> _listedOperations = [];
+        private readonly HashSet<Guid> _removedOperations = [];
         private bool _closed;
 
         /// <summary>
@@ -560,6 +634,90 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             }
 
             rows.Repositories[repository.Id] = row with { Remotes = [.. repository.Remotes.Select(StoredRemote.From)] };
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// The rows of a workspace are rebuilt once per operation. Later calls return the same instances,
+        /// without the ones this operation removed and with the ones it saved, again in checkout name key order.
+        /// </remarks>
+        public CheckoutOperation[] Operations(Guid workspaceId)
+        {
+            RequireOpen();
+            if (!access.Allows(workspaceId))
+            {
+                return [];
+            }
+
+            if (_listedOperations.Add(workspaceId))
+            {
+                foreach (OperationRow row in rows.OperationsOf(workspaceId))
+                {
+                    if (!_operations.ContainsKey(row.Id) && !_removedOperations.Contains(row.Id))
+                    {
+                        _operations.Add(row.Id, row.Restore());
+                    }
+                }
+            }
+
+            return [.. _operations.Values.Where(operation => operation.WorkspaceId == workspaceId)
+                .OrderBy(static operation => operation.CheckoutNameKey, StringComparer.Ordinal)
+                .ThenBy(static operation => operation.Id)];
+        }
+
+        /// <inheritdoc />
+        /// <remarks>
+        /// The row takes the state the operation has at this call. The unique checkout name key is checked
+        /// at commit, so one write can remove the operation of a name and save a new one.
+        /// </remarks>
+        public void Save(CheckoutOperation operation)
+        {
+            ArgumentNullException.ThrowIfNull(operation);
+            RequireWritable();
+            if (_operations.TryGetValue(operation.Id, out CheckoutOperation? known))
+            {
+                if (!ReferenceEquals(known, operation))
+                {
+                    throw new InvalidOperationException("This operation did not hand out the checkout operation it was asked to store.");
+                }
+
+                rows.Operations[operation.Id] = OperationRow.From(operation);
+                return;
+            }
+
+            if (_removedOperations.Contains(operation.Id))
+            {
+                throw new InvalidOperationException("This operation removed the checkout operation and cannot store it again.");
+            }
+
+            if (!access.Allows(operation.WorkspaceId))
+            {
+                throw new InvalidOperationException("The workspace of the checkout operation is outside the host's workspace limit.");
+            }
+
+            rows.RequireWorkspace(operation.WorkspaceId);
+            if (rows.Operations.ContainsKey(operation.Id))
+            {
+                throw new InvalidOperationException("This checkout operation is stored already and was not handed out by this operation.");
+            }
+
+            rows.Operations.Add(operation.Id, OperationRow.From(operation));
+            _operations.Add(operation.Id, operation);
+        }
+
+        /// <inheritdoc />
+        public void Remove(CheckoutOperation operation)
+        {
+            ArgumentNullException.ThrowIfNull(operation);
+            RequireWritable();
+            if (!_operations.TryGetValue(operation.Id, out CheckoutOperation? known) || !ReferenceEquals(known, operation))
+            {
+                throw new InvalidOperationException("This operation did not hand out the checkout operation it was asked to remove.");
+            }
+
+            rows.Operations.Remove(operation.Id);
+            _operations.Remove(operation.Id);
+            _removedOperations.Add(operation.Id);
         }
 
         private int IndexOf(WorkspaceRepository assignment)

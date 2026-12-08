@@ -29,7 +29,7 @@ public sealed class GitCheckoutWriteHardeningTests
         try
         {
             Environment.SetEnvironmentVariable("GIT_TEMPLATE_DIR", template);
-            await writer.CloneAsync(layout, "pricing", bare, cancellationToken);
+            await writer.CloneAsync(layout, "pricing", bare, Guid.NewGuid(), cancellationToken);
         }
         finally
         {
@@ -41,7 +41,7 @@ public sealed class GitCheckoutWriteHardeningTests
         await Assert.That(File.Exists(fixture.Marker)).IsFalse();
 
         var absent = new Uri(Path.Join(Path.GetDirectoryName(fixture.Path), "missing.git"));
-        WorkspaceWorktreeException error = (await Assert.That(() => writer.CloneAsync(layout, "missing", absent, cancellationToken))
+        WorkspaceWorktreeException error = (await Assert.That(() => writer.CloneAsync(layout, "missing", absent, Guid.NewGuid(), cancellationToken))
             .ThrowsExactly<WorkspaceWorktreeException>())!;
         await Assert.That(error.Message).DoesNotContain(absent.LocalPath, StringComparison.OrdinalIgnoreCase);
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("missing"))).IsFalse();
@@ -58,7 +58,7 @@ public sealed class GitCheckoutWriteHardeningTests
         WorkspaceLayout layout = Layout(fixture);
         var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
         string clone = layout.MainCheckoutPath("pricing");
-        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), Guid.NewGuid(), cancellationToken);
         string hooks = Path.Join(Path.GetDirectoryName(fixture.Path), "hooks");
         InstallHook(fixture, hooks);
         await fixture.GitAsync(["-C", clone, "config", "core.hooksPath", hooks], cancellationToken);
@@ -90,7 +90,7 @@ public sealed class GitCheckoutWriteHardeningTests
         WorkspaceLayout layout = Layout(fixture);
         var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
         string clone = layout.MainCheckoutPath("pricing");
-        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), Guid.NewGuid(), cancellationToken);
         string outside = Path.Join(Path.GetDirectoryName(fixture.Path), "outside");
         await fixture.GitAsync(["-C", clone, "worktree", "add", "--detach", outside], cancellationToken);
         string parentAlias = Path.Join(layout.WorktreesPath(), "pricing");
@@ -123,7 +123,7 @@ public sealed class GitCheckoutWriteHardeningTests
         var files = new WorkspaceCheckoutFiles();
         var writer = new GitCheckoutWriter(files);
         string clone = layout.MainCheckoutPath("pricing");
-        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), Guid.NewGuid(), cancellationToken);
         string managed = await writer.AddBranchAsync(layout, "pricing", "feature/pricing", "HEAD", cancellationToken);
         string outside = Path.Join(Path.GetDirectoryName(fixture.Path), "outside");
         await fixture.GitAsync(["-C", clone, "worktree", "add", "--detach", outside], cancellationToken);
@@ -169,7 +169,7 @@ public sealed class GitCheckoutWriteHardeningTests
         var files = new WorkspaceCheckoutFiles();
         var writer = new GitCheckoutWriter(files);
         string clone = layout.MainCheckoutPath("pricing");
-        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), cancellationToken);
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), Guid.NewGuid(), cancellationToken);
         string tracked = Path.Join(clone, "tracked.txt");
 
         using (FileStream held = File.Open(tracked, FileMode.Open, FileAccess.Read, FileShare.None))
@@ -179,6 +179,123 @@ public sealed class GitCheckoutWriteHardeningTests
 
         await Assert.That(File.Exists(tracked)).IsTrue();
         await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEquivalentTo([clone]);
+    }
+
+    /// <summary>
+    /// A clone is made in the staging folder its operation names, and that folder is gone after success and after failure.
+    /// </summary>
+    [Test]
+    public async Task Clone_OperationId_StagesInItsFolderAndRemovesItAfterSuccessAndFailure(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        Uri bare = await BareAsync(fixture, cancellationToken);
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
+        var succeeded = Guid.NewGuid();
+        var missing = Guid.NewGuid();
+        var occupied = Guid.NewGuid();
+
+        await writer.CloneAsync(layout, "pricing", bare, succeeded, cancellationToken);
+        var absent = new Uri(Path.Join(Path.GetDirectoryName(fixture.Path), "missing.git"));
+        await Assert.That(() => writer.CloneAsync(layout, "missing", absent, missing, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+        // Git refuses to clone into a folder that is not empty, so this clone can only fail in the folder its operation names.
+        string staged = layout.CloneStagingPath(occupied);
+        Directory.CreateDirectory(staged);
+        await File.WriteAllTextAsync(Path.Join(staged, "left-behind.txt"), "fixture\r\n", cancellationToken);
+        await Assert.That(() => writer.CloneAsync(layout, "occupied", bare, occupied, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+
+        string clone = layout.MainCheckoutPath("pricing");
+        await Assert.That(File.Exists(Path.Join(clone, "tracked.txt"))).IsTrue();
+        await Assert.That(Directory.Exists(layout.CloneStagingPath(succeeded))).IsFalse();
+        await Assert.That(Directory.Exists(layout.CloneStagingPath(missing))).IsFalse();
+        await Assert.That(Directory.Exists(staged)).IsFalse();
+        await Assert.That(Directory.Exists(layout.MainCheckoutPath("occupied"))).IsFalse();
+        await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEquivalentTo([clone]);
+    }
+
+    /// <summary>
+    /// The staging folder of an abandoned clone goes with its read-only files, and its siblings stay.
+    /// </summary>
+    [Test]
+    public async Task RemoveStagedClone_FolderWithReadOnlyFiles_RemovesOnlyThatFolder(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var files = new WorkspaceCheckoutFiles();
+        var abandoned = Guid.NewGuid();
+        string staged = layout.CloneStagingPath(abandoned);
+        string objects = Path.Join(staged, ".git", "objects");
+        Directory.CreateDirectory(objects);
+        string readOnly = Path.Join(objects, "read-only-object");
+        await File.WriteAllTextAsync(readOnly, "fixture\r\n", cancellationToken);
+        File.SetAttributes(readOnly, FileAttributes.ReadOnly);
+        string sibling = layout.CloneStagingPath(Guid.NewGuid());
+        Directory.CreateDirectory(sibling);
+        string checkout = layout.MainCheckoutPath("pricing");
+        Directory.CreateDirectory(checkout);
+
+        files.RemoveStagedClone(layout, abandoned);
+
+        await Assert.That(Directory.Exists(staged)).IsFalse();
+        await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEquivalentTo([checkout, sibling]);
+    }
+
+    /// <summary>
+    /// A staging folder that is gone already leaves nothing to do.
+    /// </summary>
+    [Test]
+    public async Task RemoveStagedClone_FolderMissing_DoesNothing()
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var files = new WorkspaceCheckoutFiles();
+        string checkout = layout.MainCheckoutPath("pricing");
+        Directory.CreateDirectory(checkout);
+
+        files.RemoveStagedClone(layout, Guid.NewGuid());
+
+        await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEquivalentTo([checkout]);
+    }
+
+    /// <summary>
+    /// A link inside the staging folder goes without its target, and a staging folder that is itself a link stays.
+    /// </summary>
+    [Test]
+    public async Task RemoveStagedClone_LinkedDirectories_RemovesNothingOutsideTheStagingFolder(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var files = new WorkspaceCheckoutFiles();
+        string outside = Path.Join(Path.GetDirectoryName(fixture.Path), "outside");
+        Directory.CreateDirectory(outside);
+        string kept = Path.Join(outside, "kept.txt");
+        await File.WriteAllTextAsync(kept, "fixture\r\n", cancellationToken);
+        var inner = Guid.NewGuid();
+        string staged = layout.CloneStagingPath(inner);
+        Directory.CreateDirectory(staged);
+        await LinkDirectoryAsync(Path.Join(staged, "junction"), outside, cancellationToken);
+        var linked = Guid.NewGuid();
+        string redirected = layout.CloneStagingPath(linked);
+        await LinkDirectoryAsync(redirected, outside, cancellationToken);
+
+        try
+        {
+            files.RemoveStagedClone(layout, inner);
+            files.RemoveStagedClone(layout, linked);
+
+            await Assert.That(Directory.Exists(staged)).IsFalse();
+            await Assert.That(Directory.Exists(redirected)).IsTrue();
+            await Assert.That(File.Exists(kept)).IsTrue();
+        }
+        finally
+        {
+            if (Directory.Exists(redirected))
+            {
+                Directory.Delete(redirected);
+            }
+        }
     }
 
     private static WorkspaceLayout Layout(GitCheckoutFixture fixture)

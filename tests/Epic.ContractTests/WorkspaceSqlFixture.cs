@@ -39,6 +39,13 @@ internal static class WorkspaceSqlFixture
         db.Database.ExecuteSql($"INSERT INTO ProviderConnections (ConnectionId, OrganizationId, Provider, ServiceUrl) VALUES ({id}, {organization}, {provider}, {url})");
 
     /// <summary>
+    /// Arranges a checkout operation row the adapter itself would not write, such as a damaged one.
+    /// </summary>
+    internal static void InsertCheckoutOperation(this DbContext db, string id, string workspace, string organization, string name,
+        string nameKey, string kind, string? subject, string host, long heartbeatTicks, string? failure) =>
+        db.Database.ExecuteSql($"INSERT INTO WorkspaceCheckoutOperations (OperationId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, Kind, Subject, HostId, HeartbeatUtc, Failure) VALUES ({id}, {workspace}, {organization}, {name}, {nameKey}, {kind}, {subject}, {host}, {heartbeatTicks}, {failure})");
+
+    /// <summary>
     /// Allows resolved and unresolved provider observations to be arranged independently.
     /// </summary>
     internal static void InsertRemote(this DbContext db, string repository, int ordinal, string organization, string url,

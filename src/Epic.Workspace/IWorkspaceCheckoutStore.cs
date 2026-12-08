@@ -72,6 +72,17 @@ public interface IWorkspaceCheckoutReader
     /// workspace limit.
     /// </returns>
     ProviderConnection? FindConnection(Guid workspaceId, Guid connectionId);
+
+    /// <summary>
+    /// Loads every checkout operation that is retained for a workspace, whichever host began it.
+    /// </summary>
+    /// <param name="workspaceId">The workspace.</param>
+    /// <returns>
+    /// The running and the failed operations, ordered by checkout name key. Empty when there are none, or
+    /// when the workspace is unknown or outside the host's workspace limit.
+    /// </returns>
+    /// <remarks>Abandoned and expired operations are included. <see cref="CheckoutOperation"/> decides what each one still means.</remarks>
+    CheckoutOperation[] Operations(Guid workspaceId);
 }
 
 /// <summary>
@@ -106,6 +117,22 @@ public interface IWorkspaceCheckoutWriter : IWorkspaceCheckoutReader
     /// </summary>
     /// <param name="repository">A repository this writer handed out.</param>
     void SaveRemotes(GitRepository repository);
+
+    /// <summary>
+    /// Stores a checkout operation as it is now: a new one is added, a retained one takes its heartbeat and failure.
+    /// </summary>
+    /// <param name="operation">A new operation, or one that <see cref="IWorkspaceCheckoutReader.Operations"/> of this writer handed out.</param>
+    /// <remarks>
+    /// A workspace retains one operation per checkout name key. Remove the retained operation of a name in
+    /// the same write before a new one for that name is stored.
+    /// </remarks>
+    void Save(CheckoutOperation operation);
+
+    /// <summary>
+    /// Removes a retained checkout operation, which frees its checkout name.
+    /// </summary>
+    /// <param name="operation">An operation that <see cref="IWorkspaceCheckoutReader.Operations"/> of this writer handed out.</param>
+    void Remove(CheckoutOperation operation);
 }
 
 /// <summary>

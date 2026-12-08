@@ -1,6 +1,7 @@
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.UnitTests;
 
@@ -14,6 +15,9 @@ namespace Epic.UnitTests;
 public sealed class RepositoryDeletionTests : IAsyncDisposable
 {
     private const string ChangedMessage = "The repository changed. Refresh the repository list and try again.";
+
+    // The writes of the checkout operation alone: it is retained when admitted and removed when it ends.
+    private const int OperationWrites = 2;
     private static readonly string s_folder = OperatingSystem.IsWindows() ? @"C:\work\lab" : "/work/lab";
     private static readonly string s_otherFolder = OperatingSystem.IsWindows() ? @"C:\work\other" : "/work/other";
     private static readonly string s_externalPath = OperatingSystem.IsWindows() ? @"D:\src\tools" : "/src/tools";
@@ -27,7 +31,9 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
     private readonly InterposedStore _interposed;
     private readonly FakeCheckoutDisk _disk = new();
     private readonly FakeWorktreeReader _git = new();
-    private readonly CheckoutOperations _operations = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
+    private readonly FakeCheckoutScheduler _scheduler = new();
+    private readonly CheckoutOperations _operations;
     private readonly RepositoryDeletion _deletion;
 
     /// <summary>
@@ -37,13 +43,19 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
     {
         _store.AddWorkspace(_workspaceId, _organizationId, "one", "One", s_folder);
         _interposed = new InterposedStore(_store);
+        // The operations bypass the interposed store, so its hooks and the injected failures meet the deletion's own reads and writes.
+        _operations = new CheckoutOperations(_store, _disk, _scheduler, _clock);
         _deletion = new RepositoryDeletion(_interposed, _disk, _git, _operations);
     }
 
     /// <summary>
     /// Ends the operation coordinator of the test.
     /// </summary>
-    public ValueTask DisposeAsync() => _operations.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _scheduler.StopAsync();
+        _scheduler.Dispose();
+    }
 
     [Test]
     public async Task Delete_ExternalCheckout_ReleasesWithoutTouchingDiskOrGit()
@@ -364,7 +376,8 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
     {
         // Arrange
         Guid repositoryId = Managed("pricing");
-        _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.OutcomeUnknown(), InMemoryWorkspaceCheckoutStore.WriteFailure.AfterCommit);
+        _interposed.BeforeWrite = () =>
+            _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.OutcomeUnknown(), InMemoryWorkspaceCheckoutStore.WriteFailure.AfterCommit);
 
         // Act
         RepositoryDeletionOutcome actual = await Delete(repositoryId, discardWork: true);
@@ -382,7 +395,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         // Arrange
         Guid repositoryId = Managed("pricing");
         WorkspaceStorageException failure = InMemoryWorkspaceCheckoutStore.OutcomeUnknown();
-        _store.FailNextWrite(failure, InMemoryWorkspaceCheckoutStore.WriteFailure.DiscardChanges);
+        _interposed.BeforeWrite = () => _store.FailNextWrite(failure, InMemoryWorkspaceCheckoutStore.WriteFailure.DiscardChanges);
 
         // Act and Assert
         WorkspaceStorageException? thrown = await Assert.That(() => Delete(repositoryId, discardWork: true))
@@ -400,8 +413,11 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         // Arrange
         Guid repositoryId = Managed("pricing");
         WorkspaceStorageException unreadable = InMemoryWorkspaceCheckoutStore.ReadUnavailable();
-        _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.OutcomeUnknown(), InMemoryWorkspaceCheckoutStore.WriteFailure.DiscardChanges);
-        _interposed.BeforeWrite = () => _store.FailNextRead(unreadable);
+        _interposed.BeforeWrite = () =>
+        {
+            _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.OutcomeUnknown(), InMemoryWorkspaceCheckoutStore.WriteFailure.DiscardChanges);
+            _store.FailNextRead(unreadable);
+        };
 
         // Act and Assert
         WorkspaceStorageException? thrown = await Assert.That(() => Delete(repositoryId, discardWork: true))
@@ -417,8 +433,11 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         // Arrange
         Guid repositoryId = Managed("pricing");
         WorkspaceStorageException failure = InMemoryWorkspaceCheckoutStore.OutcomeUnknown();
-        _store.FailNextWrite(failure, InMemoryWorkspaceCheckoutStore.WriteFailure.AfterCommit);
-        _interposed.BeforeWrite = () => _store.Access = WorkspaceAccess.Only(Guid.NewGuid());
+        _interposed.BeforeWrite = () =>
+        {
+            _store.FailNextWrite(failure, InMemoryWorkspaceCheckoutStore.WriteFailure.AfterCommit);
+            _store.Access = WorkspaceAccess.Only(Guid.NewGuid());
+        };
 
         // Act and Assert
         WorkspaceStorageException? thrown = await Assert.That(() => Delete(repositoryId, discardWork: true))
@@ -433,7 +452,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         // Arrange
         Guid repositoryId = Managed("pricing");
         WorkspaceStorageException failure = InMemoryWorkspaceCheckoutStore.Unavailable();
-        _store.FailNextWrite(failure, InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
+        _interposed.BeforeWrite = () => _store.FailNextWrite(failure, InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
 
         // Act and Assert
         WorkspaceStorageException? thrown = await Assert.That(() => Delete(repositoryId, discardWork: true))
@@ -467,7 +486,8 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
     {
         await Assert.That(_store.StoredAssignments(_workspaceId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repositoryId, checkoutName, null) });
-        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+        await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
+        await Assert.That(_store.CommittedWrites).IsEqualTo(OperationWrites);
         await Assert.That(_disk.Exists(_layout.MainCheckoutPath(checkoutName))).IsTrue();
         await Assert.That(_disk.Quarantines).IsEmpty();
     }

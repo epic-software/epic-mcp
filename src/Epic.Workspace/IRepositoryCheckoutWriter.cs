@@ -9,9 +9,18 @@ namespace Epic.Workspace;
 public interface IRepositoryCheckoutWriter
 {
     /// <summary>
-    /// Clones a resolved source into a temporary directory and publishes the completed checkout.
+    /// Clones a resolved source into the staging folder of its operation and publishes the completed checkout.
     /// </summary>
-    Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, CancellationToken cancellationToken);
+    /// <param name="layout">The workspace folder that receives the clone.</param>
+    /// <param name="checkoutName">The name the completed clone is published under.</param>
+    /// <param name="cloneUrl">The resolved HTTPS address, or a local clone source.</param>
+    /// <param name="operationId">
+    /// The checkout operation that owns the clone. It names the staging folder by
+    /// <see cref="WorkspaceLayout.CloneStagingPath"/>, so a later operation can remove what this one left
+    /// when its host stopped.
+    /// </param>
+    /// <param name="cancellationToken">Stops Git and removes the staging folder.</param>
+    Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Checks out an existing local branch or creates a new one at a locally available starting revision.

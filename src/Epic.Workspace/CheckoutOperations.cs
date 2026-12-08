@@ -1,131 +1,196 @@
 using Epic.Workspace.Contracts;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace;
 
 /// <summary>
-/// Serializes checkout mutations within the host and retains failed background operations for polling.
+/// Admits one operation per checkout name of a workspace across every host that shares the database, and
+/// reports the links and clones that run or failed.
 /// </summary>
-public sealed class CheckoutOperations : IAsyncDisposable, IDisposable
+/// <remarks>
+/// An admitted operation is retained as a <see cref="CheckoutOperation"/>, so another host sees it and
+/// refuses a competing one. While the work runs, its lease is renewed every <see cref="RenewInterval"/>.
+/// A host that stops without ending its operations leaves them abandoned: the next operation in that
+/// workspace removes them, together with what their clones left on disk. The class holds no state of its
+/// own and is safe for concurrent calls.
+/// </remarks>
+/// <param name="store">Retains the operations of a workspace and decides between competing writes.</param>
+/// <param name="files">Removes the staging folder of an abandoned clone.</param>
+/// <param name="scheduler">The host process, which owns the running work and stops it at shutdown.</param>
+/// <param name="clock">The time that leases and retained failures are measured with.</param>
+public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files,
+    ICheckoutOperationScheduler scheduler, TimeProvider clock)
 {
-    private readonly Lock _gate = new();
-    private readonly CancellationTokenSource _stop = new();
-    private readonly Dictionary<(Guid WorkspaceId, string Name), Entry> _entries = [];
-    private bool _disposed;
+    /// <summary>
+    /// How often a running operation renews its lease: a quarter of <see cref="CheckoutOperation.Lease"/>,
+    /// so three renewals in a row can fail before the checkout name is free.
+    /// </summary>
+    public static TimeSpan RenewInterval { get; } = CheckoutOperation.Lease / 4;
 
     /// <summary>
-    /// Starts a host-owned operation once per workspace and checkout name.
+    /// Admits a link or a clone and lets the host run it after the request has returned.
     /// </summary>
     /// <param name="workspaceId">The workspace the checkout belongs to.</param>
     /// <param name="checkoutName">The checkout name the operation holds until it ends.</param>
-    /// <param name="state">What the operation does: <see cref="CheckoutOperationStatus.Linking"/> or <see cref="CheckoutOperationStatus.Cloning"/>.</param>
-    /// <param name="work">The work, cancelled when the host stops.</param>
-    /// <returns>The state of the started operation, or of the one that already runs for this name.</returns>
-    /// <exception cref="WorkspaceWorktreeException">A foreground mutation holds the checkout name.</exception>
-    public CheckoutOperationState Start(Guid workspaceId, string checkoutName, CheckoutOperationStatus state, Func<CancellationToken, Task> work)
+    /// <param name="kind"><see cref="CheckoutOperationKind.Link"/> or <see cref="CheckoutOperationKind.Clone"/>.</param>
+    /// <param name="subject">What is cloned. A second request of the same kind, name and subject follows the running operation.</param>
+    /// <param name="work">The work, given its operation. Its token is cancelled when the host stops or the lease is lost.</param>
+    /// <param name="cancellationToken">Stops admission. The host owns the work once it is admitted.</param>
+    /// <returns>The state of the admitted operation, or of the one that runs the same request already, on this host or another.</returns>
+    /// <exception cref="WorkspaceWorktreeException">A host works on this checkout name with another request.</exception>
+    /// <exception cref="WorkspaceStorageException">The operation could not be retained.</exception>
+    /// <exception cref="ObjectDisposedException">The host is stopping.</exception>
+    /// <remarks>
+    /// A failure of the work is retained as the state <see cref="CheckoutOperationStatus.Failed"/> until the
+    /// next operation takes the name. When the host stops, the operation ends without a failure.
+    /// </remarks>
+    public CheckoutOperationState Start(Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string subject,
+        Func<CheckoutOperation, CancellationToken, Task> work, CancellationToken cancellationToken)
     {
-        (Guid, string) key = Key(workspaceId, checkoutName);
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_entries.TryGetValue(key, out Entry? entry) && !entry.Failed)
-            {
-                // A foreground mutation holds the name without a state to poll.
-                return entry.Published ?? throw Busy();
-            }
-
-            var pending = new CheckoutOperationState(checkoutName, state);
-            var task = Task.Run(() => CompleteAsync(key, pending, work));
-            _entries[key] = new(pending, task);
-            return pending;
-        }
-    }
-
-    /// <summary>
-    /// Runs one foreground mutation while refusing competing operations against the same checkout.
-    /// </summary>
-    public async Task<T> RunAsync<T>(Guid workspaceId, string checkoutName, Func<CancellationToken, Task<T>> work, CancellationToken cancellationToken)
-    {
-        (Guid, string) key = Key(workspaceId, checkoutName);
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        CancellationTokenSource linked;
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_entries.TryGetValue(key, out Entry? entry) && !entry.Failed)
-            {
-                throw Busy();
-            }
-
-            linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, cancellationToken);
-            _entries[key] = new(null, completion.Task);
-        }
-
-        using (linked)
+        ArgumentNullException.ThrowIfNull(work);
+        Reservation reservation = Reserve(workspaceId, checkoutName, kind, subject, cancellationToken);
+        if (!reservation.Joined)
         {
             try
             {
-                return await work(linked.Token);
+                scheduler.Start(stop => SettleAsync(reservation, work, stop));
             }
-            finally
+            catch (ObjectDisposedException)
             {
-                lock (_gate)
+                // The admission removed the abandoned operations already, so their staging folders go here or never.
+                RemoveAbandonedClones(reservation);
+                End(reservation.Operation, null);
+                throw;
+            }
+        }
+
+        return new(reservation.Operation.CheckoutName, Running(reservation.Operation.Kind));
+    }
+
+    /// <summary>
+    /// Runs one change within its request while every host refuses a competing operation on the same checkout name.
+    /// </summary>
+    /// <typeparam name="T">What the change returns.</typeparam>
+    /// <param name="workspaceId">The workspace the checkout belongs to.</param>
+    /// <param name="checkoutName">The checkout name the change holds until it returns.</param>
+    /// <param name="work">The change. Its token is cancelled with the request, when the host stops, or when the lease is lost.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>What the change returned.</returns>
+    /// <exception cref="WorkspaceWorktreeException">A host works on this checkout name, or another host took the name over while the change ran.</exception>
+    /// <exception cref="WorkspaceStorageException">The change could not be retained.</exception>
+    /// <exception cref="ObjectDisposedException">The host is stopping.</exception>
+    /// <remarks>A change retains no failure: its caller gets the exception. It also takes over the name of a failed link or clone.</remarks>
+    public async Task<T> RunAsync<T>(Guid workspaceId, string checkoutName, Func<CancellationToken, Task<T>> work,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        Reservation reservation = Reserve(workspaceId, checkoutName, CheckoutOperationKind.Change, null, cancellationToken);
+        try
+        {
+            // The name is freed inside the work, so a host that waits for its work at shutdown also waits for that.
+            return await scheduler.RunAsync(async stop =>
+            {
+                try
                 {
-                    _entries.Remove(key);
-                    completion.SetResult();
+                    return await HeldAsync(reservation, work, stop).ConfigureAwait(false);
+                }
+                finally
+                {
+                    End(reservation.Operation, null);
+                }
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException)
+        {
+            RemoveAbandonedClones(reservation);
+            End(reservation.Operation, null);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Gives a polling caller the running links and clones of one workspace and their last failures, from every host.
+    /// </summary>
+    /// <param name="workspaceId">The workspace.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The states by <see cref="Published"/>. Empty for a workspace that is unknown or outside the host's workspace limit.</returns>
+    /// <exception cref="WorkspaceStorageException">The operations cannot be read.</exception>
+    public CheckoutOperationState[] Snapshot(Guid workspaceId, CancellationToken cancellationToken) =>
+        Published(store.Read(reader => reader.Operations(workspaceId), cancellationToken), clock.GetUtcNow());
+
+    /// <summary>
+    /// Projects retained operations to what a caller follows.
+    /// </summary>
+    /// <param name="operations">The retained operations of one workspace.</param>
+    /// <param name="now">The current time.</param>
+    /// <returns>
+    /// One state per link or clone that runs or failed, ordered by checkout name. A change, an abandoned
+    /// operation and a failure past its retention are left out.
+    /// </returns>
+    public static CheckoutOperationState[] Published(IEnumerable<CheckoutOperation> operations, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(operations);
+        return [.. operations
+            .Where(operation => operation.Kind != CheckoutOperationKind.Change && !operation.IsStale(now))
+            .Select(operation => new CheckoutOperationState(operation.CheckoutName,
+                operation.HasFailed ? CheckoutOperationStatus.Failed : Running(operation.Kind), operation.Failure))
+            .OrderBy(state => state.CheckoutName, StringComparer.Ordinal)];
+    }
+
+    // One write decides between this request and whatever is retained for the name, on this host or another.
+    private Reservation Reserve(Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string? subject,
+        CancellationToken cancellationToken) => store.Write(writer =>
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            CheckoutOperation[] retained = writer.Operations(workspaceId);
+            string key = CheckoutOperation.NameKey(checkoutName);
+            CheckoutOperation? named = retained.FirstOrDefault(operation => operation.CheckoutNameKey == key);
+            if (named is not null)
+            {
+                CheckoutAdmission admission = named.Admit(kind, subject, now);
+                if (admission == CheckoutAdmission.Refuse)
+                {
+                    throw new WorkspaceWorktreeException("A checkout operation is already running. Wait for it to finish and try again.");
+                }
+
+                if (admission == CheckoutAdmission.Join)
+                {
+                    return new Reservation(named, true, null, []);
                 }
             }
-        }
-    }
 
-    /// <summary>
-    /// Gives a polling caller the pending clones and their last failures for one workspace.
-    /// </summary>
-    public CheckoutOperationState[] Snapshot(Guid workspaceId)
-    {
-        lock (_gate)
-        {
-            return [.. _entries.Where(entry => entry.Key.WorkspaceId == workspaceId)
-                .Select(entry => entry.Value.Published).OfType<CheckoutOperationState>()
-                .OrderBy(entry => entry.CheckoutName, StringComparer.Ordinal)];
-        }
-    }
-
-    /// <summary>
-    /// Stops all Git operations and waits for their cleanup before returning.
-    /// </summary>
-    public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
-
-    /// <summary>
-    /// Cancels host-owned work and waits for outstanding checkout operations to release their resources.
-    /// </summary>
-    public async ValueTask DisposeAsync()
-    {
-        Task[] pending;
-        lock (_gate)
-        {
-            if (_disposed)
+            // The name is free. Operations that nothing depends on any more leave together with the one that held it.
+            CheckoutOperation[] ended = [.. retained.Where(operation => ReferenceEquals(operation, named) || operation.IsStale(now))];
+            foreach (CheckoutOperation operation in ended)
             {
-                return;
+                writer.Remove(operation);
             }
 
-            _disposed = true;
-            pending = [.. _entries.Values.Select(entry => entry.Task)];
-        }
+            var begun = CheckoutOperation.Begin(workspaceId, checkoutName, kind, subject, scheduler.HostId, now);
+            writer.Save(begun);
 
-        await _stop.CancelAsync().ConfigureAwait(false);
-        await Task.WhenAll(pending).ConfigureAwait(false);
-        _stop.Dispose();
-    }
+            // Only a link or a clone whose host stopped can have left a staging folder: a failed one removed its own.
+            Guid[] abandoned = [.. ended.Where(operation => !operation.HasFailed && operation.Kind != CheckoutOperationKind.Change)
+                .Select(operation => operation.Id)];
+            WorkspaceLayout? layout = abandoned.Length == 0 ? null : writer.Find(workspaceId)?.Workspace.Layout;
+            return new Reservation(begun, false, layout, abandoned);
+        }, cancellationToken);
 
-    private async Task CompleteAsync((Guid, string) key, CheckoutOperationState pending, Func<CancellationToken, Task> work)
+    private async Task SettleAsync(Reservation reservation, Func<CheckoutOperation, CancellationToken, Task> work, CancellationToken stop)
     {
+        CheckoutOperation operation = reservation.Operation;
         string? failure = null;
         try
         {
-            await work(_stop.Token).ConfigureAwait(false);
+            _ = await HeldAsync(reservation, async token =>
+            {
+                await work(operation, token).ConfigureAwait(false);
+                return true;
+            }, stop).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (_stop.IsCancellationRequested)
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
+            // The host stops. The operation ends without a failure, so the checkout is what it was before.
         }
         catch (Exception error) when (error is WorkspaceWorktreeException or WorkspaceSetupException or WorkspaceStorageException)
         {
@@ -137,29 +202,126 @@ public sealed class CheckoutOperations : IAsyncDisposable, IDisposable
             failure = "The checkout operation failed. Refresh the repository list and try again.";
         }
 
-        lock (_gate)
+        End(operation, failure);
+    }
+
+    // Runs the work while its lease is renewed, and stops it when another host took the name over.
+    private async Task<T> HeldAsync<T>(Reservation reservation, Func<CancellationToken, Task<T>> work, CancellationToken stop)
+    {
+        RemoveAbandonedClones(reservation);
+        using var held = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        Task renewal = RenewAsync(reservation.Operation, held);
+        try
         {
-            if (failure is null)
+            return await work(held.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (held.IsCancellationRequested && !stop.IsCancellationRequested)
+        {
+            // Only a lost lease cancels the work before the request or the host does.
+            throw new WorkspaceWorktreeException("Another Epic host took over this checkout. Refresh the repository list and try again.");
+        }
+        finally
+        {
+            await held.CancelAsync().ConfigureAwait(false);
+            await renewal.ConfigureAwait(false);
+        }
+    }
+
+    // Removing a folder twice is harmless: the second time it is gone.
+    private void RemoveAbandonedClones(Reservation reservation)
+    {
+        if (reservation.Layout is { } layout)
+        {
+            foreach (Guid abandoned in reservation.Abandoned)
             {
-                _entries.Remove(key);
-            }
-            else
-            {
-                _entries[key] = new(pending with { State = CheckoutOperationStatus.Failed, Error = failure }, Task.CompletedTask);
+                files.RemoveStagedClone(layout, abandoned);
             }
         }
     }
 
-    private static WorkspaceWorktreeException Busy() => new("A checkout operation is already running. Wait for it to finish and try again.");
-
-    private static (Guid, string) Key(Guid workspaceId, string name) =>
-        (workspaceId, OperatingSystem.IsWindows() ? name.ToUpperInvariant() : name);
-
-    // A foreground mutation holds its checkout name without a published state: nothing polls for it.
-    private sealed record Entry(CheckoutOperationState? Published, Task Task)
+    private async Task RenewAsync(CheckoutOperation operation, CancellationTokenSource held)
     {
-        internal bool Failed => Published is { State: CheckoutOperationStatus.Failed };
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(RenewInterval, clock, held.Token).ConfigureAwait(false);
+                if (!Renew(operation, held.Token))
+                {
+                    await held.CancelAsync().ConfigureAwait(false);
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The work ended, or the request or the host stopped it.
+        }
     }
+
+    // False when the operation is no longer retained as running: another host took the name after the lease ran out.
+    private bool Renew(CheckoutOperation operation, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return store.Write(writer =>
+            {
+                if (Retained(writer, operation) is not { } mine)
+                {
+                    return false;
+                }
+
+                mine.Renew(clock.GetUtcNow());
+                writer.Save(mine);
+                return true;
+            }, cancellationToken);
+        }
+        catch (WorkspaceStorageException)
+        {
+            // The database was busy or away. The lease allows for missed renewals, so the next one tries again.
+            return true;
+        }
+    }
+
+    // Ends the operation only while it is still this one: a name that another host took over is theirs.
+    private void End(CheckoutOperation operation, string? failure)
+    {
+        try
+        {
+            _ = store.Write(writer =>
+            {
+                if (Retained(writer, operation) is not { } mine)
+                {
+                    return false;
+                }
+
+                if (failure is null)
+                {
+                    writer.Remove(mine);
+                }
+                else
+                {
+                    mine.Fail(failure, clock.GetUtcNow());
+                    writer.Save(mine);
+                }
+
+                return true;
+            }, CancellationToken.None);
+        }
+        catch (WorkspaceStorageException)
+        {
+            // The operation stays retained without renewal. Its lease runs out, and the name is free again.
+        }
+    }
+
+    private static CheckoutOperation? Retained(IWorkspaceCheckoutReader reader, CheckoutOperation operation) =>
+        reader.Operations(operation.WorkspaceId).FirstOrDefault(retained => retained.Id == operation.Id && !retained.HasFailed);
+
+    private static CheckoutOperationStatus Running(CheckoutOperationKind kind) =>
+        kind == CheckoutOperationKind.Link ? CheckoutOperationStatus.Linking : CheckoutOperationStatus.Cloning;
+
+    // What one admission decided: the operation to run or to follow, and the staging folders of abandoned clones to remove first.
+    private sealed record Reservation(CheckoutOperation Operation, bool Joined, WorkspaceLayout? Layout, Guid[] Abandoned);
 }
 
 /// <summary>
@@ -186,7 +348,8 @@ public enum CheckoutOperationStatus
     Cloning,
 
     /// <summary>
-    /// The most recent attempt failed. The state stays until the next attempt for the same checkout name.
+    /// The most recent attempt failed. The state stays until the next operation takes the same checkout
+    /// name, or until <see cref="CheckoutOperation.FailureRetention"/> has passed.
     /// </summary>
     Failed
 }

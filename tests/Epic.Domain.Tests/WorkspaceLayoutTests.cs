@@ -139,6 +139,22 @@ public sealed class WorkspaceLayoutTests
     }
 
     [Test]
+    public async Task CloneStagingPath_OperationId_IsAHiddenFolderInReposNamedAfterTheOperation()
+    {
+        // Arrange
+        WorkspaceLayout layout = Sut;
+        var operationId = Guid.NewGuid();
+
+        // Act
+        string actual = layout.CloneStagingPath(operationId);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo($"{Folder}{Separator}repos{Separator}.epic-clone-{operationId:N}");
+        await Assert.That(Path.GetDirectoryName(actual)).IsEqualTo(layout.ReposPath());
+        await Assert.That(layout.CloneStagingPath(Guid.NewGuid())).IsNotEqualTo(actual);
+    }
+
+    [Test]
     [Arguments("")]
     [Arguments("..")]
     [Arguments("nested/api")]

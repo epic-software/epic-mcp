@@ -11,7 +11,7 @@ namespace Epic.Workspace;
 /// <param name="files">Tells whether a checkout or a managed clone is on disk.</param>
 /// <param name="connections">Finds or registers the provider endpoint a repository is reached through.</param>
 /// <param name="hosted">Resolves a repository at its provider.</param>
-/// <param name="operations">Admits one operation per checkout name at a time and owns the clones that outlive a request.</param>
+/// <param name="operations">Admits one operation per checkout name at a time and lets the host run the clones that outlive a request.</param>
 /// <param name="writer">Clones into the workspace folder.</param>
 /// <param name="sync">Tracks the finished clone.</param>
 public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryTracking tracking, IWorkspaceCheckoutFiles files,
@@ -52,15 +52,16 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
             throw new WorkspaceWorktreeException(RepositorySync.Failure(admission));
         }
 
-        return operations.Start(workspaceId, name, CheckoutOperationStatus.Linking, async token =>
+        // The clone address is what the request asks for: the same link asked twice follows one operation.
+        return operations.Start(workspaceId, name, CheckoutOperationKind.Link, resolved.CloneUrl.AbsoluteUri, async (operation, token) =>
         {
-            await writer.CloneAsync(layout, name, resolved.CloneUrl, token);
+            await writer.CloneAsync(layout, name, resolved.CloneUrl, operation.Id, token);
             RepositoryLinkResult assigned = await sync.TrackAsync(workspaceId, layout, name, candidate, token);
             if (assigned.Status is not (RepositoryLinkStatus.Linked or RepositoryLinkStatus.AlreadyLinked))
             {
                 throw new WorkspaceWorktreeException(RepositorySync.Failure(assigned.Status));
             }
-        });
+        }, cancellationToken);
     }
 
     /// <summary>
@@ -94,7 +95,8 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
         }
 
         string name = assignment.CheckoutName;
-        return operations.Start(workspaceId, name, CheckoutOperationStatus.Cloning, token => writer.CloneAsync(layout, name, source, token));
+        return operations.Start(workspaceId, name, CheckoutOperationKind.Clone, repositoryId.ToString("N"),
+            (operation, token) => writer.CloneAsync(layout, name, source, operation.Id, token), cancellationToken);
     }
 
     /// <summary>

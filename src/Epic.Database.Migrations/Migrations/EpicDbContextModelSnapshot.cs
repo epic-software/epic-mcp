@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207215159_AddWorkspaceFolder";
+    public override string LastMigrationId => "20261208101410_AddWorkspaceCheckoutOperations";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1663,6 +1663,57 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
+            {
+                b.Property<string>("OperationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutNameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Failure")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("HeartbeatUtc")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("HostId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OperationId");
+
+                b.HasIndex("WorkspaceId", "CheckoutNameKey")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceCheckoutOperations", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceCheckoutOperations_Kind", "Kind IN ('Link', 'Clone', 'Change')");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceContextBindingRow", b =>
             {
                 b.Property<string>("OrganizationId")
@@ -2285,6 +2336,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .WithMany("Remotes")
                     .HasForeignKey("RepositoryId", "OrganizationId")
                     .HasPrincipalKey("RepositoryId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

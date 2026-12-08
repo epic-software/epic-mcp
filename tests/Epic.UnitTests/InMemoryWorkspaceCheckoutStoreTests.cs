@@ -18,6 +18,8 @@ public sealed class InMemoryWorkspaceCheckoutStoreTests
     private static readonly string s_folder = OperatingSystem.IsWindows() ? @"C:\work\lab" : "/work/lab";
     private static readonly string s_otherFolder = OperatingSystem.IsWindows() ? @"C:\work\other" : "/work/other";
     private static readonly string s_externalPath = OperatingSystem.IsWindows() ? @"D:\src\app" : "/src/app";
+    private static readonly Guid s_hostId = Guid.NewGuid();
+    private static readonly DateTimeOffset s_now = new(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
 
     private readonly Guid _organizationId = Guid.NewGuid();
     private readonly Guid _workspaceId = Guid.NewGuid();
@@ -506,6 +508,217 @@ public sealed class InMemoryWorkspaceCheckoutStoreTests
         await Assert.That(act).ThrowsExactly<InvalidOperationException>();
         await Assert.That(_store.StoredRemotes(held.Id).Count).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task Operations_SecondCallInOneWrite_ReturnsTheSameInstancesWithoutRemovedAndWithSaved()
+    {
+        // Arrange
+        CheckoutOperation billing = Operation("billing");
+        CheckoutOperation docs = Operation("docs");
+        _store.AddOperation(billing);
+        _store.AddOperation(docs);
+        var added = CheckoutOperation.Begin(_workspaceId, "api", CheckoutOperationKind.Change, null, s_hostId, s_now);
+
+        // Act
+        (CheckoutOperation[] First, CheckoutOperation[] Second) actual = _store.Write(writer =>
+        {
+            CheckoutOperation[] first = writer.Operations(_workspaceId);
+            writer.Remove(first.Single(operation => operation.Id == docs.Id));
+            writer.Save(added);
+            return (first, writer.Operations(_workspaceId));
+        }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual.First.Select(static operation => operation.Id))
+            .IsEquivalentTo(new[] { billing.Id, docs.Id }, CollectionOrdering.Matching);
+        await Assert.That(actual.Second.Length).IsEqualTo(2);
+        await Assert.That(actual.Second[0]).IsSameReferenceAs(added);
+        await Assert.That(actual.Second[1]).IsSameReferenceAs(actual.First[0]);
+        await Assert.That(_store.StoredOperations(_workspaceId).Select(static operation => operation.Id))
+            .IsEquivalentTo(new[] { added.Id, billing.Id }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Operations_Saved_RoundTripsEveryField()
+    {
+        // Arrange
+        CheckoutOperation running = Operation("Billing");
+        _store.AddOperation(running);
+
+        // Act
+        _store.Write(writer =>
+        {
+            CheckoutOperation held = writer.Operations(_workspaceId).Single();
+            held.Fail("The clone failed.", s_now.AddMinutes(5));
+            writer.Save(held);
+            return 0;
+        }, CancellationToken.None);
+        CheckoutOperation actual = _store.Read(reader => reader.Operations(_workspaceId).Single(), CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual).IsNotSameReferenceAs(running);
+        await Assert.That(actual.Id).IsEqualTo(running.Id);
+        await Assert.That(actual.WorkspaceId).IsEqualTo(_workspaceId);
+        await Assert.That(actual.CheckoutName).IsEqualTo("Billing");
+        await Assert.That(actual.Kind).IsEqualTo(CheckoutOperationKind.Link);
+        await Assert.That(actual.Subject).IsEqualTo(s_address.AbsoluteUri);
+        await Assert.That(actual.HostId).IsEqualTo(s_hostId);
+        await Assert.That(actual.Heartbeat).IsEqualTo(s_now.AddMinutes(5));
+        await Assert.That(actual.Failure).IsEqualTo("The clone failed.");
+    }
+
+    [Test]
+    public async Task Operations_HandedOutInstanceChangedLater_LeavesWhatLaterOperationsReadAsItWas()
+    {
+        // Arrange
+        _store.AddOperation(Operation("billing"));
+        CheckoutOperation fromRead = _store.Read(reader => reader.Operations(_workspaceId).Single(), CancellationToken.None);
+        CheckoutOperation fromWrite = _store.Write(writer =>
+        {
+            CheckoutOperation held = writer.Operations(_workspaceId).Single();
+            held.Renew(s_now.AddSeconds(10));
+            writer.Save(held);
+            return held;
+        }, CancellationToken.None);
+
+        // Act
+        fromRead.Fail("Changed after the read.", s_now.AddHours(1));
+        fromWrite.Renew(s_now.AddHours(2));
+        CheckoutOperation actual = _store.Read(reader => reader.Operations(_workspaceId).Single(), CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual.HasFailed).IsFalse();
+        await Assert.That(actual.Heartbeat).IsEqualTo(s_now.AddSeconds(10));
+    }
+
+    [Test]
+    public async Task Write_UseCaseThrowsAfterSavingOperations_StoresNothing()
+    {
+        // Arrange
+        CheckoutOperation retained = Operation("billing");
+        _store.AddOperation(retained);
+
+        // Act
+        Func<int> act = () => _store.Write<int>(writer =>
+        {
+            writer.Remove(writer.Operations(_workspaceId).Single());
+            writer.Save(CheckoutOperation.Begin(_workspaceId, "docs", CheckoutOperationKind.Change, null, s_hostId, s_now));
+            throw new WorkspaceWorktreeException("The use case refused.");
+        }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<WorkspaceWorktreeException>();
+        CheckoutOperation stored = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
+        await Assert.That(stored.Id).IsEqualTo(retained.Id);
+        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Write_SecondOperationForANameKey_FailsAtCommitAndStoresNothing()
+    {
+        // Arrange
+        CheckoutOperation retained = Operation("billing");
+        _store.AddOperation(retained);
+
+        // Act
+        Func<int> act = () => _store.Write(writer =>
+        {
+            _ = writer.Operations(_workspaceId);
+            writer.Save(CheckoutOperation.Begin(_workspaceId, "BILLING", CheckoutOperationKind.Change, null, s_hostId, s_now));
+            return 0;
+        }, CancellationToken.None);
+
+        // Assert
+        WorkspaceStorageException thrown = (await Assert.That(act).ThrowsExactly<WorkspaceStorageException>())!;
+        await Assert.That(thrown.OutcomeUnknown).IsFalse();
+        CheckoutOperation stored = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
+        await Assert.That(stored.Id).IsEqualTo(retained.Id);
+        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Write_RemoveAndSaveForOneNameKey_ReplacesTheOperation()
+    {
+        // Arrange
+        _store.AddOperation(Operation("billing"));
+        _store.AddOperation(Operation("billing", _otherWorkspaceId));
+        var replacement = CheckoutOperation.Begin(_workspaceId, "Billing", CheckoutOperationKind.Change, null, s_hostId, s_now);
+
+        // Act
+        _store.Write(writer =>
+        {
+            writer.Remove(writer.Operations(_workspaceId).Single());
+            writer.Save(replacement);
+            return 0;
+        }, CancellationToken.None);
+
+        // Assert
+        CheckoutOperation stored = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
+        await Assert.That(stored.Id).IsEqualTo(replacement.Id);
+        await Assert.That(_store.StoredOperations(_otherWorkspaceId).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Operations_UnknownOrOutsideTheLimit_ReturnsNoneAndRefusesToSave()
+    {
+        // Arrange
+        _store.AddOperation(Operation("billing"));
+        _store.AddOperation(Operation("billing", _otherWorkspaceId));
+        _store.Access = WorkspaceAccess.Only(_otherWorkspaceId);
+
+        // Act
+        CheckoutOperation[] outside = _store.Read(reader => reader.Operations(_workspaceId), CancellationToken.None);
+        CheckoutOperation[] unknown = _store.Read(reader => reader.Operations(Guid.NewGuid()), CancellationToken.None);
+        CheckoutOperation[] allowed = _store.Read(reader => reader.Operations(_otherWorkspaceId), CancellationToken.None);
+        Func<int> save = () => _store.Write(writer =>
+        {
+            writer.Save(CheckoutOperation.Begin(_workspaceId, "docs", CheckoutOperationKind.Change, null, s_hostId, s_now));
+            return 0;
+        }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(outside).IsEmpty();
+        await Assert.That(unknown).IsEmpty();
+        await Assert.That(allowed.Length).IsEqualTo(1);
+        await Assert.That(save).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(_store.StoredOperations(_workspaceId).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Save_OperationNotHandedOutOrInARead_Refuses()
+    {
+        // Arrange
+        CheckoutOperation retained = Operation("billing");
+        _store.AddOperation(retained);
+
+        // Act
+        Func<int> foreign = () => _store.Write(writer =>
+        {
+            _ = writer.Operations(_workspaceId);
+            writer.Save(retained);
+            return 0;
+        }, CancellationToken.None);
+        Func<int> unlisted = () => _store.Write(writer =>
+        {
+            writer.Remove(retained);
+            return 0;
+        }, CancellationToken.None);
+        Func<int> read = () => _store.Read(reader =>
+        {
+            var writer = (IWorkspaceCheckoutWriter)reader;
+            writer.Remove(writer.Operations(_workspaceId).Single());
+            return 0;
+        }, CancellationToken.None);
+
+        // Assert
+        await Assert.That(foreign).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(unlisted).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(read).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(_store.StoredOperations(_workspaceId).Count).IsEqualTo(1);
+    }
+
+    private CheckoutOperation Operation(string checkoutName, Guid? workspaceId = null) =>
+        CheckoutOperation.Begin(workspaceId ?? _workspaceId, checkoutName, CheckoutOperationKind.Link, s_address.AbsoluteUri, s_hostId, s_now);
 
     private int LinkBilling(IWorkspaceCheckoutWriter writer)
     {

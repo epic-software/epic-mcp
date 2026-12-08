@@ -14,6 +14,7 @@ public sealed class CheckoutTestDoublesTests
     private static readonly string s_folder = OperatingSystem.IsWindows() ? @"C:\work\lab" : "/work/lab";
     private static readonly string s_externalPath = OperatingSystem.IsWindows() ? @"D:\src\app" : "/src/app";
     private static readonly Uri s_cloneUrl = new("https://github.com/acme/billing.git");
+    private static readonly Guid s_operationId = Guid.NewGuid();
 
     private readonly WorkspaceLayout _layout = WorkspaceLayout.Create(s_folder);
     private readonly FakeCheckoutDisk _disk = new();
@@ -129,14 +130,14 @@ public sealed class CheckoutTestDoublesTests
         var writer = new FakeCheckoutWriter(_disk, _reader);
 
         // Act
-        await writer.CloneAsync(_layout, "billing", s_cloneUrl, CancellationToken.None);
+        await writer.CloneAsync(_layout, "billing", s_cloneUrl, s_operationId, CancellationToken.None);
 
         // Assert
         string path = _layout.MainCheckoutPath("billing");
         await Assert.That(_disk.IsManagedCheckout(_layout, path)).IsTrue();
         RepositoryWorktreeLocation[] locations = await _reader.LocationsAsync(path, CancellationToken.None);
         await Assert.That(locations.Single().Path).IsEqualTo(path);
-        await Assert.That(writer.Clones.Single()).IsEqualTo(new FakeCheckoutWriter.CloneCall(s_folder, "billing", s_cloneUrl));
+        await Assert.That(writer.Clones.Single()).IsEqualTo(new FakeCheckoutWriter.CloneCall(s_folder, "billing", s_cloneUrl, s_operationId));
     }
 
     [Test]
@@ -147,7 +148,7 @@ public sealed class CheckoutTestDoublesTests
         writer.HoldClones();
 
         // Act
-        Task clone = writer.CloneAsync(_layout, "billing", s_cloneUrl, CancellationToken.None);
+        Task clone = writer.CloneAsync(_layout, "billing", s_cloneUrl, s_operationId, CancellationToken.None);
         await writer.CloneEntered;
         bool presentWhileHeld = _disk.IsCheckout(_layout.MainCheckoutPath("billing"));
         writer.ReleaseClones();
@@ -165,7 +166,7 @@ public sealed class CheckoutTestDoublesTests
         var writer = new FakeCheckoutWriter(_disk, _reader) { CloneFailure = new WorkspaceWorktreeException("clone failed") };
 
         // Act and Assert
-        await Assert.That(() => writer.CloneAsync(_layout, "billing", s_cloneUrl, CancellationToken.None)).Throws<WorkspaceWorktreeException>();
+        await Assert.That(() => writer.CloneAsync(_layout, "billing", s_cloneUrl, s_operationId, CancellationToken.None)).Throws<WorkspaceWorktreeException>();
         await Assert.That(writer.Clones.Count).IsEqualTo(1);
         await Assert.That(_disk.GitFolders(_layout)).IsEmpty();
     }
@@ -175,7 +176,7 @@ public sealed class CheckoutTestDoublesTests
     {
         // Arrange
         var writer = new FakeCheckoutWriter(_disk, _reader);
-        await writer.CloneAsync(_layout, "billing", s_cloneUrl, CancellationToken.None);
+        await writer.CloneAsync(_layout, "billing", s_cloneUrl, s_operationId, CancellationToken.None);
         string checkout = _layout.MainCheckoutPath("billing");
         GitObjectId commit = GitObjectId.TryParse(new string('a', 40), out GitObjectId? parsed)
             ? parsed
@@ -204,7 +205,7 @@ public sealed class CheckoutTestDoublesTests
     {
         // Arrange
         var writer = new FakeCheckoutWriter(_disk, _reader);
-        await writer.CloneAsync(_layout, "billing", s_cloneUrl, CancellationToken.None);
+        await writer.CloneAsync(_layout, "billing", s_cloneUrl, s_operationId, CancellationToken.None);
         string worktree = await writer.AddBranchAsync(_layout, "billing", "feature", null, CancellationToken.None);
 
         // Act
@@ -223,7 +224,7 @@ public sealed class CheckoutTestDoublesTests
     {
         // Arrange
         var writer = new FakeCheckoutWriter(_disk, _reader) { RemoveResult = false };
-        await writer.CloneAsync(_layout, "billing", s_cloneUrl, CancellationToken.None);
+        await writer.CloneAsync(_layout, "billing", s_cloneUrl, s_operationId, CancellationToken.None);
         string worktree = await writer.AddBranchAsync(_layout, "billing", "feature", null, CancellationToken.None);
 
         // Act
@@ -350,5 +351,100 @@ public sealed class CheckoutTestDoublesTests
         await Assert.That(connections.Find(Guid.NewGuid(), seeded.Id, CancellationToken.None)).IsNull();
         await Assert.That(connections.List(workspaceId, CancellationToken.None)).IsEquivalentTo([added, seeded], CollectionOrdering.Matching);
         await Assert.That(connections.List(Guid.NewGuid(), CancellationToken.None)).IsEmpty();
+    }
+
+    [Test]
+    public async Task RemoveStagedClone_AnyOperation_RecordsTheCallAndLeavesTheDisk()
+    {
+        // Arrange
+        string billing = _disk.AddManagedCheckout(_layout, "billing");
+
+        // Act
+        _disk.RemoveStagedClone(_layout, s_operationId);
+
+        // Assert
+        await Assert.That(_disk.StagedCloneRemovals).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, s_operationId)]);
+        await Assert.That(_disk.IsManagedCheckout(_layout, billing)).IsTrue();
+    }
+
+    [Test]
+    public async Task Scheduler_StartedAndRunWork_RunsWithTheHostTokenAndSettles(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var hostId = Guid.NewGuid();
+        using var scheduler = new FakeCheckoutScheduler(hostId);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool finished = false;
+
+        // Act
+        scheduler.Start(async stop =>
+        {
+            await release.Task.WaitAsync(stop);
+            finished = true;
+        });
+        int result = await scheduler.RunAsync(_ => Task.FromResult(7), cancellationToken);
+        Task settled = scheduler.SettleAsync();
+        bool settledBeforeRelease = settled.IsCompleted;
+        release.SetResult();
+        await settled.WaitAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(scheduler.HostId).IsEqualTo(hostId);
+        using var other = new FakeCheckoutScheduler();
+        await Assert.That(other.HostId).IsNotEqualTo(hostId);
+        await Assert.That(result).IsEqualTo(7);
+        await Assert.That(settledBeforeRelease).IsFalse();
+        await Assert.That(finished).IsTrue();
+        await Assert.That(scheduler.Started).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Scheduler_Stopped_CancelsRunningWorkAndRefusesNewWork(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var scheduler = new FakeCheckoutScheduler();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool cancelled = false;
+        scheduler.Start(async stop =>
+        {
+            entered.SetResult();
+            try
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, stop);
+            }
+            catch (OperationCanceledException)
+            {
+                cancelled = true;
+            }
+        });
+        await entered.Task.WaitAsync(cancellationToken);
+
+        // Act
+        await scheduler.StopAsync().WaitAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(cancelled).IsTrue();
+        await Assert.That(scheduler.Stopping.IsCancellationRequested).IsTrue();
+        await Assert.That(() => scheduler.Start(_ => Task.CompletedTask)).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(async () => await scheduler.RunAsync(_ => Task.FromResult(1), cancellationToken))
+            .ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(scheduler.Started).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Scheduler_Refusing_ThrowsObjectDisposedWithoutStoppingTheHost(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var scheduler = new FakeCheckoutScheduler();
+
+        // Act
+        scheduler.Refuse();
+
+        // Assert
+        await Assert.That(() => scheduler.Start(_ => Task.CompletedTask)).ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(async () => await scheduler.RunAsync(_ => Task.FromResult(1), cancellationToken))
+            .ThrowsExactly<ObjectDisposedException>();
+        await Assert.That(scheduler.Stopping.IsCancellationRequested).IsFalse();
+        await Assert.That(scheduler.Started).IsEqualTo(0);
     }
 }

@@ -1,6 +1,7 @@
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.UnitTests;
 
@@ -28,7 +29,9 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
     private readonly FakeWorktreeReader _reader = new();
     private readonly FakeCheckoutWriter _writer;
     private readonly FakeOriginReader _origins = new();
-    private readonly CheckoutOperations _operations = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
+    private readonly FakeCheckoutScheduler _scheduler = new();
+    private readonly CheckoutOperations _operations;
     private readonly RepositoryWorktrees _worktrees;
 
     /// <summary>
@@ -38,13 +41,18 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
     {
         _store.AddWorkspace(_workspaceId, _organizationId, "lab", "Lab", s_folder);
         _writer = new FakeCheckoutWriter(_disk, _reader);
+        _operations = new CheckoutOperations(_store, _disk, _scheduler, _clock);
         _worktrees = new RepositoryWorktrees(_store, _disk, _reader, _writer, _origins, _operations);
     }
 
     /// <summary>
     /// Stops the checkout operations the tests started.
     /// </summary>
-    public ValueTask DisposeAsync() => _operations.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _scheduler.StopAsync();
+        _scheduler.Dispose();
+    }
 
     [Test]
     public async Task Parse_ExistingBranchAlone_OpensThatBranch()

@@ -1,6 +1,7 @@
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.UnitTests;
 
@@ -17,6 +18,9 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     private const string Changed = "The workspace changed. Refresh the repository list and try again.";
     private const string NoSource = "This repository has no hosted source for a managed replacement clone.";
     private const string NoClone = "No matching clone is available in the workspace repositories folder.";
+
+    // The writes of one checkout operation alone: it is retained when admitted and removed when it ends.
+    private const int OperationWrites = 2;
     private static readonly Uri s_service = new("https://github.com");
     private static readonly Uri s_address = new("https://github.com/" + Locator + ".git");
     private static readonly Uri s_otherAddress = new("https://example.com/other.git");
@@ -32,7 +36,9 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     private readonly FakeWorktreeReader _worktrees = new();
     private readonly FakeProviderConnections _connections = new();
     private readonly FakeHostedRepositories _hosted = new();
-    private readonly CheckoutOperations _operations = new();
+    private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
+    private readonly FakeCheckoutScheduler _scheduler = new();
+    private readonly CheckoutOperations _operations;
     private readonly ProbedFiles _files;
     private readonly FakeCheckoutWriter _writer;
     private readonly WorkspaceProviderConnection _endpoint;
@@ -46,6 +52,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     {
         _files = new ProbedFiles(_disk);
         _writer = new FakeCheckoutWriter(_disk, _worktrees);
+        _operations = new CheckoutOperations(_store, _files, _scheduler, _clock);
         _store.AddWorkspace(_workspaceId, WorkspaceCatalogScope.OrganizationId, "one", "One", s_folder);
         _endpoint = _connections.Add(_workspaceId, "GitHub", s_service);
         _connection = new(_endpoint.Id, WorkspaceCatalogScope.OrganizationId, RemoteProvider.GitHub, s_service);
@@ -61,7 +68,12 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     /// <summary>
     /// Stops the checkout operations the test started.
     /// </summary>
-    public ValueTask DisposeAsync() => _operations.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        _writer.ReleaseClones();
+        await _scheduler.StopAsync();
+        _scheduler.Dispose();
+    }
 
     [Test]
     public async Task LinkAsync_ListedRepository_ClonesItAndAssignsItUnderItsProviderIdentity(CancellationToken cancellationToken)
@@ -76,7 +88,9 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         // Assert
         await Assert.That(accepted).IsEqualTo(new CheckoutOperationState("pricing", CheckoutOperationStatus.Linking));
         await Assert.That(settled).IsEmpty();
-        await Assert.That(_writer.Clones).IsEquivalentTo(new[] { new FakeCheckoutWriter.CloneCall(_layout.Folder, "pricing", s_address) });
+        FakeCheckoutWriter.CloneCall clone = await Assert.That(_writer.Clones).HasSingleItem();
+        await Assert.That(clone).IsEqualTo(new FakeCheckoutWriter.CloneCall(_layout.Folder, "pricing", s_address, clone.OperationId));
+        await Assert.That(clone.OperationId).IsNotEqualTo(Guid.Empty);
         InMemoryWorkspaceCheckoutStore.StoredAssignment assignment = await Assert.That(_store.StoredAssignments(_workspaceId)).HasSingleItem();
         await Assert.That(assignment.CheckoutName).IsEqualTo("pricing");
         await Assert.That(assignment.StoredPath).IsNull();
@@ -310,6 +324,79 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     }
 
     [Test]
+    public async Task LinkAsync_CloneRuns_PassesTheRetainedOperationIdToTheClone(CancellationToken cancellationToken)
+    {
+        // Arrange
+        _writer.HoldClones();
+
+        // Act
+        await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        await _writer.CloneEntered.WaitAsync(cancellationToken);
+        CheckoutOperation retained = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
+        _writer.ReleaseClones();
+        await SettleAsync(cancellationToken);
+
+        // Assert
+        FakeCheckoutWriter.CloneCall clone = await Assert.That(_writer.Clones).HasSingleItem();
+        await Assert.That(clone.OperationId).IsEqualTo(retained.Id);
+        await Assert.That(retained.Kind).IsEqualTo(CheckoutOperationKind.Link);
+        await Assert.That(retained.Subject).IsEqualTo(s_address.AbsoluteUri);
+    }
+
+    [Test]
+    public async Task LinkAsync_SameLinkFromAnotherHost_JoinsTheRunningClone(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var otherScheduler = new FakeCheckoutScheduler();
+        var otherOperations = new CheckoutOperations(_store, _files, otherScheduler, _clock);
+        var tracking = new RepositoryTracking(_store);
+        var otherLinking = new RepositoryLinking(_store, tracking, _files, _connections, _hosted, otherOperations, _writer,
+            new RepositorySync(_store, tracking, _files, new FakeOriginReader(), otherOperations));
+        _writer.HoldClones();
+        CheckoutOperationState first = await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        await _writer.CloneEntered.WaitAsync(cancellationToken);
+
+        // Act
+        CheckoutOperationState joined = await otherLinking.LinkAsync(Listed("pricing"), cancellationToken);
+        _writer.ReleaseClones();
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(joined).IsEqualTo(first);
+        await Assert.That(otherScheduler.Started).IsEqualTo(0);
+        await Assert.That(settled).IsEmpty();
+        await Assert.That(_writer.Clones.Count).IsEqualTo(1);
+        await Assert.That(_store.StoredAssignments(_workspaceId).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task LinkAsync_AnotherRepositoryUnderANameBeingLinked_IsRefusedWithoutASecondClone(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var billing = new Uri("https://github.com/energy/billing.git");
+        _hosted.AddRepository(_endpoint.Id, new ResolvedHostedRepository(new ProviderRepositoryDto(s_identity.Provider, s_identity.Organization, "43"),
+            "energy/billing", "billing", billing));
+        _writer.HoldClones();
+        await _linking.LinkAsync(Listed("pricing"), cancellationToken);
+        await _writer.CloneEntered.WaitAsync(cancellationToken);
+        var other = new LinkRepository(_workspaceId, RepositorySource.Parse(_endpoint.Id, "energy/billing", null), "Pricing", null);
+
+        // Act
+        WorkspaceWorktreeException? actual = await Assert.That(() => _linking.LinkAsync(other, cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+        _writer.ReleaseClones();
+        CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(actual!.Message).IsEqualTo("A checkout operation is already running. Wait for it to finish and try again.");
+        await Assert.That(settled).IsEmpty();
+        FakeCheckoutWriter.CloneCall clone = await Assert.That(_writer.Clones).HasSingleItem();
+        await Assert.That(clone.CloneUrl).IsEqualTo(s_address);
+        InMemoryWorkspaceCheckoutStore.StoredAssignment assignment = await Assert.That(_store.StoredAssignments(_workspaceId)).HasSingleItem();
+        await Assert.That(assignment.CheckoutName).IsEqualTo("pricing");
+    }
+
+    [Test]
     public async Task LinkAsync_FolderChangesWhileTheCloneRuns_FailsTheOperationAndAssignsNothing(CancellationToken cancellationToken)
     {
         // Arrange
@@ -389,10 +476,13 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         // Assert
         await Assert.That(accepted).IsEqualTo(new CheckoutOperationState("pricing", CheckoutOperationStatus.Cloning));
         await Assert.That(settled).IsEmpty();
-        await Assert.That(_writer.Clones).IsEquivalentTo(new[] { new FakeCheckoutWriter.CloneCall(_layout.Folder, "pricing", s_address) });
+        FakeCheckoutWriter.CloneCall clone = await Assert.That(_writer.Clones).HasSingleItem();
+        await Assert.That(clone).IsEqualTo(new FakeCheckoutWriter.CloneCall(_layout.Folder, "pricing", s_address, clone.OperationId));
+        await Assert.That(clone.OperationId).IsNotEqualTo(Guid.Empty);
         await Assert.That(_store.StoredAssignments(_workspaceId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "pricing", null) });
-        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+        await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
+        await Assert.That(_store.CommittedWrites).IsEqualTo(OperationWrites);
     }
 
     [Test]
@@ -474,7 +564,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         await Assert.That(actual).IsTrue();
         await Assert.That(_store.StoredAssignments(_workspaceId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", null) });
-        await Assert.That(_operations.Snapshot(_workspaceId)).IsEmpty();
+        await Assert.That(_operations.Snapshot(_workspaceId, cancellationToken)).IsEmpty();
     }
 
     [Test]
@@ -493,7 +583,8 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         await Assert.That(actual!.Message).IsEqualTo(NoClone);
         await Assert.That(_store.StoredAssignments(_workspaceId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", s_externalPath) });
-        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+        await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
+        await Assert.That(_store.CommittedWrites).IsEqualTo(OperationWrites);
     }
 
     [Test]
@@ -510,7 +601,8 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
 
         // Assert
         await Assert.That(actual!.Message).IsEqualTo(NoClone);
-        await Assert.That(_store.CommittedWrites).IsEqualTo(0);
+        await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
+        await Assert.That(_store.CommittedWrites).IsEqualTo(OperationWrites);
     }
 
     [Test]
@@ -565,13 +657,18 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         GitRepository repository = CloneOnly(s_address);
         _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
         _disk.AddManagedCheckout(_layout, "tools");
-        _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.Unavailable(), InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
+
+        // The checkout name is held by then, so the failure hits the write of the placement, not the admission.
+        _files.AfterManagedCheckoutProbe = () =>
+            _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.Unavailable(), InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
 
         // Act
         await Assert.That(() => _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken)).ThrowsExactly<WorkspaceStorageException>();
+        IReadOnlyList<CheckoutOperation> afterFailure = _store.StoredOperations(_workspaceId);
         bool retried = await _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken);
 
         // Assert
+        await Assert.That(afterFailure).IsEmpty();
         await Assert.That(retried).IsTrue();
         await Assert.That(_store.StoredAssignments(_workspaceId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", null) });
@@ -597,18 +694,8 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     // A host-owned operation leaves the snapshot when it succeeds and stays in it as failed otherwise.
     private async Task<CheckoutOperationState[]> SettleAsync(CancellationToken cancellationToken)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
-        while (true)
-        {
-            CheckoutOperationState[] states = _operations.Snapshot(_workspaceId);
-            if (states.All(static state => state.State == CheckoutOperationStatus.Failed))
-            {
-                return states;
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(5), limit.Token);
-        }
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+        return _operations.Snapshot(_workspaceId, cancellationToken);
     }
 
     /// <summary>
@@ -639,5 +726,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
             disk.IsManagedWorktree(layout, checkoutName, path);
 
         public ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName) => disk.Quarantine(layout, checkoutName);
+
+        public void RemoveStagedClone(WorkspaceLayout layout, Guid operationId) => disk.RemoveStagedClone(layout, operationId);
     }
 }
