@@ -12,7 +12,7 @@ namespace Epic.Workspace.Data.Sql;
 /// </summary>
 public static class WorkspacePersistence
 {
-    private const string RequiredMigration = "AddWorkspaceCheckoutStorage";
+    private const string RequiredMigration = "OwnWorkspaceRepositories";
 
     /// <summary>
     /// Registers the storage adapters and the catalog against one database file.
@@ -51,7 +51,8 @@ public static class WorkspacePersistence
             new SqliteWorkspaceCatalogQueryService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.TryAddSingleton<IWorkspaceRepositoryAssignments>(provider => provider.GetRequiredService<IWorkspaceCatalogQueryService>());
         services.AddSingleton(provider =>
-            new SqliteWorkspaceRegistrationStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+            new SqliteWorkspaceRegistrationStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit,
+                provider.GetService<IWorkspaceFolderFiles>()));
         services.AddSingleton<IWorkspaceRegistrationStorageService>(provider =>
             provider.GetRequiredService<SqliteWorkspaceRegistrationStorageService>());
         services.AddSingleton<IWorkspaceCheckoutLookup>(provider =>
@@ -59,7 +60,8 @@ public static class WorkspacePersistence
         services.AddSingleton<IWorkspaceContextStorageService>(provider =>
             new SqliteWorkspaceContextStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceFolderStorage>(provider =>
-            new SqliteWorkspaceFolderStorage(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+            new SqliteWorkspaceFolderStorage(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit,
+                provider.GetRequiredService<IWorkspaceFolderFiles>()));
         services.AddSingleton<IWorkspaceCheckoutStore>(provider =>
             new SqliteWorkspaceCheckoutStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceRecentSelectionStorageService>(provider =>

@@ -229,7 +229,9 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     /// <param name="workspaceId">The workspace that holds the repository, or null for a retained unassigned repository.</param>
     /// <param name="checkoutName">The stored checkout name, required with a workspace.</param>
     /// <param name="storedPath">The stored external path, or null for a managed checkout.</param>
-    internal void AddRepository(GitRepository repository, Guid? workspaceId = null, string? checkoutName = null, string? storedPath = null)
+    /// <param name="ownerWorkspaceId">The retained owner when the fixture has no active checkout.</param>
+    internal void AddRepository(GitRepository repository, Guid? workspaceId = null, string? checkoutName = null, string? storedPath = null,
+        Guid? ownerWorkspaceId = null)
     {
         ArgumentNullException.ThrowIfNull(repository);
         lock (_gate)
@@ -245,7 +247,8 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
                 _committed.RequireWorkspace(holder);
             }
 
-            _committed.Repositories.Add(repository.Id, RepositoryRow.From(repository));
+            _committed.Repositories.Add(repository.Id,
+                RepositoryRow.From(repository) with { OwnerWorkspaceId = repository.OwnerWorkspaceId ?? workspaceId ?? ownerWorkspaceId });
             if (workspaceId is { } assigned)
             {
                 _committed.Assignments.Add(new AssignmentRow(assigned, repository.Id, checkoutName!, storedPath));
@@ -410,12 +413,12 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
     /// <summary>
     /// Holds one stored repository with its remotes in stored order.
     /// </summary>
-    private sealed record RepositoryRow(Guid Id, Guid OrganizationId, RepositoryOrigin Origin, string? ShortName, StoredRemote[] Remotes)
+    private sealed record RepositoryRow(Guid Id, Guid OrganizationId, Guid? OwnerWorkspaceId, RepositoryOrigin Origin, string? ShortName, StoredRemote[] Remotes)
     {
         /// <summary>
         /// Copies the state of a repository, without its assignment.
         /// </summary>
-        internal static RepositoryRow From(GitRepository repository) => new(repository.Id, repository.OrganizationId, repository.Origin,
+        internal static RepositoryRow From(GitRepository repository) => new(repository.Id, repository.OrganizationId, repository.OwnerWorkspaceId, repository.Origin,
             repository.ShortName, [.. repository.Remotes.Select(StoredRemote.From)]);
     }
 
@@ -734,7 +737,7 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             }
 
             RepositoryRow row = rows.Repositories[repositoryId];
-            var repository = new GitRepository(row.Id, row.OrganizationId, row.Origin, row.ShortName);
+            var repository = new GitRepository(row.Id, row.OrganizationId, row.Origin, row.ShortName, row.OwnerWorkspaceId);
             foreach (StoredRemote remote in row.Remotes)
             {
                 if (remote.ConnectionId is { } connectionId && remote.Identity is null)

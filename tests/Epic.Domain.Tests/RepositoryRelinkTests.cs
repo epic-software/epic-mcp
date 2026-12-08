@@ -45,7 +45,7 @@ public sealed class RepositoryRelinkTests
     public async Task Decide_RetainedRepositoryPinnedToTheSameNativeRepository_ReturnsItAfterARename()
     {
         // Arrange
-        GitRepository retained = Hosted(s_address);
+        GitRepository retained = Retained(Hosted(s_address));
         GitRepository candidate = Hosted(s_renamedAddress, new("github", "acme-renamed", "billing-id"), "acme-renamed/invoicing");
 
         // Act
@@ -61,7 +61,7 @@ public sealed class RepositoryRelinkTests
     {
         // Arrange
         GitRepository candidate = Hosted(s_address);
-        GitRepository cloneOnly = CloneOnly(s_address);
+        GitRepository cloneOnly = Retained(CloneOnly(s_address));
         GitRepository pinnedElsewhere = Hosted(s_address, new("github", "acme", "replaced-id"));
 
         // Act
@@ -79,7 +79,7 @@ public sealed class RepositoryRelinkTests
     public async Task Decide_PinnedRepositoryAndAddressMatch_PrefersThePin()
     {
         // Arrange
-        GitRepository pinned = Hosted(s_renamedAddress);
+        GitRepository pinned = Retained(Hosted(s_renamedAddress));
         GitRepository sameAddress = CloneOnly(s_address);
         GitRepository candidate = Hosted(s_address);
 
@@ -95,7 +95,7 @@ public sealed class RepositoryRelinkTests
     public async Task Decide_CloneOnlyOrigin_MatchesByAddressAlsoAHostedRepository()
     {
         // Arrange
-        GitRepository retained = Hosted(s_address);
+        GitRepository retained = Retained(Hosted(s_address));
         GitRepository candidate = CloneOnly(s_address);
 
         // Act
@@ -110,7 +110,7 @@ public sealed class RepositoryRelinkTests
     public async Task Decide_SeveralRetainedRepositoriesShareTheOrigin_ChoosesNone()
     {
         // Arrange
-        GitRepository first = CloneOnly(s_address);
+        GitRepository first = Retained(CloneOnly(s_address));
         GitRepository second = CloneOnly(s_address);
         GitRepository candidate = CloneOnly(s_address);
 
@@ -141,6 +141,23 @@ public sealed class RepositoryRelinkTests
         await Assert.That(actual.Repository).IsNull();
         var underAnotherName = RepositoryRelink.Decide(_workspace, "second-clone", CloneOnly(s_renamedAddress), [here]);
         await Assert.That(underAnotherName.Outcome).IsEqualTo(RepositoryRelinkOutcome.RepositoryAssigned);
+    }
+
+    [Test]
+    public async Task Decide_ReleasedRepository_KeepsItsOriginalOwner()
+    {
+        GitRepository retained = Retained(CloneOnly(s_address));
+        WorkspaceAggregate other = NewWorkspace("other");
+        GitRepository candidate = CloneOnly(s_address);
+
+        var foreign = RepositoryRelink.Decide(other, "billing", candidate, [retained]);
+        var own = RepositoryRelink.Decide(_workspace, "billing", candidate, [retained]);
+
+        await Assert.That(retained.OwnerWorkspaceId).IsEqualTo(_workspace.Id);
+        await Assert.That(foreign.Outcome).IsEqualTo(RepositoryRelinkOutcome.RepositoryAssigned);
+        await Assert.That(foreign.Repository).IsNull();
+        await Assert.That(() => other.AssignRepository(retained, "billing")).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(own.Repository).IsSameReferenceAs(retained);
     }
 
     [Test]
@@ -232,6 +249,13 @@ public sealed class RepositoryRelinkTests
     }
 
     private WorkspaceAggregate NewWorkspace(string code) => new(Guid.NewGuid(), _organizationId, code, "Lab");
+
+    private GitRepository Retained(GitRepository repository)
+    {
+        _workspace.AssignRepository(repository, "retained");
+        _workspace.UnassignRepository(repository);
+        return repository;
+    }
 
     private GitRepository NewRepository() => new(Guid.NewGuid(), _organizationId);
 

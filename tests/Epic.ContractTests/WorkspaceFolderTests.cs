@@ -263,6 +263,56 @@ public sealed class WorkspaceFolderTests : IDisposable
     }
 
     [Test]
+    public async Task Save_CaseVariantOfReservedFolder_FollowsTheActualVolume()
+    {
+        Guid first = await ArrangeWorkspaceAsync("first");
+        Guid second = await ArrangeWorkspaceAsync("second");
+        string original = Path.Combine(_directory.Path, "WorkspaceRoot");
+        string variant = Path.Combine(_directory.Path, "workspaceroot");
+        await using ServiceProvider provider = Sut;
+        IWorkspaceFolderStorage storage = provider.GetRequiredService<IWorkspaceFolderStorage>();
+        await Assert.That(storage.Save(first, WorkspaceLayout.Create(original), CancellationToken.None)).IsTrue();
+        bool sameDirectory = Directory.Exists(variant);
+
+        bool accepted = storage.Save(second, WorkspaceLayout.Create(variant), CancellationToken.None);
+
+        await Assert.That(accepted).IsEqualTo(!sameDirectory);
+        await Assert.That(storage.Find(second, CancellationToken.None)?.Folder).IsEqualTo(sameDirectory ? null : variant);
+    }
+
+    [Test]
+    public async Task Save_ConcurrentClaimsForOneFolder_AdmitsOneWorkspace()
+    {
+        Guid first = await ArrangeWorkspaceAsync("first");
+        Guid second = await ArrangeWorkspaceAsync("second");
+        var layout = WorkspaceLayout.Create(Path.Combine(_directory.Path, "reserved"));
+        await using ServiceProvider one = Sut;
+        await using ServiceProvider two = Sut;
+        var results = await Task.WhenAll(
+            Task.Run(() => one.GetRequiredService<IWorkspaceFolderStorage>().Save(first, layout, CancellationToken.None)),
+            Task.Run(() => two.GetRequiredService<IWorkspaceFolderStorage>().Save(second, layout, CancellationToken.None)));
+
+        await Assert.That(results.Where(accepted => accepted)).HasSingleItem();
+    }
+
+    [Test]
+    public async Task Save_DistinctPathsWithTheSameDirectoryIdentity_RefusesTheSecondClaim()
+    {
+        Guid first = await ArrangeWorkspaceAsync("first");
+        Guid second = await ArrangeWorkspaceAsync("second");
+        string original = Directory.CreateDirectory(Path.Combine(_directory.Path, "original")).FullName;
+        string alias = Directory.CreateDirectory(Path.Combine(_directory.Path, "alias")).FullName;
+        var files = new WorkspaceFolderFiles(path => DirectoryIdentity.Read(path == alias ? original : path));
+        await using ServiceProvider provider = Compose(Database, files: files);
+        IWorkspaceFolderStorage storage = provider.GetRequiredService<IWorkspaceFolderStorage>();
+
+        await Assert.That(storage.Save(first, WorkspaceLayout.Create(original), CancellationToken.None)).IsTrue();
+        await Assert.That(storage.Save(second, WorkspaceLayout.Create(alias), CancellationToken.None)).IsFalse();
+        await Assert.That(storage.Find(second, CancellationToken.None)?.Folder).IsNull();
+        await Assert.That(Directory.Exists(Path.Combine(alias, "repos"))).IsFalse();
+    }
+
+    [Test]
     public async Task Registration_WorkspaceWithAChosenFolder_KeepsItsFolder()
     {
         // Arrange
@@ -416,16 +466,16 @@ public sealed class WorkspaceFolderTests : IDisposable
     {
         var repository = Guid.NewGuid();
         await using EpicDbContext db = EpicDbContextFactory.Create(Database);
-        db.InsertRepository(repository.ToString("D"), s_organization, "Local");
+        db.InsertRepository(repository.ToString("D"), s_organization, workspace.ToString("D"), "Local");
         db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), s_organization, name, name.ToUpperInvariant(), path);
         return repository;
     }
 
-    private static ServiceProvider Compose(string path, WorkspaceAccess? access = null)
+    private static ServiceProvider Compose(string path, WorkspaceAccess? access = null, IWorkspaceFolderFiles? files = null)
     {
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path, access ?? WorkspaceAccess.Unrestricted);
-        services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
+        services.AddSingleton(files ?? new WorkspaceFolderFiles());
         services.AddSingleton<WorkspaceFolders>();
         return services.BuildServiceProvider();
     }

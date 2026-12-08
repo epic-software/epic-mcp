@@ -33,9 +33,9 @@ public sealed class WorkspaceRepositoryWireTests
         {
             services.AddSingleton<IWorkspaceHostedRepositories, HostedFixture>();
             services.AddSingleton<IRepositoryCheckoutWriter>(writer);
+            services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
         });
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
-        new WorkspaceFolderFiles().EnsureLayout(layout);
         await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
         await writer.CloneAsync(layout, "Api", HostedFixture.Address, Guid.NewGuid(), cancellationToken);
         await writer.CloneAsync(layout, "Local", HostedFixture.Address, Guid.NewGuid(), cancellationToken);
@@ -166,7 +166,6 @@ public sealed class WorkspaceRepositoryWireTests
         var authorization = new Epic.Mcp.Host.CapabilityAuthorization("workspace.read,workspace.write");
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, authorization: authorization, cancellationToken: cancellationToken);
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
-        new WorkspaceFolderFiles().EnsureLayout(layout);
         await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
         var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
         await writer.CloneAsync(layout, "Managed", new Uri(origin.Path), Guid.NewGuid(), cancellationToken);

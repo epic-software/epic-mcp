@@ -440,7 +440,7 @@ public sealed class RepositoryPullRequestPersistenceTests : IDisposable
         var repository = Guid.NewGuid().ToString("D");
         await using EpicDbContext db = EpicDbContextFactory.Create(database);
         db.InsertWorkspace(workspace, organization, workspaceId.ToString("N")[..20], "Workspace");
-        db.InsertRepository(repository, organization, "Local", "repo");
+        db.InsertRepository(repository, organization, workspace, "Local", "repo");
         db.InsertCheckout(repository, workspace, organization, "Repository", "REPOSITORY", "C:/repo");
         if (registerHosted)
         {

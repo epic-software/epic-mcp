@@ -95,7 +95,7 @@ public sealed class WorkspaceTests
     }
 
     [Test]
-    public async Task Unassignment_AllowsARepositoryToChangeWorkspacesWithoutLosingRemotes()
+    public async Task Unassignment_PreservesTheOwnerAndAllowsItToRestoreTheCheckout()
     {
         // Arrange
         WorkspaceAggregate source = NewWorkspace("source");
@@ -117,10 +117,12 @@ public sealed class WorkspaceTests
         await Assert.That(repository.Assignment).IsNull();
         await Assert.That(source.Repositories).IsEmpty();
 
-        destination.AssignRepository(repository, "Billing");
-
-        await Assert.That(repository.Assignment!.WorkspaceId).IsEqualTo(destination.Id);
-        await Assert.That((destination.Repositories.Single()).RepositoryId).IsEqualTo(id);
+        await Assert.That(repository.OwnerWorkspaceId).IsEqualTo(source.Id);
+        await Assert.That(() => destination.AssignRepository(repository, "Billing")).ThrowsExactly<InvalidOperationException>();
+        await Assert.That(destination.Repositories).IsEmpty();
+        source.AssignRepository(repository, "Billing");
+        await Assert.That(repository.Assignment!.WorkspaceId).IsEqualTo(source.Id);
+        await Assert.That(source.Repositories.Single().RepositoryId).IsEqualTo(id);
         await Assert.That(repository.PrimaryRemote).IsSameReferenceAs(remote);
     }
 

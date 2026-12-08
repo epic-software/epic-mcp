@@ -28,7 +28,8 @@ internal static class CatalogSeed
     /// Uses the shared fixture <see cref="Repository"/> when no repository identity is supplied.
     /// </summary>
     /// <exception cref="SqliteException">An unexpected constraint prevents seeding the complete fixture.</exception>
-    internal static async Task EnsureRepositoryAsync(string databasePath, Guid? repository = null, CancellationToken cancellationToken = default)
+    internal static async Task EnsureRepositoryAsync(string databasePath, Guid? repository = null, CancellationToken cancellationToken = default,
+        bool hasOwnership = true)
     {
         var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
         var repositoryId = (repository ?? Repository).ToString("D");
@@ -43,12 +44,14 @@ internal static class CatalogSeed
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken);
         await using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
+        string ownerColumn = hasOwnership ? ", OwnerWorkspaceId" : "";
+        string ownerValue = hasOwnership ? ", $workspace" : "";
+        command.CommandText = $"""
             INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name)
                 VALUES ($workspace, $organization, 'fixture-workspace', 'Fixture workspace')
                 ON CONFLICT(WorkspaceId) DO NOTHING;
-            INSERT INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName)
-                VALUES ($repository, $organization, 'Local', $shortName)
+            INSERT INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName{ownerColumn})
+                VALUES ($repository, $organization, 'Local', $shortName{ownerValue})
                 ON CONFLICT(RepositoryId) DO NOTHING;
             INSERT INTO WorkspaceRepositories (RepositoryId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, CheckoutPath)
                 VALUES ($repository, $workspace, $organization, $checkout, $checkoutKey, NULL)

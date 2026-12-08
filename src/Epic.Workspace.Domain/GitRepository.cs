@@ -25,6 +25,11 @@ public sealed class GitRepository
     public Guid OrganizationId { get; }
 
     /// <summary>
+    /// Remembers which workspace may recover this repository after its checkout is released.
+    /// </summary>
+    public Guid? OwnerWorkspaceId { get; private set; }
+
+    /// <summary>
     /// Gives the repository a compact label independent of its checkout.
     /// </summary>
     public string? ShortName { get; }
@@ -63,12 +68,15 @@ public sealed class GitRepository
     /// <param name="organizationId">A nonempty organization identity.</param>
     /// <param name="origin">A defined provenance value.</param>
     /// <param name="shortName">A nonblank label, trimmed before retention, or null when absent.</param>
+    /// <param name="ownerWorkspaceId">The retained owner, or null for a candidate that has never been assigned.</param>
     /// <exception cref="WorkspaceRuleException">An identity is empty or a supplied short name is blank.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The origin is undefined.</exception>
-    public GitRepository(Guid id, Guid organizationId, RepositoryOrigin origin = RepositoryOrigin.Unknown, string? shortName = null)
+    public GitRepository(Guid id, Guid organizationId, RepositoryOrigin origin = RepositoryOrigin.Unknown, string? shortName = null,
+        Guid? ownerWorkspaceId = null)
     {
         Id = WorkspaceGuard.Identity(id, nameof(id));
         OrganizationId = WorkspaceGuard.Identity(organizationId, nameof(organizationId));
+        OwnerWorkspaceId = ownerWorkspaceId is { } owner ? WorkspaceGuard.Identity(owner, nameof(ownerWorkspaceId)) : null;
         if (!Enum.IsDefined(origin))
         {
             throw new ArgumentOutOfRangeException(nameof(origin));
@@ -190,7 +198,7 @@ public sealed class GitRepository
         ArgumentNullException.ThrowIfNull(checkoutName);
         ArgumentNullException.ThrowIfNull(placement);
         var assignment = new WorkspaceRepository(WorkspaceGuard.Identity(workspaceId, nameof(workspaceId)), Id, checkoutName, placement);
-        Assignment = assignment;
+        SetAssignment(assignment);
         return assignment;
     }
 
@@ -309,7 +317,27 @@ public sealed class GitRepository
     /// <summary>
     /// Keeps both sides of the in-memory reservation tied to the same assignment.
     /// </summary>
-    internal void SetAssignment(WorkspaceRepository? assignment) => Assignment = assignment;
+    internal void SetAssignment(WorkspaceRepository? assignment)
+    {
+        if (assignment is not null)
+        {
+            EnsureOwner(assignment.WorkspaceId);
+            OwnerWorkspaceId ??= assignment.WorkspaceId;
+        }
+
+        Assignment = assignment;
+    }
+
+    /// <summary>
+    /// Refuses a checkout assignment that would hand retained history to a different workspace.
+    /// </summary>
+    internal void EnsureOwner(Guid workspaceId)
+    {
+        if (OwnerWorkspaceId is { } owner && owner != workspaceId)
+        {
+            throw new InvalidOperationException("The repository belongs to a different workspace.");
+        }
+    }
 
     /// <summary>
     /// True when a remote of this repository carries a provider connection.

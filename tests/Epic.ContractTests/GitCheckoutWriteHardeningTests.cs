@@ -313,7 +313,7 @@ public sealed class GitCheckoutWriteHardeningTests
         await LinkDirectoryAsync(alias, target, cancellationToken);
         try
         {
-            WorkspaceSetupException refused = (await Assert.That(() => files.EnsureLayout(layout))
+            WorkspaceSetupException refused = (await Assert.That(() => files.TryEnsureLayout(layout, [], CancellationToken.None))
                 .ThrowsExactly<WorkspaceSetupException>())!;
             await Assert.That(refused.Message).Contains("filesystem links", StringComparison.Ordinal);
             await Assert.That(Directory.EnumerateFileSystemEntries(target)).IsEmpty();
@@ -401,7 +401,7 @@ public sealed class GitCheckoutWriteHardeningTests
     private static WorkspaceLayout Layout(GitCheckoutFixture fixture)
     {
         var layout = WorkspaceLayout.Create(Path.Join(Path.GetDirectoryName(fixture.Path), "workspace"));
-        new WorkspaceFolderFiles().EnsureLayout(layout);
+        new WorkspaceFolderFiles().TryEnsureLayout(layout, [], CancellationToken.None);
         return layout;
     }
 

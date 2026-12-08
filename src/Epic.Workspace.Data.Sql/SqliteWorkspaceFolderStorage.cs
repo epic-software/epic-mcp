@@ -16,7 +16,9 @@ namespace Epic.Workspace.Data.Sql;
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context.</param>
 /// <param name="access">The operator's workspace limit applied to every operation.</param>
-internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceFolderStorage
+/// <param name="files">Admits folders using the host filesystem while the writer lock is held.</param>
+internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access, IWorkspaceFolderFiles files)
+    : IWorkspaceFolderStorage
 {
     /// <inheritdoc/>
     public StoredWorkspaceFolder? Find(Guid workspaceId, CancellationToken cancellationToken) => access.Allows(workspaceId)
@@ -48,7 +50,7 @@ internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWor
 
             bool refused = layout is null
                 ? workspaces.HasManagedCheckout(workspaceId)
-                : workspaces.OtherFolders(workspaceId, cancellationToken).Any(other => WorkspaceLayout.TryCreate(other) is { } taken && layout.Overlaps(taken));
+                : !files.TryEnsureLayout(layout, workspaces.OtherFolders(workspaceId, cancellationToken), cancellationToken);
             if (refused)
             {
                 return false;

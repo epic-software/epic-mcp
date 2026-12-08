@@ -48,7 +48,7 @@ public sealed class CheckoutPathReadBackTests
             Sut.GetOriginAsync(checkout.CheckoutPath, CancellationToken.None)).ThrowsExactly<PullRequestAccessException>())!;
         await Assert.That(origin.Message).Contains("no registered checkout");
         RepositoryChangesException changes = (await Assert.That(() =>
-            new RepositoryChanges(registrations, new UnexpectedReader(), new Epic.Infra.Git.GitWorktreeReader()).ListAsync(workspace, repository, "workingTree", null, CancellationToken.None)).ThrowsExactly<RepositoryChangesException>())!;
+            new RepositoryChanges(registrations, new UnexpectedReader()).ListAsync(workspace, repository, "workingTree", null, CancellationToken.None)).ThrowsExactly<RepositoryChangesException>())!;
         await Assert.That(changes.Message).Contains("no checkout registered");
     }
 
@@ -205,7 +205,7 @@ public sealed class CheckoutPathReadBackTests
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, "workspace", "Workspace");
-            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertRepository(repository.ToString("D"), organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, checkoutName, checkoutName.ToUpperInvariant(), stored);
             // The folder is written the way a database from another source would arrive: no rule has seen it.
             await db.Database.ExecuteSqlAsync($"UPDATE Workspaces SET Folder = {folder} WHERE WorkspaceId = {workspace.ToString("D")}");
@@ -218,13 +218,13 @@ public sealed class CheckoutPathReadBackTests
 
     private sealed class UnexpectedReader : IRepositoryDiffReader
     {
-        public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken) =>
+        public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken, string? worktreeId = null) =>
             throw new InvalidOperationException("Git must not run for a checkout path that was not published.");
 
-        public Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken) =>
+        public Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken, string? worktreeId = null) =>
             throw new InvalidOperationException("Git must not run for a checkout path that was not published.");
 
-        public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken) =>
+        public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken, string? worktreeId = null) =>
             throw new InvalidOperationException("Git must not run for a checkout path that was not published.");
     }
 }

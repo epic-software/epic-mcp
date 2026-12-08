@@ -173,6 +173,7 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
             {
                 RepositoryId = repository.Id,
                 OrganizationId = repository.OrganizationId,
+                OwnerWorkspaceId = assignment.WorkspaceId,
                 Origin = repository.Origin,
                 ShortName = repository.ShortName,
                 Remotes = repository.Remotes.Select((remote, ordinal) => ToRow(repository, remote, ordinal)).ToList()
@@ -376,7 +377,7 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
             return known;
         }
 
-        var repository = new GitRepository(row.RepositoryId, row.OrganizationId, row.Origin, row.ShortName);
+        var repository = new GitRepository(row.RepositoryId, row.OrganizationId, row.Origin, row.ShortName, row.OwnerWorkspaceId);
         foreach (RepositoryRemoteRow remote in row.Remotes.OrderBy(remote => remote.Ordinal))
         {
             var cloneUrl = new Uri(remote.CloneUrl);

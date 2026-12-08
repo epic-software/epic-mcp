@@ -265,10 +265,27 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
         await Assert.That(await reviews.ListAsync(workspace, cancellation)).IsEmpty();
         await AssertDesignerAsync();
 
+        (Guid other, WorkspaceLayout otherLayout) = Register(host, "other", cancellation);
+        var cloneOnly = new GitRepository(Guid.NewGuid(), WorkspaceCatalogScope.OrganizationId, RepositoryOrigin.Local);
+        cloneOnly.LinkRemote(new Uri("https://github.com/" + Locator + ".git"));
+        RepositoryLinkResult foreign = tracking.Track(other, otherLayout, "pricing", cloneOnly, cancellation);
+        await Assert.That(foreign).IsEqualTo(new RepositoryLinkResult(RepositoryLinkStatus.RepositoryAssigned));
+        ReviewSnapshot otherInventory = await inventory.ReadAsync(new(other), cancellation);
+        await Assert.That(otherInventory.Findings.Items).IsEmpty();
+        await Assert.That(otherInventory.Flags.Items).IsEmpty();
+        await Assert.That(await reviews.ListAsync(other, cancellation)).IsEmpty();
+        string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            await Assert.That(() => db.InsertCheckout(repository.ToString("D"), other.ToString("D"), organization, "pricing", "PRICING", null))
+                .ThrowsExactly<Microsoft.Data.Sqlite.SqliteException>();
+        }
+
         const string renamed = "energy/renamed-pricing";
         RepositoryLinkResult relink = tracking.Track(workspace, layout, "renamed-pricing", HostedCandidate(connection, NativeId, renamed), cancellation);
         await Assert.That(relink).IsEqualTo(new RepositoryLinkResult(RepositoryLinkStatus.Linked, repository));
         GitRepository restored = await Assert.That(Find(host, workspace, cancellation)!.Repositories).HasSingleItem();
+        await Assert.That(restored.OwnerWorkspaceId).IsEqualTo(workspace);
         await Assert.That(restored.HostedCloneUrl).IsEqualTo(new Uri("https://github.com/" + renamed + ".git"));
         RepositoryRemote hosted = await Assert.That(restored.Remotes.Where(remote => remote.HostedTarget is not null)).HasSingleItem();
         await Assert.That(hosted.HostedTarget!.RepositoryLocator).IsEqualTo(renamed);
@@ -331,6 +348,7 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path, access);
+        services.AddSingleton<IWorkspaceFolderFiles, Epic.Infra.Git.WorkspaceFolderFiles>();
         services.AddReviewsPersistence(path);
         if (withDesigner)
         {

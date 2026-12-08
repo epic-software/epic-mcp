@@ -102,7 +102,7 @@ public sealed class RepositoryTrackingTests
     {
         // Arrange
         GitRepository retained = CloneOnly(s_address);
-        _store.AddRepository(retained);
+        _store.AddRepository(retained, ownerWorkspaceId: _workspaceId);
         GitRepository withoutOrigin = NewRepository();
 
         // Act
@@ -126,7 +126,7 @@ public sealed class RepositoryTrackingTests
     {
         // Arrange
         GitRepository retained = Hosted(s_address, Locator, Identity(NativeId));
-        _store.AddRepository(retained);
+        _store.AddRepository(retained, ownerWorkspaceId: _workspaceId);
         RepositoryIdentity renamedIdentity = Identity(NativeId, "https://github.com/energy-renamed");
         GitRepository candidate = Hosted(s_renamedAddress, RenamedLocator, renamedIdentity);
 
@@ -203,7 +203,7 @@ public sealed class RepositoryTrackingTests
         RepositoryIdentity mirrorIdentity = Identity("mirror-7", "https://mirror.example.com/energy");
         GitRepository retained = Hosted(s_address, Locator, Identity(NativeId));
         retained.LinkHostedRemote(mirrorAddress, mirrorConnection, Locator, mirrorIdentity);
-        _store.AddRepository(retained);
+        _store.AddRepository(retained, ownerWorkspaceId: _workspaceId);
         GitRepository candidate = Hosted(s_renamedAddress, RenamedLocator, Identity(NativeId));
 
         // Act
@@ -448,7 +448,7 @@ public sealed class RepositoryTrackingTests
     {
         // Arrange
         GitRepository retained = CloneOnly(s_address);
-        _store.AddRepository(retained);
+        _store.AddRepository(retained, ownerWorkspaceId: _workspaceId);
         GitRepository relinkable = CloneOnly(s_address);
         GitRepository fresh = CloneOnly(s_otherAddress);
 

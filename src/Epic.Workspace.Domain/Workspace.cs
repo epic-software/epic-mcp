@@ -160,6 +160,7 @@ public sealed class Workspace
             throw new InvalidOperationException("The repository belongs to a different organization.");
         }
 
+        repository.EnsureOwner(Id);
         if (repository.Assignment is not null || _repositories.ContainsKey(repository.Id))
         {
             throw new InvalidOperationException("The repository already belongs to a workspace.");
@@ -308,6 +309,7 @@ public sealed class Workspace
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(checkoutName);
         ArgumentNullException.ThrowIfNull(placement);
+        repository.EnsureOwner(Id);
         var assignment = new WorkspaceRepository(Id, repository.Id, checkoutName, placement);
         _repositories.Add(repository.Id, assignment);
         repository.SetAssignment(assignment);

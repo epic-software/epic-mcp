@@ -150,7 +150,7 @@ public sealed class RepositorySyncTests : IAsyncDisposable
     {
         // Arrange
         GitRepository retained = CloneOnly(Origin);
-        _store.AddRepository(retained);
+        _store.AddRepository(retained, ownerWorkspaceId: _workspaceId);
         Clone("pricing", Origin);
 
         // Act

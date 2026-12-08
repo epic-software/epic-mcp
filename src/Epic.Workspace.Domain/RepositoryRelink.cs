@@ -109,6 +109,7 @@ public sealed record RepositoryRelink
             throw new InvalidOperationException("The repository belongs to a different organization.");
         }
 
+        candidate.EnsureOwner(workspace.Id);
         GitRepository[] matches = Matches(candidate, retained);
         if (matches.Length > 1)
         {
@@ -132,7 +133,9 @@ public sealed record RepositoryRelink
             return new(RepositoryRelinkOutcome.New, candidate);
         }
 
-        return match.Assignment is null ? new(RepositoryRelinkOutcome.Relink, match) : new(RepositoryRelinkOutcome.RepositoryAssigned);
+        return match.OwnerWorkspaceId == workspace.Id && match.Assignment is null
+            ? new(RepositoryRelinkOutcome.Relink, match)
+            : new(RepositoryRelinkOutcome.RepositoryAssigned);
     }
 
     private static GitRepository[] Matches(GitRepository candidate, IReadOnlyCollection<GitRepository> retained)

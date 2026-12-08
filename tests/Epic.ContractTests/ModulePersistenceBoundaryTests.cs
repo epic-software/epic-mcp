@@ -104,7 +104,7 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         {
             string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
             prepared.InsertWorkspace(workspace.ToString("D"), organization, "retained", "Retained workspace");
-            prepared.InsertRepository(repository.ToString("D"), organization, "Local");
+            prepared.InsertLegacyRepository(repository.ToString("D"), organization, "Local");
             prepared.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPO", null);
             var connection = Guid.NewGuid().ToString("D");
             prepared.InsertProvider(connection, organization, "GitHub", "https://github.com");

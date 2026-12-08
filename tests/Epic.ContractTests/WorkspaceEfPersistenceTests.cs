@@ -117,9 +117,9 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
             db.InsertWorkspace(emptyId.ToString("D"), scope, "empty", "Zulu");
             db.InsertWorkspace(hiddenId.ToString("D"), scope, "hidden", "Hidden");
             db.InsertWorkspace(otherOrganizationId.ToString("D"), Guid.NewGuid().ToString("D"), "foreign", "Foreign");
-            db.InsertRepository(zebraRepo.ToString("D"), scope, "Local", "ZK");
+            db.InsertRepository(zebraRepo.ToString("D"), scope, firstId.ToString("D"), "Local", "ZK");
             db.InsertCheckout(zebraRepo.ToString("D"), firstId.ToString("D"), scope, "Zebra", "ZEBRA", "C:/zebra");
-            db.InsertRepository(alphaRepo.ToString("D"), scope, "Local");
+            db.InsertRepository(alphaRepo.ToString("D"), scope, firstId.ToString("D"), "Local");
             db.InsertCheckout(alphaRepo.ToString("D"), firstId.ToString("D"), scope, "alpha", "ALPHA", "C:/alpha");
         }
 
@@ -156,8 +156,8 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         {
             db.InsertWorkspace(allowed.ToString("D"), scope, "allowed", "Allowed");
             db.InsertWorkspace(hidden.ToString("D"), scope, "hidden", "Hidden");
-            db.InsertRepository(allowedRepo.ToString("D"), scope, "Local");
-            db.InsertRepository(hiddenRepo.ToString("D"), scope, "Local");
+            db.InsertRepository(allowedRepo.ToString("D"), scope, allowed.ToString("D"), "Local");
+            db.InsertRepository(hiddenRepo.ToString("D"), scope, hidden.ToString("D"), "Local");
             db.InsertCheckout(allowedRepo.ToString("D"), allowed.ToString("D"), scope, "Allowed", "ALLOWED", "C:/allowed");
             db.InsertCheckout(hiddenRepo.ToString("D"), hidden.ToString("D"), scope, "Hidden", "HIDDEN", "C:/hidden");
         }
@@ -221,7 +221,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         var conflictId = Guid.NewGuid();
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
-            db.InsertRepository(conflictId.ToString("D"), organization.ToString("D"), "Local", "Retained");
+            db.InsertReleasedRepository(conflictId.ToString("D"), Guid.NewGuid().ToString("D"), "Local", "Retained");
         }
 
         await using ServiceProvider provider = Sut;
@@ -288,12 +288,12 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         await using (EpicDbContext rejected = EpicDbContextFactory.Create(path))
         {
             await Assert.That(await rejected.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(0);
-            rejected.InsertRepository(repository.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "Local");
+            rejected.InsertReleasedRepository(repository.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "Local");
         }
 
         FindingResponse finding = await service.RegisterAsync(request, CancellationToken.None);
         await Assert.That(await service.RegisterAsync(request, CancellationToken.None)).IsEqualTo(finding);
-        await Assert.That(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces()).IsEmpty();
+        await Assert.That(provider.GetRequiredService<IWorkspaceCatalogQueryService>().ListWorkspaces()).HasSingleItem();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(1);
     }
@@ -354,7 +354,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, "first", "First");
-            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertLegacyRepository(repository.ToString("D"), organization, "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
             const string authority = "migration/account";
             await db.Database.ExecuteSqlAsync($"INSERT INTO WorkspaceRecentSelections (OrganizationId, Authority, WorkspaceId) VALUES ({organization}, {authority}, {workspace.ToString("D")})");
@@ -380,6 +380,29 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         await using EpicDbContext migrated = EpicDbContextFactory.Create(path);
         await Assert.That(await migrated.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Workspaces WHERE Folder IS NULL").SingleAsync())
             .IsEqualTo(1);
+        await Assert.That(await migrated.Database.SqlQuery<string>(
+            $"SELECT OwnerWorkspaceId AS Value FROM Repositories WHERE RepositoryId = {repository.ToString("D")}").SingleAsync())
+            .IsEqualTo(workspace.ToString("D"));
+    }
+
+    [Test]
+    public async Task Upgrade_RetainedRepositoryWithoutAnAssignment_RefusesToInventOwnership()
+    {
+        string path = Path.Combine(_directory.Path, "unowned.db");
+        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeWorkspaceCheckoutStorage, CancellationToken.None);
+        string repository = Guid.NewGuid().ToString("D");
+        string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        db.InsertLegacyRepository(repository, organization, "Local");
+
+        Microsoft.Data.Sqlite.SqliteException failure = (await Assert.That(() =>
+            EpicDatabaseMigrator.ApplyAsync(path, CancellationToken.None).AsTask()).ThrowsExactly<Microsoft.Data.Sqlite.SqliteException>())!;
+
+        await Assert.That(failure.Message).Contains("CK_RepositoryOwnershipUpgrade_KnownOwner", StringComparison.Ordinal);
+        await Assert.That(await db.Database.SqlQuery<int>($"SELECT count(*) AS Value FROM Repositories WHERE RepositoryId = {repository}")
+            .SingleAsync()).IsEqualTo(1);
+        await Assert.That(await db.Database.SqlQueryRaw<int>(
+            "SELECT count(*) AS Value FROM pragma_table_info('Repositories') WHERE name = 'OwnerWorkspaceId'").SingleAsync()).IsEqualTo(0);
     }
 
     private static ServiceProvider Services(string path)

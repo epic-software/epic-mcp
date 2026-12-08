@@ -739,6 +739,7 @@ public sealed class WorkspaceAccessTests : IDisposable
             services.AddSingleton(assignments);
         }
         services.AddWorkspacePersistence(path, access);
+        services.AddSingleton<IWorkspaceFolderFiles, Epic.Infra.Git.WorkspaceFolderFiles>();
         services.AddReviewsPersistence(path);
         services.AddIndexDataSql(path);
         services.AddSingleton<WorkspaceContextLinks>();
@@ -792,7 +793,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         })
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, name, name);
-            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertRepository(repository.ToString("D"), organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, name, name.ToUpperInvariant(), "C:/checkouts/" + name);
         }
 

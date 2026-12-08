@@ -19,16 +19,18 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     private static readonly string[] DiffOptions = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", "--ignore-submodules=dirty", "--submodule=short"];
 
     /// <inheritdoc />
-    public async Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken)
-    {
-        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
-        return comparison == "workingTree"
-            ? await WorkingTreeAsync(repository, cancellationToken)
-            : await CommittedAsync(repository, comparison, commit, cancellationToken);
-    }
+    public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken,
+        string? worktreeId = null) =>
+        ReadAsync(checkout, worktreeId, repository => comparison == "workingTree"
+            ? WorkingTreeAsync(repository, cancellationToken)
+            : CommittedAsync(repository, comparison, commit, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file,
+    public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file,
+        CancellationToken cancellationToken, string? worktreeId = null) =>
+        ReadAsync(checkout, worktreeId, repository => PatchAsync(repository, changes, file, cancellationToken), cancellationToken);
+
+    private static async Task<RepositoryPatch> PatchAsync(GitCheckout repository, RepositoryChangeList changes, RepositoryChangedFile file,
         CancellationToken cancellationToken)
     {
         if (file.Layer == "conflict")
@@ -53,7 +55,6 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         string[] arguments = untracked
             ? ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", file.Path]
             : ["diff", .. DiffOptions, "--patch", "--unified=3", .. endpoints, "--", .. paths];
-        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
         GitDiffResult result = await GitDiffCommand.RunAsync(repository, arguments, PatchLimit,
             untracked ? s_untrackedPatchExitCodes : null, cancellationToken, allowTruncation: true);
         if (result.Truncated)
@@ -170,10 +171,12 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     }
 
     /// <inheritdoc />
-    public async Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken)
+    public Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken, string? worktreeId = null) =>
+        ReadAsync(checkout, worktreeId, repository => CommitsAsync(repository, query, cancellationToken), cancellationToken);
+
+    private static async Task<RepositoryCommit[]> CommitsAsync(GitCheckout repository, string? query, CancellationToken cancellationToken)
     {
         const string format = "%H%x00%h%x00%s%x00%an%x00%cI%x00";
-        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
         var head = await GitRevision.CommitAsync(repository, "HEAD", cancellationToken);
         if (head is null)
         {
@@ -193,6 +196,20 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         var output = await ListOutputAsync(repository, ["log", "--all", "--max-count=40", "--format=" + format, .. search, head, "--"], cancellationToken, s_noMatchExitCodes);
         AddCommits(output, commits);
         return commits.DistinctBy(commit => commit.Sha).Take(40).ToArray();
+    }
+
+    private static async Task<T> ReadAsync<T>(string checkout, string? worktreeId, Func<GitCheckout, Task<T>> read,
+        CancellationToken cancellationToken)
+    {
+        if (worktreeId is null)
+        {
+            return await read(await GitDiffCommand.OpenAsync(checkout, cancellationToken));
+        }
+
+        GitWorktreeTopology topology = await GitWorktreeReader.OpenForReadAsync(checkout, worktreeId, cancellationToken);
+        T result = await read(topology.Checkout);
+        await topology.VerifyAsync(cancellationToken);
+        return result;
     }
 
     private static void AddCommits(string output, List<RepositoryCommit> commits)

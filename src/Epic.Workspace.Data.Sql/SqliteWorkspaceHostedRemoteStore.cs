@@ -114,7 +114,7 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
             ?? throw new InvalidDataException("A retained Workspace checkout has no repository.");
         try
         {
-            var repository = new GitRepository(repositoryId, organization, repositoryRow.Origin);
+            var repository = new GitRepository(repositoryId, organization, repositoryRow.Origin, ownerWorkspaceId: repositoryRow.OwnerWorkspaceId);
             foreach (RepositoryRemoteRow row in retained)
             {
                 repository.RestoreRemote(new Uri(row.CloneUrl), row.ConnectionId, row.RepositoryLocator, ToIdentity(StoredProviderIdentity.Read(row.ProviderIdentity)));

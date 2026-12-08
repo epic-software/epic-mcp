@@ -37,6 +37,7 @@ internal static class RegistrationRowMapper
         {
             RepositoryId = checkout.RepositoryId,
             OrganizationId = workspace.OrganizationId,
+            OwnerWorkspaceId = workspace.Id,
             Origin = RepositoryOrigin.Local,
             ShortName = details.ShortName
         }

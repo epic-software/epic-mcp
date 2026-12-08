@@ -275,7 +275,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     {
         // Arrange
         GitRepository retained = Hosted();
-        _store.AddRepository(retained);
+        _store.AddRepository(retained, ownerWorkspaceId: _workspaceId);
 
         // Act
         await _linking.LinkAsync(Listed("pricing"), cancellationToken);

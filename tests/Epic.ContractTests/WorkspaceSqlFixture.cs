@@ -16,7 +16,23 @@ internal static class WorkspaceSqlFixture
     /// <summary>
     /// Supplies repository identity independently of checkout membership.
     /// </summary>
-    internal static void InsertRepository(this DbContext db, string id, string organization, string origin, string? shortName = null) =>
+    internal static void InsertRepository(this DbContext db, string id, string organization, string ownerWorkspaceId, string origin, string? shortName = null) =>
+        db.Database.ExecuteSql($"INSERT INTO Repositories (RepositoryId, OrganizationId, OwnerWorkspaceId, Origin, ShortName) VALUES ({id}, {organization}, {ownerWorkspaceId}, {origin}, {shortName})");
+
+    /// <summary>
+    /// Seeds an owned repository that has no active checkout.
+    /// </summary>
+    internal static void InsertReleasedRepository(this DbContext db, string id, string organization, string origin, string? shortName = null)
+    {
+        string owner = Guid.NewGuid().ToString("D");
+        db.InsertWorkspace(owner, organization, owner[..20], "Retained workspace");
+        db.InsertRepository(id, organization, owner, origin, shortName);
+    }
+
+    /// <summary>
+    /// Seeds schemas that precede durable workspace ownership.
+    /// </summary>
+    internal static void InsertLegacyRepository(this DbContext db, string id, string organization, string origin, string? shortName = null) =>
         db.Database.ExecuteSql($"INSERT INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName) VALUES ({id}, {organization}, {origin}, {shortName})");
 
     /// <summary>

@@ -176,7 +176,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
         await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.DatabasePath))
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, "review", "Review");
-            db.InsertRepository(repository, organization, "Local");
+            db.InsertRepository(repository, organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository, workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
             var connection = Guid.NewGuid().ToString("D");
             db.InsertProvider(connection, organization, "GitHub", "https://example.test");

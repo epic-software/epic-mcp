@@ -88,7 +88,6 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<WorkspaceLinkSettings>();
         services.AddSingleton<IConfigurationOwner>(provider => provider.GetRequiredService<WorkspaceLinkSettings>());
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
-        services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
         services.AddSingleton<WorkspaceFolders>();
         services.AddSingleton<IWorkspaceConfigurationOwner, WorkspaceFolderSettings>();
         ConfigureRepositoryServices(services);
@@ -104,6 +103,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
     internal static void ConfigureRepositoryServices(IServiceCollection services)
     {
         services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
+        services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
         services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.AddSingleton<RepositoryChanges>();
         services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();

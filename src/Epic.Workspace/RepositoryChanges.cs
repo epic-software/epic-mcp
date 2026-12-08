@@ -3,7 +3,7 @@ namespace Epic.Workspace;
 /// <summary>
 /// Keeps repository reads within the workspace that registered the checkout.
 /// </summary>
-public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepositoryDiffReader reader, IRepositoryWorktreeReader worktrees)
+public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepositoryDiffReader reader)
 {
     /// <summary>
     /// Resolves the checkout before listing local or committed changes.
@@ -11,8 +11,8 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
     public async Task<RepositoryChangeList> ListAsync(Guid workspaceId, Guid repositoryId, string comparison, string? commit, CancellationToken cancellationToken, string? worktreeId = null)
     {
         ValidateComparison(comparison, commit);
-        string checkout = await CheckoutAsync(workspaceId, repositoryId, worktreeId, cancellationToken);
-        return await reader.ListAsync(checkout, comparison, commit, cancellationToken);
+        string checkout = Checkout(workspaceId, repositoryId, cancellationToken);
+        return await reader.ListAsync(checkout, comparison, commit, cancellationToken, worktreeId);
     }
 
     /// <summary>
@@ -37,15 +37,15 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
             throw new RepositoryChangesException("The file layer does not belong to this comparison.");
         }
 
-        string checkout = await CheckoutAsync(workspaceId, repositoryId, worktreeId, cancellationToken);
-        RepositoryChangeList changes = await reader.ListAsync(checkout, comparison, commit, cancellationToken);
+        string checkout = Checkout(workspaceId, repositoryId, cancellationToken);
+        RepositoryChangeList changes = await reader.ListAsync(checkout, comparison, commit, cancellationToken, worktreeId);
         RepositoryChangedFile? file = changes.Files.FirstOrDefault(file => file.Layer == layer && file.Path == path);
         if (file is null || changes.HeadCommit != headCommit || changes.BaseCommit != baseCommit)
         {
             throw new RepositoryChangesException("This change is no longer in the comparison. Refresh the file list.");
         }
 
-        return await reader.PatchAsync(checkout, changes, file, cancellationToken);
+        return await reader.PatchAsync(checkout, changes, file, cancellationToken, worktreeId);
     }
 
     /// <summary>
@@ -59,8 +59,8 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
             throw new RepositoryChangesException("Use a commit SHA or message of at most 200 characters.");
         }
 
-        string checkout = await CheckoutAsync(workspaceId, repositoryId, worktreeId, cancellationToken);
-        return await reader.CommitsAsync(checkout, query?.Trim(), cancellationToken);
+        string checkout = Checkout(workspaceId, repositoryId, cancellationToken);
+        return await reader.CommitsAsync(checkout, query?.Trim(), cancellationToken, worktreeId);
     }
 
     private static void ValidateComparison(string comparison, string? commit)
@@ -76,24 +76,16 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
         }
     }
 
-    private async Task<string> CheckoutAsync(Guid workspaceId, Guid repositoryId, string? worktreeId, CancellationToken cancellationToken)
+    private string Checkout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string checkout = checkouts.CheckoutPath(WorkspaceRegistration.LocalOrganizationId, workspaceId, repositoryId)
+        return checkouts.CheckoutPath(WorkspaceRegistration.LocalOrganizationId, workspaceId, repositoryId)
             ?? throw new RepositoryChangesException("This repository has no checkout registered in the selected workspace.");
-        if (worktreeId is null)
-        {
-            return checkout;
-        }
-
-        RepositoryWorktreeLocation[] locations = await worktrees.LocationsAsync(checkout, cancellationToken);
-        return locations.FirstOrDefault(location => !location.Missing && location.Id == worktreeId)?.Path
-            ?? throw new RepositoryChangesException("This worktree no longer exists. Refresh the list.");
     }
 }
 
 /// <summary>
-/// Hides Git and file access from the repository query.
+/// Reads the registered parent checkout or a verified worktree selected from that checkout.
 /// </summary>
 public interface IRepositoryDiffReader
 {
@@ -104,19 +96,20 @@ public interface IRepositoryDiffReader
     /// Comparison is workingTree, againstMain, previousCommit or againstCommit. The last requires a
     /// locally resolvable commit. againstMain uses the merge base with the remote's default branch or the first available main or master ref.
     /// </remarks>
-    Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken);
+    Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken, string? worktreeId = null);
 
     /// <summary>
     /// Provides bounded commit suggestions without fetching remote history.
     /// </summary>
     /// <returns>At most 40 distinct locally available commits, with an exact SHA match placed before message matches.</returns>
-    Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken);
+    Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken, string? worktreeId = null);
 
     /// <summary>
     /// Reads the patch for an entry resolved from Git.
     /// </summary>
     /// <returns>A text patch, or an explicit conflict, directory, empty, binary or tooLarge state.</returns>
-    Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken);
+    Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken,
+        string? worktreeId = null);
 }
 
 /// <summary>

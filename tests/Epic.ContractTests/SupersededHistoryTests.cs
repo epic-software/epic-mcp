@@ -145,7 +145,7 @@ public sealed class SupersededHistoryTests
         string path = Path.Combine(directory.Path, "epic.db");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await MigrateToBaselineAsync(db);
-        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken, hasOwnership: false);
         await RecordAsync(db, s_superseded);
         await db.Database.ExecuteSqlRawAsync("""
             DROP INDEX IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey;
@@ -161,10 +161,16 @@ public sealed class SupersededHistoryTests
         await Assert.That(await db.Database.GetAppliedMigrationsAsync(cancellationToken))
             .IsEquivalentTo(db.Database.GetMigrations(), CollectionOrdering.Matching);
         await Assert.That(await checkoutNameQuery.SingleAsync(cancellationToken)).IsEqualTo(originalCheckoutName);
-        string key = await db.Database.SqlQueryRaw<string>("""
-            SELECT name AS Value FROM pragma_index_list('WorkspaceRepositories') WHERE name = 'LegacyCheckoutNames' AND "unique" = 1
-            """).SingleAsync(cancellationToken);
-        await Assert.That(key).IsEqualTo("LegacyCheckoutNames");
+
+        // The ownership rebuild recreates the index. The checkout name and its uniqueness rule survive.
+        string[] columns = await db.Database.SqlQueryRaw<string>("""
+            SELECT detail.name AS Value
+            FROM pragma_index_list('WorkspaceRepositories') AS indexes
+            JOIN pragma_index_info(indexes.name) AS detail
+            WHERE indexes.name = 'IX_WorkspaceRepositories_WorkspaceId_CheckoutNameKey' AND indexes."unique" = 1
+            ORDER BY detail.seqno
+            """).ToArrayAsync(cancellationToken);
+        await Assert.That(columns).IsEquivalentTo(["WorkspaceId", "CheckoutNameKey"], CollectionOrdering.Matching);
     }
 
     /// <summary>
@@ -619,7 +625,7 @@ public sealed class SupersededHistoryTests
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(db, migrations, 1, cancellationToken);
         await db.GetService<IMigrator>().MigrateAsync(migration, cancellationToken);
         await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(migration);
-        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken, hasOwnership: false);
         // The database stops at a historical migration, which the Workspace adapter cannot read.
         var catalog = new PreUpgradeWorkspaceCatalog(path);
         RepositoryCheckout checkout = await Assert.That(catalog.ListRepositories(CatalogSeed.Workspace, cancellationToken: cancellationToken)).HasSingleItem();

@@ -18,7 +18,9 @@ namespace Epic.Workspace.Data.Sql;
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context.</param>
 /// <param name="access">The operator's workspace limit applied to every read and registration.</param>
-internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access) : IWorkspaceRegistrationStorageService, IWorkspaceCheckoutLookup
+/// <param name="files">Admits a preconfigured folder using the same filesystem check as Settings.</param>
+internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access, IWorkspaceFolderFiles? files)
+    : IWorkspaceRegistrationStorageService, IWorkspaceCheckoutLookup
 {
     private readonly Guid[]? _permitted = access.Workspaces?.ToArray();
 
@@ -102,6 +104,12 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
             if (retained is not null)
             {
                 return IsReplay(workspaces, retained, workspace, checkouts, cancellationToken);
+            }
+
+            if (workspace.Layout is { } layout
+                && (files is null || !files.TryEnsureLayout(layout, workspaces.OtherFolders(workspace.Id, cancellationToken), cancellationToken)))
+            {
+                throw new WorkspaceSetupException("Epic could not reserve the workspace folder. Choose a folder that no workspace uses.");
             }
 
             workspaces.Add(RegistrationRowMapper.ToRow(workspace));

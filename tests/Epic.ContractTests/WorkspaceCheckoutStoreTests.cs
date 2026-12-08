@@ -990,6 +990,7 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
     {
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path, access);
+        services.AddSingleton<IWorkspaceFolderFiles, Epic.Infra.Git.WorkspaceFolderFiles>();
         return services.BuildServiceProvider();
     }
 

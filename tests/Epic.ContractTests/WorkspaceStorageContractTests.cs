@@ -146,10 +146,10 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
             seed.InsertProvider(connection.ToString("D"), s_organization, "GitHub", "https://github.com");
-            seed.InsertRepository(resolved.ToString("D"), s_organization, "Local");
+            seed.InsertReleasedRepository(resolved.ToString("D"), s_organization, "Local");
             seed.InsertRemote(resolved.ToString("D"), 0, s_organization, "https://example.test/resolved", connection.ToString("D"), "owner/name",
                 """{"Provider":"github","Organization":"owner","NativeRepositoryId":"42","Unknown":true}""");
-            seed.InsertRepository(unresolved.ToString("D"), s_organization, "Local");
+            seed.InsertReleasedRepository(unresolved.ToString("D"), s_organization, "Local");
             seed.InsertRemote(unresolved.ToString("D"), 0, s_organization, "https://example.test/unresolved", connection.ToString("D"), "owner/other", "null");
         }
 
@@ -185,7 +185,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
             seed.InsertProvider(connection.ToString("D"), s_organization, "GitHub", "https://github.com");
-            seed.InsertRepository(repository.ToString("D"), s_organization, "Local");
+            seed.InsertReleasedRepository(repository.ToString("D"), s_organization, "Local");
             seed.InsertRemote(repository.ToString("D"), 0, s_organization, "https://example.test/damaged", connection.ToString("D"), "owner/name", stored);
         }
 
@@ -331,7 +331,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             else
             {
                 await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = ON;");
-                seed.InsertRepository(repository.ToString("D"), s_organization, origin);
+                seed.InsertRepository(repository.ToString("D"), s_organization, workspace.ToString("D"), origin);
                 await seed.Database.ExecuteSqlRawAsync("PRAGMA ignore_check_constraints = OFF;");
             }
 
@@ -654,7 +654,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         {
             db.InsertWorkspace(first.ToString("D"), s_organization, "first", "First");
             db.InsertWorkspace(second.ToString("D"), s_organization, "second", "Second");
-            db.InsertRepository(repository, s_organization, "Local");
+            db.InsertLegacyRepository(repository, s_organization, "Local");
             db.InsertCheckout(repository, first.ToString("D"), s_organization, "Repository", "REPOSITORY", "C:/repo");
             db.InsertProvider(hosting.ToString("D"), s_organization, "GitHub", "https://github.com");
             db.InsertProvider(sources.ToString("D"), s_organization, "GitHub", "https://github.example");
@@ -838,9 +838,9 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             string id = workspace.ToString("D");
             seed.InsertWorkspace(id, s_organization, "checkouts", "Checkouts");
             string first = Guid.NewGuid().ToString("D");
-            seed.InsertRepository(first, s_organization, "Local");
+            seed.InsertRepository(first, s_organization, id, "Local");
             seed.InsertCheckout(first, id, s_organization, "A First", "A FIRST", "C:/first");
-            seed.InsertRepository("not-an-identity", s_organization, "Local");
+            seed.InsertRepository("not-an-identity", s_organization, id, "Local");
             seed.InsertCheckout("not-an-identity", id, s_organization, "Z Last", "Z LAST", "C:/last");
         }
 
@@ -867,7 +867,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         {
             string id = repository.ToString("D");
             string endpoint = Guid.NewGuid().ToString("D");
-            seed.InsertRepository(id, s_organization, "Local");
+            seed.InsertReleasedRepository(id, s_organization, "Local");
             seed.InsertProvider(endpoint, s_organization, "GitHub", "https://github.com");
             seed.InsertProvider("not-an-identity", s_organization, "GitHub", "https://example.test");
             seed.InsertRemote(id, 0, s_organization, "https://github.com/owner/repo", endpoint, "owner/repo", null);

@@ -13,6 +13,15 @@ namespace Epic.Infra.Git;
 /// </remarks>
 public sealed class WorkspaceFolderFiles : IWorkspaceFolderFiles
 {
+    private readonly Func<string, DirectoryIdentity> _readDirectory;
+
+    /// <summary>
+    /// Reads directory identity from the host filesystem.
+    /// </summary>
+    public WorkspaceFolderFiles() : this(DirectoryIdentity.Read) { }
+
+    internal WorkspaceFolderFiles(Func<string, DirectoryIdentity> readDirectory) => _readDirectory = readDirectory;
+
     /// <inheritdoc/>
     public bool HasLayout(WorkspaceLayout layout)
     {
@@ -21,9 +30,10 @@ public sealed class WorkspaceFolderFiles : IWorkspaceFolderFiles
     }
 
     /// <inheritdoc/>
-    public void EnsureLayout(WorkspaceLayout layout)
+    public bool TryEnsureLayout(WorkspaceLayout layout, IReadOnlyList<string> reservedFolders, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(reservedFolders);
         if (!HasSafePaths(layout))
         {
             throw new WorkspaceSetupException("Choose a workspace folder with an accessible path free of filesystem links, junctions and cloud placeholders. Check its repos and worktrees folders too.");
@@ -31,8 +41,13 @@ public sealed class WorkspaceFolderFiles : IWorkspaceFolderFiles
 
         try
         {
-            // Only the last segment is created, so a mistyped path cannot grow a new tree of folders.
-            if (!Directory.Exists(layout.Folder))
+            FolderTopology candidate = ReadTopology(layout, cancellationToken);
+            if (Overlaps(candidate, reservedFolders, cancellationToken))
+            {
+                return false;
+            }
+
+            if (candidate.Root is null)
             {
                 if (!Directory.Exists(Path.GetDirectoryName(layout.Folder)))
                 {
@@ -40,15 +55,75 @@ public sealed class WorkspaceFolderFiles : IWorkspaceFolderFiles
                 }
 
                 Directory.CreateDirectory(layout.Folder);
+                // A missing root gains an identity when it is created, including under another spelling on APFS.
+                candidate = ReadTopology(layout, cancellationToken);
+                if (candidate.Root is null || Overlaps(candidate, reservedFolders, cancellationToken))
+                {
+                    return false;
+                }
             }
 
             Directory.CreateDirectory(layout.ReposPath());
             Directory.CreateDirectory(layout.WorktreesPath());
+            return true;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             throw new WorkspaceSetupException("Epic could not create the workspace folder. Check the path and that you may write there.");
         }
+    }
+
+    private bool Overlaps(FolderTopology candidate, IReadOnlyList<string> reservedFolders, CancellationToken cancellationToken)
+    {
+        foreach (string folder in reservedFolders)
+        {
+            WorkspaceLayout other = WorkspaceLayout.TryCreate(folder)
+                ?? throw new WorkspaceSetupException("Epic could not verify that this folder is separate from other workspace folders.");
+            if (candidate.Overlaps(ReadTopology(other, cancellationToken)))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private FolderTopology ReadTopology(WorkspaceLayout layout, CancellationToken cancellationToken)
+    {
+        DirectoryIdentity? root = null;
+        var ancestors = new HashSet<DirectoryIdentity>();
+        for (string? path = layout.Folder; path is not null; path = Path.GetDirectoryName(path))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (WorkspacePath.Attributes(path) is not { } attributes)
+            {
+                continue;
+            }
+
+            if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            {
+                throw new WorkspaceSetupException("Epic could not verify that this folder is separate from other workspace folders.");
+            }
+
+            DirectoryIdentity identity = _readDirectory(path);
+            if (path == layout.Folder)
+            {
+                root = identity;
+            }
+            else
+            {
+                ancestors.Add(identity);
+            }
+        }
+
+        return new(root, ancestors);
+    }
+
+    private sealed record FolderTopology(DirectoryIdentity? Root, HashSet<DirectoryIdentity> Ancestors)
+    {
+        internal bool Overlaps(FolderTopology other) =>
+            Root is { } root && (root == other.Root || other.Ancestors.Contains(root))
+            || other.Root is { } otherRoot && Ancestors.Contains(otherRoot);
     }
 
     private static bool HasSafePaths(WorkspaceLayout layout) =>

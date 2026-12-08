@@ -157,7 +157,7 @@ public sealed class WorkspaceAccessTests
             await using SqliteCommand command = db.CreateCommand();
             command.CommandText = """
                 INSERT INTO Workspaces (WorkspaceId, OrganizationId, Code, Name) VALUES ($workspace, $organization, $name, $name);
-                INSERT INTO Repositories (RepositoryId, OrganizationId, Origin) VALUES ($repository, $organization, 'Local');
+                INSERT INTO Repositories (RepositoryId, OrganizationId, OwnerWorkspaceId, Origin) VALUES ($repository, $organization, $workspace, 'Local');
                 INSERT INTO WorkspaceRepositories (RepositoryId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey)
                 VALUES ($repository, $workspace, $organization, $name, upper($name));
                 """;

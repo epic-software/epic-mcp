@@ -65,18 +65,13 @@ public sealed class WorkspaceFolders(IWorkspaceFolderStorage storage, IWorkspace
         else
         {
             layout = WorkspaceLayout.TryCreate(folder.Trim()) ?? throw new WorkspaceSetupException(NotAFolder);
-            if (storage.OtherFolders(workspaceId, cancellationToken).Any(other => WorkspaceLayout.TryCreate(other) is { } taken && layout.Overlaps(taken)))
-            {
-                throw new WorkspaceSetupException(
-                    "This folder is the same as, inside or around the folder of another workspace. Choose a folder that no workspace uses.");
-            }
-
-            files.EnsureLayout(layout);
         }
 
         if (!storage.Save(workspaceId, layout, cancellationToken))
         {
-            throw new WorkspaceSetupException("The workspace changed while its folder was saved. Check the folder and save again.");
+            throw new WorkspaceSetupException(layout is null
+                ? "The workspace changed while its folder was cleared. Check its managed checkouts and try again."
+                : "This folder overlaps the folder of another workspace or the workspace has changed. Check the folder and try again.");
         }
 
         return Describe(layout?.Folder);
@@ -189,5 +184,8 @@ public interface IWorkspaceFolderFiles
     /// <param name="layout">The layout of an admitted folder.</param>
     /// <exception cref="WorkspaceSetupException">The parent of a missing folder does not exist, or the host refuses to create a folder.</exception>
     /// <remarks>Existing folders and their content are left as they are, so the call is repeatable.</remarks>
-    void EnsureLayout(WorkspaceLayout layout);
+    /// <param name="reservedFolders">The folder paths held by other workspaces during the serialized write.</param>
+    /// <param name="cancellationToken">Stops filesystem inspection before the write commits.</param>
+    /// <returns>False when the layout overlaps another workspace's folder.</returns>
+    bool TryEnsureLayout(WorkspaceLayout layout, IReadOnlyList<string> reservedFolders, CancellationToken cancellationToken);
 }

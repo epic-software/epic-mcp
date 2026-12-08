@@ -33,7 +33,7 @@ public sealed class WorkspaceCatalogTests : IDisposable
         var identity = new Epic.Workspace.Domain.RepositoryIdentity("ado", "https://dev.azure.com/team", "opaque/native:id");
         await using (EpicDbContext db = EpicDbContextFactory.Create(path))
         {
-            db.InsertRepository(repositoryId.ToString("D"), organization, "Local");
+            db.InsertReleasedRepository(repositoryId.ToString("D"), organization, "Local");
             db.InsertProvider(connectionId.ToString("D"), organization, "AzureDevOps", "https://dev.azure.com/team");
             db.InsertRemote(repositoryId.ToString("D"), 0, organization, "https://example.test/clone", null, null, null);
             db.InsertRemote(repositoryId.ToString("D"), 1, organization, "https://example.test/legacy", connectionId.ToString("D"), "legacy/locator", null);
@@ -158,7 +158,7 @@ public sealed class WorkspaceCatalogTests : IDisposable
         var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspaceId.ToString("D"), organization, "catalog", "Catalog");
-        db.InsertRepository(repositoryId.ToString("D"), organization, "Local");
+        db.InsertRepository(repositoryId.ToString("D"), organization, workspaceId.ToString("D"), "Local");
         db.InsertCheckout(repositoryId.ToString("D"), workspaceId.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
         return (workspaceId, repositoryId);
     }

@@ -97,6 +97,37 @@ public sealed class GitWorktreeReaderTests
             actual.Worktrees.Select(row => row.Location.Id), CollectionOrdering.Matching);
     }
 
+    [Test]
+    public async Task Read_WorktreeDirectoryReplaced_RefusesTheStaleRegistration(CancellationToken cancellationToken)
+    {
+        using var checkout = new GitCheckoutFixture();
+        await checkout.CommitAsync("tracked.txt", "original\n", cancellationToken);
+        string root = Path.GetDirectoryName(checkout.Path)!;
+        string linked = Path.Join(root, "linked");
+        await checkout.GitAsync(["worktree", "add", "--detach", linked], cancellationToken);
+        var worktrees = new GitWorktreeReader();
+        var diff = new GitRepositoryDiffReader();
+        string id = (await worktrees.LocationsAsync(checkout.Path, cancellationToken)).Single(location => location.Path == linked).Id;
+        await File.AppendAllTextAsync(Path.Join(linked, "tracked.txt"), "linked edit\n", cancellationToken);
+        RepositoryChangeList changes = await diff.ListAsync(checkout.Path, "workingTree", null, cancellationToken, id);
+        RepositoryChangedFile change = await Assert.That(changes.Files).HasSingleItem();
+        await Assert.That(change.Path).IsEqualTo("tracked.txt");
+
+        Directory.Move(linked, Path.Join(root, "moved"));
+        Directory.CreateDirectory(linked);
+        await checkout.GitAsync(["-C", linked, "init", "--quiet"], cancellationToken);
+
+        await Assert.That(() => diff.ListAsync(checkout.Path, "workingTree", null, cancellationToken, id))
+            .ThrowsExactly<RepositoryChangesException>();
+        await Assert.That(() => diff.CommitsAsync(checkout.Path, null, cancellationToken, id))
+            .ThrowsExactly<RepositoryChangesException>();
+        await Assert.That(() => diff.PatchAsync(checkout.Path, changes, change, cancellationToken, id))
+            .ThrowsExactly<RepositoryChangesException>();
+        RepositoryWorktreeStatistics selected = Row(await worktrees.ListAsync(checkout.Path, cancellationToken), linked);
+        await Assert.That(selected.Location.Missing).IsTrue();
+        await Assert.That(selected.Uncommitted).IsNull();
+    }
+
     /// <summary>
     /// Overview bounds the table while opaque identities can still be resolved against all registrations.
     /// </summary>
