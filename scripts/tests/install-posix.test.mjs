@@ -139,7 +139,8 @@ function checkClientMenu() {
   const bin = join(root, "bin")
   mkdirSync(bin)
   const installerPath = join(root, "install.sh")
-  writeFileSync(installerPath, installer)
+  const mockCurl = `curl() { ${quote(process.execPath)} ${quote(import.meta.filename)} --curl "$@"; }\n`
+  writeFileSync(installerPath, mockCurl + installer)
   const codexArgs = join(root, "codex-args")
   const claudeArgs = join(root, "claude-args")
   const junieConfig = join(root, ".junie", "mcp", "mcp.json")
@@ -176,25 +177,28 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
     return result.stdout.replaceAll("\r", "")
   }
 
-  const menu = terminal("9\n\n")
+  const menu = terminal("9\n4,1\n12\n\n")
   assert.match(menu, /1\) Codex \(CLI detected/)
   assert.match(menu, /2\) Claude Code \(CLI detected/)
   assert.match(menu, /3\) JetBrains Junie \(CLI unavailable/)
-  assert.match(menu, /Enter 1, 2, 3, or 4[\s\S]*Client setup skipped/)
+  assert.equal((menu.match(/Enter 1, 2, or 3 separated by commas/g) ?? []).length, 3)
+  assert.match(menu, /Client setup skipped/)
   assert.match(terminal("3\n"), /Manual standalone IDE setup/)
-  assert.doesNotMatch(terminal("1\n", "", { CI: "true" }), /Choose an Epic MCP client/)
+  assert.doesNotMatch(terminal("1\n", "", { CI: "true" }), /Choose Epic MCP clients/)
   assert.match(terminal("1\n", "--client skip"), /Client setup skipped/)
   assert.match(terminal("1\n", "--client claude"), /^claude mcp add /m)
   const piped = spawnSync(shell, ["-s", "--", "--version", state.version], { ...options, input: installer })
   assert.equal(piped.status, 0, piped.error?.message ?? piped.stderr)
   assert.match(piped.stdout, /^codex mcp add /m)
-  assert.doesNotMatch(piped.stdout, /Choose an Epic MCP client/)
+  assert.doesNotMatch(piped.stdout, /Choose Epic MCP clients/)
   assert.equal(existsSync(codexArgs), false)
   assert.equal(existsSync(claudeArgs), false)
 
   assert.match(terminal("1\n", "", { EPIC_GET_FAIL: "1" }), /^codex mcp add /m)
   assert.equal(existsSync(codexArgs), false)
-  terminal("1\n")
+  const multiple = terminal("2, 1,1,3\n")
+  assert.match(multiple, /Manual standalone IDE setup/)
+  assert.doesNotMatch(multiple, /already has an epic entry|already exists in user config/)
   const host = join(current, "Epic.Mcp.Host")
   const epicArgs = ["--env", `EPIC_DATABASE=${database}`, "--env", "MCP_MODULES=reviews,index,workspace-catalog", "--", host].join("\n") + "\n"
   assert.equal(readFileSync(codexArgs, "utf8"), `mcp\nadd\nepic\n${epicArgs}`)
@@ -202,7 +206,6 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
   assert.match(terminal("1\n"), /Codex already has an epic entry/)
   assert.equal(readFileSync(codexArgs, "utf8"), "existing Codex registration")
 
-  terminal("2\n")
   const registeredClaude = readFileSync(claudeArgs, "utf8")
   assert.equal(registeredClaude, `mcp\nadd\n--scope\nuser\n--transport\nstdio\nepic\n${epicArgs}`)
   assert.match(terminal("2\n"), /already exists in user config/)
@@ -247,6 +250,11 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
     assert.equal(readFileSync(junieSettings, "utf8"), settings)
     assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
   }
+  const progress = terminal("4\n", "", {
+    XDG_DATA_HOME: join(root, "interactive data"), EPIC_DATABASE: join(root, "interactive database", "epic.db"),
+  })
+  assert.match(progress, /[|/-] Preparing your database[.]{3}/)
+  assert.match(progress, /Installed/)
   console.log("Passed POSIX terminal client menu, detection, manual fallback, skip, registration and no-clobber checks.")
 }
 // Windows file systems do not carry POSIX modes, so the mode checks run on POSIX hosts only.
