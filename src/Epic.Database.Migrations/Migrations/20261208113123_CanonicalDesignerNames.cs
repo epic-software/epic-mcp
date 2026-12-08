@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Migrations.Migrations;
 
 /// <summary>
-/// Stores the key under which a concept or field name is unique, so names that differ only by case are one
-/// name for every letter and not for ASCII letters alone.
+/// Stores invariant uppercase keys and compares them ordinally to enforce concept and field name uniqueness
+/// within each owning scope.
 /// </summary>
 /// <remarks>
 /// The keys are ordinary text columns that the Designer adapter writes. SQLite folds ASCII letters only, so

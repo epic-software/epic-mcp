@@ -122,19 +122,61 @@ public sealed record UploadReceipt(
 public sealed record UploadResult(UploadReceipt Receipt, bool Created);
 
 /// <summary>
-/// Makes a generated identity collision distinct from a committed or replayed upload.
+/// Carries the result of an upload after the store has checked for a committed replay.
 /// </summary>
-public abstract record UploadStoreResult
+public closed record class UploadStoreResult<T>
 {
     private UploadStoreResult() { }
 
     /// <summary>
-    /// Returns a receipt after commit or an identical retry.
+    /// Carries the result of the committed upload or its retained replay.
     /// </summary>
-    public sealed record Committed(UploadReceipt Receipt, bool Created) : UploadStoreResult;
+    public sealed record Committed(T Value) : UploadStoreResult<T>;
 
     /// <summary>
-    /// Confirms that the candidate identity changed no retained rows.
+    /// Carries the reason the store ruled out a commit for this exact request.
     /// </summary>
-    public sealed record IdentityCollision : UploadStoreResult;
+    public sealed record Refused(UploadRejection Reason) : UploadStoreResult<T>;
+
+    /// <summary>
+    /// Returns the committed value or reports the reason the application could not complete the upload.
+    /// </summary>
+    internal T GetCommitted() => this switch
+    {
+        Committed committed => committed.Value,
+        Refused refused => throw refused.Reason.ToException()
+    };
+}
+
+/// <summary>
+/// Distinguishes the decisions a store can make after checking for a committed replay.
+/// </summary>
+public closed record class UploadRejection
+{
+    private UploadRejection() { }
+
+    /// <summary>
+    /// The generated document identity is already in use. The application may try another candidate.
+    /// </summary>
+    public sealed record IdentityCollision : UploadRejection;
+
+    /// <summary>
+    /// The requested destination is unavailable in the selected scope.
+    /// </summary>
+    public sealed record DestinationMissing(string Message) : UploadRejection;
+
+    /// <summary>
+    /// The request conflicts with retained state.
+    /// </summary>
+    public sealed record Conflict(string Message) : UploadRejection;
+
+    /// <summary>
+    /// Reports the reason at the application boundary without losing the store's proof about replay.
+    /// </summary>
+    internal Exception ToException() => this switch
+    {
+        IdentityCollision => new UploadConflictException("Epic could not reserve a document ID. Retry the upload."),
+        DestinationMissing missing => new UploadDestinationNotFoundException(missing.Message),
+        Conflict conflict => new UploadConflictException(conflict.Message)
+    };
 }

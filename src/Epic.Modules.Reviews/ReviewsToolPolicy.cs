@@ -22,14 +22,15 @@ internal static class ReviewsToolPolicy
     /// </summary>
     internal const string DeniedMessage = "Reviews access is not authorized.";
 
-    private static readonly ToolEnvelope s_envelope = new(DeniedMessage, Classify);
+    private static readonly ModuleInvocation s_invocation = new(DeniedMessage, Classify);
+    private static readonly ToolEnvelope s_envelope = new(s_invocation);
 
     /// <summary>
     /// Classifies a failure the caller may be told about.
     /// </summary>
     /// <param name="error">The failure of an application operation.</param>
     /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
-    internal static ModuleOperationException? Classify(Exception error) => error switch
+    internal static ModuleOperationFailure? Classify(Exception error) => error switch
     {
         ReviewValidationException => new(ModuleFailure.Validation, error.Message, error),
         ReviewNotFoundException => new(ModuleFailure.NotFound, error.Message, error),
@@ -43,47 +44,17 @@ internal static class ReviewsToolPolicy
     };
 
     /// <summary>
-    /// Demands one capability, then runs an operation whose result the SDK serializes.
+    /// Demands a declared HTTP action and reports its classified result.
     /// </summary>
-    /// <typeparam name="T">The operation result.</typeparam>
-    /// <param name="authorization">Caller permission and operation-budget policy.</param>
-    /// <param name="action">Ordinal capability action to demand.</param>
-    /// <param name="operation">The application operation to await once.</param>
-    /// <returns>The unchanged application result.</returns>
-    /// <exception cref="McpException">The caller lacks the capability.</exception>
-    /// <exception cref="ModuleOperationException">A business failure, classified by <see cref="Classify"/>.</exception>
-    internal static ValueTask<T> ExecuteAsync<T>(ICapabilityAuthorization authorization, string action, Func<ValueTask<T>> operation)
-    {
-        try
-        {
-            authorization.Demand(action);
-        }
-        catch (CapabilityDeniedException error)
-        {
-            throw new McpException(DeniedMessage, error);
-        }
-
-        return ExecuteAsync(operation);
-    }
+    internal static ValueTask<ModuleResult<T>> InvokeAsync<T>(ICapabilityAuthorization authorization, ModuleCapability capability,
+        Func<ValueTask<T>> operation) =>
+        s_invocation.InvokeAsync(authorization, [capability.Action], capability.Writes, operation);
 
     /// <summary>
-    /// Runs an operation whose capability the caller already demanded.
+    /// Runs an MCP resource read, where the protocol reports failure as an exception.
     /// </summary>
-    /// <typeparam name="T">The operation result.</typeparam>
-    /// <param name="operation">The application operation to await once.</param>
-    /// <returns>The unchanged application result.</returns>
-    /// <exception cref="ModuleOperationException">A business failure, classified by <see cref="Classify"/>.</exception>
-    internal static async ValueTask<T> ExecuteAsync<T>(Func<ValueTask<T>> operation)
-    {
-        try
-        {
-            return await operation();
-        }
-        catch (Exception error) when (Classify(error) is { } failure)
-        {
-            throw failure;
-        }
-    }
+    internal static ValueTask<T> ReadResourceAsync<T>(ICapabilityAuthorization authorization, string action, Func<ValueTask<T>> operation) =>
+        s_envelope.RunAsync(authorization, [action], operation, (failure, cause) => throw new McpException(failure.Message, cause));
 
     /// <summary>
     /// Demands every listed capability in order, then runs an operation and returns its value as a tool result.
@@ -93,11 +64,10 @@ internal static class ReviewsToolPolicy
     /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
     /// <param name="operation">The application operation to await once.</param>
     /// <returns>
-    /// The serialized result, or an error result for a denied capability and for a business failure, with the
-    /// same message <see cref="ExecuteAsync{T}(ICapabilityAuthorization, string, Func{ValueTask{T}})"/> reports.
+    /// The serialized result or the classified failure shared with the module's HTTP actions.
     /// </returns>
     internal static Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<T>> operation) =>
-        RunAsync(authorization, actions, async () => ToolResults.Ok(await operation()));
+        s_envelope.RunAsync<T>(authorization, actions, Writes(actions), () => new ValueTask<T>(operation())).AsTask();
 
     /// <summary>
     /// Demands every listed capability in order, then runs an operation that builds its own tool result.
@@ -111,6 +81,8 @@ internal static class ReviewsToolPolicy
     /// names, because nothing was attempted and the same call can be repeated after that wait.
     /// </returns>
     internal static Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation) =>
-        s_envelope.RunAsync(authorization, actions, actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish),
-            async () => await operation().ConfigureAwait(false)).AsTask();
+        s_envelope.RunAsync(authorization, actions, Writes(actions), () => new ValueTask<CallToolResult>(operation())).AsTask();
+
+    private static bool Writes(IReadOnlyList<string> actions) =>
+        actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish);
 }

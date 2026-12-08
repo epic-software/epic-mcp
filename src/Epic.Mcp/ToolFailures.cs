@@ -70,23 +70,13 @@ public enum ModuleFailure
 }
 
 /// <summary>
-/// Carries a typed module failure to MCP clients and HTTP hosts.
+/// Captures what a module classifier established about a failure before a transport formats it.
 /// </summary>
-/// <remarks>
-/// Derives from <see cref="McpException"/> so the SDK forwards the message to the MCP client while
-/// the host selects the HTTP status from <see cref="Failure"/>.
-/// </remarks>
-/// <param name="failure">Typed classification used for status mapping.</param>
-/// <param name="message">Caller-readable message without secrets or internal paths.</param>
-/// <param name="innerException">Original failure retained for server-side diagnostics.</param>
-public sealed class ModuleOperationException(ModuleFailure failure, string message, Exception? innerException = null)
-    : McpException(message, innerException)
-{
-    /// <summary>
-    /// Exposes the classification independently of message wording.
-    /// </summary>
-    public ModuleFailure Failure { get; } = failure;
-}
+/// <param name="Failure">The module's classification.</param>
+/// <param name="Message">Caller-readable message without secrets or internal paths.</param>
+/// <param name="Cause">The original failure for local diagnostics only.</param>
+/// <param name="WriteOutcome">Evidence from the operation that takes precedence over the invocation default.</param>
+public sealed record ModuleOperationFailure(ModuleFailure Failure, string Message, Exception? Cause = null, WriteOutcome? WriteOutcome = null);
 
 /// <summary>
 /// Names the stable module error codes that operators and clients may match on.
@@ -158,11 +148,4 @@ public sealed record ToolFailure(string Code, ModuleFailure Failure, string Mess
     /// </summary>
     public static ToolFailure Create(ModuleFailure failure, string message, WriteOutcome? outcome = null) =>
         new(ModuleErrorCodes.For(failure), failure, message, outcome);
-
-    /// <summary>
-    /// States what a classified refusal established about a write attempt.
-    /// </summary>
-    public static WriteOutcome? OutcomeFor(ModuleFailure failure, bool writes) => writes
-        ? failure == ModuleFailure.OutcomeUnknown ? Epic.Mcp.WriteOutcome.Unknown : Epic.Mcp.WriteOutcome.Rejected
-        : null;
 }

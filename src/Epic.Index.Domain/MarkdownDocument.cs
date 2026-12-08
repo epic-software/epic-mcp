@@ -38,7 +38,7 @@ public sealed class MarkdownDocument
     /// <summary>
     /// Admits upload metadata before bytes enter an index transaction.
     /// </summary>
-    /// <exception cref="ArgumentNullException">The identity or filename is null.</exception>
+    /// <exception cref="ArgumentNullException">The identity is null.</exception>
     /// <exception cref="IndexRuleException">The filename or supplied title is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the permitted byte range.</exception>
     public static MarkdownDocument Create(DocumentId id, string originalFileName, long size,

@@ -176,7 +176,7 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     public partial CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
         string? contentText = null, string? contentBase64 = null, string? title = null, string? description = null,
         CancellationToken cancellationToken = default) =>
-        RunUpload(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
+        RunWrite(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
             cancellationToken));
 
     /// <summary>
@@ -244,22 +244,8 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
         RunWrite(() => summaries.SaveSummary(requestId, sentences, suggestedTitle));
 
     private CallToolResult RunWrite<T>(Func<T> operation) =>
-        IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, () => ToolResults.Ok(operation()));
+        IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, operation);
 
     private ValueTask<CallToolResult> ReadAsync<T>(Func<Task<T>> operation) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () => ToolResults.Ok(await operation()));
-
-    private CallToolResult RunUpload<T>(Func<T> operation) =>
-        IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, () =>
-        {
-            try
-            {
-                return ToolResults.Ok(operation());
-            }
-            catch (UploadConflictException error)
-            {
-                // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
-                return ToolResults.Error(ModuleFailure.Conflict, error.Message, WriteOutcome.NotCommitted);
-            }
-        });
 }

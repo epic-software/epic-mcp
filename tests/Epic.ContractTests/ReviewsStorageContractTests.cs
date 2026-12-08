@@ -327,7 +327,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
             """);
 
         // Act
-        Func<Task<FindingResponse?>> act = () => store.Findings.GetAsync(registered.Id, Token).AsTask();
+        Func<Task> act = () => store.Findings.GetAsync(registered.Id, Token).AsTask();
 
         // Assert
         ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;

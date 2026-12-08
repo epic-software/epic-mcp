@@ -1,7 +1,7 @@
 namespace Epic.Designer.Domain;
 
 /// <summary>
-/// Writes the key under which a concept or field name is unique without regard to case.
+/// Supplies the invariant uppercase key used for ordinal name equality within the owning scope.
 /// </summary>
 /// <remarks>
 /// The key is the name in invariant upper case. The aggregate compares keys and the unique indexes store

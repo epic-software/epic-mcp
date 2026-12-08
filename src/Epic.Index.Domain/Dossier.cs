@@ -58,7 +58,7 @@ public sealed class Dossier
     /// <summary>
     /// Admits an editor-reserved identity without exposing unchecked construction.
     /// </summary>
-    /// <exception cref="ArgumentNullException">A required metadata string is null.</exception>
+    /// <exception cref="ArgumentNullException">The description or executive summary is null.</exception>
     /// <exception cref="IndexRuleException">The identity, title or summary is invalid.</exception>
     public static Dossier Create(Guid id, string title, string description, string executiveSummary) =>
         new(id, title, description, executiveSummary);
@@ -80,7 +80,7 @@ public sealed class Dossier
     /// <param name="description">A non-null description; an empty value is allowed.</param>
     /// <param name="executiveSummary">A nonblank summary, trimmed before storage.</param>
     /// <returns>A new dossier with the same identity. The receiver is unchanged.</returns>
-    /// <exception cref="ArgumentNullException">The title, description or executive summary is null.</exception>
-    /// <exception cref="IndexRuleException">The title or executive summary is blank.</exception>
+    /// <exception cref="ArgumentNullException">The description or executive summary is null.</exception>
+    /// <exception cref="IndexRuleException">The title is missing or blank, or the executive summary is blank.</exception>
     public Dossier Edit(string title, string description, string executiveSummary) => new(Id, title, description, executiveSummary);
 }

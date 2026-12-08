@@ -1,7 +1,5 @@
 using System.Data.Common;
-using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Threading.RateLimiting;
 using Epic.Database.Migrations;
 using Epic.Database.Migrations.Migrations;
@@ -78,16 +76,17 @@ public sealed class IndexStorageContractTests : IDisposable
     public async Task SaveDossier_RetriesAnUnversionedReceiptWithoutChangingTheRevision(CancellationToken cancellationToken)
     {
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
-        DossierDraft draft = UncitedDraft();
+        await UploadEvidence(store);
+        DossierDraft draft = GoldenDraft();
         var instant = new DateTimeOffset(2026, 8, 1, 10, 0, 0, TimeSpan.Zero);
         var original = new IndexDossiers(store, new FixedClock(instant));
         DossierEntry saved = original.SaveDossier(s_workspace, Index, draft, cancellationToken);
 
         string canonicalHash = await StoredAsync(path, "SELECT RequestHash AS Value FROM IndexDossierRevisions");
-        await Assert.That(canonicalHash).StartsWith("index-dossier-v1/", StringComparison.Ordinal);
+        await Assert.That(canonicalHash).IsEqualTo("index-dossier-v1/B386AA940D0623077166C977C9D3E82515BBCB1B1F3081FB62F5E10BD8C3D010");
 
-        // A retained receipt originally used the normalized draft in the web serializer's property order.
-        string unversionedHash = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(draft, JsonSerializerOptions.Web)));
+        // The pre-versioned layout used the normalized draft in the web serializer's property order.
+        const string unversionedHash = "F56E4649A5CE026FB6C69D0D00A5E2C8D1F9207181E4393787552791C286AA39";
         await ExecuteAsync(path, $"UPDATE IndexDossierRevisions SET RequestHash = {unversionedHash}");
         var retry = new IndexDossiers(store, new FixedClock(instant.AddDays(1)));
 
@@ -107,6 +106,24 @@ public sealed class IndexStorageContractTests : IDisposable
     {
         /// <inheritdoc />
         public override DateTimeOffset GetUtcNow() => instant;
+    }
+
+    /// <summary>
+    /// A retained document with missing bytes is still cataloged, but cannot be read or cited.
+    /// </summary>
+    [Test]
+    public async Task MissingDocumentPayload_ReportsStorageFailureForReadsAndCitations(CancellationToken cancellationToken)
+    {
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        await UploadEvidence(store);
+        await ExecuteAsync(path, $"DELETE FROM IndexDocumentPayloads WHERE DocumentId = {Document}");
+
+        IndexDocument document = await Assert.That((await store.SourcesAsync(s_workspace, Index, cancellationToken)).Documents).HasSingleItem();
+        await Assert.That(document.Id).IsEqualTo(Document);
+        await Assert.That(() => store.ReadDocumentAsync(s_workspace, Index, new DocumentId(Document), cancellationToken))
+            .ThrowsExactly<IndexStorageException>();
+        await Assert.That(() => Sut.SaveDossier(s_workspace, Index, GoldenDraft(), cancellationToken)).ThrowsExactly<IndexStorageException>();
+        await Assert.That(await StoredAsync(path, "SELECT CAST(COUNT(*) AS TEXT) AS Value FROM IndexDossierRevisions")).IsEqualTo("0");
     }
 
     [Test]
@@ -1191,10 +1208,11 @@ public sealed class IndexStorageContractTests : IDisposable
     }
 
     // One page that embeds one statement, whose two sources fill every stored member between them.
-    private static DossierDraft GoldenDraft() => new(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "Description", "Summary",
-        new(Guid.NewGuid(), "Main", "Main body", [new(s_statementRevision, 4)]), [], [Document],
+    private static DossierDraft GoldenDraft() => new(new("10000000-0000-0000-0000-000000000001"),
+        new("10000000-0000-0000-0000-000000000002"), null, "Dossier", "Description", "Summary",
+        new(new("10000000-0000-0000-0000-000000000003"), "Main", "Main body", [new(s_statementRevision, 4)]), [], [Document],
         [
-            new(Guid.NewGuid(), s_statementRevision, "Claim",
+            new(new("10000000-0000-0000-0000-000000000004"), s_statementRevision, "Claim",
             [
                 new("Report \u00E9", "https://example.test/report", Evidence, new DateTimeOffset(2026, 1, 3, 4, 5, 6, TimeSpan.FromHours(1)),
                     "Journal", new DateOnly(2026, 1, 2), "Page 3", Document),
@@ -1230,7 +1248,7 @@ public sealed class IndexStorageContractTests : IDisposable
         var command = new UploadCommand(s_upload, new(s_workspace, Index), folder.Id, "Evidence.md",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence)), null, null);
         var admitted = AdmittedUpload.Create(command, new DocumentId(Document));
-        await Assert.That(store.Upload(admitted, CancellationToken.None)).IsTypeOf<UploadStoreResult.Committed>();
+        await Assert.That(store.Upload(admitted, CancellationToken.None)).IsTypeOf<UploadStoreResult<UploadResult>.Committed>();
         return folder.Id;
     }
 

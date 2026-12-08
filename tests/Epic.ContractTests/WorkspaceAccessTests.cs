@@ -184,8 +184,8 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(await subject.QueryAsync("hidden", CancellationToken.None)).IsEmpty();
         await Assert.That((await subject.GetAsync(permitted.Id, CancellationToken.None))!.Id).IsEqualTo(permitted.Id);
         await Assert.That((await subject.GetAsync("FND-0001", CancellationToken.None))!.Id).IsEqualTo(permitted.Id);
-        await Assert.That(await subject.GetAsync(hidden.Id, CancellationToken.None)).IsNull();
-        await Assert.That(await subject.GetAsync("FND-0002", CancellationToken.None)).IsNull();
+        await Assert.That(() => subject.GetAsync(hidden.Id, CancellationToken.None).AsTask()).ThrowsExactly<ReviewNotFoundException>();
+        await Assert.That(() => subject.GetAsync("FND-0002", CancellationToken.None).AsTask()).ThrowsExactly<ReviewNotFoundException>();
         await Assert.That((await all.GetAsync("FND-0002", CancellationToken.None))!.Id).IsEqualTo(hidden.Id);
         await Assert.That((await all.QueryAsync(null, CancellationToken.None)).Count).IsEqualTo(2);
     }

@@ -204,6 +204,7 @@ public sealed class IndexUploadTests : IDisposable
         {
             CallToolResult rejected = Send(competingId);
             await Assert.That(rejected.IsError).IsTrue();
+            await Assert.That(rejected.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Conflict);
             await Assert.That(ToolResults.WriteOutcomeOf(rejected)).IsEqualTo(WriteOutcome.NotCommitted);
         }
 
@@ -229,6 +230,7 @@ public sealed class IndexUploadTests : IDisposable
 
         await Assert.That(((TextContentBlock)first.Content[0]).Text).Contains(id.ToString());
         await Assert.That(first.StructuredContent).IsNull();
+        await Assert.That(first.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.OutcomeUnknown);
         await Assert.That(ToolResults.WriteOutcomeOf(first)).IsEqualTo(WriteOutcome.Unknown);
         IndexTestApplication reopened = Sut;
         CallToolResult replay = Send(reopened);
@@ -253,10 +255,10 @@ public sealed class IndexUploadTests : IDisposable
             candidate.OriginalFileName, Convert.ToBase64String(bytes), null, null), candidate.Id);
 
         // Act
-        UploadStoreResult actual = store.Upload(admitted, CancellationToken.None);
+        UploadStoreResult<UploadResult> actual = store.Upload(admitted, CancellationToken.None);
 
         // Assert
-        await Assert.That(actual).IsTypeOf<UploadStoreResult.IdentityCollision>();
+        await Assert.That(actual).IsEqualTo(new UploadStoreResult<UploadResult>.Refused(new UploadRejection.IdentityCollision()));
         UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode("Other"), null, null), CancellationToken.None).Receipt;
         await Assert.That(retried.DocumentId).IsNotEqualTo(saved.DocumentId);
         await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents.Count).IsEqualTo(2);

@@ -236,12 +236,12 @@ public sealed class ReviewsToolFailureTests
     }
 
     [Test]
-    [Arguments("reviews.read", "[]", "Action input must be a JSON object.")]
+    [Arguments("reviews.read", "[]", "Invalid action input.")]
     [Arguments("reviews.read", "{}", "Action input requires the text property 'id'.")]
     [Arguments("reviews.read", """{"id":null}""", "Action input requires the text property 'id'.")]
     [Arguments("reviews.read", """{"id":7}""", "Action input property 'id' must be text.")]
     [Arguments("reviews.query", """{"text":7}""", "Action input property 'text' must be text.")]
-    [Arguments("reviews.register", "null", "Action input requires a Finding registration.")]
+    [Arguments("reviews.register", "null", "Invalid action input.")]
     [Arguments("reviews.register", """{"operationKey":7}""", "Action input is not a valid Finding registration.")]
     public async Task HttpAction_MalformedInput_IsReportedAsValidationWithoutReachingTheUseCase(string action, string json, string message, CancellationToken cancellationToken)
     {
@@ -251,14 +251,12 @@ public sealed class ReviewsToolFailureTests
         using var input = JsonDocument.Parse(json);
 
         // Act
-        Func<Task<object?>> act = () =>
-            Actions(services).InvokeAsync(action, input.RootElement, cancellationToken).AsTask();
+        ModuleResult<object?> result = await Actions(services).InvokeAsync(Capability(action), input.RootElement, cancellationToken);
 
         // Assert
-        ModuleOperationException error = (await Assert.That(act).ThrowsExactly<ModuleOperationException>())!;
-
-        await Assert.That(error.Failure).IsEqualTo(ModuleFailure.Validation);
-        await Assert.That(error.Message).IsEqualTo(message);
+        ModuleResult<object?>.Failed error = (await Assert.That(result).IsTypeOf<ModuleResult<object?>.Failed>())!;
+        await Assert.That(error.Failure.Failure).IsEqualTo(ModuleFailure.Validation);
+        await Assert.That(error.Failure.Message).IsEqualTo(message);
         await Assert.That(findings.Calls).IsEmpty();
     }
 
@@ -274,11 +272,14 @@ public sealed class ReviewsToolFailureTests
         using var input = JsonDocument.Parse(json);
 
         // Act
-        await Actions(services).InvokeAsync("reviews.query", input.RootElement, cancellationToken);
+        ModuleResult<object?> result = await Actions(services).InvokeAsync(Capability("reviews.query"), input.RootElement, cancellationToken);
 
         // Assert
+        await Assert.That(result).IsTypeOf<ModuleResult<object?>.Succeeded>();
         await Assert.That(findings.Calls).IsEquivalentTo(new[] { expected }, CollectionOrdering.Matching);
     }
+
+    private static ModuleCapability Capability(string action) => new ReviewsModule().Capabilities.Single(item => item.Action == action);
 
     private static ServiceProvider ActionServices(Findings findings)
     {
@@ -353,10 +354,10 @@ public sealed class ReviewsToolFailureTests
             throw new NotSupportedException();
         }
 
-        public ValueTask<FindingResponse?> GetAsync(string id, CancellationToken cancellationToken)
+        public ValueTask<FindingResponse> GetAsync(string id, CancellationToken cancellationToken)
         {
             Calls.Add(id);
-            return ValueTask.FromResult<FindingResponse?>(null);
+            throw new ReviewNotFoundException($"Finding '{id}' does not exist.");
         }
 
         public ValueTask<IReadOnlyList<FindingResponse>> QueryAsync(string? text, CancellationToken cancellationToken)
