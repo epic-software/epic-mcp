@@ -34,7 +34,8 @@ if (params.has("app")) {
   const standalone = params.has("dossier")
   const guideCatalog = params.has("guide")
   const uncertainUpload = params.has("uncertainUpload")
-  const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument")
+  const storedIndexSource = params.has("storedIndexSource")
+  const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument") || storedIndexSource
   const alpha = { id: uploadFixture ? "10000000-0000-0000-0000-000000000052" : "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: params.has("unbornRepository") ? [{ id: "local-repo", name: "Local" }] : [] }
   const workspaceRoute = params.has("reviews")
@@ -218,7 +219,7 @@ if (params.has("app")) {
 
   const folder = { id: "10000000-0000-0000-0000-000000000053", workspaceId: alpha.id, indexKey: "guide", name: "Evidence" }
   const uploaded = { id: "7k3m9q2d", folderId: folder.id, title: "Evidence", description: "", originalFileName: "Evidence.md", size: 17 }
-  let uploadedSource = false
+  let uploadedSource = storedIndexSource
   let uploadedVisible = !params.has("omitUploadedDocument")
   window.addEventListener("include-uploaded-document", () => { uploadedVisible = true }, { once: true })
   const uploadRefresh = params.has("holdUploadRefresh")

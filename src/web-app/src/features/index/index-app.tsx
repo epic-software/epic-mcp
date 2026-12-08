@@ -3,7 +3,7 @@ import { indexPageContext } from "./model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { DraftMarker, useDraftSignal, usePageHome, useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
-import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, Upload } from "lucide-react"
+import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, RefreshCw, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -32,10 +32,12 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Epic could not complete the Index operation."
 }
 
-function DocumentReader({ index, document, gateway }: { index: KnowledgeIndex; document: IndexDocument; gateway: IndexGateway }) {
+function DocumentReader({ index, document, gateway, revision }: {
+  index: KnowledgeIndex; document: IndexDocument; gateway: IndexGateway; revision: number
+}) {
   const { data, error } = useToolRead(["index_document_read", index.workspaceId, index.shortKey, document.id], signal => gateway.call("read", {
     workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: document.id,
-  }, signal))
+  }, signal), { revision })
   const markdown = data?.markdown
 
   return <article aria-label={document.title}>
@@ -66,6 +68,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
     callIndex("sources", { workspaceId: index.workspaceId, shortKey: index.shortKey }, signal)), [callIndex])
   const { byIndex, pendingUploads, errors: sourceErrors } = useSyncExternalStore(sourceState.subscribe, sourceState.getSnapshot)
   const sourceViewRead = useRef<AbortController | null>(null)
+  const [documentRevision, setDocumentRevision] = useState(0)
 
   const catalogRead = useToolRead(["index_catalog"], signal => callIndex("catalog", {}, signal), { keepLastOn: () => true })
   const { data: catalog, error: catalogError, update: updateRead } = catalogRead
@@ -212,6 +215,17 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
+  const refreshAction = <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh Index" title="Refresh Index"
+    disabled={toolbarBusy || catalogRead.status === "loading"} onClick={() => {
+      catalogRead.reload()
+      if (sourceWorkspaceId && sourceShortKey) void readSourceView({ workspaceId: sourceWorkspaceId, shortKey: sourceShortKey })
+      if (activeDocument) setDocumentRevision(revision => revision + 1)
+    }}>
+    <RefreshCw aria-hidden />
+  </Button>
+  const catalogFeedback = loadError && <div className="p-5">
+    <Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert>
+  </div>
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -302,7 +316,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
   return <>
     <DraftMarker label="Index" dirty={hasDraft} />
     {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit + reopened}
-      sidebar={indexRail} workspace={workspace}
+      sidebar={indexRail} workspace={workspace} actions={refreshAction} catalogFeedback={catalogFeedback}
       activeIndex={index} indexes={dossierIndexes} sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
       uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={uploadSignal}
       onIndex={(item) => navigate(indexDestination("index", item))}
@@ -312,19 +326,22 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
       crumbs={index ? trail.map(({ title, destination }) => ({
         title, onSelect: destination ? () => navigate(indexDestination(destination, index)) : undefined, disabled: toolbarBusy,
       })) : [{ title: missing ? "Index not found" : "Epic Indexes" }]}
-      actions={index && <>
-        <Button variant="outline" size="sm" disabled={toolbarBusy || !indexSources} onClick={() => openAction("folder")}>
-          <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
-        </Button>
-        <Button size="sm" disabled={toolbarBusy || (!folders.length && !uploadRetry)} onClick={() => openAction("upload")}>
-          <Upload aria-hidden /><span className="sr-only sm:not-sr-only">{uploadRetry ? "Resume upload" : "Upload"}</span>
-        </Button>
-        {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
-          onClick={() => void summarizeDocument(index, activeDocument)}>
-          <ListChecks aria-hidden /><span className="sr-only sm:not-sr-only">{summarizing ? "Summarizing…" : "Summarize"}</span>
-        </Button>}
+      actions={<>
+        {refreshAction}
+        {index && <>
+          <Button variant="outline" size="sm" disabled={toolbarBusy || !indexSources} onClick={() => openAction("folder")}>
+            <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
+          </Button>
+          <Button size="sm" disabled={toolbarBusy || (!folders.length && !uploadRetry)} onClick={() => openAction("upload")}>
+            <Upload aria-hidden /><span className="sr-only sm:not-sr-only">{uploadRetry ? "Resume upload" : "Upload"}</span>
+          </Button>
+          {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
+            onClick={() => void summarizeDocument(index, activeDocument)}>
+            <ListChecks aria-hidden /><span className="sr-only sm:not-sr-only">{summarizing ? "Summarizing…" : "Summarize"}</span>
+          </Button>}
+        </>}
       </>}>
-      {loadError && !uploadNotice && <div className="p-5"><Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert></div>}
+      {catalogFeedback}
       {!catalog ? !loadError && <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
         : index ? <>
           {activeSourceError && <div className="space-y-3 px-5 py-4">
@@ -362,7 +379,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
                   setBusy(true)
                   try { await refreshUpload(index) } finally { setBusy(false) }
                 }}>Refresh uploaded document</Button>}
-              {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} />
+              {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} revision={documentRevision} />
                 : <section>
                   <h1 className="text-lg font-semibold">Sources</h1>
                   {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}

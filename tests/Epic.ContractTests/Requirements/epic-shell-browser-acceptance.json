@@ -16,6 +16,10 @@
       "suite": "browser",
       "description": "A workspace opened through the shared picker is remembered for unlinked launches, including when the person opens it without linking. The remembered workspace opens across Epic views, with repositories loaded when switching to Workspace. Restoring it does not create chat or project links."
     },
+    "epic-shell-browser-index-refresh": {
+      "suite": "browser",
+      "description": "Refresh Index in the breadcrumb header retries an unavailable catalog, refreshes the dashboard and index dossier lists in place, and reloads the open Sources view and its selected document."
+    },
     "epic-shell-browser-workspace-link-errors": {
       "suite": "browser",
       "description": "If the host refuses the automatic launch link, the selected workspace stays open without an alert. If the host refuses a link the user requests, Epic shows the refusal."

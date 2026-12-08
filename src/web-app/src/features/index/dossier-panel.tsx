@@ -25,8 +25,10 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
+export function DossierPanel({ sidebar, actions, catalogFeedback, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
+  actions?: ReactNode
+  catalogFeedback?: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
   indexes: KnowledgeIndex[]
@@ -254,9 +256,10 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     return total + (group?.state === "ready" ? group.dossiers.length : 0)
   }, 0)
 
-  return <IndexLayout sidebar={sidebar}
+  return <IndexLayout sidebar={sidebar} actions={actions}
     crumbs={[{ title: activeIndex?.title ?? "Dashboard" }]}>
     <section aria-label={workspace.name + " dossiers"}>
+      {catalogFeedback}
       {failure && <div className="px-5 pt-4">{failure}</div>}
       {indexes.length === 0 ? <p className="px-5 py-6 text-sm text-muted-foreground">This workspace has no indexes yet.</p> : <>
         <div className="flex items-center gap-3 border-b px-5 py-3">
