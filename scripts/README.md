@@ -35,7 +35,7 @@
 ## Release installation
 
 - Public bootstrap URLs remain `scripts/install.ps1` and `scripts/install.sh`. Both are standalone files because a first install has no checkout.
-- Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both installers use self-contained packages. For macOS ARM64, [install the release archive manually](../docs/macos-package.md).
+- Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. New packages use a shared ASP.NET Core runtime. Older self-contained packages still work. For macOS ARM64, [install the release archive manually](../docs/macos-package.md).
 - Run the same installer again to update. An unchanged version and the same recorded database skip the download.
 - Beta numbering starts at `.1` for each `major.minor.patch` series and increments the highest published beta in that series. Before the first stable release the default series is `0.0.1`. After that, the largest Conventional Commit change since the latest stable tag chooses the series: `fix:` is patch, `feat:` is minor, and a breaking `!` header or `BREAKING CHANGE:` footer is major. If no commit indicates a bump, use the next patch. Set the GitHub Actions repository variable `EPIC_BETA_BASE` (for example `2.0.0`) to start a new minor or major series. Clear it or choose a newer series after promoting that version to stable.
 - The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.
@@ -47,9 +47,9 @@
 - The beta workflow adds `install.ps1` and `install.sh` with `.sha256` files, copied from the released commit, to each beta. Promotion copies them to the stable release. Older releases have none, so the bootstrap commands keep downloading from `main` until a stable release carries them.
 - The Linux installer gives only the current user access to its installation directory, the database and the retained database backups. It also removes group and other access from an existing installation directory, database and `<database>.previous-*` backups. It leaves the mode of an existing database directory unchanged.
 
-## Test an Epic package with a shared runtime
+## Build and test a release package
 
-The regular public release still bundles .NET. To build a package that uses the system runtime, publish for your platform without `-SelfContained`. For example, on Linux x64:
+The beta workflow publishes packages that use an installed ASP.NET Core runtime. To build the same format locally, publish for your platform without `-SelfContained`. For example, on Linux x64:
 
 ```bash
 pwsh -NoLogo -NoProfile -File ./epic.ps1 publish -Runtime linux-x64 -Output artifacts/shared-runtime
@@ -58,7 +58,7 @@ DOTNET_ROOT=/path/to/aspnetcore-runtime node scripts/release/smoke-package.mjs a
 
 For this Linux x64 example, point the root at an ASP.NET Core Runtime 11 x64 installation. An SDK is not required to run the package. Match the runtime architecture to the package. The installer probes the signed and verified package before it starts a database upgrade. On Windows and Linux with a suitable configured apt feed, an interactive installer can offer to install the prerequisite. Without a terminal, an available package, or on other platforms, install it yourself from [Microsoft's .NET downloads](https://dotnet.microsoft.com/download/dotnet/11.0) before continuing.
 
-For Windows, Linux, and Apple Silicon package artifacts, the beta workflow's manual **shared_runtime** input builds the alternative format without publishing a release. Pushes to main still use the self-contained format. Validate the package and client launch on each supported platform before changing the public default.
+A manual run of the beta workflow builds the same packages without publishing a release. Select **bundle_runtime** to build self-contained artifacts for comparison.
 
 ## Update guarantees and recovery
 
