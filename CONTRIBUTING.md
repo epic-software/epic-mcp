@@ -24,4 +24,4 @@ Use a Conventional Commit header for the PR title, such as `fix: preserve releas
 2. Add or update tests and docs. Follow the [contributor reference](docs/contributor-reference.md) for C# style, module boundaries, and acceptance evidence.
 3. Explain the change and how you verified it. Link the related issue and call out any checks you couldn’t run.
 
-[Command reference](scripts/README.md) · [Release maintenance](docs/release-maintenance.md)
+[Command reference](scripts/README.md) · [MCP tool reference](docs/mcp-tool-reference.md) · [Release maintenance](docs/release-maintenance.md)

@@ -1,40 +1,37 @@
 # Epic MCP
 
-Give your coding agent local project context. Epic can review changes with you, turn the observations you accept into findings, and keep project knowledge close to the code.
+Give your coding agent local project context. Review changes, keep project knowledge close to the code, and turn the observations you accept into findings.
 
-**[Quick start](#quick-start)** · **[Client setup](docs/client-setup.md)** · **[Contribute](CONTRIBUTING.md)** · **[Releases](https://github.com/epic-software/epic-mcp/releases)**
+[Quick start](#quick-start) · [Client tutorials](docs/install/README.md#connect-your-agent) · [Wiki](https://github.com/epic-software/epic-mcp/wiki) · [Releases](https://github.com/epic-software/epic-mcp/releases)
 
 ## Quick start
 
-Run one line in an interactive terminal to install the latest stable Epic MCP and prepare its local database. No coding agent, account, API key, or .NET SDK is required to install.
+### 1. Install Epic
 
-**Windows x64 (PowerShell)**
+These commands install the latest stable Epic and set up its local database. You don't need a .NET SDK, an Epic account, or an API key to install it.
+
+**Windows x64 · PowerShell**
 
 ```powershell
 powershell -NoProfile -Command "iex (irm 'https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1')"
 ```
 
-**Linux x64** (requires Bash, `curl`, `tar`, and Python 3)
+**Linux x64 · Bash** (needs `curl`, `tar`, and Python 3)
 
-```sh
+```bash
 installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh) && bash -c "$installer"
 ```
 
-The installer asks where to register Epic: **Codex**, **Claude Code**, or **JetBrains Junie**. It uses an existing supported CLI when detected, or shows manual setup. Choose **Skip** (or press Enter) to install only Epic MCP; the installer never installs an agent. After registering, restart your client and ask it to **Open Epic**.
+**Apple Silicon · Bash:** [Manual install from a public beta](docs/macos-package.md). On Windows or Linux, [try a public beta or install manually](ONBOARDING.md) instead of running the stable command.
 
-These commands run the installer from this repository. [Manual setup](docs/client-setup.md#prepare-a-fresh-database) is also available.
+### 2. Connect your agent
 
-To check a download before you run it, use a tagged release asset and follow the [provenance verification steps](docs/release-maintenance.md#verify-build-provenance-manually).
+Choose **Codex**, **Claude Code**, or **Junie** in the installer, or **Skip** to set it up later. The installer doesn't install the agent itself. Your agent may ask you to sign in.
 
-## Explore
+[Codex](docs/install/codex.md) · [Claude Code](docs/install/claude-code.md) · [Junie via ACP](docs/install/junie.md) · [Copilot and other clients](docs/install/README.md#connect-your-agent)
 
-| I want to… | Start here |
-| --- | --- |
-| Configure a client, select modules, or open the browser UI | [Client setup](docs/client-setup.md) |
-| Review a hosted pull request or read work items | [Provider access](docs/provider-access.md) |
-| Install from source, update, or recover an installation | [Setup options](ONBOARDING.md) |
-| Install on Apple Silicon | [macOS package guide](docs/macos-package.md) |
-| Build, test, or contribute | [Contributor guide](CONTRIBUTING.md) |
-| Report a vulnerability | [Security policy](SECURITY.md) |
+### 3. Check it works
 
-Epic MCP is source-available under [Apache 2.0](LICENSE) subject to the [Commons Clause](COMMONS_CLAUSE.md).
+Start a new agent session and ask: **“Use Epic to list my workspaces.”** An empty list is normal on a fresh install. If your client can show Epic's interface, ask **“Open Epic”** next.
+
+[Update or uninstall](docs/install/manage.md) · [Get help](docs/install/troubleshooting.md) · [Verify a download](docs/install/verify.md) · [Contribute](CONTRIBUTING.md)
