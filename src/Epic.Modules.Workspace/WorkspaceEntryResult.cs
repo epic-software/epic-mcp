@@ -13,7 +13,7 @@ namespace Epic.Modules.Workspace;
 /// <param name="WorkspaceEntry">The Workspace entry when the Workspace view opens.</param>
 /// <param name="WorkspaceError">Why Workspace could not open when the launcher falls back to another view.</param>
 /// <param name="WorkspaceContext">Host context the view keeps for a later switch to Workspace.</param>
-/// <param name="WorkspaceId">Workspace the caller selected for this opening only.</param>
+/// <param name="WorkspaceId">Workspace selected for the opening when it starts outside Workspace.</param>
 /// <param name="Workspaces">Workspaces visible to the caller.</param>
 /// <param name="SelectionSource">How the launch selected its workspace.</param>
 /// <param name="CatalogError">Why the catalog could not be read.</param>
@@ -25,7 +25,7 @@ internal sealed record EpicOpenResult(
     [property: Description("What the Workspace view opens when module is workspace; null for the other views.")] WorkspaceTools.WorkspaceEntryPayload? WorkspaceEntry = null,
     [property: Description("Why Workspace could not open, when the view opens anyway so the person can switch to another module; null otherwise.")] string? WorkspaceError = null,
     [property: Description("Host context the view keeps for a later switch to Workspace; null when there is none.")] HostContext? WorkspaceContext = null,
-    [property: Description("Workspace the caller selected for this opening only; null when none was passed.")] Guid? WorkspaceId = null,
+    [property: Description("Workspace selected for this opening, or null when the view has no active workspace.")] Guid? WorkspaceId = null,
     IReadOnlyList<WorkspaceTools.WorkspaceLaunchIdentity>? Workspaces = null,
     string? SelectionSource = null,
     string? CatalogError = null,

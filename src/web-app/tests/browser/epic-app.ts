@@ -400,6 +400,12 @@ if (params.has("app")) {
         workspaceId: args?.workspaceId, source: "thread", context: workspaceContext, requiresConfirmation: false,
       } }
     },
+    workspace_remember: (args) => {
+      const workspaceId = args?.workspaceId
+      if (params.has("rememberWorkspace") && typeof workspaceId === "string")
+        sessionStorage.setItem("fixture-recent-workspace", workspaceId)
+      return { content: [], structuredContent: { workspaceId } }
+    },
     workspace_context_unlink: () => {
       if (workspaceRoute) return { content: [], structuredContent: {
         workspaceId: alpha.id, source: "project", context: workspaceContext,
@@ -802,6 +808,8 @@ if (params.has("app")) {
       : params.has("missingDesignerWorkspace") || params.has("staleWorkspaceLaunch") || initial === "missing" ? "missing-workspace" : undefined
     const linked = params.get("linked") === "zulu" ? zulu.id : params.get("linked") === "research" ? alpha.id : undefined
     const unlinkedLaunch = params.get("unlinkedLaunch")
+    const recent = params.has("rememberWorkspace") && !workspaceId && !linked
+      ? workspaces.find(workspace => workspace.id === sessionStorage.getItem("fixture-recent-workspace")) : undefined
     // Like the host, epic_open describes the Workspace entry only when it opens the Workspace view.
     const workspaceEntryOverride = launchView !== "workspace" ? undefined
       : params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
@@ -812,7 +820,8 @@ if (params.has("app")) {
         // workspace_create with exactly one registered workspace names it in the setup entry.
         ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
-      : workspaceId === zulu.id ? { ...openZulu, context: workspaceContext, selectionSource: "explicit" } : undefined
+      : workspaceId === zulu.id ? { ...openZulu, context: workspaceContext, selectionSource: "explicit" }
+      : recent ? { ...openZulu, workspace: recent, context: workspaceContext, selectionSource: "recent" } : undefined
     const base = { enabledModules: views, module: launchView, reviewsAvailable: workspaceRoute && !params.has("noReviews"), canLinkWorkspaces }
     const workspacesForLaunch = params.has("noCatalog") ? null : params.has("empty") ? []
       : params.has("foreignIndex") ? workspaces.slice(0, params.has("projectContext") ? 1 : 0) : workspaces
@@ -825,8 +834,8 @@ if (params.has("app")) {
       const { reviewsAvailable: _reviews, canLinkWorkspaces: _link, ...entry } = workspaceEntryOverride
       launch = { ...workspaceLaunch, ...base, workspaceEntry: entry }
     } else launch = { ...viewLaunch, ...base, workspaceContext: workspaceContext ?? null, workspaces: workspacesForLaunch,
-      workspaceId: workspaceId ?? linked ?? (workspacesForLaunch?.length === 1 ? workspacesForLaunch[0].id : null),
-      selectionSource: workspaceId ? "explicit" : linked ? params.has("projectDefault") ? "project" : "thread" : null,
+      workspaceId: workspaceId ?? linked ?? recent?.id ?? (workspacesForLaunch?.length === 1 ? workspacesForLaunch[0].id : null),
+      selectionSource: workspaceId ? "explicit" : linked ? params.has("projectDefault") ? "project" : "thread" : recent ? "recent" : null,
       catalogError: params.has("failedCatalog") ? "The Workspace database is unavailable." : null }
     await bridge.sendToolInput({ arguments: {} })
     await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch }))

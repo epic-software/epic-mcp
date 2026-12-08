@@ -90,6 +90,69 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         await Assert.That(other.GetProperty("context").GetProperty("projectId").ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 
+    [Test]
+    public async Task OpenEpic_RestoresLastSelectionAcrossHostRestartsAndRespectsLinks(CancellationToken cancellationToken)
+    {
+        var database = Path.Combine(PreparedPackages.WorkRoot, $"workspace-recent-{Guid.NewGuid():N}.db");
+        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = database };
+        const string modules = "workspace,index,designer";
+        var account = new { authority = "workflow/account", threadId = "chooser" };
+        var next = new { authority = account.authority, threadId = "new-chat" };
+        var project = new { authority = account.authority, projectId = "project" };
+        var linkedChat = new { authority = account.authority, projectId = project.projectId, threadId = "linked-chat" };
+        var otherAccount = new { authority = "workflow/another-account", threadId = next.threadId };
+        Guid first = CatalogSeed.Workspace;
+        Guid second;
+        await using (ServerProcess original = await ServerProcess.StartAsync(modules, extra: environment, seedCatalog: true,
+            capabilities: ServerProcess.AppsClient))
+        {
+            McpClient client = original.Client;
+            second = (await Read(client, "workspace_create", new())).GetProperty("draftId").GetGuid();
+            await Read(client, "workspace_launch", new() { ["draftId"] = second, ["name"] = "Recently opened", ["repositories"] = Array.Empty<object>() });
+            await Read(client, "workspace_remember", new() { ["workspaceId"] = first });
+            await Read(client, "workspace_remember", new() { ["workspaceId"] = first, ["context"] = account });
+            await Read(client, "workspace_remember", new() { ["workspaceId"] = second, ["context"] = account });
+            await Read(client, "workspace_context_link", new() { ["workspaceId"] = first, ["context"] = project, ["scope"] = "project" });
+        }
+
+        await using ServerProcess restarted = await ServerProcess.StartAsync(modules, extra: environment, capabilities: ServerProcess.AppsClient);
+        McpClient reopened = restarted.Client;
+        foreach (string module in new[] { "workspace", "index", "designer" })
+        {
+            JsonElement launch = await Read(reopened, "epic_open", new() { ["module"] = module, ["context"] = next });
+            JsonElement selection = module == "workspace" ? launch.GetProperty("workspaceEntry") : launch;
+            JsonElement id = module == "workspace" ? selection.GetProperty("workspace").GetProperty("id") : selection.GetProperty("workspaceId");
+            await Assert.That(id.GetGuid()).IsEqualTo(second);
+            await Assert.That(selection.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
+        }
+
+        JsonElement local = await Read(reopened, "epic_open", new() { ["module"] = "index" });
+        await Assert.That(local.GetProperty("workspaceId").GetGuid()).IsEqualTo(first);
+        await Assert.That(local.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
+
+        JsonElement unlinked = await Read(reopened, "workspace_context_resolve", new() { ["context"] = next });
+        await Assert.That(unlinked.GetProperty("workspaceId").ValueKind).IsEqualTo(JsonValueKind.Null);
+        JsonElement inherited = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = linkedChat });
+        await Assert.That(inherited.GetProperty("workspaceId").GetGuid()).IsEqualTo(first);
+        await Assert.That(inherited.GetProperty("selectionSource").GetString()).IsEqualTo("project");
+        await Read(reopened, "workspace_context_link", new() { ["workspaceId"] = first, ["context"] = next });
+        JsonElement linked = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = next });
+        await Assert.That(linked.GetProperty("workspaceId").GetGuid()).IsEqualTo(first);
+        await Assert.That(linked.GetProperty("selectionSource").GetString()).IsEqualTo("thread");
+        JsonElement oneOff = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = next, ["workspaceId"] = second });
+        await Assert.That(oneOff.GetProperty("workspaceId").GetGuid()).IsEqualTo(second);
+        await Assert.That(oneOff.GetProperty("selectionSource").GetString()).IsEqualTo("explicit");
+        JsonElement other = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = otherAccount });
+        await Assert.That(other.GetProperty("workspaceId").ValueKind).IsEqualTo(JsonValueKind.Null);
+
+        async Task<JsonElement> Read(McpClient client, string tool, Dictionary<string, object?> arguments)
+        {
+            CallToolResult result = await client.CallToolAsync(tool, arguments, cancellationToken: cancellationToken);
+            await Assert.That(result.IsError).IsNotEqualTo(true);
+            return result.StructuredContent!.Value;
+        }
+    }
+
     [Test, Property("Requirement", "workspace-scoped-review"), Property("Requirement", "flag-registration-evidence")]
     public async Task RegisterFlag_KeepsTheEvidenceInItsWorkspace(CancellationToken cancellationToken)
     {

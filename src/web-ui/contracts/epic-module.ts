@@ -36,7 +36,7 @@ export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWork
   reviewsAvailable: boolean
   canLinkWorkspaces: boolean
   context?: WorkspaceContext
-  selectionSource?: "thread" | "project" | "explicit" | null
+  selectionSource?: "thread" | "project" | "explicit" | "recent" | null
 }
 
 /** The key of the Workspace setup draft in the launch scope. The feature holds the draft under it, and the shell discards it when setup is left. */

@@ -12,6 +12,10 @@
       "suite": "browser",
       "description": "Where workspace selection is available, the picker starts the page breadcrumb in the same row. Its down chevron opens a list that shows only workspace names. A right chevron after the picker separates it from the first page crumb. The picker remains visible and disabled while a workspace link pauses page editing."
     },
+    "epic-shell-browser-recent-workspace": {
+      "suite": "browser",
+      "description": "A workspace opened through the shared picker is remembered for unlinked launches, including when the person opens it without linking. The remembered workspace opens across Epic views, with repositories loaded when switching to Workspace. Restoring it does not create chat or project links."
+    },
     "epic-shell-browser-workspace-link-errors": {
       "suite": "browser",
       "description": "If the host refuses the automatic launch link, the selected workspace stays open without an alert. If the host refuses a link the user requests, Epic shows the refusal."

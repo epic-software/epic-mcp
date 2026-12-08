@@ -179,5 +179,6 @@ public sealed class WirePayloadTests
         await Assert.That(launched.GetProperty("workspaceId").GetGuid()).IsEqualTo(workspaceId);
         await Capture("workspace_context_unlink", "seeded", new() { ["context"] = context, ["scope"] = "thread" });
         await Capture("reviews_findings_list", "empty", new() { ["workspaceId"] = workspaceId });
+        await Capture("workspace_remember", "seeded", new() { ["workspaceId"] = workspaceId });
     }
 }
