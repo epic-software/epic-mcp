@@ -16,7 +16,10 @@ namespace Epic.Modules.Designer;
 [McpServerToolType]
 internal sealed partial class DesignerRequirementTools(IDesignerRequirements service, ICapabilityAuthorization authorization)
 {
-    private const string RequirementListName = "designer_requirement_list";
+    /// <summary>
+    /// Names the shared requirement catalogue used by the authoring prompt.
+    /// </summary>
+    internal const string RequirementListName = "designer_requirement_list";
 
     /// <summary>
     /// Names the tool that links a requirement to a step, for the prompts that guide a workflow.

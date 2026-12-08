@@ -47,14 +47,21 @@ public interface IDesignerSourceLookup
 }
 
 /// <summary>
-/// Traverses the selected scenario hierarchy.
+/// Resolves a scenario within its catalogue.
 /// </summary>
-public interface IDesignerHierarchyReader
+public interface IDesignerScenarioLookup
 {
     /// <summary>
     /// Reads one scenario in its workspace and domain.
     /// </summary>
     Scenario? Scenario(Guid workspaceId, string domainId, string id);
+}
+
+/// <summary>
+/// Traverses the selected scenario hierarchy.
+/// </summary>
+public interface IDesignerHierarchyReader : IDesignerScenarioLookup
+{
 
     /// <summary>
     /// Reads a single flow in the selected hierarchy.

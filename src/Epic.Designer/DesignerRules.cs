@@ -47,7 +47,7 @@ internal static class DesignerRules
     /// <summary>
     /// Throws DesignerNotFoundException when the workspace has no domain with the ID.
     /// </summary>
-    internal static void RequireDomain(IDesignerProcessReader reader, Guid workspaceId, string domainId)
+    internal static void RequireDomain(IDesignerScenarioCatalogueReader reader, Guid workspaceId, string domainId)
     {
         if (!reader.DomainExists(workspaceId, domainId))
         {

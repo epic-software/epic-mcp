@@ -1,5 +1,6 @@
 using Epic.Designer.Contracts;
 using Epic.Mcp;
+using Scenario = Epic.Designer.Domain.Scenario;
 
 namespace Epic.Modules.Designer.SchemaText;
 
@@ -46,8 +47,8 @@ internal static class WorkflowsSchemaText
 
         { (SaveScenario value) => value.WorkspaceId, "ID of the workspace, from designer_workspace_list." },
         { (SaveScenario value) => value.DomainId, "ID of the context, from designer_domain_list." },
-        { (SaveScenario value) => value.Id, "Stable scenario ID chosen by the author, such as accept-order, at most 200 characters. An existing ID edits that scenario." },
-        { (SaveScenario value) => value.Title, "Title of the scenario, at most 500 characters." },
+        { (SaveScenario value) => value.Id, $"Stable scenario ID chosen by the author, such as accept-order, at most {Scenario.MaximumIdLength} characters. An existing ID edits that scenario." },
+        { (SaveScenario value) => value.Title, $"Title of the scenario, at most {Scenario.MaximumTitleLength} characters." },
         { (SaveScenario value) => value.Narrative, "The authored scenario content." },
         { (SaveScenario value) => value.ExpectedVersion, "Version of the scenario as last read from designer_scenario_list. Required when editing; omit when creating." },
         { (SaveScenario value) => value.NewProcessFlowId, "A new, unused flow ID (UUID) to create a root flow for a scenario that has none and attach it in the same save; omit to leave the flow unchanged." },
