@@ -14,6 +14,43 @@ public interface IWorkspaceWorktrees
 }
 
 /// <summary>
+/// Reports whether a repository has a usable managed checkout for a review worktree.
+/// </summary>
+public interface IWorkspaceWorktreeEligibility
+{
+    /// <summary>
+    /// Reads the repository's placement and whether its managed checkout is usable.
+    /// </summary>
+    ReviewWorktreeEligibility Eligibility(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Gives the checkout state that determines whether a review worktree can be opened.
+/// </summary>
+public enum ReviewWorktreeEligibility
+{
+    /// <summary>
+    /// The repository or its workspace is unavailable.
+    /// </summary>
+    Unavailable,
+
+    /// <summary>
+    /// The repository has an external checkout and needs a managed checkout first.
+    /// </summary>
+    RequiresManagedCheckout,
+
+    /// <summary>
+    /// The managed checkout is missing or inaccessible.
+    /// </summary>
+    MissingCheckout,
+
+    /// <summary>
+    /// The repository has a usable managed checkout.
+    /// </summary>
+    Ready
+}
+
+/// <summary>
 /// Pins a provider-verified pull request ref to its observed commit and registered checkout origin.
 /// </summary>
 /// <param name="Number">The positive provider pull request number used to name the worktree.</param>

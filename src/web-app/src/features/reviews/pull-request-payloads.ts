@@ -70,5 +70,5 @@ const pullRequestDetails = shape<Details>({
   })),
 })
 export const pullRequestDetail = shape<RepositoryPullRequestDetail>({
-  repositoryId: text, repositoryName: text, details: pullRequestDetails, canOpenWorktree: optional(flag),
+  repositoryId: text, repositoryName: text, details: pullRequestDetails, canOpenWorktree: optional(flag), worktreeUnavailableReason: optional(text),
 })

@@ -202,12 +202,13 @@ export function PullRequestDetailPage({ gateway, repositoryId, identity, selecti
   }))
   if (error) return <div className="m-auto w-full max-w-lg space-y-4 p-6"><Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not open pull request</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert><div className="flex gap-2"><Button variant="outline" onClick={reload}>Try again</Button><Button variant="ghost" asChild><a href={pullRequestsHref}>Back to pull requests</a></Button></div></div>
   if (!detail) return <PullRequestLoading identity={identity} repositoryName={selection?.repositoryName} title={selection?.summary.title} />
-  const worktreeAction = detail.canOpenWorktree && checkoutDetails && <OpenWorktree
+  const worktreeAction = detail.canOpenWorktree && checkoutDetails ? <OpenWorktree key={JSON.stringify([repositoryId, identity])}
     open={signal => {
       const work = gateway.openPullRequestWorktree(repositoryId, identity, signal)
       return holdWorkspaceSelection ? holdWorkspaceSelection(work) : work
     }}
     navigate={id => navigateHash(checkoutDetails(repositoryId, id))} />
+    : detail.worktreeUnavailableReason && <p className="text-sm text-muted-foreground">{detail.worktreeUnavailableReason}</p>
   return <PullRequestDetailContent detail={detail} openLink={gateway.openExternalLink} worktreeAction={worktreeAction} />
 }
 
@@ -215,24 +216,29 @@ function OpenWorktree({ open, navigate }: {
   open: (signal: AbortSignal) => Promise<{ id: string }>
   navigate: (id: string) => void
 }) {
-  const request = useRef<AbortController>(undefined)
+  const active = useRef(false)
+  const pending = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
-  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
 
   async function create() {
-    if (busy) return
+    if (pending.current) return
+    pending.current = true
     const controller = new AbortController()
-    request.current = controller
     setBusy(true)
     setError("")
     try {
       const worktree = await open(controller.signal)
-      if (!controller.signal.aborted) navigate(worktree.id)
+      if (active.current) navigate(worktree.id)
     } catch (failure) {
-      if (!controller.signal.aborted) setError(errorMessage(failure, "Epic could not open the pull request in a worktree."))
+      setError(errorMessage(failure, "Epic could not open the pull request in a worktree."))
     } finally {
-      if (!controller.signal.aborted) setBusy(false)
+      pending.current = false
+      setBusy(false)
     }
   }
 

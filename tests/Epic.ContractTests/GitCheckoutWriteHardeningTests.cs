@@ -135,17 +135,29 @@ public sealed class GitCheckoutWriteHardeningTests
             string readOnly = Path.Join(clone, ".git", "read-only-object");
             await File.WriteAllTextAsync(readOnly, "fixture\r\n", cancellationToken);
             File.SetAttributes(readOnly, FileAttributes.ReadOnly);
-            ICheckoutQuarantine moved = files.Quarantine(layout, "pricing");
+            string sibling = layout.WorktreePath("pricing", "manual");
+            Directory.CreateDirectory(sibling);
+            CheckoutDirectoryMove[]? journal = null;
+            Task<bool> Record(CheckoutDirectoryMove[] moves)
+            {
+                journal = moves;
+                return Task.FromResult(true);
+            }
+
+            _ = await files.QuarantineAsync(layout, "pricing", [managed], Record);
             await Assert.That(Directory.Exists(clone)).IsFalse();
             await Assert.That(Directory.Exists(managed)).IsFalse();
-            moved.Restore();
+            await Assert.That(journal).IsNotNull();
+            var intent = new CheckoutDeletionIntent(Guid.NewGuid(), Guid.NewGuid(), "pricing", layout.Folder, journal!);
+            new WorkspaceCheckoutFiles().RecoverQuarantine(layout, intent);
             await Assert.That(File.Exists(readOnly)).IsTrue();
             await Assert.That(Directory.Exists(managed)).IsTrue();
 
-            files.Quarantine(layout, "pricing").Remove();
+            _ = await files.QuarantineAsync(layout, "pricing", [managed], Record);
+            new WorkspaceCheckoutFiles().RecoverQuarantine(layout, intent with { Moves = journal!, Released = true });
 
             await Assert.That(Directory.EnumerateFileSystemEntries(layout.ReposPath())).IsEmpty();
-            await Assert.That(Directory.EnumerateFileSystemEntries(layout.WorktreesPath())).IsEmpty();
+            await Assert.That(Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(managed)!)).IsEquivalentTo([sibling]);
             await Assert.That(File.Exists(Path.Join(outside, "tracked.txt"))).IsTrue();
         }
         finally
@@ -174,7 +186,7 @@ public sealed class GitCheckoutWriteHardeningTests
 
         using (FileStream held = File.Open(tracked, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            await Assert.That(() => files.Quarantine(layout, "pricing")).ThrowsExactly<WorkspaceWorktreeException>();
+            await Assert.That(() => files.QuarantineAsync(layout, "pricing", [], _ => Task.FromResult(true))).ThrowsExactly<WorkspaceWorktreeException>();
         }
 
         await Assert.That(File.Exists(tracked)).IsTrue();

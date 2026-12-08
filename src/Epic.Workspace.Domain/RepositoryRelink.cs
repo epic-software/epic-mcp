@@ -138,6 +138,17 @@ public sealed record RepositoryRelink
             : new(RepositoryRelinkOutcome.RepositoryAssigned);
     }
 
+    /// <summary>
+    /// Tells whether the candidate's origin can be assigned before considering the proposed checkout name.
+    /// </summary>
+    public static bool CanAssignOrigin(Guid workspaceId, GitRepository candidate, IReadOnlyCollection<GitRepository> retained) =>
+        Matches(candidate, retained) switch
+        {
+            [] => true,
+            [{ OwnerWorkspaceId: var owner, Assignment: null }] => owner == workspaceId,
+            _ => false
+        };
+
     private static GitRepository[] Matches(GitRepository candidate, IReadOnlyCollection<GitRepository> retained)
     {
         if (candidate.PrimaryRemote is not { } origin)

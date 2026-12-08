@@ -14,7 +14,7 @@
     },
     "workspace-folder-browser-display": {
       "suite": "browser",
-      "description": "Workspace folder settings display four labeled status badge treatments and prompt for workspace selection when the catalog has workspaces and none is selected."
+      "description": "Workspace folder settings display four labeled status badge treatments and prompt for workspace selection when the catalog has workspaces and none is selected. The folder picker enables selection only for a successful listing of the current address."
     },
     "workspace-repositories-browser-overview": {
       "suite": "browser",
@@ -22,15 +22,15 @@
     },
     "workspace-repositories-browser-linking": {
       "suite": "browser",
-      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. A user can link by URL or provider listing, sees progress and a clone failure, can retry a clone, and can adopt a matching managed checkout."
+      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. A user can link by URL or provider listing, sees progress and a clone failure, can retry a clone, and can adopt a matching managed checkout. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
     },
     "workspace-repositories-browser-worktree-management": {
       "suite": "browser",
-      "description": "A user can create a worktree and remove it. Worktree changes and repository-local work require a second confirmation. Repository deletion removes it from Overview and reports the outside worktrees left on disk."
+      "description": "A user can create a worktree and remove it. Worktree changes and repository-local work require a second confirmation, and changed work requires a fresh preview and approval. Repository deletion removes it from Overview and reports the outside worktrees left on disk."
     },
     "workspace-repositories-browser-pull-request-worktree": {
       "suite": "browser",
-      "description": "An authorized reviewer can open a pull request in a worktree and inspect that worktree's Changes."
+      "description": "An authorized reviewer with a managed checkout can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
     },
     "epic-shell-browser-recent-workspace": {
       "suite": "browser",

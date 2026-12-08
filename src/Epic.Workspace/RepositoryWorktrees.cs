@@ -7,8 +7,25 @@ namespace Epic.Workspace;
 /// Creates and removes worktrees through the assigned main checkout under the host's mutation lock.
 /// </summary>
 public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files, IRepositoryWorktreeReader reader,
-    IRepositoryCheckoutWriter writer, IWorkspaceCheckoutOriginReader origins, CheckoutOperations operations) : IWorkspaceWorktrees
+    IRepositoryCheckoutWriter writer, IWorkspaceCheckoutOriginReader origins, CheckoutOperations operations) : IWorkspaceWorktrees, IWorkspaceWorktreeEligibility
 {
+    /// <inheritdoc />
+    public ReviewWorktreeEligibility Eligibility(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+        store.Read(reader =>
+        {
+            if (reader.Find(workspaceId) is not { } current || current.Find(repositoryId)?.Assignment is not { } assignment)
+            {
+                return ReviewWorktreeEligibility.Unavailable;
+            }
+
+            return !assignment.Placement.IsManaged
+                ? ReviewWorktreeEligibility.RequiresManagedCheckout
+                : current.Workspace.Layout is { } layout && current.Workspace.CheckoutPath(repositoryId) is { } path
+                    && files.IsManagedCheckout(layout, path)
+                    ? ReviewWorktreeEligibility.Ready
+                    : ReviewWorktreeEligibility.MissingCheckout;
+        }, cancellationToken);
+
     /// <summary>
     /// Creates a managed worktree for an existing branch or a new branch at a local revision.
     /// </summary>
@@ -24,27 +41,54 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
         return WriteAsync(command.WorkspaceId, command.RepositoryId, async (layout, checkoutName, checkoutPath, _, token) =>
         {
             string target = await writer.AddBranchAsync(layout, checkoutName, branch.Name, branch.From, token);
-            RepositoryWorktreeLocation location = await FindCreatedAsync(checkoutPath, target, token);
-            return RepositoryOverview.Row(files, layout, checkoutName, checkoutPath, new(location));
+            RepositoryWorktreeLocation? location = await ReadCreationAsync(checkoutPath, target, token).ConfigureAwait(false);
+            return RepositoryOverview.Row(files, layout, checkoutName, checkoutPath, location is not null
+                ? new(location)
+                : new(new(RepositoryWorktreeLocation.IdForPath(target), target, branch.Name, false),
+                    StatsError: "The worktree was created. Refresh to read its registration."));
         }, cancellationToken);
     }
 
     /// <summary>
     /// Checks the current Git list before removing a managed worktree and asks for approval when it has changes.
     /// </summary>
-    public Task<WorktreeRemoval> RemoveAsync(Guid workspaceId, Guid repositoryId, string worktreeId, bool discardChanges,
+    public Task<WorktreeRemoval> RemoveAsync(Guid workspaceId, Guid repositoryId, string worktreeId, string? confirmation,
         CancellationToken cancellationToken) =>
-        WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, _, locations, token) =>
+        WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, checkoutPath, locations, token) =>
         {
             RepositoryWorktreeLocation location = locations.FirstOrDefault(tree => tree.Id == worktreeId)
                 ?? throw new WorkspaceWorktreeException("This worktree no longer exists. Refresh the list.");
-            if (!files.IsManagedWorktree(layout, checkoutName, location.Path))
+            if (location.Missing || !files.IsManagedWorktree(layout, checkoutName, location.Path))
             {
                 throw new WorkspaceWorktreeException("Only a managed worktree can be removed here.");
             }
 
-            bool removed = await writer.RemoveAsync(layout, checkoutName, location.Path, discardChanges, token);
-            return new WorktreeRemoval(removed, !removed);
+            CheckoutDeletionInspection report = await reader.InspectDeletionAsync(checkoutPath, [location], false, token).ConfigureAwait(false);
+            if (report.ConfirmationRequired(workspaceId, repositoryId, worktreeId, confirmation) is { } receipt)
+            {
+                return new WorktreeRemoval(false, report.LocalWork, receipt);
+            }
+
+            CheckoutDeletionInspection? changed = null;
+            bool removed = await writer.RemoveAsync(layout, checkoutName, location.Path, report.LocalWork.Length > 0, token,
+                report.Directories[location.Path], async () =>
+                {
+                    CheckoutDeletionInspection current = await reader.InspectDeletionAsync(checkoutPath, [location], false, token).ConfigureAwait(false);
+                    if (string.Equals(report.Fingerprint, current.Fingerprint, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+
+                    changed = current;
+                    return false;
+                }).ConfigureAwait(false);
+            if (changed is not null)
+            {
+                return new WorktreeRemoval(false, changed.LocalWork, changed.Receipt(workspaceId, repositoryId, worktreeId));
+            }
+
+            return removed ? new WorktreeRemoval(true, [])
+                : throw new WorkspaceWorktreeException("Git declined to remove the worktree. Refresh and check its current state.");
         }, cancellationToken);
 
     /// <summary>
@@ -64,8 +108,8 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
                 }
 
                 string target = await writer.AddReviewAsync(layout, checkoutName, head, token);
-                RepositoryWorktreeLocation location = await FindCreatedAsync(checkoutPath, target, token);
-                return new WorkspaceReviewWorktree(location.Id);
+                RepositoryWorktreeLocation? location = await ReadCreationAsync(checkoutPath, target, token).ConfigureAwait(false);
+                return new WorkspaceReviewWorktree(location?.Id ?? RepositoryWorktreeLocation.IdForPath(target));
             }, cancellationToken);
         }
         catch (WorkspaceSetupException error)
@@ -112,11 +156,22 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
         }, cancellationToken);
     }
 
-    private async Task<RepositoryWorktreeLocation> FindCreatedAsync(string checkoutPath, string path, CancellationToken cancellationToken)
+    private async Task<RepositoryWorktreeLocation?> ReadCreationAsync(string checkoutPath, string path, CancellationToken cancellationToken)
     {
-        RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(checkoutPath, cancellationToken);
-        return locations.FirstOrDefault(location => RepositorySelection.NameEquals(location.Path, path))
-            ?? throw new WorkspaceWorktreeException("Git created the worktree but its registration could not be read. Refresh the repository list.");
+        try
+        {
+            RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(checkoutPath, cancellationToken).ConfigureAwait(false);
+            return locations.FirstOrDefault(location => RepositorySelection.NameEquals(location.Path, path));
+        }
+        catch (RepositoryChangesException)
+        {
+            // The writer already confirmed Git created the target. Its opaque identity is derived from that target.
+            return null;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
     }
 }
 
@@ -179,5 +234,6 @@ public sealed record BranchSelection
 /// Distinguishes a completed worktree removal from a request to discard uncommitted changes.
 /// </summary>
 /// <param name="Removed">Whether Git removed the worktree.</param>
-/// <param name="HasUncommittedChanges">Whether another confirmation is required.</param>
-public sealed record WorktreeRemoval(bool Removed, bool HasUncommittedChanges);
+/// <param name="LocalWork">Local work the caller must confirm discarding.</param>
+/// <param name="Confirmation">The receipt to resubmit after explicitly confirming this preview.</param>
+public sealed record WorktreeRemoval(bool Removed, string[] LocalWork, string? Confirmation = null);

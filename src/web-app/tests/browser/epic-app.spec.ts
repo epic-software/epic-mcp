@@ -250,7 +250,9 @@ test("a workspace switch after setup keeps the Settings route", async ({ page })
   await expect(app.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
 })
 
-test("the folder picker keeps the last successful listing after a browse fails", async ({ page }) => {
+test("repository setup cannot select the last successful folder after a browse fails", {
+  tag: "@requirement:workspace-folder-browser-display",
+}, async ({ page }) => {
   await page.goto("/epic-app.html?view=workspace&setup&folderPicker")
   const app = page.frameLocator("iframe")
   await app.getByRole("button", { name: /add repository/i }).click()
@@ -260,7 +262,11 @@ test("the folder picker keeps the last successful listing after a browse fails",
   await expect(picker.getByRole("alert")).toContainText("Cannot read this folder.")
   await expect(folder).toBeVisible()
   await expect(picker.getByRole("button", { name: "Parent folder" })).toBeEnabled()
-  await picker.getByRole("button", { name: "Use this folder" }).click()
+  const select = picker.getByRole("button", { name: "Use this folder" })
+  await expect(select).toBeDisabled()
+  await picker.getByRole("textbox", { name: "Folder path" }).fill("/projects")
+  await picker.getByRole("button", { name: "Go", exact: true }).click()
+  await select.click()
   await expect(picker).toHaveCount(0)
 })
 

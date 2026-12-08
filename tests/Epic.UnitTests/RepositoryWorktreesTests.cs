@@ -207,6 +207,37 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
     }
 
     [Test]
+    public async Task Eligibility_RequiresAnAccessibleManagedCheckout()
+    {
+        GitRepository managed = AddManagedCheckout();
+        var external = new GitRepository(Guid.NewGuid(), _organizationId, RepositoryOrigin.Local);
+        var missing = new GitRepository(Guid.NewGuid(), _organizationId, RepositoryOrigin.Local);
+        _store.AddRepository(external, _workspaceId, "external", s_externalPath);
+        _store.AddRepository(missing, _workspaceId, "missing");
+
+        await Assert.That(_worktrees.Eligibility(_workspaceId, managed.Id, CancellationToken.None)).IsEqualTo(ReviewWorktreeEligibility.Ready);
+        await Assert.That(_worktrees.Eligibility(_workspaceId, external.Id, CancellationToken.None)).IsEqualTo(ReviewWorktreeEligibility.RequiresManagedCheckout);
+        await Assert.That(_worktrees.Eligibility(_workspaceId, missing.Id, CancellationToken.None)).IsEqualTo(ReviewWorktreeEligibility.MissingCheckout);
+    }
+
+    [Test]
+    public async Task RemoveAsync_ChangesBeforeDispatch_ReturnsTheUpdatedPreview()
+    {
+        GitRepository repository = AddManagedCheckout();
+        string checkout = _layout.MainCheckoutPath("pricing");
+        string path = _layout.WorktreePath("pricing", "feature");
+        _reader.AddLocation(checkout, new RepositoryWorktreeLocation("feature-id", path, "feature", false));
+        _writer.BeforeRemove = () => _reader.SetLocalOnlyWork(checkout, "A new ignored file");
+
+        WorktreeRemoval update = await _worktrees.RemoveAsync(_workspaceId, repository.Id, "feature-id", null, CancellationToken.None);
+
+        await Assert.That(update.Removed).IsFalse();
+        await Assert.That(update.LocalWork).IsEquivalentTo(["A new ignored file"]);
+        await Assert.That(update.Confirmation).IsNotNull();
+        await Assert.That(_writer.Removals).IsEmpty();
+    }
+
+    [Test]
     public async Task RemoveAsync_WorktreeOutsideTheLayout_ThrowsAndRemovesNothing()
     {
         // Arrange
@@ -214,7 +245,7 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
         _reader.AddLocation(_layout.MainCheckoutPath("pricing"), new RepositoryWorktreeLocation("outside-id", s_outsidePath, "fix", false));
 
         // Act
-        Func<Task> act = () => _worktrees.RemoveAsync(_workspaceId, repository.Id, "outside-id", false, CancellationToken.None);
+        Func<Task> act = () => _worktrees.RemoveAsync(_workspaceId, repository.Id, "outside-id", null, CancellationToken.None);
 
         // Assert
         WorkspaceWorktreeException error = (await Assert.That(act).ThrowsExactly<WorkspaceWorktreeException>())!;
@@ -229,7 +260,7 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
         GitRepository repository = AddManagedCheckout();
 
         // Act
-        Func<Task> act = () => _worktrees.RemoveAsync(_workspaceId, repository.Id, "gone-id", false, CancellationToken.None);
+        Func<Task> act = () => _worktrees.RemoveAsync(_workspaceId, repository.Id, "gone-id", null, CancellationToken.None);
 
         // Assert
         WorkspaceWorktreeException error = (await Assert.That(act).ThrowsExactly<WorkspaceWorktreeException>())!;
@@ -243,17 +274,18 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
         GitRepository repository = AddManagedCheckout();
         string path = _layout.WorktreePath("pricing", "feature");
         _reader.AddLocation(_layout.MainCheckoutPath("pricing"), new RepositoryWorktreeLocation("feature-id", path, "feature", false));
-        _writer.RemoveResult = false;
+        _reader.SetLocalOnlyWork(_layout.MainCheckoutPath("pricing"), "Uncommitted file");
 
         // Act
-        WorktreeRemoval actual = await _worktrees.RemoveAsync(_workspaceId, repository.Id, "feature-id", false, CancellationToken.None);
+        WorktreeRemoval actual = await _worktrees.RemoveAsync(_workspaceId, repository.Id, "feature-id", null, CancellationToken.None);
 
         // Assert
-        await Assert.That(actual).IsEqualTo(new WorktreeRemoval(false, true));
-        await Assert.That(_writer.Removals).IsEquivalentTo(new[]
-        {
-            new FakeCheckoutWriter.RemoveCall(_layout.Folder, "pricing", path, false),
-        });
+        await Assert.That(actual.Removed).IsFalse();
+        await Assert.That(actual.LocalWork).IsEquivalentTo(["Uncommitted file"]);
+        await Assert.That(actual.Confirmation).IsNotNull();
+        await Assert.That(_writer.Removals).IsEmpty();
+        WorktreeRemoval removed = await _worktrees.RemoveAsync(_workspaceId, repository.Id, "feature-id", actual.Confirmation, CancellationToken.None);
+        await Assert.That(removed.Removed).IsTrue();
     }
 
     [Test]
@@ -265,10 +297,29 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
         _reader.AddLocation(_layout.MainCheckoutPath("pricing"), new RepositoryWorktreeLocation("feature-id", path, "feature", false));
 
         // Act
-        WorktreeRemoval actual = await _worktrees.RemoveAsync(_workspaceId, repository.Id, "feature-id", true, CancellationToken.None);
+        WorktreeRemoval actual = await _worktrees.RemoveAsync(_workspaceId, repository.Id, "feature-id", null, CancellationToken.None);
 
         // Assert
-        await Assert.That(actual).IsEqualTo(new WorktreeRemoval(true, false));
+        await Assert.That(actual.Removed).IsTrue();
+        await Assert.That(actual.LocalWork).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CreateWorktree_PostWriteReadbackFailure_ReturnsCreatedIdentity(bool review)
+    {
+        GitRepository repository = AddManagedCheckout();
+        _origins.Set(_layout.MainCheckoutPath("pricing"), Origin);
+        _reader.FailLocationsAfter = 1;
+
+        string created = review
+            ? (await _worktrees.OpenReviewAsync(_workspaceId, repository.Id, Head(), CancellationToken.None)).Id
+            : (await _worktrees.CreateAsync(new(_workspaceId, repository.Id, BranchSelection.Parse(null, "feature", "main")),
+                CancellationToken.None)).Id;
+
+        FakeCheckoutWriter.WorktreeCall write = await Assert.That(_writer.Worktrees).HasSingleItem();
+        await Assert.That(created).IsEqualTo(RepositoryWorktreeLocation.IdForPath(write.Path!));
     }
 
     [Test]

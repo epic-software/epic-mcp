@@ -116,7 +116,9 @@ test("a folder that Epic refuses shows the reason, and the draft stays to correc
   await expect(app.getByRole("alert")).toHaveCount(0)
 })
 
-test("Browse fills the workspace folder from a folder on the computer that runs Epic", async ({ page }) => {
+test("Browse selects the current folder only after a successful listing", {
+  tag: "@requirement:workspace-folder-browser-display",
+}, async ({ page }) => {
   await page.goto(`${zulu}&folderPicker`)
   const app = page.frameLocator("iframe")
   await openFolderPage(app)
@@ -129,6 +131,11 @@ test("Browse fills the workspace folder from a folder on the computer that runs 
   await picker.getByRole("textbox", { name: "Folder path" }).press("Enter")
   await expect(picker.getByRole("button", { name: "private", exact: true })).toBeVisible()
   await expect(saved(app)).toHaveCount(0)
+  await picker.getByRole("button", { name: "private", exact: true }).click()
+  await expect(picker.getByRole("alert")).toBeVisible()
+  await expect(picker.getByRole("button", { name: "Use this folder" })).toBeDisabled()
+  await picker.getByRole("textbox", { name: "Folder path" }).fill("/projects")
+  await picker.getByRole("button", { name: "Go", exact: true }).click()
   await picker.getByRole("button", { name: "Use this folder" }).click()
 
   await expect(picker).toHaveCount(0)

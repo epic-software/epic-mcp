@@ -28,9 +28,20 @@ public interface IWorkspaceCheckoutFiles
     bool IsManagedWorktree(WorkspaceLayout layout, string checkoutName, string path);
 
     /// <summary>
-    /// Moves a clone and its managed worktree directory aside together or restores any completed move on failure.
+    /// Holds the checkout's filesystem mutation gate until the caller disposes it.
     /// </summary>
-    ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName);
+    IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName);
+
+    /// <summary>
+    /// Moves a clone and the admitted registered worktrees aside or restores any completed move on failure.
+    /// </summary>
+    Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+        Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected = null);
+
+    /// <summary>
+    /// Reconciles a previously recorded quarantine without moving or deleting a replacement directory.
+    /// </summary>
+    void RecoverQuarantine(WorkspaceLayout layout, CheckoutDeletionIntent deletion);
 
     /// <summary>
     /// Removes what an interrupted clone left in the staging folder of its operation.

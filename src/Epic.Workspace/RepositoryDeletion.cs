@@ -46,28 +46,48 @@ public sealed class RepositoryDeletion(IWorkspaceCheckoutStore store, IWorkspace
                 return RepositoryDeletionOutcome.CheckoutPermissionRequired;
             }
 
-            RepositoryWorktreeLocation[] worktrees = await reader.LocationsAsync(path, token);
-            string[] outside = [.. worktrees.Where(tree => !RepositorySelection.NameEquals(tree.Path, path)
-                && !files.IsManagedWorktree(layout, assignment.CheckoutName, tree.Path))
-                .Select(tree => tree.Branch ?? Path.GetFileName(tree.Path))];
-            if (!command.DiscardWork)
+            RepositoryWorktreeLocation[] worktrees = await reader.LocationsAsync(path, token).ConfigureAwait(false);
+            RepositoryWorktreeLocation[] targets = [.. worktrees.Where(tree => !tree.Missing
+                && (RepositorySelection.NameEquals(tree.Path, path) || files.IsManagedWorktree(layout, assignment.CheckoutName, tree.Path)))];
+            CheckoutDeletionInspection report = await reader.InspectDeletionAsync(path, targets, true, token).ConfigureAwait(false);
+            string[] outside = report.OutsideWorktrees;
+            if (report.ConfirmationRequired(command.WorkspaceId, command.RepositoryId, null, command.Confirmation) is { } receipt)
             {
-                string[] local = await reader.LocalOnlyWorkAsync(path, token);
-                if (local.Length > 0 || outside.Length > 0)
-                {
-                    return RepositoryDeletionOutcome.From(new(false, local, outside));
-                }
+                return RepositoryDeletionOutcome.From(new(false, report.LocalWork, outside, Confirmation: receipt));
             }
 
             token.ThrowIfCancellationRequested();
-            ICheckoutQuarantine quarantine = files.Quarantine(layout, assignment.CheckoutName);
-            Release(current, assignment, quarantine, token);
+            var deletionId = Guid.NewGuid();
+            CheckoutDeletionIntent? deletion = null;
+            CheckoutDeletionInspection? currentReport = null;
+            ICheckoutQuarantine? quarantine = await files.QuarantineAsync(layout, assignment.CheckoutName,
+                [.. targets.Where(tree => !RepositorySelection.NameEquals(tree.Path, path)).Select(tree => tree.Path)], async moves =>
+                {
+                    deletion = new(deletionId, command.WorkspaceId, assignment.CheckoutName, layout.Folder, moves);
+                    store.Write(writer =>
+                    {
+                        writer.SaveDeletion(deletion);
+                        return true;
+                    }, token);
+                    currentReport = await reader.InspectDeletionAsync(path, targets, true, token).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    return string.Equals(report.Fingerprint, currentReport.Fingerprint, StringComparison.Ordinal);
+                }, report.Directories).ConfigureAwait(false);
+            if (quarantine is null)
+            {
+                Forget(deletion!);
+                return RepositoryDeletionOutcome.From(new(false, currentReport!.LocalWork, currentReport.OutsideWorktrees,
+                    Confirmation: currentReport.Receipt(command.WorkspaceId, command.RepositoryId, null)));
+            }
+
+            Release(current, assignment, quarantine, deletion!, token);
             try
             {
                 quarantine.Remove();
+                Forget(deletion!);
                 return RepositoryDeletionOutcome.From(new(true, [], outside));
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceStorageException or WorkspaceWorktreeException)
             {
                 return RepositoryDeletionOutcome.From(new(true, [], outside,
                     "The repository was released. A moved checkout folder could not be removed."));
@@ -82,25 +102,24 @@ public sealed class RepositoryDeletion(IWorkspaceCheckoutStore store, IWorkspace
         RepositorySelection.Repository(checkouts, repositoryId).Assignment!;
 
     private void Release(WorkspaceCheckouts seen, WorkspaceRepository assignment, ICheckoutQuarantine quarantine,
-        CancellationToken cancellationToken)
+        CheckoutDeletionIntent deletion, CancellationToken cancellationToken)
     {
         try
         {
-            if (TryRelease(seen, assignment, cancellationToken))
+            if (TryRelease(seen, assignment, cancellationToken, deletion))
             {
                 return;
             }
         }
         catch (WorkspaceStorageException error) when (error.OutcomeUnknown)
         {
-            // When the commit outcome cannot be read, the quarantined data must stay available for recovery.
-            WorkspaceCheckouts? now = store.Read(checkouts => checkouts.Find(seen.Workspace.Id), CancellationToken.None);
-            if (now is not null && now.Workspace.FindAssignment(assignment.RepositoryId) is null)
+            CheckoutDeletionIntent? retained = ReadRetainedIntent(deletion);
+            if (retained is { Released: true })
             {
                 return;
             }
 
-            if (now?.Workspace.FindAssignment(assignment.RepositoryId) is not null)
+            if (retained is { Released: false })
             {
                 quarantine.Restore();
             }
@@ -123,8 +142,10 @@ public sealed class RepositoryDeletion(IWorkspaceCheckoutStore store, IWorkspace
     /// <param name="seen">The workspace as the caller read it before it looked at the disk.</param>
     /// <param name="assignment">The assignment of that read that the caller acted on.</param>
     /// <param name="cancellationToken">Cancels the storage operation before commit.</param>
+    /// <param name="deletion">The quarantine whose release must commit with this assignment change, when there is one.</param>
     /// <returns>True when the release was stored; false when the workspace, its folder or the assignment changed.</returns>
-    private bool TryRelease(WorkspaceCheckouts seen, WorkspaceRepository assignment, CancellationToken cancellationToken) =>
+    private bool TryRelease(WorkspaceCheckouts seen, WorkspaceRepository assignment, CancellationToken cancellationToken,
+        CheckoutDeletionIntent? deletion = null) =>
         store.Write(checkouts =>
         {
             if (RepositorySelection.Unchanged(checkouts, seen, assignment) is not { } held
@@ -135,8 +156,34 @@ public sealed class RepositoryDeletion(IWorkspaceCheckoutStore store, IWorkspace
 
             // The repository and its remotes stay, because reviews and designs refer to them after the release.
             checkouts.RemoveAssignment(held.Assignment);
+            if (deletion is not null)
+            {
+                checkouts.SaveDeletion(deletion with { Released = true });
+            }
+
             return true;
         }, cancellationToken);
+
+    private CheckoutDeletionIntent? ReadRetainedIntent(CheckoutDeletionIntent deletion)
+    {
+        try
+        {
+            return store.Read(reader => reader.Deletions(deletion.WorkspaceId)
+                .FirstOrDefault(intent => intent.Id == deletion.Id), CancellationToken.None);
+        }
+        catch (WorkspaceStorageException)
+        {
+            // The journal remains the authority when the host can read it again.
+            return null;
+        }
+    }
+
+    private void Forget(CheckoutDeletionIntent deletion) =>
+        store.Write(writer =>
+        {
+            writer.RemoveDeletion(deletion);
+            return true;
+        }, CancellationToken.None);
 
     private static WorkspaceWorktreeException Changed() => new("The repository changed. Refresh the repository list and try again.");
 }
@@ -146,13 +193,13 @@ public sealed class RepositoryDeletion(IWorkspaceCheckoutStore store, IWorkspace
 /// </summary>
 /// <param name="WorkspaceId">The workspace whose assignment should be released.</param>
 /// <param name="RepositoryId">The assigned repository.</param>
-/// <param name="DiscardWork">Whether the user confirmed the loss of local-only work.</param>
+/// <param name="Confirmation">The receipt from the deletion preview, if the caller confirmed it.</param>
 /// <param name="CanRemoveCheckout">
 /// Whether the caller was granted the checkout operation that reading and removing managed checkout data is. A release that
 /// finds no managed checkout on disk does not need it, so a caller asks without it first and grants it only when the
 /// deletion answers <see cref="RepositoryDeletionOutcome.CheckoutPermissionRequired"/>.
 /// </param>
-public sealed record DeleteRepository(Guid WorkspaceId, Guid RepositoryId, bool DiscardWork, bool CanRemoveCheckout);
+public sealed record DeleteRepository(Guid WorkspaceId, Guid RepositoryId, string? Confirmation, bool CanRemoveCheckout);
 
 /// <summary>
 /// Tells whether a deletion ran, or stopped because removing managed checkout data needs a permission the command did not carry.
@@ -190,4 +237,5 @@ public sealed class RepositoryDeletionOutcome
 /// <param name="LocalWork">Local-only changes, commits or stashes that need approval.</param>
 /// <param name="OutsideWorktrees">Names of outside worktrees left in place.</param>
 /// <param name="CleanupError">Reason a moved directory could not be removed after the catalog committed.</param>
-public sealed record RepositoryDeletionResult(bool Deleted, string[] LocalWork, string[] OutsideWorktrees, string? CleanupError = null);
+/// <param name="Confirmation">The receipt to resubmit after explicitly confirming this preview.</param>
+public sealed record RepositoryDeletionResult(bool Deleted, string[] LocalWork, string[] OutsideWorktrees, string? CleanupError = null, string? Confirmation = null);

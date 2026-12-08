@@ -59,13 +59,13 @@ export function CreateWorktree({ create }: { create: (start: WorktreeStart) => P
   </Dialog>
 }
 
-type Deletion = { remainingWork?: readonly string[]; outsideWorktrees?: readonly string[]; cleanupError?: string | null }
+type Deletion = { receipt?: string; remainingWork?: readonly string[]; outsideWorktrees?: readonly string[]; cleanupError?: string | null }
 
 export function ConfirmCheckoutDelete({ title, description, remove, label, onRemoved }: {
   title: string
   description: string
   label: string
-  remove: (discardWork: boolean) => Promise<Deletion>
+  remove: (receipt?: string) => Promise<Deletion>
   onRemoved: (result: Deletion) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -83,8 +83,8 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
     setBusy(true)
     setError("")
     try {
-      const result = await remove(confirmation !== undefined)
-      if (result.remainingWork) {
+      const result = await remove(confirmation?.receipt)
+      if (result.receipt) {
         setConfirmation(result)
       } else {
         setOpen(false)
@@ -110,9 +110,10 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
         cancel.current.focus()
       }
     }}>
-      <DialogHeader><DialogTitle>{hasLocalWork ? "Discard local work?" : confirmation ? "Delete with outside worktrees?" : title}</DialogTitle>
+      <DialogHeader><DialogTitle>{hasLocalWork ? "Discard local work?" : confirmation?.outsideWorktrees?.length ? "Delete with outside worktrees?" : title}</DialogTitle>
         <DialogDescription>{hasLocalWork ? "Deleting this checkout will discard the local work listed below."
-          : confirmation ? "The listed outside worktrees keep their files and lose access to this repository's Git data." : description}</DialogDescription>
+          : confirmation?.outsideWorktrees?.length ? "The listed outside worktrees keep their files and lose access to this repository's Git data."
+            : confirmation ? "The checkout changed. Review the current state before continuing." : description}</DialogDescription>
       </DialogHeader>
       {hasLocalWork && <ul className="max-h-48 list-disc space-y-1 overflow-y-auto break-all pl-5 text-sm">
         {confirmation?.remainingWork?.map((detail, index) => <li key={JSON.stringify([index, detail])}>{detail}</li>)}

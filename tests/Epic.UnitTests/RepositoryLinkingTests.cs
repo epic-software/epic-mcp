@@ -16,6 +16,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
 {
     private const string Locator = "energy/pricing";
     private const string Changed = "The workspace changed. Refresh the repository list and try again.";
+    private const string PublicationChanged = "The checkout reservation or workspace folder changed before publication.";
     private const string NoSource = "This repository has no hosted source for a managed replacement clone.";
     private const string NoClone = "No matching clone is available in the workspace repositories folder.";
 
@@ -36,6 +37,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     private readonly FakeWorktreeReader _worktrees = new();
     private readonly FakeProviderConnections _connections = new();
     private readonly FakeHostedRepositories _hosted = new();
+    private readonly FakeOriginReader _origins = new();
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
     private readonly FakeCheckoutScheduler _scheduler = new();
     private readonly CheckoutOperations _operations;
@@ -62,7 +64,8 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
                 Locator, "pricing", s_address));
         var tracking = new RepositoryTracking(_store);
         var sync = new RepositorySync(_store, tracking, _files, new FakeOriginReader(), _operations);
-        _linking = new RepositoryLinking(_store, tracking, _files, _connections, _hosted, _operations, _writer, sync);
+        _origins.Set(_layout.MainCheckoutPath("tools"), s_address.AbsoluteUri);
+        _linking = new RepositoryLinking(_store, tracking, _files, _connections, _hosted, _operations, _writer, sync, _origins);
     }
 
     /// <summary>
@@ -351,7 +354,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         var otherOperations = new CheckoutOperations(_store, _files, otherScheduler, _clock);
         var tracking = new RepositoryTracking(_store);
         var otherLinking = new RepositoryLinking(_store, tracking, _files, _connections, _hosted, otherOperations, _writer,
-            new RepositorySync(_store, tracking, _files, new FakeOriginReader(), otherOperations));
+            new RepositorySync(_store, tracking, _files, new FakeOriginReader(), otherOperations), _origins);
         _writer.HoldClones();
         CheckoutOperationState first = await _linking.LinkAsync(Listed("pricing"), cancellationToken);
         await _writer.CloneEntered.WaitAsync(cancellationToken);
@@ -410,7 +413,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         CheckoutOperationState[] settled = await SettleAsync(cancellationToken);
 
         // Assert
-        await Assert.That(settled).IsEquivalentTo(new[] { new CheckoutOperationState("pricing", CheckoutOperationStatus.Failed, Changed) });
+        await Assert.That(settled).IsEquivalentTo(new[] { new CheckoutOperationState("pricing", CheckoutOperationStatus.Failed, PublicationChanged) });
         await Assert.That(_store.StoredAssignments(_workspaceId)).IsEmpty();
     }
 
@@ -482,7 +485,7 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         await Assert.That(_store.StoredAssignments(_workspaceId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "pricing", null) });
         await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
-        await Assert.That(_store.CommittedWrites).IsEqualTo(OperationWrites);
+        await Assert.That(_store.CommittedWrites).IsEqualTo(OperationWrites + 1);
     }
 
     [Test]
@@ -565,6 +568,34 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         await Assert.That(_store.StoredAssignments(_workspaceId))
             .IsEquivalentTo(new[] { new InMemoryWorkspaceCheckoutStore.StoredAssignment(repository.Id, "tools", null) });
         await Assert.That(_operations.Snapshot(_workspaceId, cancellationToken)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Clone_FolderChangedDuringStaging_DoesNotPublishToThePreviousFolder(CancellationToken cancellationToken)
+    {
+        GitRepository repository = Hosted();
+        _store.AddRepository(repository, _workspaceId, "pricing");
+        _writer.HoldClones();
+        _ = _linking.Clone(_workspaceId, repository.Id, cancellationToken);
+        await _writer.CloneEntered.WaitAsync(cancellationToken);
+        _store.SetStoredFolder(_workspaceId, s_otherFolder);
+        _writer.ReleaseClones();
+
+        CheckoutOperationState failed = await Assert.That(await SettleAsync(cancellationToken)).HasSingleItem();
+        await Assert.That(failed.State).IsEqualTo(CheckoutOperationStatus.Failed);
+        await Assert.That(_disk.Exists(_layout.MainCheckoutPath("pricing"))).IsFalse();
+    }
+
+    [Test]
+    public async Task AdoptAsync_SameNamedCloneWithDifferentOrigin_LeavesAssignmentExternal(CancellationToken cancellationToken)
+    {
+        GitRepository repository = CloneOnly(s_address);
+        _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
+        _disk.AddManagedCheckout(_layout, "tools");
+        _origins.Set(_layout.MainCheckoutPath("tools"), s_otherAddress.AbsoluteUri);
+
+        await Assert.That(() => _linking.AdoptAsync(_workspaceId, repository.Id, cancellationToken)).ThrowsExactly<WorkspaceWorktreeException>();
+        await Assert.That(_store.StoredAssignments(_workspaceId).Single().StoredPath).IsEqualTo(s_externalPath);
     }
 
     [Test]
@@ -704,6 +735,8 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     /// </summary>
     private sealed class ProbedFiles(FakeCheckoutDisk disk) : IWorkspaceCheckoutFiles
     {
+        public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => disk.AcquireMutation(layout, checkoutName);
+
         /// <summary>
         /// Runs once after the next <see cref="IsManagedCheckout"/> call.
         /// </summary>
@@ -725,7 +758,11 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
         public bool IsManagedWorktree(WorkspaceLayout layout, string checkoutName, string path) =>
             disk.IsManagedWorktree(layout, checkoutName, path);
 
-        public ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName) => disk.Quarantine(layout, checkoutName);
+        public Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+            Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected = null) =>
+            disk.QuarantineAsync(layout, checkoutName, worktrees, retainAndRecheck, inspected);
+
+        public void RecoverQuarantine(WorkspaceLayout layout, CheckoutDeletionIntent deletion) => disk.RecoverQuarantine(layout, deletion);
 
         public void RemoveStagedClone(WorkspaceLayout layout, Guid operationId) => disk.RemoveStagedClone(layout, operationId);
     }

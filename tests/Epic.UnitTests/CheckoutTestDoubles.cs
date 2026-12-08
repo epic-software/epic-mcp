@@ -43,6 +43,8 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     private readonly List<StagedCloneRemoval> _stagedCloneRemovals = [];
     private bool _failNextRemove;
 
+    public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => new MemoryStream();
+
     /// <summary>
     /// When set, <see cref="GitFolders"/> throws this exception.
     /// </summary>
@@ -188,8 +190,14 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     /// <summary>
     /// Takes the managed clone and its managed worktrees off the disk and records the quarantine.
     /// </summary>
-    public ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName)
+    internal ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName) => QuarantineAsync(layout, checkoutName,
+        [.. _entries.Where(entry => entry.IsWorktree && IsManagedWorktree(layout, checkoutName, entry.Path)).Select(entry => entry.Path)],
+        _ => Task.FromResult(true)).GetAwaiter().GetResult()!;
+
+    public async Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+        Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected = null)
     {
+        Entry[] moved;
         lock (_gate)
         {
             if (QuarantineFailure is not null)
@@ -198,15 +206,41 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
             }
 
             string clone = layout.MainCheckoutPath(checkoutName);
-            string worktrees = Path.Join(layout.WorktreesPath(), checkoutName);
-            Entry[] moved = [.. _entries.Where(entry => entry.IsWorktree
-                ? s_comparer.Equals(worktrees, Path.GetDirectoryName(entry.Path))
+            moved = [.. _entries.Where(entry => entry.IsWorktree
+                ? worktrees.Contains(entry.Path, s_comparer)
                 : s_comparer.Equals(clone, entry.Path))];
+        }
+
+        if (!await retainAndRecheck([.. moved.Select(entry => new CheckoutDirectoryMove(entry.Path, entry.Path + "-aside", entry.Path))]))
+        {
+            return null;
+        }
+
+        lock (_gate)
+        {
             _entries.RemoveAll(moved.Contains);
             var quarantine = new FakeQuarantine(this, checkoutName, moved, _failNextRemove);
             _failNextRemove = false;
             _quarantines.Add(quarantine);
             return quarantine;
+        }
+    }
+
+    public void RecoverQuarantine(WorkspaceLayout layout, CheckoutDeletionIntent deletion)
+    {
+        FakeQuarantine? quarantine = _quarantines.LastOrDefault(candidate => candidate.CheckoutName == deletion.CheckoutName);
+        if (quarantine is not { State: QuarantineState.Quarantined })
+        {
+            return;
+        }
+
+        if (deletion.Released)
+        {
+            quarantine.Remove();
+        }
+        else
+        {
+            quarantine.Restore();
         }
     }
 
@@ -443,6 +477,11 @@ internal sealed class FakeWorktreeReader : IRepositoryWorktreeReader
         lock (_gate)
         {
             LocationsCalls++;
+            if (FailLocationsAfter is int successful && LocationsCalls > successful)
+            {
+                throw new RepositoryChangesException("Worktree registration temporarily unavailable.");
+            }
+
             ThrowIfFailing();
             return Task.FromResult<RepositoryWorktreeLocation[]>(_checkouts.TryGetValue(checkout, out Checkout? entry) ? [.. entry.Locations] : []);
         }
@@ -482,6 +521,25 @@ internal sealed class FakeWorktreeReader : IRepositoryWorktreeReader
             LocalOnlyWorkCalls++;
             ThrowIfFailing();
             return Task.FromResult<string[]>(_checkouts.TryGetValue(checkout, out Checkout? entry) ? [.. entry.LocalOnlyWork] : []);
+        }
+    }
+
+    internal int? FailLocationsAfter { get; set; }
+
+    public async Task<CheckoutDeletionInspection> InspectDeletionAsync(string checkout, IReadOnlyList<RepositoryWorktreeLocation> targets,
+        bool removingRepository, CancellationToken cancellationToken)
+    {
+        string[] local = await LocalOnlyWorkAsync(checkout, cancellationToken);
+        lock (_gate)
+        {
+            string[] outside = removingRepository && _checkouts.TryGetValue(checkout, out Checkout? entry)
+                ? [.. entry.Locations.Where(location => !SamePath(checkout, location.Path)
+                    && !targets.Any(target => target.Id == location.Id)).Select(location => location.Branch ?? Path.GetFileName(location.Path))]
+                : [];
+            return new(string.Join('|', local.Concat(outside)), local, outside)
+            {
+                Directories = targets.ToDictionary(target => target.Path, target => target.Path, StringComparer.Ordinal)
+            };
         }
     }
 
@@ -658,7 +716,7 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
     /// Records the clone, waits at the gate when one is set, then adds the managed checkout to the disk and reader.
     /// </summary>
     public async Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action<Action>? publish = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         TaskCompletionSource? gate;
@@ -682,8 +740,11 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
             throw CloneFailure;
         }
 
-        string path = disk.AddManagedCheckout(layout, checkoutName);
-        reader.AddLocation(path, new RepositoryWorktreeLocation(Id(), path, "main", false));
+        (publish ?? (action => action()))(() =>
+        {
+            string path = disk.AddManagedCheckout(layout, checkoutName);
+            reader.AddLocation(path, new RepositoryWorktreeLocation(Id(), path, "main", false));
+        });
     }
 
     /// <summary>
@@ -708,13 +769,21 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
             path => new WorktreeCall(layout.Folder, checkoutName, null, null, head, path)));
     }
 
+    internal Action? BeforeRemove { get; set; }
+
     /// <summary>
     /// Records the removal and returns <see cref="RemoveResult"/>; true takes the worktree off the disk and the reader.
     /// </summary>
-    public Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges,
-        CancellationToken cancellationToken)
+    public async Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges,
+        CancellationToken cancellationToken, string? directoryIdentity = null, Func<Task<bool>>? stillApproved = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        BeforeRemove?.Invoke();
+        if (stillApproved is not null && !await stillApproved())
+        {
+            return false;
+        }
+
         bool result;
         lock (_gate)
         {
@@ -728,7 +797,7 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
             reader.RemoveLocation(layout.MainCheckoutPath(checkoutName), worktree);
         }
 
-        return Task.FromResult(result);
+        return result;
     }
 
     private string AddWorktree(WorkspaceLayout layout, string checkoutName, string slug, string? branch,

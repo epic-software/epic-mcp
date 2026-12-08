@@ -32,10 +32,12 @@ export function FolderPicker({ title, browseFolders, onSelect }: {
   }, [data])
 
   function navigate(path: string) {
+    setAddress(path)
     if (path === request.path) reload()
     else setRequest({ path })
   }
   const parent = listing?.parent
+  const selected = status === "ready" && data?.parent && address === data.path ? data.path : undefined
 
   return (
     <DialogContent className="min-w-0 bg-card">
@@ -61,7 +63,7 @@ export function FolderPicker({ title, browseFolders, onSelect }: {
         {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
       </div>
       <DialogFooter>
-        <Button type="button" disabled={loading || !parent} onClick={() => { if (listing) onSelect(listing.path) }}
+        <Button type="button" disabled={!selected} onClick={() => { if (selected) onSelect(selected) }}
           className="bg-action text-action-foreground hover:bg-action/90">Use this folder</Button>
       </DialogFooter>
     </DialogContent>

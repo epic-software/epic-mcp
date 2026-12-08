@@ -12,7 +12,7 @@ namespace Epic.Workspace.Data.Sql;
 /// </summary>
 public static class WorkspacePersistence
 {
-    private const string RequiredMigration = "OwnWorkspaceRepositories";
+    private const string RequiredMigration = "RecordCheckoutDeletions";
 
     /// <summary>
     /// Registers the storage adapters and the catalog against one database file.
@@ -61,7 +61,7 @@ public static class WorkspacePersistence
             new SqliteWorkspaceContextStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceFolderStorage>(provider =>
             new SqliteWorkspaceFolderStorage(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit,
-                provider.GetRequiredService<IWorkspaceFolderFiles>()));
+                provider.GetRequiredService<IWorkspaceFolderFiles>(), provider.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddSingleton<IWorkspaceCheckoutStore>(provider =>
             new SqliteWorkspaceCheckoutStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceRecentSelectionStorageService>(provider =>

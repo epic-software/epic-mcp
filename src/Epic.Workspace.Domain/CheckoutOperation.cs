@@ -128,11 +128,12 @@ public sealed class CheckoutOperation
     /// <param name="subject">What a link or a clone clones. Null for a change, not blank otherwise.</param>
     /// <param name="hostId">The host process that runs the operation.</param>
     /// <param name="now">The current time, which starts the lease.</param>
+    /// <param name="operationId">The identity allocated before admission commits, or null to allocate one here.</param>
     /// <returns>A running operation with a new identity.</returns>
     /// <exception cref="WorkspaceRuleException">An identity is empty, the name is blank, the kind is unknown, or the subject does not fit the kind.</exception>
     /// <remarks>Whether the name is free is decided by <see cref="Admit"/> on the operation that holds it.</remarks>
     public static CheckoutOperation Begin(Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string? subject,
-        Guid hostId, DateTimeOffset now) => new(Guid.NewGuid(), workspaceId, checkoutName, kind, subject, hostId, now, null);
+        Guid hostId, DateTimeOffset now, Guid? operationId = null) => new(operationId ?? Guid.NewGuid(), workspaceId, checkoutName, kind, subject, hostId, now, null);
 
     /// <summary>
     /// Rebuilds a retained operation.

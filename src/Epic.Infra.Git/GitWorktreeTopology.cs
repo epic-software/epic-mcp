@@ -50,6 +50,8 @@ internal sealed record GitWorktreeTopology(GitCheckout Checkout, DirectoryIdenti
         }
     }
 
+    internal static string ReadDirectoryIdentity(string path) => Identity(path).ToString();
+
     private static async Task<GitWorktreeTopology> ReadAsync(string path, CancellationToken cancellationToken)
     {
         var checkout = new GitCheckout(path, []);

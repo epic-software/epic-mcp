@@ -105,7 +105,7 @@ public sealed class RepositoryCandidatesTests
     }
 
     [Test]
-    public async Task ListAsync_HostedRemoteWithoutIdentityAndTheSameAddress_LeavesItOut()
+    public async Task ListAsync_HostedRemoteWithoutIdentityAndTheSameAddress_ListsItForAdmissionByIdentity()
     {
         // Arrange
         var repository = new GitRepository(Guid.NewGuid(), _organizationId, RepositoryOrigin.GitHub);
@@ -117,7 +117,7 @@ public sealed class RepositoryCandidatesTests
         RepositoryCandidateList actual = await _candidates.ListAsync(_workspaceId, CancellationToken.None);
 
         // Assert
-        await Assert.That(actual.Repositories).IsEmpty();
+        await Assert.That(actual.Repositories.Select(row => row.Name)).IsEquivalentTo(["pricing"]);
     }
 
     [Test]
@@ -155,6 +155,7 @@ public sealed class RepositoryCandidatesTests
     {
         // Arrange
         WorkspaceProviderConnection second = _connections.Add(_workspaceId, "github", s_otherService);
+        _store.LinkConnection(_workspaceId, new(second.Id, _organizationId, RemoteProvider.GitHub, s_otherService));
         _hosted.AddRepository(_endpoint.Id, Candidate("gamma", "3", new Uri("https://github.com/energy/gamma.git")));
         _hosted.AddRepository(second.Id, Candidate("Alpha", "1", new Uri("https://github.example.com/energy/alpha.git")));
         _hosted.AddRepository(_endpoint.Id, Candidate("beta", "2", new Uri("https://github.com/energy/beta.git")));

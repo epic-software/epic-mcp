@@ -342,7 +342,7 @@ public sealed class GitRepository
     /// <summary>
     /// True when a remote of this repository carries a provider connection.
     /// </summary>
-    internal bool IsHosted => _remotes.Exists(static remote => remote.HostedTarget is not null);
+    public bool IsHosted => _remotes.Exists(static remote => remote.HostedTarget is not null);
 
     /// <summary>
     /// Tells whether a remote of this repository is pinned, through the same connection, to the same native repository.

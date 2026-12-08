@@ -91,11 +91,11 @@ export const repositorySync = shape<{ linked: string[]; skipped: { checkoutName:
   linked: list(text), skipped: list(shape<{ checkoutName: string; message: string }>({ checkoutName: text, message: text })),
 })
 export const repositoryAdopted = shape<{ adopted: true }>({ adopted: oneOf(true) })
-export const repositoryDeleted = shape<{ deleted: boolean; localWork: string[]; outsideWorktrees: string[]; cleanupError?: string | null }>({
-  deleted: flag, localWork: list(text), outsideWorktrees: list(text), cleanupError: optional(nullable(text)),
+export const repositoryDeleted = shape<{ deleted: boolean; localWork: string[]; outsideWorktrees: string[]; cleanupError?: string | null; confirmation?: string | null }>({
+  deleted: flag, localWork: list(text), outsideWorktrees: list(text), cleanupError: optional(nullable(text)), confirmation: optional(nullable(text)),
 })
-export const worktreeRemoved = shape<{ removed: boolean; hasUncommittedChanges: boolean }>({
-  removed: flag, hasUncommittedChanges: flag,
+export const worktreeRemoved = shape<{ removed: boolean; localWork: string[]; confirmation?: string | null }>({
+  removed: flag, localWork: list(text), confirmation: optional(nullable(text)),
 })
 
 const settingsField = shape<SettingsFieldDefinition>({

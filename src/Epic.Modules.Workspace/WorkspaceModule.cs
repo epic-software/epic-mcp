@@ -17,7 +17,7 @@ namespace Epic.Modules.Workspace;
 /// <summary>
 /// Owns Workspace tools and lifecycle and selects storage and provider implementations.
 /// </summary>
-public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
+public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
 {
     private readonly EpicAppModules _appModules;
 
@@ -119,6 +119,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<RepositoryLinking>();
         services.AddSingleton<RepositoryWorktrees>();
         services.AddSingleton<IWorkspaceWorktrees>(provider => provider.GetRequiredService<RepositoryWorktrees>());
+        services.AddSingleton<IWorkspaceWorktreeEligibility>(provider => provider.GetRequiredService<RepositoryWorktrees>());
         services.AddSingleton<RepositoryDeletion>();
     }
 
@@ -137,5 +138,21 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         await SqliteSettingsSchemaService.VerifyReadyAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
         await services.GetRequiredService<ConfigurationCatalog>().InitializeAsync(cancellationToken);
         await WorkspacePersistence.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
+        IWorkspaceCatalogQueryService catalog = services.GetRequiredService<IWorkspaceCatalogQueryService>();
+        CheckoutOperations operations = services.GetRequiredService<CheckoutOperations>();
+        ILogger<WorkspaceModule>? logger = services.GetService<ILogger<WorkspaceModule>>();
+        foreach (WorkspaceSummary workspace in catalog.ListWorkspaces(cancellationToken: cancellationToken))
+        {
+            operations.RecoverWorkspace(workspace.Id, error =>
+            {
+                if (logger is not null)
+                {
+                    LogRecoveryFailure(logger, workspace.Id, error);
+                }
+            }, cancellationToken);
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An interrupted checkout deletion still needs recovery in workspace {WorkspaceId}.")]
+    private static partial void LogRecoveryFailure(ILogger logger, Guid workspaceId, Exception error);
 }

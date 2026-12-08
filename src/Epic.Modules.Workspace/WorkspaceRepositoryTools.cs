@@ -156,37 +156,37 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
     /// <param name="repositoryId">Repository ID from workspace_repositories_list.</param>
     /// <param name="worktreeId">Opaque ID from repository_worktrees_list.</param>
-    /// <param name="discardChanges">True only after the user confirms discarding uncommitted changes.</param>
+    /// <param name="confirmation">Receipt returned by the preview, sent only after the user approved it.</param>
     /// <param name="cancellationToken">Stops the Git worktree operation.</param>
     [McpServerTool(Name = "repository_worktree_remove", Title = "Remove a repository worktree", ReadOnly = false, Destructive = true,
         Idempotent = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(WorktreeRemoval))]
-    [Description("Removes an extra managed worktree. Uncommitted changes require a separate confirmation.")]
+    [Description("Removes an extra managed worktree. Work that would be lost requires a separate confirmation.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Remove(Guid workspaceId, Guid repositoryId, string worktreeId, CancellationToken cancellationToken,
-        bool discardChanges = false) =>
-        RunAsync([WorkspaceActions.Checkout], true, () => worktrees.RemoveAsync(workspaceId, repositoryId, worktreeId, discardChanges, cancellationToken));
+        string? confirmation = null) =>
+        RunAsync([WorkspaceActions.Checkout], true, () => worktrees.RemoveAsync(workspaceId, repositoryId, worktreeId, confirmation, cancellationToken));
 
     /// <summary>
     /// Removes managed checkout data and releases an assignment while retaining its repository history.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
     /// <param name="repositoryId">Repository ID from workspace_repositories_list.</param>
-    /// <param name="discardWork">True only after the user confirms discarding locally retained work.</param>
+    /// <param name="confirmation">Receipt returned by the preview, sent only after the user approved it.</param>
     /// <param name="cancellationToken">Stops the catalog release before commit. Epic restores quarantined data when the release fails.</param>
     [McpServerTool(Name = "workspace_repository_delete", Title = "Delete a workspace repository", ReadOnly = false, Destructive = true,
         Idempotent = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RepositoryDeletionResult))]
     [Description("Releases the repository assignment and removes managed checkout data after confirmation. Retains review and evidence records.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
-    public partial Task<CallToolResult> Delete(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, bool discardWork = false) =>
+    public partial Task<CallToolResult> Delete(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, string? confirmation = null) =>
         RunAsync([WorkspaceActions.Write], true, async () =>
         {
-            RepositoryDeletionOutcome outcome = await deletion.DeleteAsync(new(workspaceId, repositoryId, discardWork, false), cancellationToken);
+            RepositoryDeletionOutcome outcome = await deletion.DeleteAsync(new(workspaceId, repositoryId, confirmation, false), cancellationToken);
             if (outcome.Result is null)
             {
                 // Managed checkout data is on disk and nothing was touched yet. Removing it is a checkout operation, so the
                 // demand refuses a caller without that permission and counts the operation, as it does for every checkout tool.
                 authorization.Demand(WorkspaceActions.Checkout);
-                outcome = await deletion.DeleteAsync(new(workspaceId, repositoryId, discardWork, true), cancellationToken);
+                outcome = await deletion.DeleteAsync(new(workspaceId, repositoryId, confirmation, true), cancellationToken);
             }
 
             return outcome.Result!;

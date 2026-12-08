@@ -156,7 +156,7 @@ public sealed class GitWorktreeReaderTests
     /// Deletion checks see dirty files, stashed changes and an unpushed commit reachable only from a detached checkout.
     /// </summary>
     [Test]
-    public async Task LocalOnlyWork_DetachedCommitAndLocalChanges_ReportsEachKind(CancellationToken cancellationToken)
+    public async Task InspectDeletion_DetachedCommitAndLocalChanges_ReportsEachKind(CancellationToken cancellationToken)
     {
         using var checkout = new GitCheckoutFixture();
         await checkout.CommitAsync("tracked.txt", "original\n", cancellationToken);
@@ -170,11 +170,20 @@ public sealed class GitWorktreeReaderTests
         await checkout.GitAsync(["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "stash", "push", "--quiet"], cancellationToken);
         await File.WriteAllTextAsync(Path.Join(detached, "untracked.txt"), "uncommitted\n", cancellationToken);
 
-        string[] changes = await new GitWorktreeReader().LocalOnlyWorkAsync(checkout.Path, cancellationToken);
+        var reader = new GitWorktreeReader();
+        RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(checkout.Path, cancellationToken);
+        CheckoutDeletionInspection repository = await reader.InspectDeletionAsync(checkout.Path, locations, true, cancellationToken);
+        await Assert.That(repository.LocalWork).IsEquivalentTo(
+            ["Detached checkout: 1 file(s) with uncommitted changes", "1 commit(s) absent from remote-tracking branches", "1 stash(es)"]);
+        await Assert.That(repository.OutsideWorktrees).IsEmpty();
 
-        await Assert.That(changes).IsEquivalentTo(
-            ["Detached checkout: 1 file(s) with uncommitted changes", "1 commit(s) absent from remote-tracking branches", "1 stash(es)"],
-            CollectionOrdering.Matching);
+        RepositoryWorktreeLocation linked = locations.Single(location => location.Branch is null);
+        CheckoutDeletionInspection orphan = await reader.InspectDeletionAsync(checkout.Path, [linked], false, cancellationToken);
+        await Assert.That(orphan.LocalWork).Contains("The detached worktree has commits without a surviving branch or tag.");
+        string detachedHead = await checkout.GitAsync(["-C", detached, "rev-parse", "HEAD"], cancellationToken);
+        await checkout.GitAsync(["branch", "keep-local", detachedHead], cancellationToken);
+        CheckoutDeletionInspection retained = await reader.InspectDeletionAsync(checkout.Path, [linked], false, cancellationToken);
+        await Assert.That(retained.LocalWork).DoesNotContain("The detached worktree has commits without a surviving branch or tag.");
     }
 
     /// <summary>

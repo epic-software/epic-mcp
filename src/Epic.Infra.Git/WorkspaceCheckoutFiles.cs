@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
@@ -49,18 +51,43 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         && WorkspacePath.Comparer.Equals(Path.Join(layout.WorktreesPath(), checkoutName), Path.GetDirectoryName(path))
         && WorkspacePath.IsSafeDescendant(layout.Folder, Path.Join(path, ".git"));
 
-    /// <summary>
-    /// Moves both managed folders on the same volume before any catalog write.
-    /// </summary>
-    public ICheckoutQuarantine Quarantine(WorkspaceLayout layout, string checkoutName)
+    /// <inheritdoc />
+    public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName)
     {
-        string clone = layout.MainCheckoutPath(checkoutName);
-        string worktrees = Path.Join(layout.WorktreesPath(), checkoutName);
-        var moves = new List<(string Original, string Aside)>();
-        var quarantine = new CheckoutQuarantine(moves);
+        string key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(CheckoutOperation.NameKey(checkoutName))));
+        string gate = Path.Join(layout.ReposPath(), $".epic-lock-{key}");
+        if (!WorkspacePath.IsSafeDescendant(layout.Folder, gate))
+        {
+            throw new WorkspaceWorktreeException("The checkout mutation lock is outside the managed repositories folder.");
+        }
+
         try
         {
-            foreach (string original in new[] { clone, worktrees })
+            Directory.CreateDirectory(layout.ReposPath());
+            return File.Open(gate, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new WorkspaceWorktreeException("The checkout mutation lock is unavailable. Try again after the other checkout operation ends.", error);
+        }
+    }
+
+    /// <summary>
+    /// Moves each admitted target on the same volume before publishing the assignment release.
+    /// </summary>
+    public async Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+        Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected = null)
+    {
+        string clone = layout.MainCheckoutPath(checkoutName);
+        if (worktrees.Any(path => !IsManagedWorktree(layout, checkoutName, path)))
+        {
+            throw new WorkspaceWorktreeException("A registered worktree moved before deletion.");
+        }
+
+        var planned = new List<CheckoutDirectoryMove>();
+        try
+        {
+            foreach (string original in worktrees.Append(clone))
             {
                 if (!WorkspacePath.IsSafeDescendant(layout.Folder, original))
                 {
@@ -74,17 +101,62 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
 
                 VerifyRemovable(original);
                 string aside = Path.Join(Path.GetDirectoryName(original), $".epic-deleted-{Guid.NewGuid():N}");
-                Directory.Move(original, aside);
-                moves.Add((original, aside));
+                string identity = DirectoryIdentity.Read(original).ToString();
+                if (inspected is not null && (!inspected.TryGetValue(original, out string? expected)
+                    || !string.Equals(expected, identity, StringComparison.Ordinal)))
+                {
+                    throw new WorkspaceWorktreeException("A checkout directory changed after the deletion preview.");
+                }
+
+                planned.Add(new(original, aside, identity));
             }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceWorktreeException)
+        {
+            throw new WorkspaceWorktreeException("Epic could not prepare the checkout folders for deletion. Close tools using them and try again.", error);
+        }
+
+        if (!await retainAndRecheck(planned.ToArray()).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var quarantine = new CheckoutQuarantine(layout, checkoutName, planned);
+        try
+        {
+            foreach (CheckoutDirectoryMove move in planned)
+            {
+                RequireMove(layout, checkoutName, move);
+                RequireIdentity(move.Original, move.Identity);
+                Directory.Move(move.Original, move.Aside);
+            }
+
+            return quarantine;
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceWorktreeException)
         {
             quarantine.Restore();
             throw new WorkspaceWorktreeException("Epic could not move the checkout folders. Close tools using them and try again.", error);
         }
+    }
 
-        return quarantine;
+    /// <inheritdoc />
+    public void RecoverQuarantine(WorkspaceLayout layout, CheckoutDeletionIntent deletion)
+    {
+        if (!WorkspacePath.Comparer.Equals(layout.Folder, deletion.Folder))
+        {
+            throw new WorkspaceWorktreeException("The interrupted deletion belongs to another workspace folder.");
+        }
+
+        var quarantine = new CheckoutQuarantine(layout, deletion.CheckoutName, deletion.Moves);
+        if (deletion.Released)
+        {
+            quarantine.Remove();
+        }
+        else
+        {
+            quarantine.Restore();
+        }
     }
 
     /// <summary>
@@ -168,15 +240,46 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         Directory.Delete(path);
     }
 
-    private sealed class CheckoutQuarantine(List<(string Original, string Aside)> moves) : ICheckoutQuarantine
+    private static void RequireMove(WorkspaceLayout layout, string checkoutName, CheckoutDirectoryMove move)
+    {
+        string? originalParent = Path.GetDirectoryName(move.Original);
+        if (!WorkspacePath.IsSafeDescendant(layout.Folder, move.Original)
+            || !WorkspacePath.IsSafeDescendant(layout.Folder, move.Aside)
+            || !WorkspacePath.Comparer.Equals(originalParent, Path.GetDirectoryName(move.Aside))
+            || !Path.GetFileName(move.Aside).StartsWith(".epic-deleted-", StringComparison.Ordinal)
+            || !(WorkspacePath.Comparer.Equals(move.Original, layout.MainCheckoutPath(checkoutName))
+                || WorkspacePath.Comparer.Equals(originalParent, Path.Join(layout.WorktreesPath(), checkoutName))))
+        {
+            throw new WorkspaceWorktreeException("A checkout quarantine path changed. Its files were left in place.");
+        }
+    }
+
+    private static void RequireIdentity(string path, string expected)
+    {
+        if (!string.Equals(DirectoryIdentity.Read(path).ToString(), expected, StringComparison.Ordinal))
+        {
+            throw new WorkspaceWorktreeException("A checkout directory changed during deletion. Its files were left in place.");
+        }
+    }
+
+    private sealed class CheckoutQuarantine(WorkspaceLayout layout, string checkoutName, IReadOnlyList<CheckoutDirectoryMove> moves)
+        : ICheckoutQuarantine
     {
         public void Restore()
         {
             try
             {
-                foreach ((string original, string aside) in moves.AsEnumerable().Reverse())
+                foreach (CheckoutDirectoryMove move in moves.Reverse())
                 {
-                    Directory.Move(aside, original);
+                    RequireMove(layout, checkoutName, move);
+                    if (WorkspacePath.Attributes(move.Aside) is null)
+                    {
+                        // This move never happened or was already restored.
+                        continue;
+                    }
+
+                    RequireIdentity(move.Aside, move.Identity);
+                    Directory.Move(move.Aside, move.Original);
                 }
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -187,9 +290,14 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
 
         public void Remove()
         {
-            foreach ((string _, string aside) in moves)
+            foreach (CheckoutDirectoryMove move in moves)
             {
-                RemoveTree(aside);
+                RequireMove(layout, checkoutName, move);
+                if (WorkspacePath.Attributes(move.Aside) is not null)
+                {
+                    RequireIdentity(move.Aside, move.Identity);
+                    RemoveTree(move.Aside);
+                }
             }
         }
     }

@@ -460,6 +460,8 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
 
         internal Dictionary<Guid, OperationRow> Operations { get; private init; } = [];
 
+        internal Dictionary<Guid, CheckoutDeletionIntent> Deletions { get; private init; } = [];
+
         /// <summary>
         /// Copies the collections, so changes to the copy leave these rows as they are.
         /// </summary>
@@ -470,6 +472,7 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
             Assignments = [.. Assignments],
             Connections = [.. Connections],
             Operations = new(Operations),
+            Deletions = new(Deletions),
         };
 
         /// <summary>
@@ -644,6 +647,14 @@ internal sealed class InMemoryWorkspaceCheckoutStore : IWorkspaceCheckoutStore
         /// The rows of a workspace are rebuilt once per operation. Later calls return the same instances,
         /// without the ones this operation removed and with the ones it saved, again in checkout name key order.
         /// </remarks>
+        public CheckoutDeletionIntent[] Deletions(Guid workspaceId) => access.Allows(workspaceId)
+            ? [.. rows.Deletions.Values.Where(deletion => deletion.WorkspaceId == workspaceId)]
+            : [];
+
+        public void SaveDeletion(CheckoutDeletionIntent deletion) => rows.Deletions[deletion.Id] = deletion;
+
+        public void RemoveDeletion(CheckoutDeletionIntent deletion) => rows.Deletions.Remove(deletion.Id);
+
         public CheckoutOperation[] Operations(Guid workspaceId)
         {
             RequireOpen();

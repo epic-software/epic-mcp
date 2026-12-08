@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Data.Sql.StoredFormats;
@@ -298,6 +299,59 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
             .OrderBy(operation => operation.CheckoutNameKey, StringComparer.Ordinal)
             .ToArray();
     }
+
+    /// <inheritdoc />
+    public CheckoutDeletionIntent[] Deletions(Guid workspaceId)
+    {
+        if (!access.Allows(workspaceId))
+        {
+            return [];
+        }
+
+        return [.. CancellableRows.Read(db.WorkspaceCheckoutDeletions.Where(row => row.WorkspaceId == workspaceId
+            && row.OrganizationId == WorkspaceCatalogScope.OrganizationId), cancellationToken)
+            .Select(row => new CheckoutDeletionIntent(row.DeletionId, row.WorkspaceId, row.CheckoutName, row.Folder,
+                JsonSerializer.Deserialize<CheckoutDirectoryMove[]>(row.Moves) ?? throw new JsonException("Missing checkout quarantine."), row.Released))];
+    }
+
+    /// <inheritdoc />
+    public void SaveDeletion(CheckoutDeletionIntent deletion)
+    {
+        if (!access.Allows(deletion.WorkspaceId))
+        {
+            throw new InvalidOperationException("The workspace of the deletion is outside the host's workspace limit.");
+        }
+
+        if (DeletionRow(deletion) is { } current)
+        {
+            current.Released = deletion.Released;
+            return;
+        }
+
+        db.WorkspaceCheckoutDeletions.Add(new()
+        {
+            DeletionId = deletion.Id,
+            WorkspaceId = deletion.WorkspaceId,
+            OrganizationId = WorkspaceCatalogScope.OrganizationId,
+            CheckoutName = deletion.CheckoutName,
+            Folder = deletion.Folder,
+            Moves = JsonSerializer.Serialize(deletion.Moves),
+            Released = deletion.Released
+        });
+    }
+
+    /// <inheritdoc />
+    public void RemoveDeletion(CheckoutDeletionIntent deletion)
+    {
+        if (access.Allows(deletion.WorkspaceId) && DeletionRow(deletion) is { } current)
+        {
+            db.WorkspaceCheckoutDeletions.Remove(current);
+        }
+    }
+
+    private WorkspaceCheckoutDeletionRow? DeletionRow(CheckoutDeletionIntent deletion) =>
+        db.WorkspaceCheckoutDeletions.SingleOrDefault(row => row.DeletionId == deletion.Id && row.WorkspaceId == deletion.WorkspaceId
+            && row.OrganizationId == WorkspaceCatalogScope.OrganizationId);
 
     /// <inheritdoc/>
     /// <remarks>

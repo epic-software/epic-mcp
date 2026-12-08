@@ -175,7 +175,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         await Assert.That(actual.Result!.Deleted).IsTrue();
         await Assert.That(_store.StoredAssignments(_workspaceId)).IsEmpty();
         await Assert.That(_disk.Quarantines.Single().State).IsEqualTo(QuarantineState.Removed);
-        await Assert.That(_git.LocalOnlyWorkCalls).IsEqualTo(1);
+        await Assert.That(_git.LocalOnlyWorkCalls).IsEqualTo(2);
     }
 
     [Test]
@@ -205,7 +205,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         await Assert.That(quarantine.Paths).IsEquivalentTo([path, managedWorktree], CollectionOrdering.Matching);
         await Assert.That(_disk.Exists(path)).IsFalse();
         await Assert.That(_disk.Exists(managedWorktree)).IsFalse();
-        await Assert.That(_git.LocalOnlyWorkCalls).IsEqualTo(0);
+        await Assert.That(_git.LocalOnlyWorkCalls).IsEqualTo(3);
     }
 
     [Test]
@@ -361,6 +361,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         GitRepository repository = NewRepository();
         _store.AddRepository(repository, _workspaceId, "tools", s_externalPath);
         _interposed.BeforeWrite = () => Reassign(repository.Id, "tools", CheckoutPlacement.External(s_outsideWorktree));
+        _interposed.WritesBeforeRelease = 0;
 
         // Act and Assert
         WorkspaceWorktreeException? thrown = await Assert.That(() => Delete(repository.Id))
@@ -408,7 +409,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
     }
 
     [Test]
-    public async Task Delete_CommitOutcomeUnknownAndTheStateCannotBeReadAgain_LeavesTheQuarantineAndThrowsTheReadFailure()
+    public async Task Delete_CommitOutcomeUnknownAndTheStateCannotBeReadAgain_LeavesTheQuarantineAndPreservesUncertainty()
     {
         // Arrange
         Guid repositoryId = Managed("pricing");
@@ -422,7 +423,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         // Act and Assert
         WorkspaceStorageException? thrown = await Assert.That(() => Delete(repositoryId, discardWork: true))
             .ThrowsExactly<WorkspaceStorageException>();
-        await Assert.That(thrown).IsSameReferenceAs(unreadable);
+        await Assert.That(thrown!.OutcomeUnknown).IsTrue();
         await Assert.That(_disk.Quarantines.Single().State).IsEqualTo(QuarantineState.Quarantined);
         await Assert.That(_disk.Exists(_layout.MainCheckoutPath("pricing"))).IsFalse();
     }
@@ -471,7 +472,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         Guid repositoryId = Managed("pricing");
         using var cancellation = new CancellationTokenSource();
         var deletion = new RepositoryDeletion(_interposed, _disk, new CancellingReader(_git, cancellation), _operations);
-        var command = new DeleteRepository(_workspaceId, repositoryId, DiscardWork: true, CanRemoveCheckout: true);
+        var command = new DeleteRepository(_workspaceId, repositoryId, Confirmation: null, CanRemoveCheckout: true);
 
         // Act and Assert
         await Assert.That(() => deletion.DeleteAsync(command, cancellation.Token)).Throws<OperationCanceledException>();
@@ -479,8 +480,13 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         await AssertNothingChanged(repositoryId, "pricing");
     }
 
-    private Task<RepositoryDeletionOutcome> Delete(Guid repositoryId, bool discardWork = false, bool canRemoveCheckout = true) =>
-        _deletion.DeleteAsync(new DeleteRepository(_workspaceId, repositoryId, discardWork, canRemoveCheckout), CancellationToken.None);
+    private async Task<RepositoryDeletionOutcome> Delete(Guid repositoryId, bool discardWork = false, bool canRemoveCheckout = true)
+    {
+        RepositoryDeletionOutcome first = await _deletion.DeleteAsync(new(_workspaceId, repositoryId, null, canRemoveCheckout), CancellationToken.None);
+        return discardWork && first.Result?.Confirmation is { } receipt
+            ? await _deletion.DeleteAsync(new(_workspaceId, repositoryId, receipt, canRemoveCheckout), CancellationToken.None)
+            : first;
+    }
 
     private async Task AssertNothingChanged(Guid repositoryId, string checkoutName)
     {
@@ -540,6 +546,8 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
     private sealed class InterposedStore(InMemoryWorkspaceCheckoutStore inner) : IWorkspaceCheckoutStore
     {
         private int _reads;
+        private int _writes;
+        internal int WritesBeforeRelease { get; set; } = 1;
 
         /// <summary>
         /// Runs once after the first read returned: after the read that names the lock, before the read under the lock.
@@ -566,9 +574,12 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         /// <inheritdoc />
         public T Write<T>(Func<IWorkspaceCheckoutWriter, T> write, CancellationToken cancellationToken)
         {
-            Action? change = BeforeWrite;
-            BeforeWrite = null;
-            change?.Invoke();
+            if (BeforeWrite is { } change && _writes++ >= WritesBeforeRelease)
+            {
+                BeforeWrite = null;
+                change();
+            }
+
             return inner.Write(write, cancellationToken);
         }
     }
@@ -590,8 +601,7 @@ public sealed class RepositoryDeletionTests : IAsyncDisposable
         public Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken) =>
             inner.ListAsync(checkout, cancellationToken);
 
-        /// <inheritdoc />
-        public Task<string[]> LocalOnlyWorkAsync(string checkout, CancellationToken cancellationToken) =>
-            inner.LocalOnlyWorkAsync(checkout, cancellationToken);
+        public Task<CheckoutDeletionInspection> InspectDeletionAsync(string checkout, IReadOnlyList<RepositoryWorktreeLocation> targets,
+            bool removingRepository, CancellationToken cancellationToken) => inner.InspectDeletionAsync(checkout, targets, removingRepository, cancellationToken);
     }
 }

@@ -199,6 +199,7 @@ export interface RepositoryReviewCatalog {
 
 export interface RepositoryPullRequestDetail {
   canOpenWorktree?: boolean
+  worktreeUnavailableReason?: string
   repositoryId: string
   repositoryName: string
   details: PullRequestReviewDetails

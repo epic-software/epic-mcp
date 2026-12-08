@@ -21,7 +21,9 @@ namespace Epic.Modules.Reviews;
 /// <param name="reviews">The pull request review use cases.</param>
 /// <param name="catalog">The repository pull request catalog use case.</param>
 /// <param name="authorization">Caller permission and operation-budget policy.</param>
-internal sealed partial class PullRequestReviewTools(IPullRequestReviewService reviews, IRepositoryPullRequestService catalog, ICapabilityAuthorization authorization)
+/// <param name="worktreeEligibility">Workspace's checkout eligibility query, when installed.</param>
+internal sealed partial class PullRequestReviewTools(IPullRequestReviewService reviews, IRepositoryPullRequestService catalog, ICapabilityAuthorization authorization,
+    IWorkspaceWorktreeEligibility? worktreeEligibility = null)
 {
     /// <summary>
     /// The name of the tool that lists the retained reviews of a workspace.
@@ -108,9 +110,37 @@ internal sealed partial class PullRequestReviewTools(IPullRequestReviewService r
         "reviewers, policies and discussion counts. Retain it first with reviews_pull_request_review. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> ReadDetailAsync(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], async () =>
-            ToolResults.Ok(PullRequestDetailResult.From(await reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken))
-                with
-            { CanOpenWorktree = authorization.Allows(WorkspaceActions.Checkout) }));
+        {
+            var detail = PullRequestDetailResult.From(await reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken));
+            ReviewWorktreeEligibility eligibility = ReadWorktreeEligibility(workspaceId, repositoryId, cancellationToken);
+            return ToolResults.Ok(detail with
+            {
+                CanOpenWorktree = eligibility == ReviewWorktreeEligibility.Ready,
+                WorktreeUnavailableReason = eligibility switch
+                {
+                    ReviewWorktreeEligibility.RequiresManagedCheckout => "Adopt a matching managed checkout in Repositories to open a worktree.",
+                    ReviewWorktreeEligibility.MissingCheckout => "Restore the managed checkout in Repositories to open a worktree.",
+                    _ => null
+                }
+            });
+        });
+
+    private ReviewWorktreeEligibility ReadWorktreeEligibility(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
+    {
+        if (!authorization.Allows(WorkspaceActions.Checkout) || worktreeEligibility is null)
+        {
+            return ReviewWorktreeEligibility.Unavailable;
+        }
+
+        try
+        {
+            return worktreeEligibility.Eligibility(workspaceId, repositoryId, cancellationToken);
+        }
+        catch (WorkspaceStorageException)
+        {
+            return ReviewWorktreeEligibility.Unavailable;
+        }
+    }
 
     // Turns the application's per-repository report into an MCP progress value: the count read so far of the total.
     private sealed class CatalogProgress(IProgress<ProgressNotificationValue> target) : IProgress<RepositoryCatalogProgress>

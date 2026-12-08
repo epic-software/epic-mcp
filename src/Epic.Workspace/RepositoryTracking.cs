@@ -1,3 +1,4 @@
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
@@ -94,6 +95,16 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
                     return new(Status(decision.Outcome));
             }
         }, cancellationToken);
+    }
+
+    internal static GitRepository HostedCandidate(ProviderConnection connection, ResolvedHostedRepository resolved, string? shortKey = null)
+    {
+        var candidate = new GitRepository(Guid.NewGuid(), connection.OrganizationId,
+            connection.Provider == RemoteProvider.GitHub ? RepositoryOrigin.GitHub : RepositoryOrigin.AzureDevOps,
+            string.IsNullOrWhiteSpace(shortKey) ? null : shortKey);
+        candidate.LinkHostedRemote(resolved.CloneUrl, connection, resolved.Locator,
+            new(resolved.Identity.Provider, resolved.Identity.Organization, resolved.Identity.NativeRepositoryId));
+        return candidate;
     }
 
     // Null means the workspace no longer grants the operation the caller prepared for.

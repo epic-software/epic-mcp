@@ -28,7 +28,7 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
     /// Clones into the staging folder of the operation and publishes it only after Git succeeds.
     /// </summary>
     public async Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, Action<Action>? publish = null)
     {
         bool local = cloneUrl.IsAbsoluteUri && cloneUrl.IsFile && !cloneUrl.IsUnc && CheckoutLocation.IsLocal(cloneUrl.LocalPath);
         if (!local && !IsHttps(cloneUrl))
@@ -58,7 +58,14 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
                 "--", cloneUrl.AbsoluteUri, "."], s_cloneDeadline, local, cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             RequireSafe(layout, target);
-            Directory.Move(temporary, target);
+            if (publish is null)
+            {
+                Directory.Move(temporary, target);
+            }
+            else
+            {
+                publish(() => Directory.Move(temporary, target));
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -128,12 +135,23 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
     /// Removes only an admitted managed worktree.
     /// </summary>
     public async Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? directoryIdentity = null, Func<Task<bool>>? stillApproved = null)
     {
         GitCheckout main = await OpenAsync(layout, checkoutName, cancellationToken).ConfigureAwait(false);
         if (!files.IsManagedWorktree(layout, checkoutName, worktree))
         {
             throw new WorkspaceWorktreeException("Only a managed worktree can be removed here.");
+        }
+
+        if (stillApproved is not null && !await stillApproved().ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (directoryIdentity is not null && !string.Equals(GitWorktreeTopology.ReadDirectoryIdentity(worktree), directoryIdentity, StringComparison.Ordinal))
+        {
+            throw new WorkspaceWorktreeException("The worktree changed after the deletion preview.");
         }
 
         string[] force = discardChanges ? ["--force"] : [];

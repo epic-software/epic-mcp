@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
 import type { CheckoutAction } from "@epic/web-ui/contracts"
 import { useToolRead } from "@epic/web-ui/tool-read"
@@ -20,7 +20,9 @@ type DeletionNotice = { outsideWorktrees?: readonly string[]; cleanupError?: str
 export function RepositoriesOverview({ gateway, checkoutActions }: { gateway: Gateway; checkoutActions: readonly CheckoutAction[] }) {
   const [revision, setRevision] = useState(0)
   const [deletion, setDeletion] = useState<DeletionNotice>()
-  const catalog = useToolRead(["workspace_repositories_list"], signal => gateway.listRepositories(signal))
+  const catalog = useToolRead(["workspace_repositories_list"], signal => gateway.listRepositories(signal),
+    { keepLastOn: error => error.code === "MOD101" || error.kind === "transport" || error.kind === "host-refused" })
+  const failedPolls = useRef(0)
   const data = catalog.data
   const canWrite = data?.canWrite === true
   const canCheckout = data?.canCheckout === true
@@ -32,12 +34,20 @@ export function RepositoriesOverview({ gateway, checkoutActions }: { gateway: Ga
   }, [sync.status])
   const operations = data?.operations
   useEffect(() => {
-    if (catalog.status === "loading" || !operations?.some(operation => operation.state !== "failed")) return
-    const poll = setTimeout(() => reload(), 1500)
+    if (catalog.status === "ready") failedPolls.current = 0
+    if (catalog.status === "failed") failedPolls.current += 1
+    if (catalog.status === "loading" || failedPolls.current > 6 || !operations?.some(operation => operation.state !== "failed")) return
+    const poll = setTimeout(() => reload(), 1500 * Math.max(1, failedPolls.current))
     return () => clearTimeout(poll)
   }, [catalog.status, operations])
 
+  function track(operation: Operation) {
+    failedPolls.current = 0
+    catalog.update(current => current && ({ ...current, operations: [...current.operations.filter(other => other.checkoutName !== operation.checkoutName), operation] }))
+  }
+
   function refresh() {
+    failedPolls.current = 0
     catalog.reload()
     setRevision(value => value + 1)
   }
@@ -72,14 +82,14 @@ export function RepositoriesOverview({ gateway, checkoutActions }: { gateway: Ga
     {repositories.map(repository => <RepositorySection key={repository.id} repository={repository} gateway={gateway}
       checkoutActions={checkoutActions} revision={revision} workspaceFolder={Boolean(data?.folder)} canWrite={canWrite} canCheckout={canCheckout}
       operation={data?.operations.find(operation => operation.checkoutName === repository.checkoutName)}
-      onRepositoryChanged={catalog.reload} onRepositoryRemoved={notice => { setDeletion(notice); catalog.reload() }} />)}
+      onCheckoutStarted={track} onRepositoryChanged={catalog.reload} onRepositoryRemoved={notice => { setDeletion(notice); catalog.reload() }} />)}
     {data?.folder && <RepositoryLinking gateway={gateway} operations={unlinkedOperations} repositoryIds={repositories.map(repository => repository.id)}
-      revision={revision} canLink={canWrite && canCheckout} onStart={catalog.reload} />}
+      revision={revision} canLink={canWrite && canCheckout} onStart={operation => { track(operation); catalog.reload() }} />}
   </section>
 }
 
 function RepositorySection({ repository, gateway, checkoutActions, revision, workspaceFolder, canWrite, canCheckout,
-  operation, onRepositoryChanged, onRepositoryRemoved }: {
+  operation, onCheckoutStarted, onRepositoryChanged, onRepositoryRemoved }: {
   repository: Repository
   gateway: Gateway
   checkoutActions: readonly CheckoutAction[]
@@ -88,6 +98,7 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
   canWrite: boolean
   canCheckout: boolean
   operation?: Operation
+  onCheckoutStarted: (operation: Operation) => void
   onRepositoryChanged: () => void
   onRepositoryRemoved: (result: DeletionNotice) => void
 }) {
@@ -107,11 +118,11 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
   const deleteRepository = canDelete && <ConfirmCheckoutDelete title={`Delete ${repository.name}?`}
     description="The repository leaves this workspace. Its findings and Git evidence stay and return if it is linked again."
     label={`Delete repository ${repository.name}`} onRemoved={onRepositoryRemoved}
-    remove={async discardWork => {
-      const result = await gateway.deleteRepository(repository.id, discardWork)
+    remove={async confirmation => {
+      const result = await gateway.deleteRepository(repository.id, confirmation)
       if (result.deleted) return result
-      if (!discardWork && (result.localWork.length || result.outsideWorktrees.length)) {
-        return { remainingWork: result.localWork, outsideWorktrees: result.outsideWorktrees }
+      if (result.confirmation) {
+        return { receipt: result.confirmation, remainingWork: result.localWork, outsideWorktrees: result.outsideWorktrees }
       }
       throw new Error("Epic did not delete the repository.")
     }} />
@@ -136,10 +147,10 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
     return <ConfirmCheckoutDelete title="Delete worktree?"
       description={`Delete the worktree for ${worktree.branch ?? "this detached HEAD"}.`}
       label={`Delete worktree ${worktree.branch ?? "Detached HEAD"}`} onRemoved={() => reads.reload()}
-      remove={async discardChanges => {
-        const result = await gateway.removeWorktree(repository.id, worktree.id, discardChanges)
+      remove={async confirmation => {
+        const result = await gateway.removeWorktree(repository.id, worktree.id, confirmation)
         if (result.removed) return {}
-        if (!discardChanges && result.hasUncommittedChanges) return { remainingWork: ["This worktree has uncommitted changes."] }
+        if (result.confirmation) return { receipt: result.confirmation, remainingWork: result.localWork }
         throw new Error("Epic did not delete the worktree.")
       }} />
   }
@@ -159,7 +170,7 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
           reads.reload()
         }} />}
         {workspaceFolder && canCheckout && !ready && repository.canClone && <Button variant="outline" type="button" size="sm"
-          disabled={writing} onClick={() => void update(() => gateway.cloneRepository(repository.id))}>Clone again</Button>}
+          disabled={writing} onClick={() => void update(async () => onCheckoutStarted(await gateway.cloneRepository(repository.id)))}>Clone again</Button>}
         {canWrite && repository.canAdopt && <Button variant="outline" type="button" size="sm"
           disabled={writing} onClick={() => void update(() => gateway.adoptRepository(repository.id))}>Adopt</Button>}
         {!worktrees.some(worktree => worktree.placement === "main") && deleteRepository}

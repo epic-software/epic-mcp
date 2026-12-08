@@ -38,6 +38,13 @@ public sealed class WorkspaceRepositoryWireTests
         var layout = WorkspaceLayout.Create(workspaceDisk.Path);
         await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
         await writer.CloneAsync(layout, "Api", HostedFixture.Address, Guid.NewGuid(), cancellationToken);
+        wire.Services.GetRequiredService<IWorkspaceCheckoutStore>().Write(store =>
+        {
+            GitRepository repository = store.Find(WorkspaceWire.Workspace)!.Find(WorkspaceWire.Repository)!;
+            repository.LinkRemote(new Uri(origin.Path));
+            store.SaveRemotes(repository);
+            return true;
+        }, cancellationToken);
         await writer.CloneAsync(layout, "Local", HostedFixture.Address, Guid.NewGuid(), cancellationToken);
         // The extra remote distinguishes the second manually cloned folder from the one already assigned.
         await WriteOriginAsync(layout.MainCheckoutPath("Local"), "https://github.com/test/local", cancellationToken);
@@ -115,9 +122,48 @@ public sealed class WorkspaceRepositoryWireTests
         await Assert.That(Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Library").Id)
             .IsEqualTo(library);
 
-        await Capture("workspace_repository_delete", new(registered) { ["discardWork"] = true });
+        await Capture("workspace_repository_delete", registered);
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("Api"))).IsFalse();
         await Assert.That(checkedTools.Order()).IsEquivalentTo(WorkspaceRepositoryTools.Names.Order(), CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Delete_IgnoredContentChangesAfterConfirmation_RequiresAFreshReceipt(CancellationToken cancellationToken)
+    {
+        using var origin = new GitCheckoutFixture();
+        await origin.CommitAsync("application.txt", "initial\n", s_identity, cancellationToken);
+        using var workspaceDisk = new GitCheckoutFixture();
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
+        var layout = WorkspaceLayout.Create(workspaceDisk.Path);
+        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken)).IsTrue();
+        var writer = new GitCheckoutWriter(new WorkspaceCheckoutFiles());
+        await writer.CloneAsync(layout, "Managed", new Uri(origin.Path), Guid.NewGuid(), cancellationToken);
+        string managed = layout.MainCheckoutPath("Managed");
+        string info = Directory.CreateDirectory(Path.Join(managed, ".git", "info")).FullName;
+        await File.AppendAllTextAsync(Path.Join(info, "exclude"), "\nlocal.settings\n", cancellationToken);
+        string ignored = Path.Join(managed, "local.settings");
+        await File.WriteAllTextAsync(ignored, "first", cancellationToken);
+        await wire.CallAsync("workspace_repositories_sync", new() { ["workspaceId"] = WorkspaceWire.Workspace }, cancellationToken);
+        Guid repositoryId = Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Managed").Id;
+        var scope = new Dictionary<string, object?> { ["workspaceId"] = WorkspaceWire.Workspace, ["repositoryId"] = repositoryId };
+
+        CallToolResult preview = await wire.CallAsync("workspace_repository_delete", scope, cancellationToken);
+        await Assert.That(preview.IsError == true).IsFalse().Because(WorkspaceWire.Text(preview));
+        JsonElement risk = preview.StructuredContent!.Value;
+        await Assert.That(risk.GetProperty("localWork")[0].GetString()).Contains("ignored local file");
+        await Assert.That(risk.GetProperty("outsideWorktrees").GetArrayLength()).IsEqualTo(0);
+        string receipt = risk.GetProperty("confirmation").GetString()!;
+        await File.WriteAllTextAsync(ignored, "later", cancellationToken);
+
+        CallToolResult stale = await wire.CallAsync("workspace_repository_delete", new(scope) { ["confirmation"] = receipt }, cancellationToken);
+        JsonElement revised = stale.StructuredContent!.Value;
+        await Assert.That(revised.GetProperty("deleted").GetBoolean()).IsFalse();
+        await Assert.That(File.Exists(ignored)).IsTrue();
+        string replacement = revised.GetProperty("confirmation").GetString()!;
+        await Assert.That(replacement).IsNotEqualTo(receipt);
+        CallToolResult removed = await wire.CallAsync("workspace_repository_delete", new(scope) { ["confirmation"] = replacement }, cancellationToken);
+        await Assert.That(removed.StructuredContent!.Value.GetProperty("deleted").GetBoolean()).IsTrue();
+        await Assert.That(Directory.Exists(managed)).IsFalse();
     }
 
     /// <summary>
@@ -175,8 +221,7 @@ public sealed class WorkspaceRepositoryWireTests
         CallToolResult denied = await wire.CallAsync("workspace_repository_delete", new()
         {
             ["workspaceId"] = WorkspaceWire.Workspace,
-            ["repositoryId"] = managed,
-            ["discardWork"] = true
+            ["repositoryId"] = managed
         }, cancellationToken);
         CallToolResult released = await wire.CallAsync("workspace_repository_delete", new()
         {
@@ -221,7 +266,7 @@ public sealed class WorkspaceRepositoryWireTests
 
         /// <inheritdoc />
         public Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId,
-            CancellationToken cancellationToken) => _writer.CloneAsync(layout, checkoutName, origin, operationId, cancellationToken);
+            CancellationToken cancellationToken, Action<Action>? publish = null) => _writer.CloneAsync(layout, checkoutName, origin, operationId, cancellationToken, publish);
 
         /// <inheritdoc />
         public Task<string> AddBranchAsync(WorkspaceLayout layout, string checkoutName, string branch, string? newBranchFrom,
@@ -232,8 +277,9 @@ public sealed class WorkspaceRepositoryWireTests
             throw new NotSupportedException();
 
         /// <inheritdoc />
-        public Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges, CancellationToken cancellationToken) =>
-            _writer.RemoveAsync(layout, checkoutName, worktree, discardChanges, cancellationToken);
+        public Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges, CancellationToken cancellationToken,
+            string? directoryIdentity = null, Func<Task<bool>>? stillApproved = null) =>
+            _writer.RemoveAsync(layout, checkoutName, worktree, discardChanges, cancellationToken, directoryIdentity, stillApproved);
     }
 
     private sealed class HostedFixture : IWorkspaceHostedRepositories

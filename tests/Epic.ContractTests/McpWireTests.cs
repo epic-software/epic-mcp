@@ -345,6 +345,11 @@ public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
 /// </summary>
 internal sealed class WireFixture : IAsyncDisposable
 {
+    private sealed class FixtureWorktreeEligibility : IWorkspaceWorktreeEligibility
+    {
+        public ReviewWorktreeEligibility Eligibility(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) => ReviewWorktreeEligibility.Ready;
+    }
+
     private readonly IHost _host;
     private readonly TemporaryDirectory _storage;
     internal McpClient Client { get; private set; } = null!;
@@ -390,6 +395,7 @@ internal sealed class WireFixture : IAsyncDisposable
             builder.Services.AddSingleton<Epic.Reviews.IRepositoryPullRequestService, Epic.Reviews.RepositoryPullRequests>();
             builder.Services.AddSingleton<Epic.Reviews.IPullRequestReviewService, Epic.Reviews.PullRequestReviews>();
             builder.Services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
+            builder.Services.AddSingleton<IWorkspaceWorktreeEligibility, FixtureWorktreeEligibility>();
             builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Modules.Reviews.RoutingPullRequestServices([]));
         }
         else if (module is DesignerModule)

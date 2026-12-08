@@ -77,8 +77,8 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string, w
     cloneRepository: (repositoryId: string) => scoped("repository_clone", { repositoryId }),
     adoptRepository: (repositoryId: string) => scoped("workspace_repository_adopt", { repositoryId }),
     createWorktree: (repositoryId: string, start: WorktreeStart) => scoped("repository_worktree_create", { repositoryId, ...start }, undefined, undefined, checkoutWriteTimeout),
-    removeWorktree: (repositoryId: string, id: string, discardChanges: boolean) =>
-      scoped("repository_worktree_remove", { repositoryId, worktreeId: id, discardChanges }, undefined, undefined, checkoutWriteTimeout),
-    deleteRepository: (repositoryId: string, discardWork: boolean) => scoped("workspace_repository_delete", { repositoryId, discardWork }, undefined, undefined, checkoutWriteTimeout),
+    removeWorktree: (repositoryId: string, id: string, confirmation?: string) =>
+      scoped("repository_worktree_remove", { repositoryId, worktreeId: id, confirmation }, undefined, undefined, checkoutWriteTimeout),
+    deleteRepository: (repositoryId: string, confirmation?: string) => scoped("workspace_repository_delete", { repositoryId, confirmation }, undefined, undefined, checkoutWriteTimeout),
   }
 }

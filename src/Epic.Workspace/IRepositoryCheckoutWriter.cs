@@ -20,7 +20,8 @@ public interface IRepositoryCheckoutWriter
     /// when its host stopped.
     /// </param>
     /// <param name="cancellationToken">Stops Git and removes the staging folder.</param>
-    Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId, CancellationToken cancellationToken);
+    /// <param name="publish">The operation's fence for the final rename, when called by an admitted checkout operation.</param>
+    Task CloneAsync(WorkspaceLayout layout, string checkoutName, Uri cloneUrl, Guid operationId, CancellationToken cancellationToken, Action<Action>? publish = null);
 
     /// <summary>
     /// Checks out an existing local branch or creates a new one at a locally available starting revision.
@@ -34,7 +35,8 @@ public interface IRepositoryCheckoutWriter
     Task<string> AddReviewAsync(WorkspaceLayout layout, string checkoutName, WorkspaceReviewHead head, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Removes an admitted worktree, returning false when its uncommitted changes need approval.
+    /// Removes an admitted worktree after rechecking the approved state at dispatch, when supplied.
     /// </summary>
-    Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges, CancellationToken cancellationToken);
+    Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges, CancellationToken cancellationToken,
+        string? directoryIdentity = null, Func<Task<bool>>? stillApproved = null);
 }

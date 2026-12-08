@@ -18,7 +18,7 @@ export function RepositoryLinking({ gateway, operations, repositoryIds, revision
   repositoryIds: readonly string[]
   revision: number
   canLink: boolean
-  onStart: () => void
+  onStart: (operation: CheckoutOperation) => void
 }) {
   const candidates = useToolRead(["workspace_repository_candidates_list", ...repositoryIds],
     signal => gateway.listCandidates(signal), { revision })
@@ -57,7 +57,7 @@ function LinkDialog({ candidate, failed, gateway, onStart }: {
   candidate?: Candidate
   failed?: boolean
   gateway: Gateway
-  onStart: () => void
+  onStart: (operation: CheckoutOperation) => void
 }) {
   const id = useId()
   const [open, setOpen] = useState(false)
@@ -80,8 +80,7 @@ function LinkDialog({ candidate, failed, gateway, onStart }: {
     setBusy(true)
     setError("")
     try {
-      await gateway.linkRepository(request)
-      onStart()
+      onStart(await gateway.linkRepository(request))
       setOpen(false)
     } catch (failure) {
       setError(errorMessage(failure, "Epic could not start the clone."))

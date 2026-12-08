@@ -27,6 +27,7 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   let operation: CheckoutOperation | undefined
   let polls = 0
   let failNext = true
+  let failCatalog = params.has("failFirstCheckoutCatalog")
   const mark = (key: string, value: unknown) => { document.documentElement.dataset[key] = JSON.stringify(value) }
   const reply = (structuredContent: Record<string, unknown>) => ({ content: [], structuredContent })
   const checkScope = (args: Parameters<Tool>[0]) => {
@@ -35,6 +36,11 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   const tools: Record<string, Tool> = {
     workspace_repositories_list: args => {
       if (args?.workspaceId !== workspaceId) return reply({ folder: null, repositories: [], operations: [], untracked: [], canWrite: false, canCheckout: false })
+      if (operation && failCatalog) {
+        failCatalog = false
+        return { isError: true, content: [{ type: "text", text: "Workspace storage is temporarily unavailable." }],
+          _meta: { "epic/failure": { code: "MOD101" } } }
+      }
       if (operation && operation.state !== "failed" && ++polls >= 2) {
         const name = operation.checkoutName
         if (operation.state === "cloning") {
@@ -114,22 +120,29 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
     },
     repository_worktree_remove: args => {
       checkScope(args)
-      if (!args?.discardChanges) return reply({ removed: false, hasUncommittedChanges: true })
+      if (args?.confirmation !== "worktree-preview") return reply({ removed: false, localWork: ["This worktree has uncommitted changes."], confirmation: "worktree-preview" })
       const key = String(args?.repositoryId)
       worktrees.set(key, (worktrees.get(key) ?? []).filter(tree => tree.id !== args.worktreeId))
-      return reply({ removed: true, hasUncommittedChanges: false })
+      return reply({ removed: true, localWork: [] })
     },
     workspace_repository_delete: args => {
       checkScope(args)
-      if (!args?.discardWork) return reply({ deleted: false, localWork: params.has("outsideOnly") ? [] : ["One unpushed commit"],
+      if (args?.confirmation === "repository-preview" && params.has("changedDeletionPreview")) {
+        return reply({ deleted: false, confirmation: "revised-preview", localWork: ["One unpushed commit", "One ignored file"], outsideWorktrees: ["feature/outside"] })
+      }
+      if (args?.confirmation !== "repository-preview" && args?.confirmation !== "revised-preview") return reply({ deleted: false, confirmation: "repository-preview", localWork: params.has("outsideOnly") ? [] : ["One unpushed commit"],
         outsideWorktrees: ["feature/outside"] })
       const index = repositories.findIndex(item => item.id === args?.repositoryId)
       if (index >= 0) repositories.splice(index, 1)
       return reply({ deleted: true, localWork: [], outsideWorktrees: ["feature/outside"] })
     },
-    reviews_pull_request_worktree: args => {
+    reviews_pull_request_worktree: async args => {
       checkScope(args)
       mark("pullRequestCheckout", args)
+      if (params.has("holdPullRequestCheckout")) {
+        await new Promise<void>(resolve => document.addEventListener("release-pull-request-checkout", () => resolve(), { once: true }))
+      }
+      mark("pullRequestSettled", true)
       return reply({ id: "worktree-pr-42" })
     },
   }

@@ -14,9 +14,12 @@ namespace Epic.Workspace;
 /// <param name="operations">Admits one operation per checkout name at a time and lets the host run the clones that outlive a request.</param>
 /// <param name="writer">Clones into the workspace folder.</param>
 /// <param name="sync">Tracks the finished clone.</param>
+/// <param name="origins">Reads the existing clone's origin for adoption.</param>
+/// <param name="originResolvers">Resolves a hosted clone's origin through the same provider adapters used for binding.</param>
 public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryTracking tracking, IWorkspaceCheckoutFiles files,
     IWorkspaceProviderConnections connections, IWorkspaceHostedRepositories hosted, CheckoutOperations operations,
-    IRepositoryCheckoutWriter writer, RepositorySync sync)
+    IRepositoryCheckoutWriter writer, RepositorySync sync, IWorkspaceCheckoutOriginReader origins,
+    IEnumerable<IWorkspaceHostedRepositoryResolver>? originResolvers = null)
 {
     /// <summary>
     /// Resolves one provider repository and starts its initial clone.
@@ -45,7 +48,9 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
         WorkspaceLayout layout = RepositorySelection.Layout(current.Workspace);
         (WorkspaceProviderConnection Endpoint, string Locator) source = Source(workspaceId, command.Source, cancellationToken);
         ResolvedHostedRepository resolved = await hosted.ResolveAsync(source.Endpoint, source.Locator, cancellationToken);
-        GitRepository candidate = Candidate(workspaceId, source.Endpoint.Id, resolved, command.ShortKey, cancellationToken);
+        ProviderConnection connection = store.Read(reader => reader.FindConnection(workspaceId, source.Endpoint.Id), cancellationToken)
+            ?? throw new WorkspaceWorktreeException(RepositorySync.Failure(RepositoryLinkStatus.Changed));
+        GitRepository candidate = RepositoryTracking.HostedCandidate(connection, resolved, command.ShortKey);
         RepositoryLinkStatus admission = tracking.Check(workspaceId, layout, name, candidate, cancellationToken);
         if (admission != RepositoryLinkStatus.Ready)
         {
@@ -55,13 +60,14 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
         // The clone address is what the request asks for: the same link asked twice follows one operation.
         return operations.Start(workspaceId, name, CheckoutOperationKind.Link, resolved.CloneUrl.AbsoluteUri, async (operation, token) =>
         {
-            await writer.CloneAsync(layout, name, resolved.CloneUrl, operation.Id, token);
+            await writer.CloneAsync(layout, name, resolved.CloneUrl, operation.Id, token,
+                publish => operations.PublishClone(operation, layout, publish, token));
             RepositoryLinkResult assigned = await sync.TrackAsync(workspaceId, layout, name, candidate, token);
             if (assigned.Status is not (RepositoryLinkStatus.Linked or RepositoryLinkStatus.AlreadyLinked))
             {
                 throw new WorkspaceWorktreeException(RepositorySync.Failure(assigned.Status));
             }
-        }, cancellationToken);
+        }, cancellationToken, layout);
     }
 
     /// <summary>
@@ -83,7 +89,7 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
         WorkspaceLayout layout = RepositorySelection.Layout(current.Workspace);
         GitRepository repository = RepositorySelection.Repository(current, repositoryId);
         WorkspaceRepository assignment = repository.Assignment!;
-        if (!assignment.Placement.IsManaged || repository.HostedCloneUrl is not { } source
+        if (!assignment.Placement.IsManaged || PinnedTarget(repository) is not { } source
             || current.Workspace.CheckoutPath(repositoryId) is not { } path)
         {
             throw new WorkspaceWorktreeException("This repository has no hosted source for a managed replacement clone.");
@@ -95,8 +101,20 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
         }
 
         string name = assignment.CheckoutName;
-        return operations.Start(workspaceId, name, CheckoutOperationKind.Clone, repositoryId.ToString("N"),
-            (operation, token) => writer.CloneAsync(layout, name, source, operation.Id, token), cancellationToken);
+        return operations.Start(workspaceId, name, CheckoutOperationKind.Clone, repositoryId.ToString("N"), async (operation, token) =>
+        {
+            WorkspaceProviderConnection connection = RequireConnection(workspaceId, source, token);
+            ResolvedHostedRepository resolved = await hosted.ResolveByIdAsync(connection, source.Identity!.NativeRepositoryId, token).ConfigureAwait(false);
+            VerifyIdentity(source, resolved.Identity);
+            if (store.Read(reader => RepositorySelection.Unchanged(reader, current, assignment), token) is not { } live
+                || PinnedTarget(live.Repository) != source)
+            {
+                throw new WorkspaceWorktreeException("The repository changed. Refresh the repository list and try again.");
+            }
+
+            await writer.CloneAsync(layout, name, resolved.CloneUrl, operation.Id, token,
+                publish => operations.PublishClone(operation, layout, publish, token)).ConfigureAwait(false);
+        }, cancellationToken, layout);
     }
 
     /// <summary>
@@ -116,20 +134,42 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
     {
         WorkspaceCheckouts current = store.Read(reader => RepositorySelection.Require(reader, workspaceId), cancellationToken);
         WorkspaceLayout layout = RepositorySelection.Layout(current.Workspace);
-        WorkspaceRepository observed = RepositorySelection.Repository(current, repositoryId).Assignment!;
+        GitRepository repository = RepositorySelection.Repository(current, repositoryId);
+        WorkspaceRepository observed = repository.Assignment!;
         string name = observed.CheckoutName;
         CheckoutPlacement placement = observed.Placement;
-        return operations.RunAsync(workspaceId, name, token =>
+        return operations.RunAsync(workspaceId, name, async token =>
         {
-            if (placement.IsManaged || !files.IsManagedCheckout(layout, layout.MainCheckoutPath(name)))
+            string path = layout.MainCheckoutPath(name);
+            if (placement.IsManaged || !files.IsManagedCheckout(layout, path))
             {
                 throw new WorkspaceWorktreeException("No matching clone is available in the workspace repositories folder.");
+            }
+
+            string? observedOrigin = await origins.ReadAsync(path, token).ConfigureAwait(false);
+            if (PinnedTarget(repository) is { } source && observedOrigin is not null)
+            {
+                WorkspaceProviderConnection connection = RequireConnection(workspaceId, source, token);
+                HostedRemoteIdentity observation = await HostedCheckoutOrigin.ResolveAsync(originResolvers ?? [], connection, observedOrigin, token)
+                    .ConfigureAwait(false) ?? throw UnverifiedOrigin();
+                VerifyIdentity(source, observation.Identity);
+            }
+            else if (repository.IsHosted || repository.PrimaryRemote is not { } remote
+                || !Uri.TryCreate(observedOrigin, UriKind.Absolute, out Uri? localOrigin) || remote.CloneUrl != localOrigin)
+            {
+                throw UnverifiedOrigin();
+            }
+
+            if (!string.Equals(observedOrigin, await origins.ReadAsync(path, token).ConfigureAwait(false), StringComparison.Ordinal))
+            {
+                throw UnverifiedOrigin();
             }
 
             // The clone was judged against what was read above, so the write holds only while that is still what is stored.
             bool adopted = store.Write(writer =>
             {
-                if (RepositorySelection.Unchanged(writer, current, observed) is not { } held)
+                if (RepositorySelection.Unchanged(writer, current, observed) is not { } held
+                    || !SameOrigin(held.Repository.PrimaryRemote, repository.PrimaryRemote))
                 {
                     return false;
                 }
@@ -137,8 +177,8 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
                 writer.SavePlacement(held.Workspace.Adopt(repositoryId));
                 return true;
             }, token);
-            return Task.FromResult(adopted ? true
-                : throw new WorkspaceWorktreeException("The repository changed. Refresh the repository list and try again."));
+            return adopted ? true
+                : throw new WorkspaceWorktreeException("The repository changed. Refresh the repository list and try again.");
         }, cancellationToken);
     }
 
@@ -156,19 +196,25 @@ public sealed class RepositoryLinking(IWorkspaceCheckoutStore store, RepositoryT
             ?? throw new WorkspaceWorktreeException("This workspace is not available on this Epic host."), parsed.Locator);
     }
 
-    private GitRepository Candidate(Guid workspaceId, Guid connectionId, ResolvedHostedRepository resolved, string? shortKey,
-        CancellationToken cancellationToken)
+    private static bool SameOrigin(RepositoryRemote? left, RepositoryRemote? right) =>
+        left?.CloneUrl == right?.CloneUrl && left?.HostedTarget == right?.HostedTarget;
+
+    private static HostedRepositoryTarget? PinnedTarget(GitRepository repository) =>
+        repository.Remotes.FirstOrDefault(remote => remote.HostedTarget?.Identity is not null && remote.HttpsCloneUrl is not null)?.HostedTarget;
+
+    private WorkspaceProviderConnection RequireConnection(Guid workspaceId, HostedRepositoryTarget source, CancellationToken token) =>
+        connections.Find(workspaceId, source.ConnectionId, token) ?? throw UnverifiedOrigin();
+
+    private static void VerifyIdentity(HostedRepositoryTarget source, ProviderRepositoryDto resolved)
     {
-        // The retained connection names the provider and the organization, so neither is derived from a provider name here.
-        ProviderConnection connection = store.Read(reader => reader.FindConnection(workspaceId, connectionId), cancellationToken)
-            ?? throw new WorkspaceWorktreeException(RepositorySync.Failure(RepositoryLinkStatus.Changed));
-        var candidate = new GitRepository(Guid.NewGuid(), connection.OrganizationId,
-            connection.Provider == RemoteProvider.GitHub ? RepositoryOrigin.GitHub : RepositoryOrigin.AzureDevOps,
-            string.IsNullOrWhiteSpace(shortKey) ? null : shortKey);
-        candidate.LinkHostedRemote(resolved.CloneUrl, connection, resolved.Locator,
-            new(resolved.Identity.Provider, resolved.Identity.Organization, resolved.Identity.NativeRepositoryId));
-        return candidate;
+        if (source.Identity?.HasSameNativeId(resolved.Provider, resolved.NativeRepositoryId) != true)
+        {
+            throw UnverifiedOrigin();
+        }
     }
+
+    private static WorkspaceWorktreeException UnverifiedOrigin() =>
+        new("The checkout source could not be verified against the retained repository identity.");
 }
 
 /// <summary>

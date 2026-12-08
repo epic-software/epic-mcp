@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+
 namespace Epic.Workspace;
 
 /// <summary>
@@ -16,9 +19,10 @@ public interface IRepositoryWorktreeReader
     Task<RepositoryWorktreeList> ListAsync(string checkout, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Lists uncommitted changes, stashes and commits reachable only on this machine before deletion.
+    /// Inspects the registered targets whose contents would be removed and records what would survive.
     /// </summary>
-    Task<string[]> LocalOnlyWorkAsync(string checkout, CancellationToken cancellationToken);
+    Task<CheckoutDeletionInspection> InspectDeletionAsync(string checkout, IReadOnlyList<RepositoryWorktreeLocation> targets,
+        bool removingRepository, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -28,7 +32,19 @@ public interface IRepositoryWorktreeReader
 /// <param name="Path">Local absolute path reported by Git, for server use.</param>
 /// <param name="Branch">Local branch name, or null for a detached head.</param>
 /// <param name="Missing">Whether Git's registered folder or marker is absent.</param>
-public sealed record RepositoryWorktreeLocation(string Id, string Path, string? Branch, bool Missing);
+public sealed record RepositoryWorktreeLocation(string Id, string Path, string? Branch, bool Missing)
+{
+    /// <summary>
+    /// Derives the opaque lookup key assigned to a Git registration at this path.
+    /// </summary>
+    public static string IdForPath(string path)
+    {
+        string normalized = System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetFullPath(path));
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OperatingSystem.IsWindows()
+            ? normalized.ToUpperInvariant()
+            : normalized)));
+    }
+}
 
 /// <summary>
 /// Reports a bounded snapshot of local worktrees and the comparison shared by their statistics.

@@ -32,6 +32,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceCheckoutOperationRow> WorkspaceCheckoutOperations => Set<WorkspaceCheckoutOperationRow>();
 
     /// <summary>
+    /// The checkout deletions that must be recovered after interruption.
+    /// </summary>
+    internal DbSet<WorkspaceCheckoutDeletionRow> WorkspaceCheckoutDeletions => Set<WorkspaceCheckoutDeletionRow>();
+
+    /// <summary>
     /// The repositories.
     /// </summary>
     internal DbSet<RepositoryRow> Repositories => Set<RepositoryRow>();

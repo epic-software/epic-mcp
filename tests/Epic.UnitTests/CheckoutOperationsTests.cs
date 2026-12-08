@@ -81,6 +81,38 @@ public sealed class CheckoutOperationsTests : IDisposable
     }
 
     [Test]
+    public async Task Start_LostCommitAcknowledgmentAndFirstReadUnavailable_ReconcilesAndRunsOnce(CancellationToken cancellationToken)
+    {
+        _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.OutcomeUnknown(), InMemoryWorkspaceCheckoutStore.WriteFailure.AfterCommit);
+        _store.FailNextRead(InMemoryWorkspaceCheckoutStore.ReadUnavailable());
+        var gate = new Gate(_disk);
+
+        WorkspaceStorageException? error = await Assert.That(() => _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Clone,
+            Subject, gate.Work, cancellationToken)).ThrowsExactly<WorkspaceStorageException>();
+        await Assert.That(error!.OutcomeUnknown).IsTrue();
+        await gate.Entered.WaitAsync(cancellationToken);
+        _otherHost.Start(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject,
+            Fail(new InvalidOperationException("The same operation must run once.")), cancellationToken);
+        gate.Release();
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+        await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Start_NoConfirmedRenewalBeforeDeadline_CancelsWithoutAnotherHost(CancellationToken cancellationToken)
+    {
+        var gate = new Gate(_disk);
+        _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Link, Subject, gate.Work, cancellationToken);
+        await gate.Entered.WaitAsync(cancellationToken);
+        _store.FailNextWrite(InMemoryWorkspaceCheckoutStore.Unavailable(), InMemoryWorkspaceCheckoutStore.WriteFailure.BeforeWrite);
+
+        _clock.Advance(CheckoutOperation.Lease + TimeSpan.FromSeconds(1));
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+
+        await Assert.That(gate.Token.IsCancellationRequested).IsTrue();
+    }
+
+    [Test]
     public async Task Start_WorkFailsWithAWorkspaceFailure_RetainsItsMessageForEveryHost(CancellationToken cancellationToken)
     {
         // Arrange
@@ -358,7 +390,7 @@ public sealed class CheckoutOperationsTests : IDisposable
     }
 
     [Test]
-    public async Task RunAsync_OtherName_PurgesAbandonedOperationsOfTheWorkspaceAndRemovesOnlyTheirStagedClones(
+    public async Task RunAsync_OtherName_PreservesAbandonedOperationsForRecoveryUnderTheirOwnGate(
         CancellationToken cancellationToken)
     {
         // Arrange
@@ -384,12 +416,10 @@ public sealed class CheckoutOperationsTests : IDisposable
         await run.WaitAsync(cancellationToken);
 
         // Assert
-        await Assert.That(gate.RemovalsAtEntry).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, link.Id)]);
-        await Assert.That(_disk.StagedCloneRemovals.Count).IsEqualTo(1);
-        await Assert.That(whileRunning.Length).IsEqualTo(2);
-        await Assert.That(whileRunning).Contains(failed.Id);
-        CheckoutOperation kept = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
-        await Assert.That(kept.Id).IsEqualTo(failed.Id);
+        await Assert.That(gate.RemovalsAtEntry).IsEmpty();
+        await Assert.That(_disk.StagedCloneRemovals).IsEmpty();
+        await Assert.That(whileRunning.Length).IsEqualTo(4);
+        await Assert.That(_store.StoredOperations(_workspaceId).Select(operation => operation.Id)).IsEquivalentTo([link.Id, change.Id, failed.Id]);
         await Assert.That(_store.StoredOperations(otherWorkspaceId).Single().Id).IsEqualTo(elsewhere.Id);
     }
 
@@ -533,7 +563,9 @@ public sealed class CheckoutOperationsTests : IDisposable
     }
 
     [Test]
-    public async Task Start_SchedulerRefusesAfterAnAbandonedLinkWasPurged_KeepsItsStagedCloneRecoverable(CancellationToken cancellationToken)
+    [Arguments("billing")]
+    [Arguments("docs")]
+    public async Task Start_SchedulerRefusesDuringTakeover_KeepsTheStagedCloneRecoverable(string checkoutName, CancellationToken cancellationToken)
     {
         // Arrange
         var abandoned = CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Link, Subject, Guid.NewGuid(), s_start);
@@ -543,7 +575,7 @@ public sealed class CheckoutOperationsTests : IDisposable
         var gate = new Gate(_disk);
 
         // Act
-        await Assert.That(() => _sut.Start(_workspaceId, "docs", CheckoutOperationKind.Link, Subject, gate.Work, cancellationToken))
+        await Assert.That(() => _sut.Start(_workspaceId, checkoutName, CheckoutOperationKind.Link, Subject, gate.Work, cancellationToken))
             .ThrowsExactly<ObjectDisposedException>();
 
         // Assert: either the staging folder is removed now, or the abandoned link stays retained for the next admission to remove it.

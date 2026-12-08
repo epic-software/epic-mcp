@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208120713_OwnWorkspaceRepositories";
+    public override string LastMigrationId => "20261208125404_RecordCheckoutDeletions";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1707,6 +1707,41 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutDeletionRow", b =>
+            {
+                b.Property<string>("DeletionId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Moves")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Released")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("DeletionId");
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceCheckoutDeletions");
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
             {
                 b.Property<string>("OperationId")
@@ -2420,6 +2455,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
                     .WithMany()
                     .HasForeignKey("OwnerWorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutDeletionRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
                     .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();

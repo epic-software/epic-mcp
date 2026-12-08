@@ -36,6 +36,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     /// <param name="subject">What is cloned. A second request of the same kind, name and subject follows the running operation.</param>
     /// <param name="work">The work, given its operation. Its token is cancelled when the host stops or the lease is lost.</param>
     /// <param name="cancellationToken">Stops admission. The host owns the work once it is admitted.</param>
+    /// <param name="expectedLayout">The layout already used to plan a clone, when supplied.</param>
     /// <returns>The state of the admitted operation, or of the one that runs the same request already, on this host or another.</returns>
     /// <exception cref="WorkspaceWorktreeException">A host works on this checkout name with another request.</exception>
     /// <exception cref="WorkspaceStorageException">The operation could not be retained.</exception>
@@ -45,10 +46,11 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     /// next operation takes the name. When the host stops, the operation ends without a failure.
     /// </remarks>
     public CheckoutOperationState Start(Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string subject,
-        Func<CheckoutOperation, CancellationToken, Task> work, CancellationToken cancellationToken)
+        Func<CheckoutOperation, CancellationToken, Task> work, CancellationToken cancellationToken, WorkspaceLayout? expectedLayout = null)
     {
         ArgumentNullException.ThrowIfNull(work);
-        Reservation reservation = Reserve(workspaceId, checkoutName, kind, subject, cancellationToken);
+        Reservation reservation = Reserve(workspaceId, checkoutName, kind, subject, cancellationToken, expectedLayout,
+            uncertain => scheduler.Start(stop => ReconcileAdmissionAsync(uncertain, work, stop)));
         if (!reservation.Joined)
         {
             try
@@ -57,9 +59,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
             }
             catch (ObjectDisposedException)
             {
-                // The admission removed the abandoned operations already, so their staging folders go here or never.
-                RemoveAbandonedClones(reservation);
-                End(reservation.Operation, null);
+                FinishUnscheduled(reservation);
                 throw;
             }
         }
@@ -84,7 +84,8 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(work);
-        Reservation reservation = Reserve(workspaceId, checkoutName, CheckoutOperationKind.Change, null, cancellationToken);
+        Reservation reservation = Reserve(workspaceId, checkoutName, CheckoutOperationKind.Change, null, cancellationToken,
+            onUncertain: uncertain => scheduler.Start(stop => ReconcileAdmissionAsync(uncertain, null, stop)));
         try
         {
             // The name is freed inside the work, so a host that waits for its work at shutdown also waits for that.
@@ -102,11 +103,24 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         }
         catch (ObjectDisposedException)
         {
-            RemoveAbandonedClones(reservation);
-            End(reservation.Operation, null);
+            FinishUnscheduled(reservation);
             throw;
         }
     }
+
+    internal void PublishClone(CheckoutOperation operation, WorkspaceLayout expected, Action publish, CancellationToken cancellationToken) =>
+        store.Write(writer =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Retained(writer, operation)?.Holds(clock.GetUtcNow()) != true
+                || !RepositorySelection.NameEquals(writer.Find(operation.WorkspaceId)?.Workspace.Folder, expected.Folder))
+            {
+                throw new WorkspaceWorktreeException("The checkout reservation or workspace folder changed before publication.");
+            }
+
+            publish();
+            return true;
+        }, cancellationToken);
 
     /// <summary>
     /// Gives a polling caller the running links and clones of one workspace and their last failures, from every host.
@@ -139,9 +153,46 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
 
     // One write decides between this request and whatever is retained for the name, on this host or another.
     private Reservation Reserve(Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string? subject,
-        CancellationToken cancellationToken) => store.Write(writer =>
+        CancellationToken cancellationToken, WorkspaceLayout? expectedLayout = null, Action<Reservation>? onUncertain = null)
+    {
+        var operationId = Guid.NewGuid();
+        Reservation? attempted = null;
+        try
+        {
+            return store.Write(ReserveCore, cancellationToken);
+        }
+        catch (WorkspaceStorageException error) when (error.OutcomeUnknown && attempted is { Joined: false })
+        {
+            bool? retained = IsRetained(attempted.Operation, CancellationToken.None);
+            if (retained is null)
+            {
+                try
+                {
+                    onUncertain?.Invoke(attempted);
+                }
+                catch (ObjectDisposedException)
+                {
+                    // The host is shutting down. An unconfirmed reservation expires at the retained deadline.
+                }
+            }
+
+            if (retained != true)
+            {
+                throw;
+            }
+
+            return attempted;
+        }
+
+        Reservation ReserveCore(IWorkspaceCheckoutWriter writer)
         {
             DateTimeOffset now = clock.GetUtcNow();
+            WorkspaceLayout? layout = writer.Find(workspaceId)?.Workspace.Layout;
+            if (expectedLayout is not null && !RepositorySelection.NameEquals(layout?.Folder, expectedLayout.Folder))
+            {
+                throw new WorkspaceWorktreeException("The workspace folder changed. Refresh the repository list and try again.");
+            }
+
             CheckoutOperation[] retained = writer.Operations(workspaceId);
             string key = CheckoutOperation.NameKey(checkoutName);
             CheckoutOperation? named = retained.FirstOrDefault(operation => operation.CheckoutNameKey == key);
@@ -155,26 +206,74 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
 
                 if (admission == CheckoutAdmission.Join)
                 {
-                    return new Reservation(named, true, null, []);
+                    return new Reservation(named, true, layout, []);
                 }
             }
 
-            // The name is free. Operations that nothing depends on any more leave together with the one that held it.
-            CheckoutOperation[] ended = [.. retained.Where(operation => ReferenceEquals(operation, named) || operation.IsStale(now))];
+            // An expired running operation stays until its own checkout gate can protect staged cleanup.
+            using IDisposable? takeover = named is { HasFailed: false } && layout is not null
+                ? files.AcquireMutation(layout, named.CheckoutName)
+                : null;
+            CheckoutOperation[] ended = [.. retained.Where(operation => ReferenceEquals(operation, named)
+                || operation.HasFailed && operation.IsStale(now))];
             foreach (CheckoutOperation operation in ended)
             {
                 writer.Remove(operation);
             }
 
-            var begun = CheckoutOperation.Begin(workspaceId, checkoutName, kind, subject, scheduler.HostId, now);
+            var begun = CheckoutOperation.Begin(workspaceId, checkoutName, kind, subject, scheduler.HostId, now, operationId);
             writer.Save(begun);
 
             // Only a link or a clone whose host stopped can have left a staging folder: a failed one removed its own.
             Guid[] abandoned = [.. ended.Where(operation => !operation.HasFailed && operation.Kind != CheckoutOperationKind.Change)
                 .Select(operation => operation.Id)];
-            WorkspaceLayout? layout = abandoned.Length == 0 ? null : writer.Find(workspaceId)?.Workspace.Layout;
-            return new Reservation(begun, false, layout, abandoned);
-        }, cancellationToken);
+            attempted = new Reservation(begun, false, layout, abandoned);
+            return attempted;
+        }
+    }
+
+    private bool? IsRetained(CheckoutOperation operation, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return store.Read(reader => Retained(reader, operation)?.Holds(clock.GetUtcNow()) == true, cancellationToken);
+        }
+        catch (WorkspaceStorageException)
+        {
+            return null;
+        }
+    }
+
+    private async Task ReconcileAdmissionAsync(Reservation reservation, Func<CheckoutOperation, CancellationToken, Task>? work,
+        CancellationToken stop)
+    {
+        CheckoutOperation operation = reservation.Operation;
+        try
+        {
+            while (operation.Holds(clock.GetUtcNow()))
+            {
+                stop.ThrowIfCancellationRequested();
+                switch (IsRetained(operation, stop))
+                {
+                    case true when work is not null:
+                        await SettleAsync(reservation, work, stop).ConfigureAwait(false);
+                        return;
+                    case true:
+                        End(operation, null);
+                        return;
+                    case false:
+                        return;
+                    case null:
+                        await Task.Delay(TimeSpan.FromSeconds(1), clock, stop).ConfigureAwait(false);
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // A later host can claim the checkout once this reservation expires.
+        }
+    }
 
     private async Task SettleAsync(Reservation reservation, Func<CheckoutOperation, CancellationToken, Task> work, CancellationToken stop)
     {
@@ -208,11 +307,28 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     // Runs the work while its lease is renewed, and stops it when another host took the name over.
     private async Task<T> HeldAsync<T>(Reservation reservation, Func<CancellationToken, Task<T>> work, CancellationToken stop)
     {
-        RemoveAbandonedClones(reservation);
-        using var held = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        Task renewal = RenewAsync(reservation.Operation, held);
+        TimeSpan remaining = reservation.Operation.Heartbeat + CheckoutOperation.Lease - clock.GetUtcNow();
+        if (remaining <= TimeSpan.Zero)
+        {
+            throw new WorkspaceWorktreeException("The checkout reservation expired before the operation could run.");
+        }
+
+        using var lease = new CancellationTokenSource(remaining, clock);
+        using var held = CancellationTokenSource.CreateLinkedTokenSource(stop, lease.Token);
+        Task renewal = RenewAsync(reservation.Operation, lease, held.Token);
         try
         {
+            held.Token.ThrowIfCancellationRequested();
+            using IDisposable? gate = reservation.Layout is { } layout
+                ? files.AcquireMutation(layout, reservation.Operation.CheckoutName)
+                : null;
+            held.Token.ThrowIfCancellationRequested();
+            if (reservation.Layout is { } retainedLayout)
+            {
+                RecoverDeletions(reservation.Operation.WorkspaceId, retainedLayout, reservation.Operation.CheckoutNameKey, held.Token);
+            }
+
+            RemoveAbandonedClones(reservation);
             return await work(held.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (held.IsCancellationRequested && !stop.IsCancellationRequested)
@@ -224,6 +340,71 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         {
             await held.CancelAsync().ConfigureAwait(false);
             await renewal.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Restores or completes quarantines left by an interrupted host before the workspace is used again.
+    /// </summary>
+    public void RecoverWorkspace(Guid workspaceId, Action<Exception> report, CancellationToken cancellationToken)
+    {
+        (WorkspaceLayout? layout, CheckoutDeletionIntent[] pending) = store.Read(reader =>
+        {
+            CheckoutDeletionIntent[] deletions = reader.Deletions(workspaceId);
+            return (deletions.Length == 0 ? null : reader.Find(workspaceId)?.Workspace.Layout, deletions);
+        }, cancellationToken);
+        if (layout is null)
+        {
+            return;
+        }
+
+        foreach (CheckoutDeletionIntent deletion in pending.DistinctBy(intent => CheckoutOperation.NameKey(intent.CheckoutName)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                using IDisposable gate = files.AcquireMutation(layout, deletion.CheckoutName);
+                RecoverDeletions(workspaceId, layout, CheckoutOperation.NameKey(deletion.CheckoutName), cancellationToken);
+            }
+            catch (Exception error) when (error is WorkspaceWorktreeException or WorkspaceStorageException or IOException or UnauthorizedAccessException)
+            {
+                report(error);
+            }
+        }
+    }
+
+    private void RecoverDeletions(Guid workspaceId, WorkspaceLayout layout, string checkoutNameKey, CancellationToken cancellationToken)
+    {
+        CheckoutDeletionIntent[] pending = store.Read(reader => reader.Deletions(workspaceId), cancellationToken);
+        foreach (CheckoutDeletionIntent deletion in pending.Where(intent => CheckoutOperation.NameKey(intent.CheckoutName) == checkoutNameKey))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            files.RecoverQuarantine(layout, deletion);
+            store.Write(writer =>
+            {
+                writer.RemoveDeletion(deletion);
+                return true;
+            }, cancellationToken);
+        }
+    }
+
+    private void FinishUnscheduled(Reservation reservation)
+    {
+        try
+        {
+            if (reservation is { Layout: { } layout, Abandoned.Length: > 0 })
+            {
+                using IDisposable gate = files.AcquireMutation(layout, reservation.Operation.CheckoutName);
+                RemoveAbandonedClones(reservation);
+            }
+        }
+        catch (WorkspaceWorktreeException)
+        {
+            // A lock failure leaves private staging data outside the checkout inventory.
+        }
+        finally
+        {
+            End(reservation.Operation, null);
         }
     }
 
@@ -239,47 +420,55 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         }
     }
 
-    private async Task RenewAsync(CheckoutOperation operation, CancellationTokenSource held)
+    private async Task RenewAsync(CheckoutOperation operation, CancellationTokenSource lease, CancellationToken cancellationToken)
     {
         try
         {
             while (true)
             {
-                await Task.Delay(RenewInterval, clock, held.Token).ConfigureAwait(false);
-                if (!Renew(operation, held.Token))
+                await Task.Delay(RenewInterval, clock, cancellationToken).ConfigureAwait(false);
+                if (Renew(operation, cancellationToken) is not { } confirmed)
                 {
-                    await held.CancelAsync().ConfigureAwait(false);
+                    continue;
+                }
+
+                TimeSpan remaining = confirmed - clock.GetUtcNow();
+                if (remaining <= TimeSpan.Zero)
+                {
+                    await lease.CancelAsync().ConfigureAwait(false);
                     return;
                 }
+
+                lease.CancelAfter(remaining);
             }
         }
         catch (OperationCanceledException)
         {
-            // The work ended, or the request or the host stopped it.
+            // The work ended, or the request, lease or host stopped it.
         }
     }
 
-    // False when the operation is no longer retained as running: another host took the name after the lease ran out.
-    private bool Renew(CheckoutOperation operation, CancellationToken cancellationToken)
+    // A failed renewal gives no evidence that the lease was extended.
+    private DateTimeOffset? Renew(CheckoutOperation operation, CancellationToken cancellationToken)
     {
         try
         {
-            return store.Write(writer =>
+            return store.Write<DateTimeOffset?>(writer =>
             {
-                if (Retained(writer, operation) is not { } mine)
+                DateTimeOffset now = clock.GetUtcNow();
+                if (Retained(writer, operation) is not { } mine || !mine.Holds(now))
                 {
-                    return false;
+                    return now;
                 }
 
-                mine.Renew(clock.GetUtcNow());
+                mine.Renew(now);
                 writer.Save(mine);
-                return true;
+                return now + CheckoutOperation.Lease;
             }, cancellationToken);
         }
         catch (WorkspaceStorageException)
         {
-            // The database was busy or away. The lease allows for missed renewals, so the next one tries again.
-            return true;
+            return null;
         }
     }
 

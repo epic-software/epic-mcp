@@ -83,6 +83,11 @@ public interface IWorkspaceCheckoutReader
     /// </returns>
     /// <remarks>Abandoned and expired operations are included. <see cref="CheckoutOperation"/> decides what each one still means.</remarks>
     CheckoutOperation[] Operations(Guid workspaceId);
+
+    /// <summary>
+    /// Gives the incomplete checkout deletions that still require recovery in this workspace.
+    /// </summary>
+    CheckoutDeletionIntent[] Deletions(Guid workspaceId);
 }
 
 /// <summary>
@@ -94,6 +99,16 @@ public interface IWorkspaceCheckoutReader
 /// </remarks>
 public interface IWorkspaceCheckoutWriter : IWorkspaceCheckoutReader
 {
+    /// <summary>
+    /// Writes a deletion intent or advances its phase in the same transaction as the assignment release.
+    /// </summary>
+    void SaveDeletion(CheckoutDeletionIntent deletion);
+
+    /// <summary>
+    /// Forgets a deletion after all of its moves have been reconciled.
+    /// </summary>
+    void RemoveDeletion(CheckoutDeletionIntent deletion);
+
     /// <summary>
     /// Stores the assignment a repository has now, and the repository with its remotes when it is not retained yet.
     /// </summary>

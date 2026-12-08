@@ -1,6 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.RegularExpressions;
 using Epic.Workspace;
 using Epic.Workspace.Domain;
@@ -43,52 +41,6 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
     }
 
     /// <summary>
-    /// Detects local-only changes, including heads of detached worktrees and local branches.
-    /// </summary>
-    public async Task<string[]> LocalOnlyWorkAsync(string checkout, CancellationToken cancellationToken)
-    {
-        GitCheckout main = await GitDiffCommand.OpenAsync(checkout, cancellationToken).ConfigureAwait(false);
-        var results = new List<string>();
-        var heads = new List<string>();
-        foreach (RepositoryWorktreeLocation location in await LocationsAsync(main, cancellationToken).ConfigureAwait(false))
-        {
-            if (location.Missing)
-            {
-                continue;
-            }
-
-            GitWorktreeTopology topology = await GitWorktreeTopology.OpenAsync(main, location.Path, cancellationToken).ConfigureAwait(false);
-            GitCheckout tree = topology.Checkout;
-            if (await GitRevision.CommitAsync(tree, "HEAD", cancellationToken).ConfigureAwait(false) is { } head)
-            {
-                heads.Add(head);
-            }
-
-            int changed = await ReadUncommittedAsync(tree, cancellationToken).ConfigureAwait(false);
-            await topology.VerifyAsync(cancellationToken).ConfigureAwait(false);
-            if (changed > 0)
-            {
-                results.Add($"{location.Branch ?? "Detached checkout"}: {changed} file(s) with uncommitted changes");
-            }
-        }
-
-        string commits = await ReadAsync(main, ["rev-list", "--count", "--branches", "--tags", .. heads, "--not", "--remotes", "--"], cancellationToken)
-            .ConfigureAwait(false);
-        if (Number(commits.Trim()) > 0)
-        {
-            results.Add($"{commits.Trim()} commit(s) absent from remote-tracking branches");
-        }
-
-        string stashes = await ReadAsync(main, ["stash", "list", "--format=%H"], cancellationToken).ConfigureAwait(false);
-        if (stashes.Length > 0)
-        {
-            results.Add($"{stashes.Count(character => character == '\n')} stash(es)");
-        }
-
-        return results.ToArray();
-    }
-
-    /// <summary>
     /// Accepts Git versions that support the worktree reader's required command options.
     /// </summary>
     internal static bool SupportsWorktrees(string versionOutput) =>
@@ -106,7 +58,7 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
         return await GitWorktreeTopology.OpenAsync(main, location.Path, cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<RepositoryWorktreeLocation[]> LocationsAsync(GitCheckout checkout, CancellationToken cancellationToken)
+    private static async Task<string[]> RegistrationEntriesAsync(GitCheckout checkout, CancellationToken cancellationToken)
     {
         string version = await ReadAsync(checkout, ["version"], cancellationToken).ConfigureAwait(false);
         if (!SupportsWorktrees(version))
@@ -115,20 +67,24 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
         }
 
         string listing = await ReadAsync(checkout, ["worktree", "list", "--porcelain", "-z"], cancellationToken).ConfigureAwait(false);
+        return listing.Split("\0\0", StringSplitOptions.RemoveEmptyEntries);
+    }
+
+    private static async Task<RepositoryWorktreeLocation[]> LocationsAsync(GitCheckout checkout, CancellationToken cancellationToken)
+    {
+        string[] entries = await RegistrationEntriesAsync(checkout, cancellationToken).ConfigureAwait(false);
         string mainPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(checkout.Path));
         var worktrees = new List<RepositoryWorktreeLocation>();
-        foreach (string entry in listing.Split("\0\0", StringSplitOptions.RemoveEmptyEntries))
+        foreach (string entry in entries)
         {
             string[] fields = entry.Split('\0');
-            if (!fields[0].StartsWith("worktree ", StringComparison.Ordinal) || !CheckoutLocation.IsLocal(fields[0][9..])
-                || !Path.IsPathFullyQualified(fields[0][9..]) || fields.Contains("bare", StringComparer.Ordinal))
+            if (LocalRegistrationPath(fields) is not { } path)
             {
                 continue;
             }
 
-            string path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(fields[0][9..]));
-            string? branch = fields.FirstOrDefault(field => field.StartsWith("branch refs/heads/", StringComparison.Ordinal))?[18..];
-            string id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(OperatingSystem.IsWindows() ? path.ToUpperInvariant() : path)));
+            string? branch = Branch(fields);
+            string id = RepositoryWorktreeLocation.IdForPath(path);
             bool missing = fields.Any(field => field.StartsWith("prunable", StringComparison.Ordinal))
                 || !Directory.Exists(path) || !File.Exists(Path.Join(path, ".git")) && !Directory.Exists(Path.Join(path, ".git"));
             var location = new RepositoryWorktreeLocation(id, path, branch, missing);
@@ -144,6 +100,15 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
 
         return worktrees.ToArray();
     }
+
+    private static string? LocalRegistrationPath(string[] fields) =>
+        fields[0].StartsWith("worktree ", StringComparison.Ordinal) && CheckoutLocation.IsLocal(fields[0][9..])
+        && Path.IsPathFullyQualified(fields[0][9..]) && !fields.Contains("bare", StringComparer.Ordinal)
+            ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(fields[0][9..]))
+            : null;
+
+    private static string? Branch(string[] fields) =>
+        fields.FirstOrDefault(field => field.StartsWith("branch refs/heads/", StringComparison.Ordinal))?[18..];
 
     private static async Task<RepositoryWorktreeStatistics> ReadStatisticsAsync(GitCheckout main, RepositoryWorktreeLocation location, string? baseCommit,
         CancellationToken cancellationToken)
@@ -231,9 +196,9 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
         return count;
     }
 
-    private static async Task<string> ReadAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken)
+    private static async Task<string> ReadAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken, int limit = ListLimit)
     {
-        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, ListLimit, null, cancellationToken).ConfigureAwait(false);
+        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, limit, null, cancellationToken).ConfigureAwait(false);
         if (result.ExitCode != 0 || result.Truncated)
         {
             throw new RepositoryChangesException("Git could not read this worktree. Check that the checkout and its index are accessible.");

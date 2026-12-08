@@ -17,7 +17,8 @@ namespace Epic.Workspace.Data.Sql;
 /// <param name="unitOfWork">Runs each operation with its own context.</param>
 /// <param name="access">The operator's workspace limit applied to every operation.</param>
 /// <param name="files">Admits folders using the host filesystem while the writer lock is held.</param>
-internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access, IWorkspaceFolderFiles files)
+/// <param name="clock">Determines whether an admitted checkout operation still holds its lease.</param>
+internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWork, WorkspaceAccess access, IWorkspaceFolderFiles files, TimeProvider clock)
     : IWorkspaceFolderStorage
 {
     /// <inheritdoc/>
@@ -44,6 +45,15 @@ internal sealed class SqliteWorkspaceFolderStorage(WorkspaceUnitOfWork unitOfWor
             var workspaces = new WorkspaceStore(db);
             WorkspaceRow? row = workspaces.FindInOrganization(workspaceId, WorkspaceCatalogScope.OrganizationId);
             if (row is null)
+            {
+                return false;
+            }
+
+            bool moving = !string.Equals(row.Folder, layout?.Folder, WorkspaceLayout.NameComparison);
+            DateTimeOffset now = clock.GetUtcNow();
+            if (moving && (db.WorkspaceCheckoutDeletions.Any(deletion => deletion.WorkspaceId == workspaceId)
+                || db.WorkspaceCheckoutOperations.Any(operation => operation.WorkspaceId == workspaceId && operation.Failure == null
+                    && operation.HeartbeatUtc >= now - CheckoutOperation.Lease)))
             {
                 return false;
             }
