@@ -361,25 +361,27 @@ public sealed class FlagRevisionAcceptanceTests
     }
 
     /// <summary>
-    /// Keeps the three incoherent replacement packages separate so each admission failure has an independent diagnostic expectation.
+    /// Keeps each incoherent replacement package separate so it has an independent diagnostic expectation.
     /// </summary>
-    /// <value>Rows contain an invalid package and the member the broken rule names: chainOfEvents, codeExcerpts or plan.</value>
-    public static IEnumerable<Func<(EvidencePayload, string)>> InvalidEvidence() =>
+    /// <value>Rows contain an invalid package and the member the rule names, when there is one.</value>
+    public static IEnumerable<Func<(EvidencePayload, string?)>> InvalidEvidence() =>
     [
         () => (RetryEvidence.Complete with { ChainOfEvents = [new("Missing excerpt", "absent-E")] }, "chainOfEvents"),
         () => (RetryEvidence.Complete with { CodeExcerpts = [RetryEvidence.Complete.CodeExcerpts![0], RetryEvidence.Complete.CodeExcerpts![0]] }, "codeExcerpts"),
-        () => (RetryEvidence.Complete with { ReproductionReport = new(" ") }, "plan")
+        () => (RetryEvidence.Complete with { ReproductionReport = new(" ") }, "plan"),
+        () => (RetryEvidence.Complete with { CodeExcerpts = [new CodeExcerptPayload(null!, "retry();")] }, "Reference"),
+        () => (RetryEvidence.Complete with { Citations = [null!] }, null),
+        () => (RetryEvidence.Complete with { ReproductionReport = new("Run the queue test.", [new ExecutionPayload("Passed")]) }, "Outcome")
     ];
 
     /// <summary>
-    /// Deliberately invalid chain links, duplicate excerpts or a blank plan must leave current A and its evidence unchanged.
+    /// An incoherent evidence package must leave the current revision unchanged.
     /// </summary>
     /// <param name="evidence">One incoherent replacement package.</param>
-    /// <param name="parameter">The stable admission diagnostic identifying the rejected field.</param>
+    /// <param name="parameter">The field identified by the admission diagnostic, when there is one.</param>
     /// <remarks>
-    /// <para>Given Raised A, each row supplies one deliberately invalid B package: an unresolved excerpt link, a
-    /// duplicate excerpt identity, or a blank reproduction plan. The expected parameter identifies the specific
-    /// admission failure.</para>
+    /// <para>Given Raised A, each row supplies one incoherent B package, including absent evidence entries,
+    /// unrecognized outcomes and invalid references. A member-specific diagnostic identifies the failed rule.</para>
     /// <para>The edit must report a validation failure. A fresh provider must still read Raised A without a
     /// decision or Finding; an owner-context read must find only the original revision and title. These are
     /// rejected inputs, not successful wire fixtures.</para>
@@ -387,7 +389,7 @@ public sealed class FlagRevisionAcceptanceTests
     [Test]
     [MethodDataSource(nameof(InvalidEvidence))]
     [EpicRequirement("BR-REVIEW-EVIDENCE")]
-    public async Task ReviseAsync_IncoherentEvidence_RejectsWithoutPartialRevision(EvidencePayload evidence, string parameter)
+    public async Task ReviseAsync_IncoherentEvidence_RejectsWithoutPartialRevision(EvidencePayload evidence, string? parameter)
     {
         // Arrange
         await using ReviewsScenario scenario = await Sut;

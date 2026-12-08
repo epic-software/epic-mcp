@@ -249,6 +249,33 @@ public sealed class IndexToolTests : IDisposable
         await Assert.That((await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None)).Documents).IsEmpty();
     }
 
+    /// <summary>
+    /// Rejects null document identifiers before they can become internal exceptions or uncertain writes.
+    /// </summary>
+    [Test]
+    [Arguments("index_document_read", null)]
+    [Arguments("index_document_summary_request", WriteOutcome.Rejected)]
+    [Arguments("index_dossier_source_read", null)]
+    [Arguments("index_dossier_save", WriteOutcome.Rejected)]
+    public async Task Call_NullDocumentIdentity_ReportsValidation(string tool, WriteOutcome? outcome)
+    {
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        DossierDraft draft = Draft("abcdefgh") with { SourceIds = [null!] };
+        object args = tool switch
+        {
+            "index_document_read" => new { workspaceId = s_workspace, shortKey = Index, documentId = (string?)null },
+            "index_document_summary_request" => new { workspaceId = s_workspace, shortKey = Index, documentId = (string?)null, suggestTitle = false },
+            "index_dossier_source_read" => new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId, revisionId = draft.RevisionId, documentId = (string?)null },
+            _ => new { workspaceId = s_workspace, shortKey = Index, draft }
+        };
+
+        CallToolResult actual = tools.Call(tool, args);
+
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(outcome);
+    }
+
     private async Task<IndexTestApplication.IndexToolCalls> ArrangeAsync()
     {
         await Epic.Testing.TestDatabase.CreateAsync(Database);

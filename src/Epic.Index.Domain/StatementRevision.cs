@@ -50,7 +50,7 @@ public sealed class StatementRevision
     /// <param name="sourceReferences">The complete evidence sequence, without null entries.</param>
     /// <param name="createdAt">The caller-supplied save time.</param>
     /// <param name="revisionId">A nonempty reserved revision identity, or null to allocate one.</param>
-    /// <exception cref="ArgumentNullException">Content or sources are null.</exception>
+    /// <exception cref="ArgumentNullException">The source sequence is null.</exception>
     /// <exception cref="IndexRuleException">An identity, content or source entry is invalid.</exception>
     public StatementRevision(Guid dossierId, Guid statementId, string content,
         IEnumerable<SourceReference> sourceReferences, DateTimeOffset createdAt, Guid? revisionId = null)

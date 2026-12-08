@@ -81,6 +81,11 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
 
     private async Task<CallToolResult> Run(string pageId, bool write, Func<IConfigurationOwner, ValueTask<JsonElement>> operation, CancellationToken cancellationToken)
     {
+        if (string.IsNullOrWhiteSpace(pageId))
+        {
+            return ToolResults.Error(ModuleFailure.Validation, "Supply a settings page ID.", write ? WriteOutcome.Rejected : null);
+        }
+
         IConfigurationOwner service;
         ConfigurationSpec definition;
         try

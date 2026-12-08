@@ -27,7 +27,7 @@ public sealed record SourceReferenceDraft(
     /// <summary>
     /// Reports malformed upload identities using the input field rather than a nested constructor parameter.
     /// </summary>
-    /// <exception cref="IndexRuleException">A citation string is blank or the document input is invalid.</exception>
+    /// <exception cref="IndexRuleException">A required citation string is missing or blank, or the document input is invalid.</exception>
     public SourceReference ToDomain()
     {
         DocumentId? identity = null;

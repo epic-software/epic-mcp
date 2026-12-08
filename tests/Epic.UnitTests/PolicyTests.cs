@@ -118,6 +118,8 @@ public sealed class PolicyTests
         // Assert
         await Assert.That(called).IsFalse();
         await Assert.That(refusal?.Failure).IsEqualTo(ModuleFailure.Throttled);
+        await Assert.That(refusal?.Code).IsEqualTo(ModuleErrorCodes.Throttled);
+        await Assert.That(refusal?.WriteOutcome).IsEqualTo(WriteOutcome.Rejected);
         await Assert.That(result).IsEqualTo(OperationBudgetExceededException.Text);
     }
 

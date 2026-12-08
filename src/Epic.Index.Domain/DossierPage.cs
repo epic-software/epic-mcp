@@ -30,7 +30,7 @@ public sealed class DossierPage
     /// <summary>
     /// Admits a page only when every placement preserves its Markdown.
     /// </summary>
-    /// <exception cref="ArgumentNullException">The title or content is null.</exception>
+    /// <exception cref="ArgumentNullException">The content is null.</exception>
     /// <exception cref="IndexRuleException">The identity, title, placement entries or offsets are invalid.</exception>
     public DossierPage(Guid id, string title, string content, IEnumerable<StatementPlacement>? statementEmbeds = null)
     {

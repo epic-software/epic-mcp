@@ -41,7 +41,6 @@ public sealed class AdoSettingsService : IAdoSettingsService
     }
 
     /// <inheritdoc/>
-    /// <exception cref="ConfigurationRequestException">The organization or writing style violates a settings rule.</exception>
     public async ValueTask<AdoSettings> SaveSettingsAsync(Uri? organizationUrl, string commentWritingStyle, CancellationToken cancellationToken)
     {
         AdoSettings settings;

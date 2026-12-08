@@ -45,7 +45,7 @@ public sealed class Folder
     /// <summary>
     /// Restores retained identity and membership without generating replacement IDs.
     /// </summary>
-    /// <exception cref="ArgumentNullException">The name, document sequence or a document entry is null.</exception>
+    /// <exception cref="ArgumentNullException">The document sequence or a document entry is null.</exception>
     /// <exception cref="IndexRuleException">The identity or name is invalid.</exception>
     /// <exception cref="IndexConflictException">A filename occurs more than once.</exception>
     public static Folder Restore(Guid id, string name, IEnumerable<MarkdownDocument> documents)

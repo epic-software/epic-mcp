@@ -86,7 +86,7 @@ public sealed class Domain
     /// </summary>
     /// <remarks>
     /// A null ID creates a concept; otherwise the ID must belong to this domain and expectedVersion
-    /// must match. Names are unique within the domain using invariant Unicode case folding.
+    /// must match. Names are unique within the domain by comparing invariant uppercase keys ordinally.
     /// Removing an aggregate-root classification requires reassigning its contained members first.
     /// </remarks>
     public ConceptDefinition SaveConcept(string? id, string? name, string? definition, string? kind, string? notes, string? status, long? expectedVersion)
@@ -185,7 +185,7 @@ public sealed class Domain
     /// </summary>
     /// <remarks>
     /// Null ID creates a field. Updates require the retained version. Required must be explicitly true
-    /// or false. Names are unique within the owning concept using ASCII case folding.
+    /// or false. Names are unique within the owning concept by comparing invariant uppercase keys ordinally.
     /// </remarks>
     public FieldDefinition SaveField(string conceptId, string? id, string? name, string? dataType, bool? required, string? notes, long? expectedVersion)
     {

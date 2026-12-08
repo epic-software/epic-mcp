@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Epic.Mcp;
 using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
@@ -85,6 +86,30 @@ public sealed class BehaviorTests(ApplicationHost host)
         var mcpFailure = JsonElement.Parse(mcp.Meta!["epic/failure"]!.ToJsonString());
         await Assert.That(JsonElement.DeepEquals(httpFailure, mcpFailure)).IsTrue();
         await Assert.That(mcp.Meta.ContainsKey("epic/writeOutcome")).IsFalse();
+    }
+
+    /// <summary>
+    /// Malformed settings identities fail admission, and absent well-formed identities still report not found.
+    /// </summary>
+    [Test, Property("Requirement", "owner-settings-storage")]
+    [Arguments(null, ModuleErrorCodes.Validation, "Supply a settings page ID.")]
+    [Arguments(" ", ModuleErrorCodes.Validation, "Supply a settings page ID.")]
+    [Arguments("unregistered.page", ModuleErrorCodes.NotFound, "Settings page is unavailable.")]
+    public async Task Settings_RejectsMissingOrUnknownPageId(string? pageId, string code, string message, CancellationToken cancellationToken)
+    {
+        var arguments = new Dictionary<string, object?> { ["pageId"] = pageId };
+        CallToolResult read = await host.Server.Client.CallToolAsync("settings_page_get", arguments, cancellationToken: cancellationToken);
+        arguments["values"] = new { };
+        CallToolResult write = await host.Server.Client.CallToolAsync("settings_page_save", arguments, cancellationToken: cancellationToken);
+
+        await Assert.That(read.IsError).IsTrue();
+        await Assert.That(write.IsError).IsTrue();
+        await Assert.That(read.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(code);
+        await Assert.That(write.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(code);
+        await Assert.That(read.Meta?[ToolResults.FailureKey]?["message"]?.GetValue<string>()).IsEqualTo(message);
+        await Assert.That(write.Meta?[ToolResults.FailureKey]?["message"]?.GetValue<string>()).IsEqualTo(message);
+        await Assert.That(ToolResults.WriteOutcomeOf(read)).IsNull();
+        await Assert.That(ToolResults.WriteOutcomeOf(write)).IsEqualTo(WriteOutcome.Rejected);
     }
 
     [Test, Property("Requirement", "module-removal")]

@@ -57,8 +57,8 @@ public sealed record ConcernContent
     /// <param name="chainOfEvents">Optional ordered causal steps.</param>
     /// <param name="reproductionReport">Optional plan and retained evidence.</param>
     /// <param name="citations">Optional documentary evidence; null and empty remain distinct.</param>
-    /// <exception cref="ArgumentNullException">The title, description or severity is null.</exception>
-    /// <exception cref="ReviewRuleException">A required string is blank, excerpt IDs repeat, or a causal step cites an absent excerpt.</exception>
+    /// <exception cref="ArgumentNullException">The severity is null.</exception>
+    /// <exception cref="ReviewRuleException">Required text is missing or blank, excerpt IDs repeat, or a causal step cites an absent excerpt.</exception>
     public ConcernContent(string title, string shortDescription, Severity severity, Reporter? reporter = null, EvidenceList<CodeExcerpt>? codeExcerpts = null, ClaimAssessment? claimAssessment = null, ChainOfEvents? chainOfEvents = null, ReproductionReport? reproductionReport = null, EvidenceList<Citation>? citations = null)
     {
         var excerptIds = new HashSet<string>(StringComparer.Ordinal);

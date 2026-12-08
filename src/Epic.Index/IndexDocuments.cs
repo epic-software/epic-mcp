@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Epic.Index.Domain;
 
 namespace Epic.Index;
@@ -47,5 +48,14 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The Markdown text without a leading byte order mark.</returns>
     public async Task<string> ReadMarkdownAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
-        MarkdownContent.Decode(await store.ReadDocumentAsync(workspaceId, shortKey, new DocumentId(documentId), cancellationToken).ConfigureAwait(false));
+        MarkdownContent.Decode(await store.ReadDocumentAsync(workspaceId, shortKey, AdmitId(documentId), cancellationToken).ConfigureAwait(false));
+
+    /// <summary>
+    /// Rejects missing request input before the domain identity enforces its constructor contract.
+    /// </summary>
+    internal static DocumentId AdmitId(string? documentId, [CallerArgumentExpression(nameof(documentId))] string? member = null)
+    {
+        IndexRuleException.RequireValue(documentId, member);
+        return new DocumentId(documentId);
+    }
 }

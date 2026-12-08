@@ -28,7 +28,7 @@ public sealed class IndexSummaries(IIndexSummaryStore store, IIndexDocumentStore
     public async Task<IndexSummaryReservation> RequestSummaryAsync(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
         CancellationToken cancellationToken)
     {
-        var id = new DocumentId(documentId);
+        DocumentId id = IndexDocuments.AdmitId(documentId);
         _ = MarkdownContent.Decode(await documents.ReadDocumentAsync(workspaceId, shortKey, id, cancellationToken).ConfigureAwait(false));
         var reservation = new IndexSummaryReservation(Guid.NewGuid(), suggestTitle);
         store.ReserveSummary(workspaceId, shortKey, id, reservation);

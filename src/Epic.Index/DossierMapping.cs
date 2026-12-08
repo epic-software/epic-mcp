@@ -37,7 +37,7 @@ internal static class DossierMapping
             return new DossierPageLink(ToDomain(link.Page), link.WhenToRead, link.ParentPageId);
         });
         return dossier.Compose(draft.RevisionId, draft.ExpectedRevisionId, ToDomain(draft.MainPage), links,
-            draft.SourceIds.Select(id => new DocumentId(id)), statements, createdAt);
+            draft.SourceIds.Select(id => IndexDocuments.AdmitId(id, nameof(draft.SourceIds))), statements, createdAt);
     }
 
     /// <summary>

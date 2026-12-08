@@ -132,7 +132,7 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     /// <returns>The Markdown text without a leading byte order mark.</returns>
     public async Task<string> ReadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId,
         CancellationToken cancellationToken) =>
-        MarkdownContent.Decode(await store.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, new DocumentId(documentId),
+        MarkdownContent.Decode(await store.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, IndexDocuments.AdmitId(documentId),
             cancellationToken).ConfigureAwait(false));
 
     /// <summary>

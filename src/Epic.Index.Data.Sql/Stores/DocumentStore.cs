@@ -69,7 +69,7 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="documentId">The document identity within the index.</param>
     /// <returns>The verified bytes, or null when the index holds no such document.</returns>
-    /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
+    /// <exception cref="IndexStorageException">The stored bytes are missing or no longer match the upload.</exception>
     internal byte[]? Find(Guid workspace, string shortKey, string documentId) =>
         Payload(workspace, shortKey, documentId).SingleOrDefault() is { } stored ? Verify(stored) : null;
 
@@ -82,7 +82,7 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The verified bytes.</returns>
     /// <exception cref="IndexNotFoundException">The index holds no such document.</exception>
-    /// <exception cref="IndexStorageException">The stored bytes no longer match the upload.</exception>
+    /// <exception cref="IndexStorageException">The stored bytes are missing or no longer match the upload.</exception>
     internal async Task<byte[]> ReadAsync(Guid workspace, string shortKey, string documentId, CancellationToken cancellationToken) =>
         Verify(await Payload(workspace, shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false)
             ?? throw new IndexNotFoundException(Unavailable));
@@ -143,13 +143,17 @@ internal sealed class DocumentStore(IndexDbContext db)
     internal void AddReceipt(UploadReceipt receipt, Guid workspace, string requestHash) =>
         db.IndexUploadReceipts.Add(DocumentRowMapper.ToReceiptRow(receipt, workspace, requestHash));
 
-    private IQueryable<StoredPayload> Payload(Guid workspace, string shortKey, string documentId) => db.IndexDocumentPayloads
-        .Where(payload => payload.WorkspaceId == workspace && payload.IndexKey == shortKey && payload.DocumentId == documentId)
-        .Select(payload => new StoredPayload(payload.MarkdownBytes, payload.Document.Size, payload.Document.Digest));
+    private IQueryable<StoredPayload> Payload(Guid workspace, string shortKey, string documentId) =>
+        from document in db.IndexDocuments
+        where document.WorkspaceId == workspace && document.IndexKey == shortKey && document.DocumentId == documentId
+        join payload in db.IndexDocumentPayloads on new { document.WorkspaceId, document.IndexKey, document.DocumentId }
+            equals new { payload.WorkspaceId, payload.IndexKey, payload.DocumentId } into payloads
+        from payload in payloads.DefaultIfEmpty()
+        select new StoredPayload(payload == null ? null : payload.MarkdownBytes, document.Size, document.Digest);
 
     private static byte[] Verify(StoredPayload stored)
     {
-        byte[] bytes = stored.Bytes;
+        byte[] bytes = stored.Bytes ?? throw new IndexStorageException("The stored Markdown payload is missing.");
         if (bytes.Length != stored.Size || bytes.Length > MarkdownDocument.MaximumSize
             || Convert.ToHexString(SHA256.HashData(bytes)) != stored.Digest)
         {
@@ -160,5 +164,5 @@ internal sealed class DocumentStore(IndexDbContext db)
     }
 
     // The retained bytes of a document with the size and digest they must match.
-    private sealed record StoredPayload(byte[] Bytes, long Size, string Digest);
+    private sealed record StoredPayload(byte[]? Bytes, long Size, string Digest);
 }
