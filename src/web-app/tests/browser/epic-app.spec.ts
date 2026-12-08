@@ -318,6 +318,38 @@ test("a workspace opened without linking is restored on the next Epic launch", {
   await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
 })
 
+test("the user can link the recently restored Workspace in place", {
+  tag: "@requirement:epic-shell-browser-recent-workspace",
+}, async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) sessionStorage.setItem("fixture-recent-workspace", "workspace-2")
+  })
+  await page.goto("/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&workspaceDetails&rememberWorkspace&confirmLaunchLink")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(picker).toHaveText("Zulu")
+  await expect(app.getByText("Last opened", { exact: true })).toBeVisible()
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+  await app.getByRole("link", { name: "Settings", exact: true }).click()
+  const draft = app.getByRole("checkbox", { name: "Ask before linking" })
+  await draft.check()
+  await app.getByRole("button", { name: "Link this workspace", exact: true }).click()
+  const confirmation = app.getByRole("dialog", { name: "Link Zulu?" })
+  await expect(confirmation).toBeVisible()
+  await expect(app.getByRole("dialog", { name: "Discard drafts?" })).toHaveCount(0)
+  await confirmation.getByRole("button", { name: "Link workspace", exact: true }).click()
+  await expect(confirmation).toHaveCount(0)
+  await expect(app.getByText("Last opened", { exact: true })).toHaveCount(0)
+  await expect(picker).toHaveText("Zulu")
+  await expect(draft).toBeChecked()
+  await expect(app.getByRole("button", { name: "Save settings" })).toBeEnabled()
+  const links = await page.locator("body").evaluate(body => JSON.parse(body.dataset.contextLinks ?? "[]") as unknown[])
+  expect(links).toEqual([
+    { workspaceId: "workspace-2", context: { authority: "test", threadId: "thread-1" }, scope: "thread" },
+    { workspaceId: "workspace-2", context: { authority: "test", threadId: "thread-1" }, scope: "thread", confirmed: true },
+  ])
+})
+
 test("a refused launch link stays quiet and a user-requested link reports the refusal", {
   tag: "@requirement:epic-shell-browser-workspace-link-errors",
 }, async ({ page }) => {

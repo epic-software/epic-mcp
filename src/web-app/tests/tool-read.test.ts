@@ -33,6 +33,26 @@ test("a local write cancels a read in flight so its late reply cannot replace th
   assert.deepEqual(read.getSnapshot(), { status: "ready", data: "saved" })
 })
 
+test("leaving a read scope restores the settled view and ignores the canceled reply", async () => {
+  const read = createToolRead<string>()
+  await read.load(async () => "last good")
+  const scope = new AbortController()
+  let finish: (value: string) => void = () => {}
+  let inFlight: AbortSignal | undefined
+  const pending = read.load(signal => {
+    inFlight = signal
+    return new Promise(resolve => { finish = resolve })
+  }, undefined, scope.signal)
+
+  scope.abort()
+  assert.equal(inFlight?.aborted, true)
+  assert.deepEqual(read.getSnapshot(), { status: "ready", data: "last good" })
+  await read.load(async () => "new route")
+  finish("old route")
+  assert.equal(await pending, undefined)
+  assert.deepEqual(read.getSnapshot(), { status: "ready", data: "new route" })
+})
+
 test("a transient rejection can retain the latest data and reload can repair it", async () => {
   const read = createToolRead<string>()
   await read.load(async () => "last good")

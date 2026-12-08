@@ -1,11 +1,12 @@
 import { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react"
-import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceIdentity, WorkspaceSelectionSource } from "@epic/web-ui/contracts"
 import { errorMessage } from "@epic/web-ui/tools"
 
-type Source = WorkspaceEntry["selectionSource"]
+type Source = WorkspaceSelectionSource | null | undefined
 type Scope = "thread" | "project"
 type LinkIntent = { kind: "open"; workspace: WorkspaceIdentity; scope: Scope }
   | { kind: "set-default"; workspace: WorkspaceIdentity; scope: "project" }
+  | { kind: "link-current"; workspace: WorkspaceIdentity; scope: "thread" }
 type RemoteIntent = LinkIntent | { kind: "use-default"; scope: "thread" }
 type SwitchIntent = RemoteIntent | { kind: "open-locally"; workspace?: WorkspaceIdentity }
 
@@ -27,11 +28,14 @@ type SelectionEvent =
   | { type: "transition"; transition: Transition }
   | { type: "committed"; workspace?: WorkspaceIdentity; source: Source }
   | { type: "opened-entry"; workspace: WorkspaceIdentity; source?: Source }
+  | { type: "linked-current"; workspaceId: string; source: "thread" }
 
 export function selectionReducer(state: SelectionState, event: SelectionEvent): SelectionState {
   switch (event.type) {
     case "committed": return { workspace: event.workspace, source: event.source, opened: true, transition: { phase: "idle" } }
     case "transition": return { ...state, transition: event.transition }
+    case "linked-current": return state.workspace?.id === event.workspaceId
+      ? { ...state, source: event.source, transition: { phase: "idle", message: "Workspace linked to this chat." } } : state
     case "opened-entry": return state.opened || state.workspace || state.transition.phase !== "idle" ? state
       : { ...state, workspace: event.workspace, source: state.source ?? event.source }
   }
@@ -101,9 +105,12 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
         dispatch({ type: "transition", transition: { phase: "confirming", intent, discardDrafts } })
         return
       }
-      if (receipt.requiresConfirmation || (intent.kind === "open" && receipt.workspaceId !== intent.workspace.id))
+      if (receipt.requiresConfirmation || (intent.kind !== "set-default" && receipt.workspaceId !== intent.workspace.id))
         throw new Error("Epic confirmed a different workspace. The current workspace is still open.")
+      if (intent.kind === "link-current" && receipt.source !== "thread")
+        throw new Error("Epic did not confirm the chat link.")
       if (intent.kind === "open") commit(intent.workspace, receipt.source, discardDrafts)
+      else if (intent.kind === "link-current") dispatch({ type: "linked-current", workspaceId: intent.workspace.id, source: "thread" })
       else idle("Project default updated.")
     } catch (failure) {
       // The launch already opened a workspace, so an automatic link refusal needs no user action.
@@ -156,6 +163,11 @@ export function useWorkspaceSelection({ initial, context, workspaces, gateway, g
       if (!context || pending.current || held.current || state.source || state.opened || state.transition.phase !== "idle" || state.workspace?.id !== workspace.id) return false
       void run({ kind: "open", workspace, scope: context.threadId ? "thread" : "project" }, { automatic: true })
       return true
+    },
+    linkCurrent: () => {
+      const { state, context } = current.current
+      if (state.workspace && state.source === "recent" && context?.threadId)
+        void begin({ kind: "link-current", workspace: state.workspace, scope: "thread" })
     },
     setDefault: (workspace: WorkspaceIdentity) => begin({ kind: "set-default", workspace, scope: "project" }),
     restoreDefault: () => begin({ kind: "use-default", scope: "thread" }),

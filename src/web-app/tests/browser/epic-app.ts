@@ -226,7 +226,8 @@ if (params.has("app")) {
     ? new Promise<void>(resolve => window.addEventListener("release-upload-catalog", () => resolve(), { once: true }))
     : undefined
   let failIndexCatalog = params.has("failFirstIndexCatalog")
-  if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
+  window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false })
+  window.addEventListener("fail-index-catalog", () => { failIndexCatalog = true })
   const workspaceLaunches: unknown[] = []
   const workspaceLinks: unknown[] = []
   const contextLinks: unknown[] = []
@@ -377,7 +378,7 @@ if (params.has("app")) {
       if (params.has("unavailableWorkspaceBinding")) {
         return { isError: true, content: [{ type: "text", text: "The existing workspace binding is not available to this Epic host." }] }
       }
-      if (params.has("confirmLaunchLink")) return { content: [], structuredContent: {
+      if (params.has("confirmLaunchLink") && args?.confirmed !== true) return { content: [], structuredContent: {
         workspaceId: null, source: null, context: workspaceContext, requiresConfirmation: true, requestedWorkspaceId: args?.workspaceId,
       } }
       const savedSetupLink = args?.workspaceId === setupWorkspaceId
@@ -634,7 +635,8 @@ if (params.has("app")) {
         return malformed({ content: [], structuredContent: { indexes } })
       }
       if (failIndexCatalog) {
-        return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
+        return { isError: true, _meta: { "epic/failure": { code: "MOD101", failure: "Unavailable" } },
+          content: [{ type: "text", text: "Index is temporarily unavailable." }] }
       }
       if (catalogRelease !== undefined) {
         document.documentElement.dataset.catalogRequested = "true"

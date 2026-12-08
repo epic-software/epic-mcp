@@ -83,6 +83,7 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<WorkItemReports>();
         services.AddSingleton<WorkspaceRegistration>();
         services.AddSingleton<WorkspaceContextLinks>();
+        services.AddSingleton<WorkspaceLaunch>();
         services.AddSingleton<WorkspaceLinkSettings>();
         services.AddSingleton<IConfigurationOwner>(provider => provider.GetRequiredService<WorkspaceLinkSettings>());
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
