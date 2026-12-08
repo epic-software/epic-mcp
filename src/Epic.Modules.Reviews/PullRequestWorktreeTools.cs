@@ -37,6 +37,6 @@ internal sealed partial class PullRequestWorktreeTools(PullRequestWorktrees work
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(WorkspaceReviewWorktree))]
     [Description("Creates a detached worktree only after fetching the exact commit reported for the selected pull request.")]
     public partial Task<CallToolResult> OpenAsync(Guid workspaceId, Guid repositoryId, PullRequestLocatorDto identity,
-        CancellationToken cancellationToken) => ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read, WorkspaceCheckoutCapability.Action],
+        CancellationToken cancellationToken) => ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read, WorkspaceActions.Checkout],
             async () => await worktrees.OpenAsync(workspaceId, repositoryId, identity, cancellationToken));
 }

@@ -334,7 +334,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
 
         await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
         await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
-        await Assert.That(error.InnerException!.InnerException).IsAssignableTo<ArgumentException>();
+        await Assert.That(error.InnerException!.InnerException).IsTypeOf<ReviewRuleException>();
     }
 
     [Test, Property("Requirement", "review-storage-failures")]

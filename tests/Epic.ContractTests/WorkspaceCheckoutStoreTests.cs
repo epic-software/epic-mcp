@@ -564,7 +564,7 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
         await Assert.That(failure!.ReadFailure).IsTrue();
         await Assert.That(failure.OutcomeUnknown).IsFalse();
         await Assert.That(failure.InnerException).IsTypeOf<InvalidDataException>();
-        await Assert.That(failure.InnerException!.InnerException).IsTypeOf<ArgumentException>();
+        await Assert.That(failure.InnerException!.InnerException).IsTypeOf<WorkspaceRuleException>();
     }
 
     /// <summary>
@@ -853,7 +853,7 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
         WorkspaceStorageException? error = await Assert.That(act).ThrowsExactly<WorkspaceStorageException>();
         await Assert.That(error!.ReadFailure).IsTrue();
         await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
-        await Assert.That(error.InnerException!.InnerException).IsTypeOf<ArgumentException>();
+        await Assert.That(error.InnerException!.InnerException).IsTypeOf<WorkspaceRuleException>();
     }
 
     /// <summary>

@@ -150,6 +150,84 @@ test("an Index navigation that changes the route reads each dossier list once", 
   expect(await settled() - guide).toBe(mount)
 })
 
+test("Refresh Index retries the catalog from the header", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  await page.goto("/epic-app.html?guide&initial=research&failFirstIndexCatalog")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("alert")).toHaveText("Index is temporarily unavailable.")
+  await page.evaluate(() => window.dispatchEvent(new Event("restore-index-catalog")))
+  await app.getByRole("button", { name: "Refresh Index", exact: true }).press("Enter")
+  await expect(app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide" })).toBeVisible()
+  await expect(app.getByRole("alert")).toHaveCount(0)
+})
+
+test("Refresh Index reloads dossier lists and Sources in place", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const hash = appHash(page)
+  const refresh = app.getByRole("button", { name: "Refresh Index", exact: true })
+
+  await expect(app.getByText("0 dossiers")).toBeVisible()
+  const catalogReads = await calls("index_catalog")
+  const dossierReads = await calls("index_dossier_list")
+  await app.getByRole("searchbox", { name: "Search dossiers" }).fill("quarterly")
+  await refresh.click()
+  await expect.poll(() => calls("index_catalog")).toBe(catalogReads + 1)
+  await expect.poll(() => calls("index_dossier_list")).toBe(dossierReads + 1)
+  await expect(app.getByRole("searchbox", { name: "Search dossiers" })).toHaveValue("quarterly")
+  await expect.poll(hash).toBe("#/index")
+
+  await app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide" }).click()
+  await expect.poll(hash).toBe("#/index/workspace-1/GUIDE")
+  await expect(refresh).toBeVisible()
+  await app.getByRole("button", { name: "Sources", exact: true }).click()
+  await expect(app.getByRole("heading", { name: "Sources", exact: true })).toBeVisible()
+  await expect(app.getByText("Create a folder to start uploading Markdown.")).toBeVisible()
+  const sourceReads = await calls("index_sources")
+  await refresh.click()
+  await expect.poll(() => calls("index_sources")).toBe(sourceReads + 1)
+  await expect.poll(hash).toBe("#/index/workspace-1/GUIDE/sources")
+})
+
+test("Refresh Index stays busy and keeps focus until the dossier lists have reloaded", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const refresh = app.getByRole("button", { name: "Refresh Index", exact: true })
+  await expect(app.getByText("0 dossiers")).toBeVisible()
+  const dossierReads = await calls("index_dossier_list")
+  await page.evaluate(() => window.dispatchEvent(new Event("hold-dossier-list")))
+
+  await refresh.press("Enter")
+
+  // The catalog has answered once the dossier lists are read again; the refresh is still running then.
+  await expect.poll(() => calls("index_dossier_list")).toBe(dossierReads + 1)
+  await expect(refresh).toHaveAttribute("aria-busy", "true")
+  await expect(app.getByRole("status")).toHaveText("Refreshing Index…")
+  await expect(refresh).toBeFocused()
+  await page.evaluate(() => window.dispatchEvent(new Event("release-dossier-list")))
+  await expect(refresh).toHaveAttribute("aria-busy", "false")
+  await expect(app.getByRole("status")).toHaveCount(0)
+  await expect(refresh).toBeFocused()
+})
+
+test("Refresh Index reloads the open source document", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?guide&initial=research&storedIndexSource")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Sources", exact: true }).click()
+  await app.getByRole("button", { name: "Evidence.md", exact: true }).click()
+  await expect(app.getByText("Uploaded evidence", { exact: true })).toBeVisible()
+  const readCount = await calls("index_document_read")
+  const hash = appHash(page)
+  const openDocument = await hash()
+
+  await app.getByRole("button", { name: "Refresh Index", exact: true }).click()
+  await expect.poll(() => calls("index_document_read")).toBe(readCount + 1)
+  await expect.poll(hash).toBe(openDocument)
+  await expect(app.getByText("Uploaded evidence", { exact: true })).toBeVisible()
+})
+
 test("Back to an index of the previous workspace keeps the selected workspace and finds no index", async ({ page }) => {
   await page.goto("/epic-app.html?guide&collisionIndex&dossier&initial=research")
   const app = page.frameLocator("iframe[title=Epic]")

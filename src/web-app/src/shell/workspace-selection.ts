@@ -1,8 +1,8 @@
 import { useCallback, useLayoutEffect, useReducer, useRef, useState } from "react"
-import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceIdentity } from "@epic/web-ui/contracts"
+import type { WorkspaceContext, WorkspaceContextSelection, WorkspaceEntry, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { errorMessage } from "@epic/web-ui/tools"
 
-type Source = WorkspaceContextSelection["source"] | "explicit"
+type Source = WorkspaceEntry["selectionSource"]
 type Scope = "thread" | "project"
 type LinkIntent = { kind: "open"; workspace: WorkspaceIdentity; scope: Scope }
   | { kind: "set-default"; workspace: WorkspaceIdentity; scope: "project" }

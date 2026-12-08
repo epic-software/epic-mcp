@@ -84,6 +84,7 @@ public sealed class WorkspaceToolSurfaceTests
             ("workspace_context_link", new() { ["workspaceId"] = workspace, ["context"] = context }),
             ("workspace_context_link_app", new() { ["workspaceId"] = workspace, ["context"] = context, ["scope"] = "project" }),
             ("workspace_context_unlink", new() { ["context"] = context }),
+            ("workspace_remember", new() { ["workspaceId"] = workspace, ["context"] = context }),
             ("settings_pages_list", new()),
             ("settings_page_get", new() { ["pageId"] = "workspace.context" }),
             ("settings_page_save", new() { ["pageId"] = "workspace.context", ["values"] = new { askBeforeLinking = false } }),

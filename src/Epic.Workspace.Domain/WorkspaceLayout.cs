@@ -44,8 +44,8 @@ public sealed record WorkspaceLayout
     /// </summary>
     /// <param name="folder">The typed folder.</param>
     /// <returns>The layout of the normalized folder.</returns>
-    /// <exception cref="ArgumentException">The text is not a workspace folder by the rule of <see cref="TryCreate"/>.</exception>
-    public static WorkspaceLayout Create(string folder) => TryCreate(folder) ?? throw new ArgumentException(FolderRule, nameof(folder));
+    /// <exception cref="WorkspaceRuleException">The text is not a workspace folder by the rule of <see cref="TryCreate"/>.</exception>
+    public static WorkspaceLayout Create(string folder) => TryCreate(folder) ?? throw new WorkspaceRuleException(FolderRule, nameof(folder));
 
     /// <summary>
     /// Judges a typed or stored folder without throwing, so a read can publish nothing for a folder that fails.
@@ -88,7 +88,7 @@ public sealed record WorkspaceLayout
     /// The path of a repository's main checkout: <c>repos/&lt;checkout name&gt;</c>.
     /// </summary>
     /// <param name="checkoutName">The checkout name the workspace reserved for the repository.</param>
-    /// <exception cref="ArgumentException">The name is not one portable directory segment by <see cref="IsDirectoryName"/>.</exception>
+    /// <exception cref="WorkspaceRuleException">The name is not one portable directory segment by <see cref="IsDirectoryName"/>.</exception>
     public string MainCheckoutPath(string checkoutName) => Path.Join(ReposPath(), Segment(checkoutName, nameof(checkoutName)));
 
     /// <summary>
@@ -106,7 +106,7 @@ public sealed record WorkspaceLayout
     /// </summary>
     /// <param name="checkoutName">The checkout name the workspace reserved for the repository.</param>
     /// <param name="worktreeName">A name made by <see cref="WorktreeName"/> or reported by Git for this repository.</param>
-    /// <exception cref="ArgumentException">A name is not one portable directory segment by <see cref="IsDirectoryName"/>.</exception>
+    /// <exception cref="WorkspaceRuleException">A name is not one portable directory segment by <see cref="IsDirectoryName"/>.</exception>
     public string WorktreePath(string checkoutName, string worktreeName) =>
         Path.Join(WorktreesPath(), Segment(checkoutName, nameof(checkoutName)), Segment(worktreeName, nameof(worktreeName)));
 
@@ -145,10 +145,10 @@ public sealed record WorkspaceLayout
     /// characters: <c>feature-login</c>. A result that is empty or a Windows device name gets the
     /// prefix <c>branch</c>. Two branches can share a name; the caller numbers the second one.
     /// </returns>
-    /// <exception cref="ArgumentException">The branch name is null or blank.</exception>
+    /// <exception cref="WorkspaceRuleException">The branch name is null or blank.</exception>
     public static string WorktreeName(string branchName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(branchName);
+        WorkspaceGuard.Text(branchName, "A branch name is required.", nameof(branchName));
         var name = new StringBuilder(branchName.Length);
         foreach (char c in branchName)
         {
@@ -184,7 +184,7 @@ public sealed record WorkspaceLayout
 
     private static string Segment(string name, string parameter) => WorkspaceGuard.IsDirectoryName(name)
         ? name
-        : throw new ArgumentException("Use one portable directory name of 1 through 100 characters.", parameter);
+        : throw new WorkspaceRuleException("Use one portable directory name of 1 through 100 characters.", parameter);
 
     // A drive root is three characters. Elsewhere than on Windows all of these characters are ordinary.
     private static bool HasForbiddenCharacter(string full) =>

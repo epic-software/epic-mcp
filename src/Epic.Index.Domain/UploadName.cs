@@ -14,25 +14,26 @@ internal static class UploadName
     /// <summary>
     /// Keeps index keys, folder labels and upload filenames consistent across clients.
     /// </summary>
-    /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
-    /// <exception cref="ArgumentException">
-    /// The value is blank, has surrounding whitespace, ends in a period, contains a control or forbidden
+    /// <param name="value">The name to check.</param>
+    /// <param name="member">The input member that carries the name, reported with a broken rule.</param>
+    /// <exception cref="IndexRuleException">
+    /// The value is null or blank, has surrounding whitespace, ends in a period, contains a control or forbidden
     /// filename character, or has a reserved device stem. Names are checked without changing their spelling.
     /// </exception>
-    internal static void Validate(string value, string parameterName)
+    internal static void Validate(string value, string member)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameterName);
+        IndexRuleException.RequireText(value, member);
         if (value != value.Trim() || value.EndsWith('.') ||
             value.Any(character => char.IsControl(character) || InvalidCharacters.Contains(character)))
         {
-            throw new ArgumentException("Use a single Windows-safe name.", parameterName);
+            throw new IndexRuleException("Use a single Windows-safe name.", member);
         }
 
         var firstDot = value.IndexOf('.');
         var stem = (firstDot < 0 ? value : value[..firstDot]).TrimEnd(' ');
         if (Reserved.Contains(stem) || IsNumberedDevice(stem))
         {
-            throw new ArgumentException("Windows device names cannot be used.", parameterName);
+            throw new IndexRuleException("Windows device names cannot be used.", member);
         }
     }
 

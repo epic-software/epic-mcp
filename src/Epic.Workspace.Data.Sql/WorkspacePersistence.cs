@@ -62,6 +62,8 @@ public static class WorkspacePersistence
             new SqliteWorkspaceFolderStorage(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
         services.AddSingleton<IWorkspaceCheckoutStore>(provider =>
             new SqliteWorkspaceCheckoutStore(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
+        services.AddSingleton<IWorkspaceRecentSelectionStorageService>(provider =>
+            new SqliteWorkspaceRecentSelectionStorageService(provider.GetRequiredService<WorkspaceUnitOfWork>(), limit));
     }
 
     /// <summary>

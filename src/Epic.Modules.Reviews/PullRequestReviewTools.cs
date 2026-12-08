@@ -110,7 +110,7 @@ internal sealed partial class PullRequestReviewTools(IPullRequestReviewService r
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], async () =>
             ToolResults.Ok(PullRequestDetailResult.From(await reviews.DetailAsync(workspaceId, repositoryId, identity, cancellationToken))
                 with
-            { CanOpenWorktree = authorization.Allows(WorkspaceCheckoutCapability.Action) }));
+            { CanOpenWorktree = authorization.Allows(WorkspaceActions.Checkout) }));
 
     // Turns the application's per-repository report into an MCP progress value: the count read so far of the total.
     private sealed class CatalogProgress(IProgress<ProgressNotificationValue> target) : IProgress<RepositoryCatalogProgress>

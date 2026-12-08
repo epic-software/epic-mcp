@@ -187,6 +187,35 @@ for (const [operation, path, value, message] of mismatches) {
   })
 }
 
+test("a workspace_remember refusal or a result the view cannot read leaves a warning and fails nothing", async t => {
+  const warnings = t.mock.method(console, "warn", () => {})
+  // rememberWorkspace returns nothing, so the test lets the call and its handling settle.
+  const settle = () => new Promise(resolve => setImmediate(resolve))
+  const refusing = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected link") },
+    async callServerTool() {
+      return { isError: true, content: [{ type: "text", text: "The workspace is not registered in this installation." }] }
+    },
+  }, "workspace")
+
+  gatewayReturning({ workspace_remember: { workspaceId: "workspace" } }).rememberWorkspace("workspace", context)
+  await settle()
+  assert.equal(warnings.mock.callCount(), 0)
+
+  gatewayReturning({ workspace_remember: { workspaceId: null } }).rememberWorkspace("workspace", context)
+  await settle()
+  refusing.rememberWorkspace("workspace", context)
+  await settle()
+
+  const [unreadable, refused] = warnings.mock.calls.map(call => call.arguments as [string, unknown])
+  assert.equal(warnings.mock.callCount(), 2)
+  assert.equal(unreadable[0], "Epic could not remember the opened workspace.")
+  assert.ok(unreadable[1] instanceof Error)
+  assert.match(unreadable[1].message, /workspace_remember: workspaceId must be text, received null/)
+  assert.ok(refused[1] instanceof ToolError)
+  assert.match(refused[1].message, /The workspace is not registered in this installation\./)
+})
+
 test("empty publication histories are valid", async () => {
   const detail = damaged("reviews_finding_detail", "comments", [])
   detail.issues = []

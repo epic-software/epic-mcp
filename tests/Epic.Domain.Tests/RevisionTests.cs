@@ -4,6 +4,9 @@ using Epic.Reviews.Domain.Base;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Verifies concern revisions preserve admitted bytes and reject invalid evidence directly.
+/// </summary>
 [Property("Requirement", "revision-fidelity")]
 public sealed class RevisionTests
 {
@@ -30,6 +33,9 @@ public sealed class RevisionTests
         await Assert.That(revision.Digest.Length).IsEqualTo(64);
     }
 
+    /// <summary>
+    /// Rejects report bytes with lone line endings so admission preserves the reviewed original.
+    /// </summary>
     [Test]
     [Arguments("lone\nline")]
     [Arguments("lone\rline")]
@@ -42,9 +48,12 @@ public sealed class RevisionTests
         Func<ConcernContentRevision> act = () => Samples.Revision(report: report);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
     }
 
+    /// <summary>
+    /// Rejects invalid report encoding, schema version or required revision fields.
+    /// </summary>
     [Test]
     public async Task Construction_InvalidUtf8OrSchemaOrNullReference_IsRejected()
     {
@@ -55,9 +64,9 @@ public sealed class RevisionTests
         Func<ConcernContentRevision> act = () => new ConcernContentRevision(reference, 1, Samples.Content(), [0xff]);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => Samples.Revision(schema: 0)).ThrowsExactly<ArgumentOutOfRangeException>();
-        await Assert.That(() => Samples.Revision(schema: -1)).ThrowsExactly<ArgumentOutOfRangeException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => Samples.Revision(schema: 0)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => Samples.Revision(schema: -1)).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => new ConcernContentRevision(null!, 1, Samples.Content(), [])).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new ConcernContentRevision(reference, 1, null!, [])).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new ConcernContentRevision(reference, 1, Samples.Content(), null!)).ThrowsExactly<ArgumentNullException>();

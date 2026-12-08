@@ -50,7 +50,7 @@ public sealed class RepositoryRestoreTests
         Func<WorkspaceRepository> act = () => repository.RestoreAssignment(Guid.Empty, "billing", CheckoutPlacement.Managed);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(repository.Assignment).IsNull();
     }
 
@@ -85,7 +85,7 @@ public sealed class RepositoryRestoreTests
         Func<RepositoryRemote> act = () => repository.RestoreUnresolvedRemote(s_address, _connection.Id, locator);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(repository.Remotes).IsEmpty();
     }
 
@@ -99,7 +99,7 @@ public sealed class RepositoryRestoreTests
         Func<RepositoryRemote> act = () => repository.RestoreUnresolvedRemote(s_address, Guid.Empty, "acme/billing");
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(repository.Remotes).IsEmpty();
     }
 

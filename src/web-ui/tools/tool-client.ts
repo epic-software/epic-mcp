@@ -16,12 +16,12 @@ export class ToolError extends Error {
   readonly code: string | undefined
   readonly writeOutcome: WriteOutcome | undefined
 
-  constructor(kind: ToolFailureKind, tool: string, message: string, options?: ErrorOptions & { writeOutcome?: WriteOutcome }) {
+  constructor(kind: ToolFailureKind, tool: string, message: string, options?: ErrorOptions & { code?: string; writeOutcome?: WriteOutcome }) {
     super(message, options)
     this.name = "ToolError"
     this.kind = kind
     this.tool = tool
-    this.code = /^(MOD\d+):/.exec(message)?.[1]
+    this.code = options?.code
     this.writeOutcome = options?.writeOutcome
   }
 }
@@ -34,9 +34,13 @@ export function toolResultMessage(result: ToolResult) {
   return result.content.find(block => block.type === "text")?.text
 }
 
-function writeOutcome(result: ToolResult): WriteOutcome | undefined {
-  const outcome = result._meta?.["epic/writeOutcome"]
-  if (outcome === "Rejected" || outcome === "NotCommitted" || outcome === "Unknown") return outcome
+function failureDetails(result: ToolResult): { code?: string; writeOutcome?: WriteOutcome } {
+  const metadata = result._meta?.["epic/failure"]
+  const failure = metadata && typeof metadata === "object" ? metadata : undefined
+  const code = failure && "code" in failure && typeof failure.code === "string" ? failure.code : undefined
+  const outcome = failure && "writeOutcome" in failure ? failure.writeOutcome : result._meta?.["epic/writeOutcome"]
+  const writeOutcome = outcome === "Rejected" || outcome === "NotCommitted" || outcome === "Unknown" ? outcome : undefined
+  return { code, writeOutcome }
 }
 
 function hostFailure(tool: string, failure: unknown, reachedServer: boolean) {
@@ -80,9 +84,10 @@ export function createToolClient(bridge: ToolBridge): ToolClient {
       signal?.throwIfAborted()
       reachedServer = true
       if (result.isError) {
-        const outcome = writeOutcome(result)
-        throw new ToolError(outcome === "Rejected" || outcome === "NotCommitted" ? "write-rejected" : "rejected", tool,
-          toolResultMessage(result) || "Epic could not complete " + tool + ".", { writeOutcome: outcome })
+        const details = failureDetails(result)
+        const rejected = details.writeOutcome === "Rejected" || details.writeOutcome === "NotCommitted"
+        throw new ToolError(rejected ? "write-rejected" : "rejected", tool,
+          toolResultMessage(result) || "Epic could not complete " + tool + ".", details)
       }
       try {
         return parseToolResult(tool, parse, result.structuredContent)

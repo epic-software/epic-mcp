@@ -119,7 +119,7 @@ public sealed class WorkspaceLayoutTests
         Func<WorkspaceLayout> act = () => WorkspaceLayout.Create("lab");
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
     }
 
     [Test]
@@ -170,9 +170,9 @@ public sealed class WorkspaceLayoutTests
         Func<string> act = () => layout.MainCheckoutPath(name);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => layout.WorktreePath(name, "feature-login")).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => layout.WorktreePath("api", name)).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(() => layout.WorktreePath(name, "feature-login")).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(() => layout.WorktreePath("api", name)).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(WorkspaceLayout.IsDirectoryName(name)).IsFalse();
     }
 
@@ -257,6 +257,6 @@ public sealed class WorkspaceLayoutTests
         Func<string> act = () => WorkspaceLayout.WorktreeName(branchName);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
     }
 }

@@ -16,32 +16,43 @@ internal static class WorkspaceGuard
     /// Prevents an absent identifier from looking like a valid reference.
     /// </summary>
     /// <returns>The unchanged nonempty identity.</returns>
-    /// <exception cref="ArgumentException">The identity is empty.</exception>
+    /// <exception cref="WorkspaceRuleException">The identity is empty.</exception>
     internal static Guid Identity(Guid value, string parameter) =>
-        value != Guid.Empty ? value : throw new ArgumentException("An identifier is required.", parameter);
+        value != Guid.Empty ? value : throw new WorkspaceRuleException("An identifier is required.", parameter);
+
+    /// <summary>
+    /// Keeps required text from being retained as an absent or blank value.
+    /// </summary>
+    /// <param name="value">The text to admit, retained verbatim.</param>
+    /// <param name="rule">The rule to report, in words the supplier of the value can act on.</param>
+    /// <param name="parameter">The input member that carries the text.</param>
+    /// <returns>The unchanged nonblank text.</returns>
+    /// <exception cref="WorkspaceRuleException">The text is null, empty or whitespace.</exception>
+    internal static string Text(string value, string rule, string parameter) =>
+        !string.IsNullOrWhiteSpace(value) ? value : throw new WorkspaceRuleException(rule, parameter);
 
     /// <summary>
     /// Keeps a checkout name usable as a single portable directory segment.
     /// </summary>
-    /// <exception cref="ArgumentException">The name is absent, exceeds 100 UTF-16 characters or violates the portable directory-name policy.</exception>
+    /// <exception cref="WorkspaceRuleException">The name is absent, exceeds 100 UTF-16 characters or violates the portable directory-name policy.</exception>
     internal static void CheckoutName(string checkoutName)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(checkoutName);
+        const string rule = "Use a portable checkout directory name of 1 through 100 characters.";
         if (!IsDirectoryName(checkoutName))
         {
-            throw new ArgumentException("Use a portable checkout directory name of 1 through 100 characters.", nameof(checkoutName));
+            throw new WorkspaceRuleException(rule, nameof(checkoutName));
         }
     }
 
     /// <summary>
     /// Keeps the name of a clone in the workspace folder apart from Epic's own temporary folders there.
     /// </summary>
-    /// <exception cref="ArgumentException">The name is not one portable directory segment, or it starts with a period.</exception>
+    /// <exception cref="WorkspaceRuleException">The name is not one portable directory segment, or it starts with a period.</exception>
     internal static void ManagedCheckoutName(string checkoutName)
     {
         if (!IsDirectoryName(checkoutName) || checkoutName[0] == '.')
         {
-            throw new ArgumentException("Choose a portable checkout name that does not start with a period.", nameof(checkoutName));
+            throw new WorkspaceRuleException("Choose a portable checkout name that does not start with a period.", nameof(checkoutName));
         }
     }
 

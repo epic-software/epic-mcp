@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Epic.Mcp;
 
 /// <summary>
@@ -8,6 +10,7 @@ namespace Epic.Mcp;
 /// result without a stated outcome settles nothing, and a caller must treat the write as possibly committed.
 /// The member names are the wire values.
 /// </remarks>
+[JsonConverter(typeof(JsonStringEnumConverter<WriteOutcome>))]
 public enum WriteOutcome
 {
     /// <summary>

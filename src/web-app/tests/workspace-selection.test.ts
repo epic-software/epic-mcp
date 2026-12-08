@@ -158,7 +158,7 @@ test("confirming a draft discard clears it even when the project default is the 
 })
 
 test("a refused or failed link keeps the current workspace and a later attempt can still link", async () => {
-  const refused = new ToolError("rejected", "workspace_context_link_app", "MOD101: The workspace is not available.")
+  const refused = new ToolError("rejected", "workspace_context_link_app", "MOD101: The workspace is not available.", { code: "MOD101" })
   const { hook, links, commits } = await selection({
     replies: [refused, confirmationRequired, new Error("Link unavailable."), linked(second.id)],
   })
@@ -199,6 +199,26 @@ test("a link receipt for another workspace or one that still asks for confirmati
   assert.deepEqual(hook.current.transition, { phase: "confirming", intent: openSecond, discardDrafts: false, message: mismatch })
   assert.equal(hook.current.workspace, first)
   assert.deepEqual(commits, [])
+})
+
+test("a launch on the last selected workspace is not linked until the person chooses it in this chat", async () => {
+  const { hook, links, commits } = await selection({ source: "recent", replies: [linked(first.id)] })
+  let started = true
+
+  await act(async () => {
+    started = hook.current.linkLaunchSelection(first)
+    await settle()
+  })
+
+  assert.equal(started, false)
+  assert.deepEqual(links, [])
+  assert.equal(hook.current.source, "recent")
+
+  await act(() => hook.current.select(first))
+
+  assert.deepEqual(links, [{ workspaceId: first.id, scope: "thread", confirmed: false }])
+  assert.deepEqual(commits, [{ changed: false, workspace: first }])
+  assert.equal(hook.current.source, "thread")
 })
 
 test("a pending workspace launch refuses switches and the launch link until it settles", async () => {

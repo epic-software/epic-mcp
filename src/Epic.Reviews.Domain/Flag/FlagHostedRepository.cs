@@ -3,7 +3,7 @@ namespace Epic.Reviews.Domain.Flag;
 /// <summary>
 /// Preserves the hosted repository observation that qualified a <see cref="Flag"/> at registration.
 /// </summary>
-/// <exception cref="ArgumentException">An identity component is absent, the endpoint is invalid, or the commit URL is outside the verified service or contains credentials, a query or a fragment.</exception>
+/// <exception cref="ReviewRuleException">An identity component is absent, the endpoint is invalid, or the commit URL is outside the verified service or contains credentials, a query or a fragment.</exception>
 public sealed record FlagHostedRepository(string Provider, string Organization, string NativeRepositoryId, Uri ServiceUrl, Uri? CommitUrl)
 {
     /// <summary>
@@ -47,7 +47,7 @@ public sealed record FlagHostedRepository(string Provider, string Organization, 
 
         if (!IsWithinService(serviceUrl, commitUrl))
         {
-            throw new ArgumentException("Supply a commit URL within the verified service endpoint.", nameof(commitUrl));
+            throw new ReviewRuleException("Supply a commit URL within the verified service endpoint.", nameof(commitUrl));
         }
 
         return commitUrl;
@@ -55,24 +55,26 @@ public sealed record FlagHostedRepository(string Provider, string Organization, 
 
     private static bool IsWithinService(Uri serviceUrl, Uri candidate)
     {
-        if (!serviceUrl.IsAbsoluteUri || !candidate.IsAbsoluteUri || candidate.UserInfo.Length != 0
-            || candidate.Query.Length != 0 || candidate.Fragment.Length != 0)
+        if (!IsCleanHttps(serviceUrl) || !IsCleanHttps(candidate))
         {
             return false;
         }
 
-        // Treat the endpoint as a directory so the final path segment stays in scope.
-        Uri scope = serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri($"{serviceUrl.AbsoluteUri}/");
-        return scope.IsBaseOf(candidate);
+        // Without the slash, IsBaseOf uses the parent of the endpoint's final segment.
+        Uri directory = serviceUrl.AbsolutePath.EndsWith('/', StringComparison.Ordinal) ? serviceUrl : new Uri(serviceUrl.AbsoluteUri + "/");
+        return directory.IsBaseOf(candidate);
     }
+
+    // A verified address is absolute HTTPS and carries no credentials, query or fragment.
+    private static bool IsCleanHttps(Uri address) =>
+        address is { IsAbsoluteUri: true, Scheme: "https", Host.Length: > 0, UserInfo.Length: 0, Query.Length: 0, Fragment.Length: 0 };
 
     private static Uri RequireServiceUrl(Uri serviceUrl)
     {
         ArgumentNullException.ThrowIfNull(serviceUrl);
-        if (!serviceUrl.IsAbsoluteUri || serviceUrl.Scheme != Uri.UriSchemeHttps || serviceUrl.Host.Length == 0
-            || serviceUrl.UserInfo.Length != 0 || serviceUrl.Query.Length != 0 || serviceUrl.Fragment.Length != 0)
+        if (!IsCleanHttps(serviceUrl))
         {
-            throw new ArgumentException("Supply an HTTPS service endpoint without credentials, a query, or a fragment.", nameof(serviceUrl));
+            throw new ReviewRuleException("Supply an HTTPS service endpoint without credentials, a query, or a fragment.", nameof(serviceUrl));
         }
 
         return serviceUrl;

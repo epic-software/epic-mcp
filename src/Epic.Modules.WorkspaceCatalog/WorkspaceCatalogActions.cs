@@ -19,7 +19,7 @@ internal static class WorkspaceCatalogActions
 internal static class WorkspaceCatalogToolEnvelope
 {
     /// <summary>
-    /// Shared envelope: the catalog read has no client faults, so only a denied capability becomes a tool error.
+    /// Shared envelope: the catalog read names no failures of its own, so only a denied capability or a spent budget becomes a tool error.
     /// </summary>
-    internal static ToolEnvelope Instance { get; } = new("Workspace catalog access is not authorized.", _ => false);
+    internal static ToolEnvelope Instance { get; } = new("Workspace catalog access is not authorized.", _ => null);
 }

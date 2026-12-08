@@ -155,8 +155,7 @@ internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Fu
     /// </summary>
     internal static Uri NormalizeEndpoint(string provider, Uri address)
     {
-        if (address is null || !address.IsAbsoluteUri || address.Scheme != Uri.UriSchemeHttps || !address.IsDefaultPort
-            || address.UserInfo.Length != 0 || address.Query.Length != 0 || address.Fragment.Length != 0)
+        if (!HostedServiceAddress.IsCleanHttps(address) || !address.IsDefaultPort)
         {
             throw WorkspaceProviderException.Invalid("Use an HTTPS provider endpoint without credentials, a query, or a fragment.");
         }

@@ -30,7 +30,7 @@ internal static class ContextBindingRowMapper
     /// <returns>The binding.</returns>
     /// <exception cref="InvalidDataException">The row holds a reference or an identity that the domain does not admit.</exception>
     /// <remarks>
-    /// The domain constructors validate with <see cref="ArgumentException"/>. Here the values come from
+    /// The domain constructors validate with <see cref="WorkspaceRuleException"/>. Here the values come from
     /// the database and not from a caller, so a rejected value is damaged data and is reported as that.
     /// </remarks>
     internal static WorkspaceContextBinding ToBinding(WorkspaceContextBindingRow row)
@@ -39,7 +39,7 @@ internal static class ContextBindingRowMapper
         {
             return new(row.OrganizationId, row.WorkspaceId, new(row.Authority, row.Scope, row.ExternalId));
         }
-        catch (ArgumentException error)
+        catch (WorkspaceRuleException error)
         {
             throw new InvalidDataException("A stored workspace context binding is invalid.", error);
         }

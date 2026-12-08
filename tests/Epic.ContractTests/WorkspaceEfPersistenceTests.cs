@@ -340,7 +340,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
 
     /// <summary>
     /// Deployment must prepare the previous schema before Workspace can use it. Preparation preserves
-    /// existing workspaces and checkout paths, and starts with unset folders and no checkout operations.
+    /// workspaces, recent selections and checkout paths, and starts with unset folders and no checkout operations.
     /// </summary>
     [Test]
     public async Task Upgrade_DatabaseFromBeforeWorkspaceCheckoutStorage_IsRefusedUntilMigratedAndKeepsItsRows()
@@ -356,6 +356,8 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
             db.InsertWorkspace(workspace.ToString("D"), organization, "first", "First");
             db.InsertRepository(repository.ToString("D"), organization, "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
+            const string authority = "migration/account";
+            await db.Database.ExecuteSqlAsync($"INSERT INTO WorkspaceRecentSelections (OrganizationId, Authority, WorkspaceId) VALUES ({organization}, {authority}, {workspace.ToString("D")})");
         }
 
         // Act
@@ -373,6 +375,8 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
             .CheckoutPath(WorkspaceCatalogScope.OrganizationId, workspace, repository)).IsEqualTo("C:/repo");
         await Assert.That(provider.GetRequiredService<IWorkspaceCheckoutStore>()
             .Read(reader => reader.Operations(workspace), CancellationToken.None)).IsEmpty();
+        await Assert.That(provider.GetRequiredService<IWorkspaceRecentSelectionStorageService>()
+            .Read(WorkspaceCatalogScope.OrganizationId, "migration/account", CancellationToken.None)).IsEqualTo(workspace);
         await using EpicDbContext migrated = EpicDbContextFactory.Create(path);
         await Assert.That(await migrated.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Workspaces WHERE Folder IS NULL").SingleAsync())
             .IsEqualTo(1);

@@ -25,7 +25,7 @@ public sealed class CheckoutPlacementTests
         Func<CheckoutPlacement> act = () => CheckoutPlacement.External(path!);
 
         // Assert
-        await Assert.That(act).Throws<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
     }
 
     [Test]

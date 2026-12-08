@@ -89,13 +89,12 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
         {
             definition = await catalog.GetSpecificationAsync(pageId, cancellationToken);
         }
-        catch (ArgumentException error)
+        catch (ConfigurationRequestException error)
         {
-            return write ? ToolResults.Rejected(error.Message) : ToolResults.Error(error.Message);
+            return ToolResults.Error(ModuleFailure.NotFound, error.Message, write ? WriteOutcome.Rejected : null);
         }
 
-        CallToolResult result = await WorkspaceToolEnvelope.Instance.RunAsync(authorization, write ? definition.SaveAction : definition.ReadAction,
+        return await WorkspaceToolEnvelope.Instance.RunAsync(authorization, [write ? definition.SaveAction : definition.ReadAction], write,
             async () => ToolResults.Ok(await operation()));
-        return write ? WorkspaceToolEnvelope.Write(result) : result;
     }
 }

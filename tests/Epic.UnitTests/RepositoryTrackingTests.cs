@@ -421,8 +421,8 @@ public sealed class RepositoryTrackingTests
         Func<RepositoryLinkStatus> check = () => _tracking.Check(_workspaceId, _layout, checkoutName, candidate, CancellationToken.None);
 
         // Assert
-        await Assert.That(track).ThrowsExactly<ArgumentException>();
-        await Assert.That(check).ThrowsExactly<ArgumentException>();
+        await Assert.That(track).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(check).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(_store.StoredAssignments(_workspaceId)).IsEmpty();
         await Assert.That(_store.HasRepository(candidate.Id)).IsFalse();
     }
@@ -437,7 +437,7 @@ public sealed class RepositoryTrackingTests
         Func<RepositoryLinkResult> act = () => Track(".pricing", candidate);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(_store.StoredAssignments(_workspaceId)).IsEmpty();
         await Assert.That(_store.HasRepository(candidate.Id)).IsFalse();
         await Assert.That(_store.CommittedWrites).IsEqualTo(0);

@@ -33,17 +33,17 @@ public sealed record CheckoutPlacement
     /// </summary>
     /// <param name="path">A nonblank path that does not name a UNC, WebDAV or device location.</param>
     /// <returns>The external placement, with the path retained as given.</returns>
-    /// <exception cref="ArgumentException">The path is null or blank, or fails <see cref="CheckoutLocation.IsLocal"/>.</exception>
+    /// <exception cref="WorkspaceRuleException">The path is null or blank, or fails <see cref="CheckoutLocation.IsLocal"/>.</exception>
     /// <remarks>
     /// This is the safety rule only and reads the path text alone. Whether the folder is absolute and
     /// exists is judged by the registration use case, which may touch the filesystem.
     /// </remarks>
     public static CheckoutPlacement External(string path)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        WorkspaceGuard.Text(path, "A checkout folder is required.", nameof(path));
         return CheckoutLocation.IsLocal(path)
             ? new(path)
-            : throw new ArgumentException("Use a checkout folder on this host. Network and device paths are not supported.", nameof(path));
+            : throw new WorkspaceRuleException("Use a checkout folder on this host. Network and device paths are not supported.", nameof(path));
     }
 
     /// <summary>

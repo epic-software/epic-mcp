@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using Epic.Diagnostics;
 using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.VisualStudio.Services.Common;
@@ -61,9 +62,9 @@ internal static class AdoFailure
     {
         PullRequestFailureKind kind = error switch
         {
-            AdoResponseFailure response => ClassifyStatus(response.Status),
-            VssServiceResponseException response => ClassifyStatus(response.HttpStatusCode),
-            HttpRequestException { StatusCode: { } status } => ClassifyStatus(status),
+            AdoResponseFailure response => ProviderHttpFailure.Classify(response.Status),
+            VssServiceResponseException response => ProviderHttpFailure.Classify(response.HttpStatusCode),
+            HttpRequestException { StatusCode: { } status } => ProviderHttpFailure.Classify(status),
             VssAuthenticationException or VssUnauthorizedException => PullRequestFailureKind.Authentication,
             Newtonsoft.Json.JsonException or System.Text.Json.JsonException => PullRequestFailureKind.InvalidResponse,
             AdoAddressFailure or ProviderResponseTooLargeException => PullRequestFailureKind.InvalidResponse,
@@ -153,14 +154,7 @@ internal static class AdoFailure
         _ => false
     };
 
-    private static PullRequestFailureKind ClassifyStatus(HttpStatusCode status) => status switch
-    {
-        HttpStatusCode.Unauthorized => PullRequestFailureKind.Authentication,
-        HttpStatusCode.Forbidden => PullRequestFailureKind.Permission,
-        HttpStatusCode.TooManyRequests => PullRequestFailureKind.RateLimit,
-        HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity => PullRequestFailureKind.Validation,
-        _ => PullRequestFailureKind.Unavailable
-    };
+
 }
 
 /// <summary>

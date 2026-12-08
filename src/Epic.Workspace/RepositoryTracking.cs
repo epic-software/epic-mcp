@@ -27,7 +27,7 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
     /// A workspace that is unknown, outside the host's workspace limit, in another folder by now, or that
     /// does not use the candidate's connection gives <see cref="RepositoryLinkStatus.Changed"/>.
     /// </returns>
-    /// <exception cref="ArgumentException">The checkout name is not one portable directory name.</exception>
+    /// <exception cref="WorkspaceRuleException">The checkout name is not one portable directory name.</exception>
     /// <exception cref="Contracts.WorkspaceStorageException">The retained state cannot be read.</exception>
     public RepositoryLinkStatus Check(Guid workspaceId, WorkspaceLayout layout, string checkoutName, GitRepository candidate,
         CancellationToken cancellationToken)
@@ -56,7 +56,7 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
     /// takes the current address, locator and identity, which is how a rename is followed and how a clone that
     /// another host tracked first gets its provider identity.
     /// </remarks>
-    /// <exception cref="ArgumentException">The checkout name is not one portable directory name, or it starts with a period.</exception>
+    /// <exception cref="WorkspaceRuleException">The checkout name is not one portable directory name, or it starts with a period.</exception>
     /// <exception cref="Contracts.WorkspaceStorageException">The retained state cannot be read or written.</exception>
     public RepositoryLinkResult Track(Guid workspaceId, WorkspaceLayout layout, string checkoutName, GitRepository candidate,
         CancellationToken cancellationToken)
@@ -109,7 +109,7 @@ public sealed class RepositoryTracking(IWorkspaceCheckoutStore store)
 
         if (!WorkspaceLayout.IsDirectoryName(checkoutName))
         {
-            throw new ArgumentException("Use one portable checkout directory name.", nameof(checkoutName));
+            throw new WorkspaceRuleException("Use one portable checkout directory name.", nameof(checkoutName));
         }
 
         ProviderConnection? connection = null;

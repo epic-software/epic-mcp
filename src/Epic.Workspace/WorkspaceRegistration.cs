@@ -95,7 +95,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
                 checkouts.Add(repository.Id, (path, repository.ShortName));
             }
         }
-        catch (ArgumentException error)
+        catch (WorkspaceRuleException error)
         {
             throw new WorkspaceSetupException(error.Message);
         }

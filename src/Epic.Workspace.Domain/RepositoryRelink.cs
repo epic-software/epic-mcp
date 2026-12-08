@@ -87,7 +87,7 @@ public sealed record RepositoryRelink
     /// </param>
     /// <returns>The decision. See <see cref="RepositoryRelinkOutcome"/> for each case.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ArgumentException">The checkout name is not one portable directory segment.</exception>
+    /// <exception cref="WorkspaceRuleException">The checkout name is not one portable directory segment.</exception>
     /// <exception cref="InvalidOperationException">The candidate belongs to another organization than the workspace.</exception>
     /// <remarks>
     /// A hosted origin matches a retained repository that is pinned, through the same connection, to the

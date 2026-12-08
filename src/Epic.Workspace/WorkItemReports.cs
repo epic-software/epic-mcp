@@ -1,4 +1,5 @@
 using Epic.Workspace.Contracts.WorkItems;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace;
 
@@ -13,10 +14,14 @@ public sealed class WorkItemReports(IWorkItemReportService reports)
     /// <param name="workItemId">A provider-scoped work item ID of at least one.</param>
     /// <param name="cancellationToken">Cancels before delegation and during provider work.</param>
     /// <returns>The provider's report. No dossier is saved by this method.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The work item ID is less than one.</exception>
+    /// <exception cref="WorkspaceRuleException">The work item ID is less than one.</exception>
     public Task<WorkItemReportDto> GenerateReportAsync(int workItemId, CancellationToken cancellationToken)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(workItemId, 1);
+        if (workItemId < 1)
+        {
+            throw new WorkspaceRuleException("Choose a positive work item ID.", nameof(workItemId));
+        }
+
         cancellationToken.ThrowIfCancellationRequested();
         return reports.GenerateReportAsync(workItemId, cancellationToken);
     }

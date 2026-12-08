@@ -66,10 +66,13 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
     [
-        new(ReviewsActions.Register, FindingTools.RegisterName),
+        new(ReviewsActions.Register, FindingTools.RegisterName, Writes: true),
         new(ReviewsActions.Read, FindingTools.GetName),
         new(ReviewsActions.Query, FindingTools.QueryName)
     ];
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> ToolOnlyActions => [ReviewsActions.Publish];
 
     /// <inheritdoc />
     public void AttachToApp(string resourceUri) => _appResourceUri = resourceUri;
@@ -81,7 +84,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.AddSingleton(storage);
         services.AddReviewsCore(storage.DatabasePath);
         services.AddSingleton<IModuleActions, FindingActions>();
-        services.TryAddSingleton<IDecisionActor, HostAccountDecisionActor>();
+        services.AddHostActor();
         services.TryAddSingleton<IGitOriginQueryService, GitOriginQueryService>();
         services.TryAddSingleton<ReviewProviderDependency>();
         services.TryAddSingleton<RoutingPullRequestServices>();

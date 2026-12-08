@@ -70,7 +70,7 @@ public sealed partial class FindingTools(IFindingService findings, ICapabilityAu
         ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.Read], async () =>
             await findings.GetAsync(id, cancellationToken) is { } finding
                 ? ToolResults.Ok(finding)
-                : ToolResults.Error($"Finding '{id}' does not exist."));
+                : ToolResults.Error(ModuleFailure.NotFound, $"Finding '{id}' does not exist."));
 
     /// <summary>
     /// Lists the most recent Findings, optionally filtered by title or description.

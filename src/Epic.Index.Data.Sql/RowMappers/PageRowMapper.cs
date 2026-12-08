@@ -66,7 +66,8 @@ internal static class PageRowMapper
         {
             _ = new DossierPage(page.RecordingId, page.Title, page.Markdown, embeds.Select(embed => new StatementPlacement(embed.StatementRevisionId, embed.Offset)));
         }
-        catch (ArgumentException error)
+        // A stored page that breaks a page rule, or holds a null where the page needs a value, is corrupt data.
+        catch (Exception error) when (error is IndexRuleException or ArgumentException)
         {
             throw new InvalidDataException("A stored dossier page no longer satisfies its Markdown placement rules.", error);
         }

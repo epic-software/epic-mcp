@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Epic.Database.Migrations.Migrations;
 
 [DbContext(typeof(EpicDbContext))]
-[Migration("20261208101410_AddWorkspaceCheckoutStorage")]
-partial class _20261208101410_AddWorkspaceCheckoutStorage
+[Migration("20261207230241_RecordScenarioCreations")]
+partial class _20261207230241_RecordScenarioCreations
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -366,6 +366,36 @@ partial class _20261208101410_AddWorkspaceCheckoutStorage
                 b.HasIndex("WorkspaceId", "WorkItemReferenceId");
 
                 b.ToTable("DesignerRequirementWorkItems");
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DomainId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IdempotencyKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Receipt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ScenarioId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "DomainId", "IdempotencyKey");
+
+                b.HasIndex("WorkspaceId", "DomainId", "ScenarioId");
+
+                b.ToTable("DesignerScenarioCreations");
             });
 
         modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioRow", b =>
@@ -1661,57 +1691,6 @@ partial class _20261208101410_AddWorkspaceCheckoutStorage
                     });
             });
 
-        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
-            {
-                b.Property<string>("OperationId")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("CheckoutName")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("CheckoutNameKey")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Failure")
-                    .HasColumnType("TEXT");
-
-                b.Property<long>("HeartbeatUtc")
-                    .HasColumnType("INTEGER");
-
-                b.Property<string>("HostId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Kind")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("OrganizationId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Subject")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("WorkspaceId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.HasKey("OperationId");
-
-                b.HasIndex("WorkspaceId", "CheckoutNameKey")
-                    .IsUnique();
-
-                b.HasIndex("WorkspaceId", "OrganizationId");
-
-                b.ToTable("WorkspaceCheckoutOperations", t =>
-                    {
-                        t.HasCheckConstraint("CK_WorkspaceCheckoutOperations_Kind", "Kind IN ('Link', 'Clone', 'Change')");
-                    });
-            });
-
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceContextBindingRow", b =>
             {
                 b.Property<string>("OrganizationId")
@@ -1808,9 +1787,6 @@ partial class _20261208101410_AddWorkspaceCheckoutStorage
 
                 b.Property<string>("Code")
                     .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Folder")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Name")
@@ -1956,6 +1932,15 @@ partial class _20261208101410_AddWorkspaceCheckoutStorage
                 b.HasOne("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "WorkItemReferenceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.HasOne("Epic.Designer.Data.Sql.Rows.ScenarioRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "DomainId", "ScenarioId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -2334,16 +2319,6 @@ partial class _20261208101410_AddWorkspaceCheckoutStorage
                     .WithMany("Remotes")
                     .HasForeignKey("RepositoryId", "OrganizationId")
                     .HasPrincipalKey("RepositoryId", "OrganizationId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId", "OrganizationId")
-                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

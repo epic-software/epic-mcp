@@ -405,6 +405,9 @@ public sealed class WorkspaceStorageContractTests : IDisposable
     [Arguments("workspace_context_unlink", "save")]
     [Arguments("workspace_context_unlink", "commit")]
     [Arguments("workspace_context_unlink", "readback")]
+    [Arguments("workspace_remember", "save")]
+    [Arguments("workspace_remember", "before-write")]
+    [Arguments("workspace_remember", "commit")]
     public async Task RegisteredWriteTool_ReturnsTheReferenceForEachFailurePhase(string tool, string phase)
     {
         string path = await PrepareAsync(_directory);
@@ -414,6 +417,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         var reference = new WorkspaceContextReference(context.Authority, "thread", context.ThreadId!);
         bool launch = tool == "workspace_launch";
         bool unlink = tool == "workspace_context_unlink";
+        bool remember = tool == "workspace_remember";
         await using (EpicDbContext seed = EpicDbContextFactory.Create(path))
         {
             seed.InsertWorkspace(workspace.ToString("D"), s_organization, "registered", "Registered");
@@ -428,6 +432,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
                 {
                     "workspace_launch" => "CREATE TRIGGER RejectWrite BEFORE INSERT ON Workspaces BEGIN SELECT RAISE(ABORT, 'Test save blocked'); END;",
                     "workspace_context_unlink" => "CREATE TRIGGER RejectWrite BEFORE DELETE ON WorkspaceContextBindings BEGIN SELECT RAISE(ABORT, 'Test save blocked'); END;",
+                    "workspace_remember" => "CREATE TRIGGER RejectWrite BEFORE INSERT ON WorkspaceRecentSelections BEGIN SELECT RAISE(ABORT, 'Test save blocked'); END;",
                     _ => "CREATE TRIGGER RejectWrite BEFORE INSERT ON WorkspaceContextBindings BEGIN SELECT RAISE(ABORT, 'Test save blocked'); END;"
                 };
                 await seed.Database.ExecuteSqlRawAsync(trigger);
@@ -456,7 +461,9 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         var module = new WorkspaceModule();
         object arguments = launch
             ? new { draftId = draft, name = "Draft", repositories = Array.Empty<WorkspaceRepositoryInput>() }
-            : unlink ? new { context, scope = "thread" } : new { context, scope = "thread", workspaceId = workspace, confirmed = true };
+            : unlink ? new { context, scope = "thread" }
+            : remember ? new { context, workspaceId = workspace }
+            : new { context, scope = "thread", workspaceId = workspace, confirmed = true };
 
         CallToolResult result = await RegisteredTools.InvokeAsync(module, registrations =>
         {
@@ -464,6 +471,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             registrations.AddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(path));
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceRegistrationStorageService>());
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceContextStorageService>());
+            registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceRecentSelectionStorageService>());
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceCatalogQueryService>());
             registrations.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
         }, tool, arguments, CancellationToken.None);
@@ -486,6 +494,14 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         {
             await Assert.That(savedReference.GetProperty("draftId").GetGuid()).IsEqualTo(draft);
             await Assert.That(reopened.GetRequiredService<IWorkspaceCatalogQueryService>().FindWorkspace(draft) is not null).IsEqualTo(committed);
+            return;
+        }
+
+        if (remember)
+        {
+            await Assert.That(savedReference.GetProperty("workspaceId").GetGuid()).IsEqualTo(workspace);
+            await Assert.That(reopened.GetRequiredService<IWorkspaceRecentSelectionStorageService>()
+                .Read(WorkspaceCatalogScope.OrganizationId, context.Authority, default)).IsEqualTo(committed ? workspace : null);
             return;
         }
 
@@ -715,6 +731,8 @@ public sealed class WorkspaceStorageContractTests : IDisposable
     [Arguments("unlink", true)]
     [Arguments("pin", false)]
     [Arguments("pin", true)]
+    [Arguments("remember", false)]
+    [Arguments("remember", true)]
     public async Task Write_ReportsSaveFailureOrUnconfirmedCommitWithItsCause(string operation, bool unknown)
     {
         string path = await PrepareAsync(_directory);
@@ -727,6 +745,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         IWorkspaceContextStorageService contexts = provider.GetRequiredService<IWorkspaceContextStorageService>();
         var binding = new WorkspaceContextBinding(workspace.OrganizationId, workspace.Id, new("host/account", "thread", "write"));
         IWorkspaceRepositoryIdentityStore identity = provider.GetRequiredService<IWorkspaceRepositoryIdentityStore>();
+        IWorkspaceRecentSelectionStorageService recent = provider.GetRequiredService<IWorkspaceRecentSelectionStorageService>();
         IWorkspaceCatalogQueryService catalog = provider.GetRequiredService<IWorkspaceCatalogQueryService>();
         if (operation != "register")
         {
@@ -749,6 +768,8 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             "pin" => ("RepositoryRemotes", "INSERT", () => identity.TryPin(workspace.Id, repository.Id,
                 new("github", "https://github.com/owner", "42"), new Uri("https://github.com/owner/repo"), default),
                 () => catalog.FindRepository(repository.Id)!.HostedRepositories.Count == 1),
+            "remember" => ("WorkspaceRecentSelections", "INSERT", () => recent.Save(workspace.OrganizationId, "host/account", workspace.Id, default),
+                () => recent.Read(workspace.OrganizationId, "host/account", default) == workspace.Id),
             _ => throw new ArgumentOutOfRangeException(nameof(operation))
         };
 

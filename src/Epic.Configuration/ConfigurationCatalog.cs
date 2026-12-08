@@ -83,7 +83,7 @@ public sealed class ConfigurationCatalog
     /// <param name="pageId">Selected page identifier.</param>
     /// <param name="cancellationToken">Checked before the owner is asked.</param>
     /// <returns>The owner's current specification; storage is not consulted.</returns>
-    /// <exception cref="ArgumentException">No selected owner contributes the page.</exception>
+    /// <exception cref="ConfigurationRequestException">No selected owner contributes the page.</exception>
     /// <exception cref="OperationCanceledException">Cancellation was requested.</exception>
     public ValueTask<ConfigurationSpec> GetSpecificationAsync(string pageId, CancellationToken cancellationToken)
     {
@@ -100,7 +100,7 @@ public sealed class ConfigurationCatalog
     /// <param name="workspaceId">The workspace whose values are read. Required for a workspace page and ignored for an installation page.</param>
     /// <param name="cancellationToken">Cancels the owner's read.</param>
     /// <returns>The owner's current values.</returns>
-    /// <exception cref="ArgumentException">No selected owner contributes the page, or a workspace page is read without a workspace.</exception>
+    /// <exception cref="ConfigurationRequestException">No selected owner contributes the page, or a workspace page is read without a workspace.</exception>
     public ValueTask<JsonElement> GetValuesAsync(string pageId, Guid? workspaceId, CancellationToken cancellationToken) =>
         _workspacePages.TryGetValue(pageId, out IWorkspaceConfigurationOwner? owner)
             ? owner.GetValuesAsync(RequireWorkspace(workspaceId), cancellationToken)
@@ -114,7 +114,7 @@ public sealed class ConfigurationCatalog
     /// <param name="values">The edited values as one JSON object.</param>
     /// <param name="cancellationToken">Cancels the owner's save.</param>
     /// <returns>The values the owner saved.</returns>
-    /// <exception cref="ArgumentException">No selected owner contributes the page, or a workspace page is saved without a workspace.</exception>
+    /// <exception cref="ConfigurationRequestException">No selected owner contributes the page, or a workspace page is saved without a workspace.</exception>
     public ValueTask<JsonElement> SaveValuesAsync(string pageId, Guid? workspaceId, JsonElement values, CancellationToken cancellationToken) =>
         _workspacePages.TryGetValue(pageId, out IWorkspaceConfigurationOwner? owner)
             ? owner.SaveValuesAsync(RequireWorkspace(workspaceId), values, cancellationToken)
@@ -125,9 +125,9 @@ public sealed class ConfigurationCatalog
     /// </summary>
     /// <param name="pageId">Selected page identifier.</param>
     /// <returns>The contributing owner.</returns>
-    /// <exception cref="ArgumentException">No selected owner contributes the page as an installation page.</exception>
+    /// <exception cref="ConfigurationRequestException">No selected owner contributes the page as an installation page.</exception>
     public IConfigurationOwner GetService(string pageId) => _pages.TryGetValue(pageId, out IConfigurationOwner? service)
-        ? service : throw new ArgumentException("Settings page is unavailable.");
+        ? service : throw new ConfigurationRequestException("Settings page is unavailable.");
 
     private IEnumerable<ConfigurationSpec> Specifications() =>
         _pages.Values.Select(owner => owner.DescribePage()).Concat(_workspacePages.Values.Select(owner => owner.DescribePage()));
@@ -153,5 +153,5 @@ public sealed class ConfigurationCatalog
 
     private static Guid RequireWorkspace(Guid? workspaceId) => workspaceId is { } workspace && workspace != Guid.Empty
         ? workspace
-        : throw new ArgumentException("This settings page belongs to a workspace. Provide workspaceId.");
+        : throw new ConfigurationRequestException("This settings page belongs to a workspace. Provide workspaceId.");
 }

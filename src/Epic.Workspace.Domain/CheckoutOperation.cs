@@ -15,25 +15,25 @@ public sealed class CheckoutOperation
     private CheckoutOperation(Guid id, Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string? subject,
         Guid hostId, DateTimeOffset heartbeat, string? failure)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(checkoutName);
+        WorkspaceGuard.Text(checkoutName, "A checkout operation needs a checkout name.", nameof(checkoutName));
         if (id == Guid.Empty || workspaceId == Guid.Empty || hostId == Guid.Empty)
         {
-            throw new ArgumentException("A checkout operation needs its own, its workspace's and its host's identity.", nameof(id));
+            throw new WorkspaceRuleException("A checkout operation needs its own, its workspace's and its host's identity.", nameof(id));
         }
 
         if (!Enum.IsDefined(kind))
         {
-            throw new ArgumentException("The kind of a checkout operation is unknown.", nameof(kind));
+            throw new WorkspaceRuleException("The kind of a checkout operation is unknown.", nameof(kind));
         }
 
         if (kind == CheckoutOperationKind.Change ? subject is not null : string.IsNullOrWhiteSpace(subject))
         {
-            throw new ArgumentException("A link or a clone names what it clones, and a change names nothing.", nameof(subject));
+            throw new WorkspaceRuleException("A link or a clone names what it clones, and a change names nothing.", nameof(subject));
         }
 
         if (failure is not null && (kind == CheckoutOperationKind.Change || string.IsNullOrWhiteSpace(failure)))
         {
-            throw new ArgumentException("Only a link or a clone retains a failure, and a failure has a reason.", nameof(failure));
+            throw new WorkspaceRuleException("Only a link or a clone retains a failure, and a failure has a reason.", nameof(failure));
         }
 
         Id = id;
@@ -129,7 +129,7 @@ public sealed class CheckoutOperation
     /// <param name="hostId">The host process that runs the operation.</param>
     /// <param name="now">The current time, which starts the lease.</param>
     /// <returns>A running operation with a new identity.</returns>
-    /// <exception cref="ArgumentException">An identity is empty, the name is blank, the kind is unknown, or the subject does not fit the kind.</exception>
+    /// <exception cref="WorkspaceRuleException">An identity is empty, the name is blank, the kind is unknown, or the subject does not fit the kind.</exception>
     /// <remarks>Whether the name is free is decided by <see cref="Admit"/> on the operation that holds it.</remarks>
     public static CheckoutOperation Begin(Guid workspaceId, string checkoutName, CheckoutOperationKind kind, string? subject,
         Guid hostId, DateTimeOffset now) => new(Guid.NewGuid(), workspaceId, checkoutName, kind, subject, hostId, now, null);
@@ -146,7 +146,7 @@ public sealed class CheckoutOperation
     /// <param name="heartbeat">The last renewal, or the time of the failure.</param>
     /// <param name="failure">The reason it failed, or null while it runs.</param>
     /// <returns>The operation in its retained state.</returns>
-    /// <exception cref="ArgumentException">
+    /// <exception cref="WorkspaceRuleException">
     /// An identity is empty, the name is blank, the kind is unknown, the subject does not fit the kind, or
     /// a change carries a failure.
     /// </exception>
@@ -214,11 +214,11 @@ public sealed class CheckoutOperation
     /// </summary>
     /// <param name="reason">The reason, in words for the user. Not blank.</param>
     /// <param name="now">The current time, from which the reason is retained.</param>
-    /// <exception cref="ArgumentException">The reason is null or blank.</exception>
+    /// <exception cref="WorkspaceRuleException">The reason is null or blank.</exception>
     /// <exception cref="InvalidOperationException">The operation is a change, whose caller gets the failure itself.</exception>
     public void Fail(string reason, DateTimeOffset now)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+        WorkspaceGuard.Text(reason, "A checkout failure needs a reason.", nameof(reason));
         if (Kind == CheckoutOperationKind.Change)
         {
             throw new InvalidOperationException("A change reports its failure to its caller and retains none.");

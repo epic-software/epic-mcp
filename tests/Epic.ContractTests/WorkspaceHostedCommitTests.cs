@@ -857,7 +857,7 @@ public sealed class WorkspaceHostedCommitTests
         Func<Task> act = () => arranged.Verifier.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, commit, cancellationToken);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>().WithParameterName(nameof(commit));
+        await Assert.That(act).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName(nameof(commit));
 
         await Assert.That(arranged.Origin.Reads).IsEqualTo(0);
         await Assert.That(arranged.Requests).IsEmpty();
@@ -1198,7 +1198,7 @@ public sealed class WorkspaceHostedCommitTests
     /// <summary>
     /// Rejects any attempt to decide the Flag in a read or binding scenario.
     /// </summary>
-    private sealed class UnusedDecisionActor : IDecisionActor
+    private sealed class UnusedDecisionActor : IHostActor
     {
         /// <summary>
         /// Fails if the tool attempts to attribute a decision.
@@ -1253,7 +1253,7 @@ public sealed class WorkspaceHostedCommitTests
             services.AddSingleton<IGitOriginQueryService, GitOriginQueryService>();
             services.AddSingleton<IPullRequestCommentService>(new RoutingPullRequestServices([]));
             services.AddSingleton<IRepositoryIssueService>(new RoutingRepositoryIssueService([]));
-            services.AddSingleton<IDecisionActor>(new UnusedDecisionActor());
+            services.AddSingleton<IHostActor>(new UnusedDecisionActor());
             services.AddSingleton(Catalog);
             services.AddSingleton(Verifier);
             services.AddSingleton<TimeProvider>(new FixedClock());

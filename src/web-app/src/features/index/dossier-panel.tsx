@@ -25,8 +25,10 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
 
 type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
 
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
+export function DossierPanel({ sidebar, actions, catalogFeedback, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange, onListRead }: {
   sidebar: ReactNode
+  actions?: ReactNode
+  catalogFeedback?: ReactNode
   workspace: Workspace
   activeIndex?: KnowledgeIndex
   indexes: KnowledgeIndex[]
@@ -41,6 +43,8 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   sourceErrors?: ReadonlyMap<string, string>
   onOpenChange?: (open: boolean) => void
   onEditingChange?: (editing: boolean) => void
+  /** Receives each dossier list read that a changed catalog starts. The function must keep its identity between renders. */
+  onListRead?: (read: Promise<void>) => void
 }) {
   const { call } = gateway
   const [groups, setGroups] = useState<ReadonlyMap<string, IndexDossiers>>(() => new Map())
@@ -84,12 +88,15 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
 
   useEffect(() => {
     const reads = groupReads.current
-    for (const index of indexes) void readGroup(index)
+    for (const index of indexes) {
+      const read = readGroup(index)
+      onListRead?.(read)
+    }
     return () => {
       for (const abort of reads.values()) abort.abort()
       reads.clear()
     }
-  }, [indexes, readGroup])
+  }, [indexes, readGroup, onListRead])
 
   function readSources(index: KnowledgeIndex) {
     return refreshSources(index).catch(() => undefined)
@@ -254,9 +261,10 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     return total + (group?.state === "ready" ? group.dossiers.length : 0)
   }, 0)
 
-  return <IndexLayout sidebar={sidebar}
+  return <IndexLayout sidebar={sidebar} actions={actions}
     crumbs={[{ title: activeIndex?.title ?? "Dashboard" }]}>
     <section aria-label={workspace.name + " dossiers"}>
+      {catalogFeedback}
       {failure && <div className="px-5 pt-4">{failure}</div>}
       {indexes.length === 0 ? <p className="px-5 py-6 text-sm text-muted-foreground">This workspace has no indexes yet.</p> : <>
         <div className="flex items-center gap-3 border-b px-5 py-3">

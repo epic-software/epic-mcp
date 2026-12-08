@@ -299,7 +299,10 @@ internal sealed partial class ReviewSummaryStore(ReviewsDbContext db, ILogger lo
         public required string Id { get; init; }
         public required long Number { get; init; }
         public required Guid RepositoryId { get; init; }
-        public string? PullRequestId { get; init; }
+        /// <summary>
+        /// Identifies the retained pull request associated with the summary, when one exists.
+        /// </summary>
+        public Guid? PullRequestId { get; init; }
         public required RevisionColumns Revision { get; init; }
         public long? PullNumber { get; init; }
         public string? PullUrl { get; init; }

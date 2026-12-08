@@ -51,7 +51,7 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
     [Description("Resolves a thread override, then its project default. Pass stable authority, threadId and projectId in context when the host does not supply epic/context metadata. Resolution never creates a thread exception.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial ValueTask<CallToolResult> Resolve(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, HostContext? context = null) =>
-        ValueTask.FromResult(Envelope.Run(authorization, WorkspaceActions.Read, () =>
+        ValueTask.FromResult(Envelope.Run(authorization, [WorkspaceActions.Read], writes: false, () =>
             ToolResults.Ok(WorkspaceContextSelectionResult.From(links.Resolve(WorkspaceRequestContext.Read(requestContext, context?.ToInput()), cancellationToken)))));
 
     /// <summary>
@@ -72,7 +72,7 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial ValueTask<CallToolResult> Link(Guid workspaceId, RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         ContextScope scope = ContextScope.Thread, HostContext? context = null, bool confirmed = false) =>
-        Write(Envelope.RunAsync(authorization, WorkspaceActions.Write, async () =>
+        Envelope.RunAsync(authorization, [WorkspaceActions.Write], writes: true, async () =>
         {
             (WorkspaceContextInput current, string target) = Target(requestContext, context, scope);
             try
@@ -86,7 +86,8 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
                 return await PersonConfirmation.AskAsync(requestContext, question, cancellationToken) switch
                 {
                     PersonAnswer.Yes => Commit(workspaceId, current, target, cancellationToken),
-                    PersonAnswer.No => ToolResults.Rejected("The person declined the link. Nothing was linked. Do not link this workspace again unless the person asks for it."),
+                    PersonAnswer.No => ToolResults.Error(ModuleFailure.Forbidden,
+                        "The person declined the link. Nothing was linked. Do not link this workspace again unless the person asks for it.", WriteOutcome.Rejected),
                     _ when confirmed => Commit(workspaceId, current, target, cancellationToken),
                     _ => Pending(workspaceId, current, cancellationToken)
                 };
@@ -95,7 +96,7 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
             {
                 return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope = target, workspaceId }, readBeforeWrite: true);
             }
-        }));
+        });
 
     /// <summary>
     /// Links the workspace the person chose in the Epic view, after the view asked them with its own dialog.
@@ -113,7 +114,7 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial ValueTask<CallToolResult> LinkFromView(Guid workspaceId, RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         ContextScope scope = ContextScope.Thread, HostContext? context = null, bool confirmed = false) =>
-        Write(Envelope.RunAsync(authorization, WorkspaceActions.Write, async () =>
+        Envelope.RunAsync(authorization, [WorkspaceActions.Write], writes: true, async () =>
         {
             (WorkspaceContextInput current, string target) = Target(requestContext, context, scope);
             try
@@ -126,7 +127,7 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
             {
                 return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope = target, workspaceId }, readBeforeWrite: true);
             }
-        }));
+        });
 
     /// <summary>
     /// Removes an exception or default without changing other bindings.
@@ -142,7 +143,7 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial ValueTask<CallToolResult> Unlink(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         ContextScope scope = ContextScope.Thread, HostContext? context = null) =>
-        ValueTask.FromResult(WorkspaceToolEnvelope.Write(Envelope.Run(authorization, WorkspaceActions.Write, () =>
+        ValueTask.FromResult(Envelope.Run(authorization, [WorkspaceActions.Write], writes: true, () =>
         {
             (WorkspaceContextInput current, string target) = Target(requestContext, context, scope);
             try
@@ -153,9 +154,7 @@ internal sealed partial class WorkspaceContextTools(WorkspaceContextLinks links,
             {
                 return WorkspaceToolEnvelope.WriteFailure(error, new { context = current, scope = target });
             }
-        })));
-
-    private static async ValueTask<CallToolResult> Write(ValueTask<CallToolResult> result) => WorkspaceToolEnvelope.Write(await result);
+        }));
 
     private CallToolResult Commit(Guid workspaceId, WorkspaceContextInput context, string scope, CancellationToken cancellationToken)
     {

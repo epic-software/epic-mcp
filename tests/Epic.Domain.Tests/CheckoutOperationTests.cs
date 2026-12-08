@@ -50,7 +50,7 @@ public sealed class CheckoutOperationTests
     [Arguments(false, false, "Library", CheckoutOperationKind.Link, " ")]
     [Arguments(false, false, "Library", CheckoutOperationKind.Clone, null)]
     [Arguments(false, false, "Library", CheckoutOperationKind.Clone, "")]
-    public async Task Begin_InvalidRequest_ThrowsArgumentException(bool emptyWorkspace, bool emptyHost, string? checkoutName,
+    public async Task Begin_InvalidRequest_ThrowsWorkspaceRuleException(bool emptyWorkspace, bool emptyHost, string? checkoutName,
         CheckoutOperationKind kind, string? subject)
     {
         // Arrange
@@ -61,7 +61,7 @@ public sealed class CheckoutOperationTests
         Func<CheckoutOperation> act = () => CheckoutOperation.Begin(workspaceId, checkoutName!, kind, subject, hostId, s_heartbeat);
 
         // Assert
-        await Assert.That(act).Throws<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
     }
 
     [Test]
@@ -77,7 +77,7 @@ public sealed class CheckoutOperationTests
     [Arguments(false, false, false, "Library", CheckoutOperationKind.Change, null, "Git failed.")]
     [Arguments(false, false, false, "Library", CheckoutOperationKind.Link, Address, "")]
     [Arguments(false, false, false, "Library", CheckoutOperationKind.Clone, Address, " ")]
-    public async Task Restore_InvalidRetainedState_ThrowsArgumentException(bool emptyId, bool emptyWorkspace, bool emptyHost,
+    public async Task Restore_InvalidRetainedState_ThrowsWorkspaceRuleException(bool emptyId, bool emptyWorkspace, bool emptyHost,
         string? checkoutName, CheckoutOperationKind kind, string? subject, string? failure)
     {
         // Arrange
@@ -90,7 +90,7 @@ public sealed class CheckoutOperationTests
             CheckoutOperation.Restore(id, workspaceId, checkoutName!, kind, subject, hostId, s_heartbeat, failure);
 
         // Assert
-        await Assert.That(act).Throws<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
     }
 
     [Test]
@@ -297,7 +297,7 @@ public sealed class CheckoutOperationTests
         Action act = () => operation.Fail(reason!, s_heartbeat + TimeSpan.FromSeconds(30));
 
         // Assert
-        await Assert.That(act).Throws<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(operation.HasFailed).IsFalse();
         await Assert.That(operation.Heartbeat).IsEqualTo(s_heartbeat);
     }

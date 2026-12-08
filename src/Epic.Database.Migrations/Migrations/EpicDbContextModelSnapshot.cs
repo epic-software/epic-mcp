@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208101410_AddWorkspaceCheckoutStorage";
+    public override string LastMigrationId => "20261208114046_AddWorkspaceCheckoutStorage";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -120,6 +120,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -134,7 +138,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "Name")
+                b.HasIndex("DomainId", "NameKey")
                     .IsUnique();
 
                 b.ToTable("DesignerConcepts");
@@ -206,6 +210,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -219,7 +227,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "ConceptId", "Name")
+                b.HasIndex("DomainId", "ConceptId", "NameKey")
                     .IsUnique();
 
                 b.ToTable("DesignerFields");
@@ -368,6 +376,36 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "WorkItemReferenceId");
 
                 b.ToTable("DesignerRequirementWorkItems");
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DomainId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IdempotencyKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Receipt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ScenarioId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "DomainId", "IdempotencyKey");
+
+                b.HasIndex("WorkspaceId", "DomainId", "ScenarioId");
+
+                b.ToTable("DesignerScenarioCreations");
             });
 
         modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioRow", b =>
@@ -1767,6 +1805,28 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("WorkspaceProviderConnections");
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
+            {
+                b.Property<string>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Authority")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OrganizationId", "Authority");
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceRecentSelections", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceRecentSelections_Authority", "length(Authority) <= 256");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRepositoryRow", b =>
             {
                 b.Property<string>("RepositoryId")
@@ -1958,6 +2018,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "WorkItemReferenceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.HasOne("Epic.Designer.Data.Sql.Rows.ScenarioRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "DomainId", "ScenarioId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -2374,6 +2443,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("WorkspaceId", "OrganizationId")
                     .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

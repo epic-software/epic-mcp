@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -193,7 +194,6 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
 
     private async Task<CallToolResult> RunAsync<T>(string[] actions, bool write, Func<Task<T>> operation)
     {
-        CallToolResult result = await WorkspaceToolEnvelope.Instance.RunAsync(authorization, actions, async () => ToolResults.Ok(await operation()));
-        return write ? WorkspaceToolEnvelope.Write(result) : result;
+        return await WorkspaceToolEnvelope.Instance.RunAsync(authorization, actions, write, async () => ToolResults.Ok(await operation()));
     }
 }

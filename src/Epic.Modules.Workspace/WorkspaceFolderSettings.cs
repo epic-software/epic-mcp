@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Configuration;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 
 namespace Epic.Modules.Workspace;
@@ -37,7 +38,7 @@ internal sealed class WorkspaceFolderSettings(WorkspaceFolders folders) : IWorks
             ?? throw new WorkspaceSetupException("This workspace is not available on this Epic host.")));
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException">
+    /// <exception cref="ConfigurationRequestException">
     /// <paramref name="values"/> is no object with a folder that is text or null. The settings tool shows the
     /// message of this exception to the user, so it names no parameter.
     /// </exception>
@@ -48,7 +49,7 @@ internal sealed class WorkspaceFolderSettings(WorkspaceFolders folders) : IWorks
             || !values.TryGetProperty(Folder, out JsonElement folder)
             || folder.ValueKind is not (JsonValueKind.String or JsonValueKind.Null))
         {
-            throw new ArgumentException("Provide the folder as text, or as null to clear it.");
+            throw new ConfigurationRequestException("Provide the folder as text, or as null to clear it.");
         }
 
         return ValueTask.FromResult(ToValues(folders.Save(workspaceId, folder.GetString(), cancellationToken)));

@@ -435,7 +435,7 @@ internal sealed class WorkspaceCheckoutSession(WorkspaceDbContext db, WorkspaceA
         {
             return rebuild();
         }
-        catch (Exception error) when (error is ArgumentException or UriFormatException)
+        catch (Exception error) when (error is WorkspaceRuleException or ArgumentException or UriFormatException)
         {
             throw new InvalidDataException("A retained Workspace workspace, repository, endpoint or checkout operation is invalid.", error);
         }

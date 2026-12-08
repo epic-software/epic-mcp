@@ -26,14 +26,4 @@ internal static class ReviewsActions
     /// GitHub. Tool-only: the HTTP shell dispatches no publish action.
     /// </summary>
     internal const string Publish = "reviews.publish";
-
-    /// <summary>
-    /// Workspace capability the app-hosted review tools also require; declared by the Workspace module.
-    /// </summary>
-    internal const string WorkspaceRead = "workspace.read";
-
-    /// <summary>
-    /// Workspace capability the app-hosted review tools also require; declared by the Workspace module.
-    /// </summary>
-    internal const string WorkspaceWrite = "workspace.write";
 }

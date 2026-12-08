@@ -287,6 +287,37 @@ for (const source of ["none", "project"] as const) {
   })
 }
 
+test("a workspace opened without linking is restored on the next Epic launch", {
+  tag: "@requirement:epic-shell-browser-recent-workspace",
+}, async ({ page }) => {
+  const options = "views=workspace,index&twoWorkspaces&workspaceDetails&rememberWorkspace"
+  await page.goto(`/epic-app.html?view=workspace&${options}&confirmLaunchLink`)
+  const app = page.frameLocator("iframe")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(picker).toHaveText("Select workspace")
+  await picker.click()
+  await app.getByRole("option", { name: "Zulu" }).click()
+  await app.getByRole("dialog", { name: "Link Zulu?" }).getByRole("button", { name: "Open without linking" }).click()
+  await expect(picker).toHaveText("Zulu")
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("fixture-recent-workspace"))).toBe("workspace-2")
+  // Each view the person has opened keeps its own header, so the marker is read from the view on screen.
+  const restored = app.getByText("Last opened", { exact: true }).filter({ visible: true })
+
+  await page.reload()
+  await expect(picker).toHaveText("Zulu")
+  await expect(restored).toHaveCount(1)
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+
+  await page.goto(`/epic-app.html?view=index&${options}`)
+  await expect(picker).toHaveText("Zulu")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(picker).toHaveText("Zulu")
+  // The host restores the last selection for the Workspace view too, so the shell names no workspace of its own.
+  await expect(restored).toHaveCount(1)
+  expect(await page.locator("body").getAttribute("data-workspace-opened")).toBeNull()
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+})
+
 test("a refused launch link stays quiet and a user-requested link reports the refusal", {
   tag: "@requirement:epic-shell-browser-workspace-link-errors",
 }, async ({ page }) => {

@@ -23,6 +23,8 @@ internal static class ReviewsToolPolicy
     /// </summary>
     internal const string DeniedMessage = "Reviews access is not authorized.";
 
+    private static readonly ToolEnvelope s_envelope = new(DeniedMessage, Classify);
+
     /// <summary>
     /// Classifies a failure the caller may be told about.
     /// </summary>
@@ -109,41 +111,7 @@ internal static class ReviewsToolPolicy
     /// and a business failure. A spent budget states <see cref="WriteOutcome.Rejected"/> with the wait the budget
     /// names, because nothing was attempted and the same call can be repeated after that wait.
     /// </returns>
-    internal static async Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation)
-    {
-        bool write = actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish);
-        try
-        {
-            foreach (string action in actions)
-            {
-                authorization.Demand(action);
-            }
-
-            return await operation();
-        }
-        catch (CapabilityDeniedException)
-        {
-            return FailureResult(DeniedMessage, ModuleFailure.Validation, write);
-        }
-        catch (Exception error) when (error is PublishBudgetExceededException or OperationBudgetExceededException)
-        {
-            // A spent budget refuses the call before it reaches a provider, so a retry after the stated wait is safe.
-            return ToolResults.Rejected(error.Message);
-        }
-        catch (Exception error) when (Classify(error) is { } failure)
-        {
-            return FailureResult(failure.Message, failure.Failure, write, failure.InnerException);
-        }
-    }
-
-    private static CallToolResult FailureResult(string message, ModuleFailure failure, bool write, Exception? cause = null)
-    {
-        WriteOutcome? outcome = write ? (failure == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected) : null;
-        if (cause is not null && failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown)
-        {
-            return ToolResults.Error(message, outcome, cause);
-        }
-
-        return outcome is { } known ? ToolResults.Error(message, known) : ToolResults.Error(message);
-    }
+    internal static Task<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<Task<CallToolResult>> operation) =>
+        s_envelope.RunAsync(authorization, actions, actions.Contains(ReviewsActions.Register) || actions.Contains(ReviewsActions.Publish),
+            async () => await operation().ConfigureAwait(false)).AsTask();
 }

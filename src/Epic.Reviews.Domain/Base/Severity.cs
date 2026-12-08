@@ -54,21 +54,21 @@ public sealed record Severity
     /// Validates and canonicalizes a newly authored severity.
     /// </summary>
     /// <param name="value">Critical, High, Medium or Low, compared without case and without trimming.</param>
-    /// <exception cref="ArgumentException">The value does not name a supported level, including null or blank input.</exception>
+    /// <exception cref="ReviewRuleException">The value does not name a supported level, including null or blank input.</exception>
     public Severity(string value) : this(value, retainValue: false)
     {
     }
 
     private Severity(string value, bool retainValue) => Value = retainValue
         ? DomainGuard.Text(value, nameof(value))
-        : LevelName(value) ?? throw new ArgumentException("Choose Critical, High, Medium or Low.", nameof(value));
+        : LevelName(value) ?? throw new ReviewRuleException("Choose Critical, High, Medium or Low.", nameof(value));
 
     /// <summary>
     /// Restores the original label for digest verification before presenting it on the current scale.
     /// </summary>
     /// <param name="value">Nonblank persisted label, preserved without current-scale normalization.</param>
     /// <returns>A retained value whose digest bytes stay unchanged; DisplayValue supplies the current fallback.</returns>
-    /// <exception cref="ArgumentException">The retained label is blank.</exception>
+    /// <exception cref="ReviewRuleException">The retained label is blank.</exception>
     public static Severity FromRetained(string value) => new(value, retainValue: true);
 
     private static string? LevelName(string value) =>

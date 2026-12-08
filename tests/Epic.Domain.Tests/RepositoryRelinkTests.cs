@@ -228,7 +228,7 @@ public sealed class RepositoryRelinkTests
 
         // Assert
         await Assert.That(act).ThrowsExactly<InvalidOperationException>();
-        await Assert.That(() => RepositoryRelink.Decide(_workspace, "nested/billing", NewRepository(), [])).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => RepositoryRelink.Decide(_workspace, "nested/billing", NewRepository(), [])).ThrowsExactly<WorkspaceRuleException>();
     }
 
     private WorkspaceAggregate NewWorkspace(string code) => new(Guid.NewGuid(), _organizationId, code, "Lab");

@@ -228,7 +228,7 @@ public sealed class WorkspaceAppTests
         }, CollectionOrdering.Matching);
         foreach (var appTool in new[]
         {
-            "settings_pages_list", "settings_page_save", "workspace_browse_folders", "workspace_launch", "repository_changes_list",
+            "settings_pages_list", "settings_page_save", "workspace_browse_folders", "workspace_launch", "workspace_remember", "repository_changes_list",
             "repository_worktree_remove", "workspace_repository_candidates_list", "workspace_repository_link", "workspace_repository_adopt",
             "workspace_repository_delete"
         })

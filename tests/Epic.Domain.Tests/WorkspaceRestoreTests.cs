@@ -38,7 +38,7 @@ public sealed class WorkspaceRestoreTests
         var actual = CheckoutPlacement.Restore(UncPath);
 
         // Assert
-        await Assert.That(external).ThrowsExactly<ArgumentException>();
+        await Assert.That(external).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(actual.IsManaged).IsFalse();
         await Assert.That(actual.ExternalPath).IsEqualTo(UncPath);
         await Assert.That(CheckoutPlacement.Restore(ExternalLocal)).IsEqualTo(CheckoutPlacement.External(ExternalLocal));

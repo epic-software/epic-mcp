@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Migrations.Migrations;
 
 /// <inheritdoc />
-public partial class _20261208101410_AddWorkspaceCheckoutStorage : Migration
+public partial class _20261208114046_AddWorkspaceCheckoutStorage : Migration
 {
     /// <summary>
     /// Lets workspaces store a managed root folder and share checkout operation state across hosts.
