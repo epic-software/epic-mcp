@@ -53,7 +53,7 @@ public sealed record RegisterFlag(
     /// </summary>
     internal (Flag Flag, FlagSource Source) Admit(string repositoryKey, DateTimeOffset now) => ReviewAdmission.Admit(() =>
     {
-        ArgumentNullException.ThrowIfNull(Evidence);
+        ReviewAdmission.Require(Evidence);
         var id = new FlagId(FlagId);
         RevisionReference reference = RevisionReferences.For(repositoryKey, InitialRevisionId(id));
         ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());

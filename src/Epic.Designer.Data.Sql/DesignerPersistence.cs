@@ -10,7 +10,7 @@ namespace Epic.Designer.Data.Sql;
 public static class DesignerPersistence
 {
     // The newest migration that changes a Designer table. Raise it with every such migration.
-    private const string RequiredMigration = "ScopeCallerIdentitiesToWorkspaces";
+    private const string RequiredMigration = "CanonicalDesignerNames";
 
     /// <summary>
     /// Binds the Designer store to its operation context factory.
@@ -21,6 +21,7 @@ public static class DesignerPersistence
         services.AddSingleton<DesignerUnitOfWork>();
         Register<IDesignerDefinitionReader, IDesignerDefinitionWriter>(services, db => new DesignerDefinitionsSession(db));
         Register<IDesignerProcessReader, IDesignerProcessWriter>(services, db => new DesignerProcessesSession(db));
+        Register<IDesignerScenarioCreationReader, IDesignerScenarioCreationWriter>(services, db => new DesignerProcessesSession(db));
         Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
         Register<IDesignerSourceReader, IDesignerSourceWriter>(services, db => new DesignerSourcesSession(db));
         Register<IDesignerEvidenceReader, IDesignerEvidenceWriter>(services, db => new DesignerEvidenceSession(db));

@@ -43,6 +43,12 @@ internal static class DesignerRows
         new(row.WorkspaceId, row.DomainId, row.Id, row.ProcessFlowId, row.Label, row.Description, row.Position, row.RetiredAtUtc);
 
     /// <summary>
+    /// Resolves a retained step by its workspace key.
+    /// </summary>
+    internal static ProcessStep? FindStep(DesignerDbContext db, Guid workspaceId, Guid stepId) =>
+        db.Set<StepRow>().Find(workspaceId, stepId) is { } row ? ToStep(row) : null;
+
+    /// <summary>
     /// Maps a step requirement row to a step requirement link, including when it was unlinked.
     /// </summary>
     internal static StepRequirement ToLink(StepRequirementRow row) => new(row.WorkspaceId, row.StepId, row.RequirementId, row.UnlinkedAtUtc);

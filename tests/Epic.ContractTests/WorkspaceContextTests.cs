@@ -9,6 +9,9 @@ using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Exercises link inheritance and access restrictions against a temporary Workspace database.
+/// </summary>
 [Property("Requirement", "workspace-context-links")]
 public sealed class WorkspaceContextTests
 {
@@ -205,11 +208,9 @@ public sealed class WorkspaceContextTests
         };
 
         // Assert
-        ArgumentException error = (await Assert.That(act).ThrowsExactly<ArgumentException>())!;
+        WorkspaceSetupException error = (await Assert.That(act).ThrowsExactly<WorkspaceSetupException>())!;
 
-        // The module shows this message to the caller. The retained row is no argument, so no parameter is named.
         await Assert.That(error.Message).IsEqualTo("The existing workspace binding is not available to this Epic host.");
-        await Assert.That(error.ParamName).IsNull();
         await AssertSelection(fixture.Links.Resolve(context, default), fixture.Second, scope);
     }
 
@@ -389,7 +390,7 @@ public sealed class WorkspaceContextTests
         }
         else
         {
-            await Assert.That(act).ThrowsExactly<ArgumentException>();
+            await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
         }
 
         await Assert.That(fixture.Recent.Read(WorkspaceCatalogScope.OrganizationId, null, default)).IsNull();

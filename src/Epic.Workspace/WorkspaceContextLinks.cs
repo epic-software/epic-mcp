@@ -81,7 +81,7 @@ public sealed class WorkspaceContextLinks(IWorkspaceContextStorageService store,
     /// launch resolves. Without a context the selection is retained for the installation. No binding changes.
     /// </remarks>
     /// <exception cref="WorkspaceSetupException">The context has no thread or project, or the workspace is not registered.</exception>
-    /// <exception cref="ArgumentException">The context holds an identifier the domain does not admit.</exception>
+    /// <exception cref="WorkspaceRuleException">The context holds an identifier the domain does not admit.</exception>
     /// <exception cref="WorkspaceStorageException">The selection cannot be saved.</exception>
     public void Remember(Guid workspaceId, WorkspaceContextInput? context, CancellationToken cancellationToken)
     {

@@ -6,7 +6,7 @@ namespace Epic.Reviews.Domain.PullRequests;
 /// <param name="Provider">A nonblank provider name, retained verbatim.</param>
 /// <param name="Organization">A nonblank organization scope, retained verbatim.</param>
 /// <param name="NativeRepositoryId">A nonblank provider identity, retained verbatim.</param>
-/// <exception cref="ArgumentException">A required identity component is null or blank.</exception>
+/// <exception cref="ReviewRuleException">A required identity component is null or blank.</exception>
 /// <remarks>Equality is ordinal. Provider-specific canonicalization belongs to the admission layer.</remarks>
 public sealed record PullRequestRepository(string Provider, string Organization, string NativeRepositoryId)
 {

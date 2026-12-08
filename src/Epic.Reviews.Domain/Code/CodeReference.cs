@@ -34,7 +34,7 @@ public sealed record CodeReference
     /// <param name="path">Nonblank authored path; no filesystem access or normalization occurs.</param>
     /// <param name="lines">Optional authored range; endpoint conventions remain open.</param>
     /// <exception cref="ArgumentNullException">The repository, commit or path is null.</exception>
-    /// <exception cref="ArgumentException">The commit or path is blank.</exception>
+    /// <exception cref="ReviewRuleException">The commit or path is blank.</exception>
     public CodeReference(RepositoryKey repositoryKey, string commit, string path, LineRange? lines = null)
     {
         RepositoryKey = repositoryKey ?? throw new ArgumentNullException(nameof(repositoryKey));

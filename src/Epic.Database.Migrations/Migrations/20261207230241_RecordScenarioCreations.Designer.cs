@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Epic.Database.Migrations.Migrations;
 
 [DbContext(typeof(EpicDbContext))]
-[Migration("20261208084509_AddWorkspaceRecentSelections")]
-partial class _20261208084509_AddWorkspaceRecentSelections
+[Migration("20261207230241_RecordScenarioCreations")]
+partial class _20261207230241_RecordScenarioCreations
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -366,6 +366,36 @@ partial class _20261208084509_AddWorkspaceRecentSelections
                 b.HasIndex("WorkspaceId", "WorkItemReferenceId");
 
                 b.ToTable("DesignerRequirementWorkItems");
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("DomainId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("IdempotencyKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Receipt")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ScenarioId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("WorkspaceId", "DomainId", "IdempotencyKey");
+
+                b.HasIndex("WorkspaceId", "DomainId", "ScenarioId");
+
+                b.ToTable("DesignerScenarioCreations");
             });
 
         modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioRow", b =>
@@ -1714,28 +1744,6 @@ partial class _20261208084509_AddWorkspaceRecentSelections
                 b.ToTable("WorkspaceProviderConnections");
             });
 
-        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
-            {
-                b.Property<string>("OrganizationId")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("Authority")
-                    .HasColumnType("TEXT");
-
-                b.Property<string>("WorkspaceId")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.HasKey("OrganizationId", "Authority");
-
-                b.HasIndex("WorkspaceId", "OrganizationId");
-
-                b.ToTable("WorkspaceRecentSelections", t =>
-                    {
-                        t.HasCheckConstraint("CK_WorkspaceRecentSelections_Authority", "length(Authority) <= 256");
-                    });
-            });
-
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRepositoryRow", b =>
             {
                 b.Property<string>("RepositoryId")
@@ -1924,6 +1932,15 @@ partial class _20261208084509_AddWorkspaceRecentSelections
                 b.HasOne("Epic.Designer.Data.Sql.Rows.WorkItemReferenceRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "WorkItemReferenceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.ScenarioCreationRow", b =>
+            {
+                b.HasOne("Epic.Designer.Data.Sql.Rows.ScenarioRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "DomainId", "ScenarioId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -2330,16 +2347,6 @@ partial class _20261208084509_AddWorkspaceRecentSelections
                     .HasForeignKey("WorkspaceId", "OrganizationId")
                     .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
-            {
-                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
-                    .WithMany()
-                    .HasForeignKey("WorkspaceId", "OrganizationId")
-                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
-                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

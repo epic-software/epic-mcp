@@ -60,7 +60,7 @@ internal sealed class FindingRow
     /// <summary>
     /// The local identity of the retained pull request the Finding belongs to, or null.
     /// </summary>
-    public string? PullRequestId { get; set; }
+    public Guid? PullRequestId { get; set; }
 
     /// <summary>
     /// Counts the revisions of this row. Every update states the version it read, so a stale writer changes nothing.

@@ -2,6 +2,7 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Data.Sql;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
 using Epic.Reviews.Findings;
@@ -362,7 +363,7 @@ public sealed class FlagRevisionAcceptanceTests
     /// <summary>
     /// Keeps the three incoherent replacement packages separate so each admission failure has an independent diagnostic expectation.
     /// </summary>
-    /// <value>Rows contain an invalid package and the expected ArgumentException parameter: chainOfEvents, codeExcerpts or plan.</value>
+    /// <value>Rows contain an invalid package and the member the broken rule names: chainOfEvents, codeExcerpts or plan.</value>
     public static IEnumerable<Func<(EvidencePayload, string)>> InvalidEvidence() =>
     [
         () => (RetryEvidence.Complete with { ChainOfEvents = [new("Missing excerpt", "absent-E")] }, "chainOfEvents"),
@@ -379,7 +380,7 @@ public sealed class FlagRevisionAcceptanceTests
     /// <para>Given Raised A, each row supplies one deliberately invalid B package: an unresolved excerpt link, a
     /// duplicate excerpt identity, or a blank reproduction plan. The expected parameter identifies the specific
     /// admission failure.</para>
-    /// <para>The edit must throw <c>ArgumentException</c>. A fresh provider must still read Raised A without a
+    /// <para>The edit must report a validation failure. A fresh provider must still read Raised A without a
     /// decision or Finding; an owner-context read must find only the original revision and title. These are
     /// rejected inputs, not successful wire fixtures.</para>
     /// </remarks>
@@ -399,7 +400,7 @@ public sealed class FlagRevisionAcceptanceTests
         // Assert
         ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
 
-        await Assert.That(((await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>())!).ParamName).IsEqualTo(parameter);
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<ReviewRuleException>())!).Member).IsEqualTo(parameter);
         await scenario.RestartAsync();
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
         await using ReviewsDbContext db = scenario.OpenContext();
@@ -521,7 +522,7 @@ public sealed class FlagRevisionAcceptanceTests
     /// </summary>
     /// <remarks>
     /// <para>Given Raised A, submit B's different content under A's current identity. Admission must reject the
-    /// attempted immutable-identity rewrite with an <c>ArgumentException</c> naming <c>content</c>.</para>
+    /// attempted immutable-identity rewrite with a rule failure naming <c>content</c>.</para>
     /// <para>The original Raised A snapshot and single retained revision must remain. This case rejects conflicting
     /// content under an existing identity; identical current-revision replay is covered by
     /// <see cref="ReviseAsync_IdenticalRevisionRetry_ReturnsRetainedReceipt"/>.</para>
@@ -541,9 +542,9 @@ public sealed class FlagRevisionAcceptanceTests
         // Assert
         ReviewConflictException error = (await Assert.That(act).ThrowsExactly<ReviewConflictException>())!;
 
-        // The caller reads the rule; the parameter name of the domain check stays on the inner exception.
+        // The caller reads the rule; the member the domain check names stays on the inner exception.
         await Assert.That(error.Message).IsEqualTo("A revision identity cannot be rewritten.");
-        await Assert.That(((await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>())!).ParamName).IsEqualTo("content");
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<ReviewRuleException>())!).Member).IsEqualTo("content");
         await DecisionAssertions.RaisedAsync(scenario, RetryEvidence.FlagId, RetryEvidence.RevisionA);
         await using ReviewsDbContext db = scenario.OpenContext();
         await Assert.That(await ReviewTestData.ReadRevisionsAsync(db, scenario.Token)).HasSingleItem();

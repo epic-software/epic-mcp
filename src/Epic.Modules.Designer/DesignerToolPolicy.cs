@@ -10,6 +10,8 @@ namespace Epic.Modules.Designer;
 /// </summary>
 internal static class DesignerToolPolicy
 {
+    private static readonly ToolEnvelope s_envelope = new("Designer access is not authorized.", Classify);
+
     /// <summary>
     /// Applies the same authorization and errors to a local operation.
     /// </summary>
@@ -19,43 +21,24 @@ internal static class DesignerToolPolicy
     /// <summary>
     /// Demands capabilities before invoking the application and reporting its declared failures.
     /// </summary>
-    internal static async Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, string[] actions, Func<Task<T>> operation)
+    internal static Task<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, string[] actions, Func<Task<T>> operation) =>
+        s_envelope.RunAsync(authorization, actions, actions.Contains(DesignerActions.Write),
+            async () => ToolResults.Ok(await operation().ConfigureAwait(false))).AsTask();
+
+    private static ModuleOperationException? Classify(Exception error) => error switch
     {
-        bool write = actions.Contains(DesignerActions.Write);
-        try
-        {
-            foreach (string action in actions)
-            {
-                authorization.Demand(action);
-            }
+        DesignerValidationException => new(ModuleFailure.Validation, error.Message),
+        DesignerConflictException => new(ModuleFailure.Conflict, error.Message),
+        DesignerNotFoundException => new(ModuleFailure.NotFound, error.Message),
+        DesignerSourceException => new(ModuleFailure.Unavailable, error.Message),
+        DesignerStorageException storage => StorageFailure(error, storage.OutcomeUnknown),
+        WorkspaceStorageException storage => StorageFailure(error, storage.OutcomeUnknown),
+        _ => null
+    };
 
-            return ToolResults.Ok(await operation().ConfigureAwait(false));
-        }
-        catch (CapabilityDeniedException)
-        {
-            return Failure("Designer access is not authorized.", write);
-        }
-        catch (DesignerStorageException error)
-        {
-            return StorageFailure(error, error.OutcomeUnknown, write);
-        }
-        catch (WorkspaceStorageException error)
-        {
-            return StorageFailure(error, error.OutcomeUnknown, write);
-        }
-        catch (Exception error) when (error is DesignerValidationException or DesignerConflictException or DesignerNotFoundException or DesignerSourceException)
-        {
-            return Failure(error.Message, write);
-        }
-    }
-
-    private static CallToolResult StorageFailure(Exception error, bool outcomeUnknown, bool write)
+    private static ModuleOperationException StorageFailure(Exception error, bool outcomeUnknown)
     {
-        string code = outcomeUnknown ? ModuleErrorCodes.OutcomeUnknown : ModuleErrorCodes.Unavailable;
-        WriteOutcome? outcome = write ? (outcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected) : null;
-        return ToolResults.Error(code + ": " + error.Message, outcome, error);
+        ModuleFailure kind = outcomeUnknown ? ModuleFailure.OutcomeUnknown : ModuleFailure.Unavailable;
+        return new(kind, ModuleErrorCodes.For(kind) + ": " + error.Message, error);
     }
-
-    private static CallToolResult Failure(string message, bool write) =>
-        write ? ToolResults.Rejected(message) : ToolResults.Error(message);
 }

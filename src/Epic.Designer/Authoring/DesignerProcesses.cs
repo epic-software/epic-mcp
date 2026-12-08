@@ -31,7 +31,7 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);
         return DesignerRules.Validate(() =>
         {
-            (Narrative narrative, Placement? placement) = Admit(request.Narrative);
+            (Narrative narrative, Placement? placement) = AdmitNarrative(request.Narrative);
             return store.Write(writer =>
             {
                 DesignerRules.RequireDomain(writer, request.WorkspaceId, request.DomainId);
@@ -39,12 +39,7 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
                 Scenario? previous = writer.Scenario(request.WorkspaceId, request.DomainId, id);
                 var scenario = Scenario.Author(previous, request.WorkspaceId, request.DomainId, id, request.Title,
                     narrative, placement, request.ExpectedVersion);
-                if (scenario.Placement is { } placed)
-                {
-                    var section = new ScenarioSection(placed.Section,
-                        writer.ScenariosInSection(request.WorkspaceId, request.DomainId, placed.Section));
-                    section.Admit(scenario, previous);
-                }
+                AdmitPlacement(writer, scenario, previous);
 
                 if (request.NewProcessFlowId is { } newFlowId)
                 {
@@ -255,8 +250,22 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
         new(DesignerViews.Map(flow), steps.OrderBy(step => step.Position).ThenBy(step => step.Id).Select(DesignerViews.Map).ToArray(),
             children.Where(child => child.Position.HasValue).Select(child => child.Position!.Value).Order().ToArray());
 
-    // Maps the authored contract to the domain, which owns every rule of a narrative and a placement.
-    private static (Narrative Narrative, Placement? Placement) Admit(Authoring value)
+    /// <summary>
+    /// Applies the catalogue invariants to a scenario using the retained section snapshot.
+    /// </summary>
+    internal static void AdmitPlacement(IDesignerScenarioCatalogueReader reader, Scenario scenario, Scenario? previous)
+    {
+        if (scenario.Placement is { } placed)
+        {
+            var section = new ScenarioSection(placed.Section, reader.ScenariosInSection(scenario.WorkspaceId, scenario.DomainId, placed.Section));
+            section.Admit(scenario, previous);
+        }
+    }
+
+    /// <summary>
+    /// Admits authored content and placement through the scenario domain rules.
+    /// </summary>
+    internal static (Narrative Narrative, Placement? Placement) AdmitNarrative(Authoring value)
     {
         if (value?.StartingFacts is null || value.Interaction is null)
         {

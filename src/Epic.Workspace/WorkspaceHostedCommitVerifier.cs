@@ -19,7 +19,8 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         cancellationToken.ThrowIfCancellationRequested();
         if (!GitObjectId.TryParse(commit, out GitObjectId? objectId))
         {
-            throw new ArgumentException("Supply the full Git commit SHA under review.", nameof(commit));
+            // The calling context admits the commit before it asks, so a malformed one is its programming error.
+            throw new ArgumentOutOfRangeException(nameof(commit), "Supply the full Git commit SHA under review.");
         }
 
         HostedCheckoutSnapshot? checkout = remotes.ReadCheckout(workspaceId, repositoryId, cancellationToken);
@@ -143,11 +144,9 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         }
     }
 
-    private static bool IsWithinService(Uri scope, Uri address) => IsBrowserAddress(address) && scope.IsBaseOf(address);
+    private static bool IsWithinService(Uri scope, Uri address) => HostedServiceAddress.Contains(scope, address);
 
-    private static bool IsBrowserAddress(Uri address) =>
-        address.IsAbsoluteUri && address.Scheme == Uri.UriSchemeHttps && address.Host.Length != 0
-        && address.UserInfo.Length == 0 && address.Query.Length == 0 && address.Fragment.Length == 0;
+    private static bool IsBrowserAddress(Uri address) => HostedServiceAddress.IsCleanHttps(address);
 
     private static string CommitUrl(Uri repositoryUrl, string commit) =>
         $"{repositoryUrl.AbsoluteUri.TrimEnd('/')}/commit/{commit}";

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Epic.Mcp;
 using Epic.Workspace;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -95,7 +96,7 @@ internal sealed partial class RepositoryChangesTools(RepositoryChanges changes, 
         Read(async () => RepositoryCommitsResult.From(await changes.CommitsAsync(workspaceId, repositoryId, query, cancellationToken)));
 
     private Task<CallToolResult> Read<T>(Func<Task<T>> read) =>
-        WorkspaceToolEnvelope.Instance.RunAsync(authorization, WorkspaceActions.Read, async () => ToolResults.Ok(await read())).AsTask();
+        WorkspaceToolEnvelope.Instance.RunAsync(authorization, [WorkspaceActions.Read], writes: false, async () => ToolResults.Ok(await read())).AsTask();
 
     private static string ComparisonName(RepositoryComparison comparison) => comparison switch
     {

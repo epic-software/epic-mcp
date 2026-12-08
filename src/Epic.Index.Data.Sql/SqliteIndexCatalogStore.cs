@@ -35,7 +35,7 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
             Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
             if (!await new IndexStore(db).ExistsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false))
             {
-                throw new ArgumentException("Choose an index in this workspace.");
+                throw new IndexNotFoundException("Choose an index in this workspace.");
             }
 
             var result = new IndexSources(
@@ -71,7 +71,7 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
         {
             Guid workspace = catalog.RequireWorkspace(workspaceId);
             IndexRow index = new IndexStore(db).Find(workspace, shortKey)
-                ?? throw new ArgumentException("Choose an index in this workspace.");
+                ?? throw new IndexNotFoundException("Choose an index in this workspace.");
             Folder folder = new KnowledgeIndex(workspaceId, shortKey, index.Title, index.Description).CreateFolder(name);
             var folders = new FolderStore(db);
             if (folders.IsNameUsed(workspace, shortKey, folder.Name))

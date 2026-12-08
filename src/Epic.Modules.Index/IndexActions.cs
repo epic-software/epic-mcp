@@ -26,9 +26,23 @@ internal static class IndexActions
 internal static class IndexToolEnvelope
 {
     /// <summary>
-    /// Shared envelope: argument, format, conflict and storage faults reach the caller; programming errors propagate.
+    /// Shares the boundary for admitted input, conflicts and classified storage failures.
     /// </summary>
-    internal static ToolEnvelope Instance { get; } = new("Index access is not authorized.", error =>
-        error is ArgumentException or FormatException or IndexConflictException or IndexStorageException,
-        error => error is IndexStorageException storage ? ToolResults.Error(storage.Message, null, storage) : null);
+    internal static ToolEnvelope Instance { get; } = new("Index access is not authorized.", Classify);
+
+    /// <summary>
+    /// Classifies a failure the caller may be told about; this is the only place that knows the wire classification of an Index failure.
+    /// </summary>
+    /// <param name="error">The failure of an application operation.</param>
+    /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
+    internal static ModuleOperationException? Classify(Exception error) => error switch
+    {
+        IndexRuleException => new(ModuleFailure.Validation, error.Message),
+        IndexNotFoundException => new(ModuleFailure.NotFound, error.Message),
+        IndexConflictException => new(ModuleFailure.Conflict, error.Message),
+        // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
+        IndexCommitUnknownException => new(ModuleFailure.OutcomeUnknown, error.Message, error),
+        IndexStorageException => new(ModuleFailure.Unavailable, error.Message, error),
+        _ => null
+    };
 }

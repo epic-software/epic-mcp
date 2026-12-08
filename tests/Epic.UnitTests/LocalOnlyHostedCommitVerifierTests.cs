@@ -35,7 +35,7 @@ public sealed class LocalOnlyHostedCommitVerifierTests
     {
         await Assert.That(async () =>
             await LocalOnlyHostedCommitVerifier.Instance.VerifyAsync(s_workspace, s_repository, "abbreviated",
-                TestContext.Current!.Execution.CancellationToken)).ThrowsExactly<ArgumentException>().WithParameterName("commit");
+                TestContext.Current!.Execution.CancellationToken)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName("commit");
     }
 
     /// <summary>

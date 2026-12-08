@@ -162,6 +162,6 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync()).IsEqualTo(1);
         await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(1);
         await Assert.That(() => index.CreateIndex(
-            new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None)).ThrowsExactly<ArgumentException>();
+            new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
     }
 }

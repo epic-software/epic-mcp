@@ -550,7 +550,11 @@ if (params.has("app")) {
           document.documentElement.dataset.deniedFlowRead = "true"
           return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }] }
         }
-        if (failFlowRead) return { isError: true, content: [{ type: "text", text: "MOD101: The process steps could not be read." }] }
+        if (failFlowRead) return {
+          isError: true,
+          _meta: { "epic/failure": { code: "MOD101", failure: "Unavailable" } },
+          content: [{ type: "text", text: "MOD101: The process steps could not be read." }],
+        }
         return { content: [], structuredContent: flows.get(args.flowId)! }
       }
     },
@@ -669,7 +673,11 @@ if (params.has("app")) {
       if (designerRejected) return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }] }
       if (rejectCatalogRefresh) {
         rejectCatalogRefresh = false
-        return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
+        return {
+          isError: true,
+          _meta: { "epic/failure": { code: "MOD101", failure: "Unavailable" } },
+          content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }],
+        }
       }
       const domains = (!designer && !externalRegistration) || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." },

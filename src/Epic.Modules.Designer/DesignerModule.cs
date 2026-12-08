@@ -28,6 +28,7 @@ public sealed class DesignerModule : IMcpModule
     [
         .. DesignerDefinitionTools.Features,
         .. DesignerProcessTools.Features,
+        .. DesignerScenarioCreationTools.Features,
         .. DesignerRequirementTools.Features,
         .. DesignerSourceTools.Features,
         .. DesignerEvidenceTools.Features,
@@ -46,7 +47,8 @@ public sealed class DesignerModule : IMcpModule
     internal const string Instructions =
         "Designer tools model business processes in an Epic workspace: context definitions with concepts, scenarios with process flows and steps, " +
         "shared requirements linked to steps, and implementation evidence read from hosted Git repositories. Start with " + DesignerDefinitionTools.WorkspaceListName +
-        " and " + DesignerDefinitionTools.DomainListName + "; never invent an ID. Every edit carries the version or wording version of the latest read; " +
+        " and " + DesignerDefinitionTools.DomainListName + "; resolve existing IDs from reads. A catalogue scenario and a child process flow are different records. " +
+        "Every edit carries the version or wording version of the latest read; " +
         "when a save reports that the model changed, read it again instead of guessing the version. To record evidence for a scenario, read " +
         DesignerTraceTools.ScenarioTraceName + ", take the branch head from " + DesignerSourceTools.GitSourceInspectName + ", preview the code with " +
         DesignerEvidenceTools.GitCodeInspectName + " and pass its previewId to " + DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
@@ -63,7 +65,7 @@ public sealed class DesignerModule : IMcpModule
         services.AddDesignerPersistence(databasePath);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<InspectionPreviews>();
-        services.TryAddSingleton<IAssessmentActor, HostAccountAssessmentActor>();
+        services.AddHostActor();
         services.TryAddSingleton<IDesignerDiagnostics, LoggedDesignerDiagnostics>();
         // Workspace owns the provider connections and their adapters. Designer adds the evidence capture on top.
         services.TryAddSingleton<IHostedGitSourceReader, HostedGitSource>();
@@ -71,6 +73,7 @@ public sealed class DesignerModule : IMcpModule
         services.AddSingleton<WorkItemMetadata>();
         services.AddSingleton<IDesignerDefinitions, DesignerDefinitions>();
         services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
+        services.AddSingleton<IDesignerScenarioCreation, DesignerScenarioCreation>();
         services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
         services.AddSingleton<IDesignerSources, DesignerSources>();
         services.AddSingleton<IDesignerEvidence, DesignerEvidence>();
@@ -83,6 +86,7 @@ public sealed class DesignerModule : IMcpModule
         server
             .WithDescribedTools<DesignerDefinitionTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerProcessTools>(DesignerSchemaText.Descriptions)
+            .WithDescribedTools<DesignerScenarioCreationTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerRequirementTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerSourceTools>(DesignerSchemaText.Descriptions)
             .WithDescribedTools<DesignerEvidenceTools>(DesignerSchemaText.Descriptions)

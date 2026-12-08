@@ -1,6 +1,7 @@
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Data.Sql.Stores;
+using Epic.Workspace.Domain;
 
 namespace Epic.Workspace.Data.Sql;
 
@@ -36,7 +37,7 @@ internal sealed class SqliteWorkspaceRecentSelectionStorageService(WorkspaceUnit
         cancellationToken.ThrowIfCancellationRequested();
         if (!access.Allows(workspaceId))
         {
-            throw new ArgumentException("The workspace is not available to this Epic host.", nameof(workspaceId));
+            throw new WorkspaceRuleException("The workspace is not available to this Epic host.", nameof(workspaceId));
         }
 
         unitOfWork.Write(db =>

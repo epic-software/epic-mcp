@@ -70,7 +70,7 @@ public sealed class WorkspaceRecentSelectionWireTests
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [Arguments("unregistered", "The workspace is not registered in this installation.")]
-    [Arguments("blank-authority", "Use a nonblank single-line identifier of at most 256 characters. (Parameter 'authority')")]
+    [Arguments("blank-authority", "Use a nonblank single-line identifier of at most 256 characters.")]
     [Arguments("no-thread-or-project", "Provide a stable thread or project identifier.")]
     public async Task Remember_RefusedSelection_IsRejectedAndKeepsTheEarlierOne(string refusal, string expected, CancellationToken cancellationToken)
     {

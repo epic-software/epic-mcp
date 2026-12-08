@@ -2,11 +2,17 @@ using Epic.Workspace.Domain;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Checks Workspace link identity rules with in-memory context references.
+/// </summary>
 [Property("Requirement", "workspace-context-links")]
 public sealed class WorkspaceContextTests
 {
     private WorkspaceContextReference Sut { get; } = new WorkspaceContextReference("host", "thread", "id");
 
+    /// <summary>
+    /// Rejects invalid caller-supplied context identifiers with a declared input failure.
+    /// </summary>
     [Test]
     [Arguments("", "thread", "id")]
     [Arguments("host", "session", "id")]
@@ -22,9 +28,12 @@ public sealed class WorkspaceContextTests
         Func<WorkspaceContextReference> act = () => new WorkspaceContextReference(authority, scope, id);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
     }
 
+    /// <summary>
+    /// Preserves ordinal identities within bounded, independent authorities and scopes.
+    /// </summary>
     [Test]
     public async Task Reference_RetainsOrdinalIdentityAndSeparatesScopesAndAuthorities()
     {
@@ -38,8 +47,8 @@ public sealed class WorkspaceContextTests
         await Assert.That(new WorkspaceContextReference("provider/account", "thread", "chat-a")).IsNotEqualTo(reference);
         await Assert.That(new WorkspaceContextReference("provider/account", "project", "Chat-A")).IsNotEqualTo(reference);
         await Assert.That(new WorkspaceContextReference("provider/other", "thread", "Chat-A")).IsNotEqualTo(reference);
-        await Assert.That(() => new WorkspaceContextReference(new string('a', 257), "thread", "id")).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => new WorkspaceContextReference("host", "thread", new string('x', 513))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => new WorkspaceContextReference(new string('a', 257), "thread", "id")).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(() => new WorkspaceContextReference("host", "thread", new string('x', 513))).ThrowsExactly<WorkspaceRuleException>();
     }
 
     [Test]
@@ -52,8 +61,8 @@ public sealed class WorkspaceContextTests
         Func<WorkspaceContextBinding> act = () => new WorkspaceContextBinding(Guid.Empty, Guid.NewGuid(), reference);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => new WorkspaceContextBinding(Guid.NewGuid(), Guid.Empty, reference)).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(() => new WorkspaceContextBinding(Guid.NewGuid(), Guid.Empty, reference)).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(() => new WorkspaceContextBinding(Guid.NewGuid(), Guid.NewGuid(), null!)).ThrowsExactly<ArgumentNullException>();
     }
 }

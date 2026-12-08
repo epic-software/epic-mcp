@@ -26,7 +26,8 @@ public sealed record McpFeature(string Kind, string Name);
 /// </summary>
 /// <param name="Action">Ordinal action identifier, unique across selected modules.</param>
 /// <param name="FeatureName">Name of a primitive declared by the same module.</param>
-public sealed record ModuleCapability(string Action, string FeatureName);
+/// <param name="Writes">Whether a failed operation should state its write outcome.</param>
+public sealed record ModuleCapability(string Action, string FeatureName, bool Writes = false);
 
 /// <summary>
 /// Separates metadata, registration and initialization so composition failures precede serving.
@@ -49,6 +50,10 @@ public interface IMcpModule
     /// Declares available UI actions; caller authorization is applied separately.
     /// </summary>
     IReadOnlyCollection<ModuleCapability> Capabilities { get; }
+    /// <summary>
+    /// Declares permissions checked by tools that have no dispatch entry in the HTTP shell.
+    /// </summary>
+    IReadOnlyCollection<string> ToolOnlyActions => [];
     /// <summary>
     /// Registers only this selected module's services before the provider is built.
     /// </summary>

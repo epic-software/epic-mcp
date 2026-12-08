@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Migrations.Migrations;
 
 /// <inheritdoc />
-public partial class _20261208084509_AddWorkspaceRecentSelections : Migration
+public partial class _20261208113703_AddWorkspaceRecentSelections : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

@@ -9,6 +9,9 @@ using ModelContextProtocol.Protocol;
 
 namespace Epic.UnitTests;
 
+/// <summary>
+/// Checks finding comment publication forwarding and permission handling with controlled services.
+/// </summary>
 [Property("Requirement", "finding-comment-publication")]
 public sealed class FindingCommentToolTests
 {
@@ -93,12 +96,12 @@ public sealed class FindingCommentToolTests
             services.AddSingleton<IFindingIssueService>(probe);
             services.AddSingleton<IReviewQueryService>(probe);
             services.AddSingleton<IFlagDecisionService>(probe);
-            services.AddSingleton<IDecisionActor>(new Actor());
+            services.AddSingleton<IHostActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }, "reviews_finding_comment_post", new { command.WorkspaceId, command.FindingId, command.RevisionId, command.OperationKey, command.Body, command.Placement }, token);
     }
 
-    private sealed class Actor : IDecisionActor
+    private sealed class Actor : IHostActor
     {
         public string Name => "Test reviewer";
     }

@@ -3,6 +3,9 @@ using Model = Epic.Designer.Domain.Domain;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Exercises Designer definition rules directly against in-memory aggregates.
+/// </summary>
 [Property("Requirement", "designer-domain-definitions")]
 public sealed class DesignerDefinitionTests
 {
@@ -68,8 +71,11 @@ public sealed class DesignerDefinitionTests
         await Assert.That((domain.Concepts.Single()).Definition).IsEqualTo("An accepted order.");
     }
 
+    /// <summary>
+    /// Rejects names with the same Unicode case key inside their own scope while preserving authored casing.
+    /// </summary>
     [Test]
-    public async Task Names_AreUniqueWithoutRegardToAsciiCaseInTheirOwnScope()
+    public async Task Names_AreUniqueWithoutRegardToUnicodeCaseInTheirOwnScope()
     {
         // Arrange
         Model domain = Sut;
@@ -83,8 +89,8 @@ public sealed class DesignerDefinitionTests
         await Assert.That(act).ThrowsExactly<DefinitionRuleException>();
         await Assert.That(() => domain.SaveConcept(quote.Id, "order", "Text.", "ValueObject", null, "Draft", 0)).ThrowsExactly<DefinitionRuleException>();
         await Assert.That(domain.SaveConcept(order.Id, "order", "Renamed in place.", "AggregateRoot", null, "Draft", 0).Name).IsEqualTo("order");
-        // SQLite NOCASE folds ASCII only, so the aggregate keeps these two apart as well.
-        await Assert.That(Concept(domain, "ärger", null).Id).IsNotEqualTo(Concept(domain, "Ärger", null).Id);
+        Concept(domain, "ärger", null);
+        await Assert.That(() => Concept(domain, "Ärger", null)).ThrowsExactly<DefinitionRuleException>();
 
         domain.SaveField(order.Id, null, "Amount", "decimal", true, null, null);
         await Assert.That(() => domain.SaveField(order.Id, null, "amount", "int", false, null, null)).ThrowsExactly<DefinitionRuleException>();

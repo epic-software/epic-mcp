@@ -90,6 +90,9 @@ public sealed class ReviewsToolFailureTests
         await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(expected == ModuleFailure.OutcomeUnknown ? WriteOutcome.Unknown : WriteOutcome.Rejected);
     }
 
+    /// <summary>
+    /// Verifies a read-side store failure retains its classification without claiming a write outcome.
+    /// </summary>
     [Test]
     public async Task ReadTool_UnavailableStorageOmitsTheWriteOutcome()
     {
@@ -102,7 +105,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IReviewQueryService>(new Unused(failure));
             services.AddSingleton<IFindingCommentService>(new Unused());
             services.AddSingleton<IFindingIssueService>(new Unused());
-            services.AddSingleton<IDecisionActor>(new Actor());
+            services.AddSingleton<IHostActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(new Authorization());
         }, "reviews_findings_list", new { workspaceId = Workspace }, TestContext.Current!.Execution.CancellationToken);
 
@@ -310,7 +313,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IReviewQueryService>(comments);
             services.AddSingleton<IFindingCommentService>(comments);
             services.AddSingleton<IFindingIssueService>(comments);
-            services.AddSingleton<IDecisionActor>(new Actor());
+            services.AddSingleton<IHostActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }, "reviews_finding_comment_post", new { workspaceId = Workspace, findingId = "finding-1", revisionId = "revision-1", operationKey = Guid.NewGuid(), body = "Comment" },
             TestContext.Current!.Execution.CancellationToken);
@@ -329,7 +332,7 @@ public sealed class ReviewsToolFailureTests
             services.AddSingleton<IReviewQueryService>(new Unused());
             services.AddSingleton<IFindingCommentService>(new Unused());
             services.AddSingleton<IFindingIssueService>(new Unused());
-            services.AddSingleton<IDecisionActor>(new Actor());
+            services.AddSingleton<IHostActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }, "reviews_flag_decide", new { workspaceId = Workspace, flagId = "flag-1", expectedRevisionId = "reviewed-revision", verdict = "Dismissed" }, TestContext.Current!.Execution.CancellationToken);
     }
@@ -394,7 +397,7 @@ public sealed class ReviewsToolFailureTests
         }
     }
 
-    private sealed class Actor : IDecisionActor
+    private sealed class Actor : IHostActor
     {
         public string Name => "Test reviewer";
     }

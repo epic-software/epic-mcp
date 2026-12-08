@@ -56,12 +56,12 @@ public sealed class DossierRevision
     {
         if (revisionId == Guid.Empty)
         {
-            throw new ArgumentException("A dossier revision ID is required.", nameof(revisionId));
+            throw new IndexRuleException("A dossier revision ID is required.", nameof(revisionId));
         }
 
         if (expectedRevisionId == Guid.Empty)
         {
-            throw new ArgumentException("An expected revision ID cannot be empty.", nameof(expectedRevisionId));
+            throw new IndexRuleException("An expected revision ID cannot be empty.", nameof(expectedRevisionId));
         }
 
         ArgumentNullException.ThrowIfNull(mainPage);
@@ -73,7 +73,7 @@ public sealed class DossierRevision
         {
             if (sourceId is null || !sources.Add(sourceId))
             {
-                throw new ArgumentException("Attach each valid source only once.", nameof(sourceIds));
+                throw new IndexRuleException("Attach each valid source only once.", nameof(sourceIds));
             }
         }
 
@@ -82,17 +82,17 @@ public sealed class DossierRevision
         {
             if (statement is null || statement.DossierId != dossier.Id || !claims.TryAdd(statement.RevisionId, statement))
             {
-                throw new ArgumentException("Supply distinct statement revisions from this dossier.", nameof(statements));
+                throw new IndexRuleException("Supply distinct statement revisions from this dossier.", nameof(statements));
             }
 
             if (statement.SourceReferences.Any(source => source.DocumentId is { } id && !sources.Contains(id)))
             {
-                throw new ArgumentException("Attach the uploaded documents cited by the dossier.", nameof(sourceIds));
+                throw new IndexRuleException("Attach the uploaded documents cited by the dossier.", nameof(sourceIds));
             }
         }
 
         Subpages = subpages.Select(link => link is null
-            ? throw new ArgumentException("Subpages cannot contain null entries.", nameof(subpages))
+            ? throw new IndexRuleException("Subpages cannot contain null entries.", nameof(subpages))
             : new DossierPageLink(link.Page, link.WhenToRead, link.ParentPageId == mainPage.Id ? null : link.ParentPageId))
             .ToImmutableArray();
         var pageIds = new HashSet<Guid> { mainPage.Id };
@@ -100,7 +100,7 @@ public sealed class DossierRevision
         {
             if (!pageIds.Add(link.Page.Id))
             {
-                throw new ArgumentException("Give the main page and each subpage distinct identities.", nameof(subpages));
+                throw new IndexRuleException("Give the main page and each subpage distinct identities.", nameof(subpages));
             }
         }
 
@@ -112,7 +112,7 @@ public sealed class DossierRevision
             {
                 if (!claims.ContainsKey(embed.RevisionId))
                 {
-                    throw new ArgumentException("Supply the exact statement revision for every embed.", nameof(statements));
+                    throw new IndexRuleException("Supply the exact statement revision for every embed.", nameof(statements));
                 }
 
                 usedClaims.Add(embed.RevisionId);
@@ -121,7 +121,7 @@ public sealed class DossierRevision
 
         if (usedClaims.Count != claims.Count)
         {
-            throw new ArgumentException("Supply only statement revisions embedded by a page.", nameof(statements));
+            throw new IndexRuleException("Supply only statement revisions embedded by a page.", nameof(statements));
         }
 
         Dossier = dossier;
@@ -133,7 +133,7 @@ public sealed class DossierRevision
         CreatedAt = createdAt;
     }
 
-    private static void ValidateParents(ImmutableArray<DossierPageLink> links, string parameterName)
+    private static void ValidateParents(ImmutableArray<DossierPageLink> links, string member)
     {
         var parents = links.ToDictionary(link => link.Page.Id, link => link.ParentPageId);
         var checkedPages = new HashSet<Guid>();
@@ -144,12 +144,12 @@ public sealed class DossierRevision
             {
                 if (!parents.TryGetValue(id, out current))
                 {
-                    throw new ArgumentException("Choose a parent from this dossier's subpages.", parameterName);
+                    throw new IndexRuleException("Choose a parent from this dossier's subpages.", member);
                 }
 
                 if (!ancestors.Add(id))
                 {
-                    throw new ArgumentException("A page cannot be its own ancestor.", parameterName);
+                    throw new IndexRuleException("A page cannot be its own ancestor.", member);
                 }
             }
 

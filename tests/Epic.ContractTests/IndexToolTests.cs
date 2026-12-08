@@ -199,6 +199,43 @@ public sealed class IndexToolTests : IDisposable
         await Assert.That((await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None)).Documents).IsEmpty();
     }
 
+    /// <summary>
+    /// A call that addresses an index or a document the selected scope does not hold fails as not found, and a
+    /// call whose input breaks a rule fails as a validation failure, each with its stable code.
+    /// </summary>
+    /// <param name="scenario">Which call fails.</param>
+    /// <param name="failure">The classification the caller reads.</param>
+    /// <param name="code">The stable module error code.</param>
+    /// <param name="outcome">The write outcome a write tool states, or null for a read tool.</param>
+    [Test]
+    [Arguments("readMissingIndex", ModuleFailure.NotFound, "MOD104", null)]
+    [Arguments("readMissingDocument", ModuleFailure.NotFound, "MOD104", null)]
+    [Arguments("writeMissingIndex", ModuleFailure.NotFound, "MOD104", WriteOutcome.Rejected)]
+    [Arguments("readInvalidDocumentId", ModuleFailure.Validation, "MOD103", null)]
+    [Arguments("writeInvalidFolderName", ModuleFailure.Validation, "MOD103", WriteOutcome.Rejected)]
+    public async Task Call_MissingScopeOrBrokenRule_ReportsItsClassification(string scenario, ModuleFailure failure, string code,
+        WriteOutcome? outcome)
+    {
+        // Arrange
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+
+        // Act
+        CallToolResult actual = scenario switch
+        {
+            "readMissingIndex" => tools.Sources(s_workspace, "absent"),
+            "readMissingDocument" => tools.Read(s_workspace, Index, "abcdefgh"),
+            "writeMissingIndex" => tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = "absent", name = "Sources" }),
+            "readInvalidDocumentId" => tools.Read(s_workspace, Index, "NOT-AN-ID"),
+            _ => tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources/Nested" })
+        };
+
+        // Assert
+        await Assert.That(actual.IsError).IsTrue();
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["failure"]?.GetValue<string>()).IsEqualTo(failure.ToString());
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(code);
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(outcome);
+    }
+
     private async Task<IndexTestApplication.IndexToolCalls> ArrangeAsync()
     {
         await Epic.Testing.TestDatabase.CreateAsync(Database);

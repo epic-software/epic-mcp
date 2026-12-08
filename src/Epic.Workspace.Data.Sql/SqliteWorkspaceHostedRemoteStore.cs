@@ -122,7 +122,7 @@ internal sealed class SqliteWorkspaceHostedRemoteStore(WorkspaceUnitOfWork work,
 
             return (repository, new ProviderConnection(endpoint.ConnectionId, endpoint.OrganizationId, endpoint.Provider, new Uri(endpoint.ServiceUrl)));
         }
-        catch (Exception error) when (error is ArgumentException or UriFormatException)
+        catch (Exception error) when (error is WorkspaceRuleException or ArgumentException or UriFormatException)
         {
             throw new InvalidDataException("A retained Workspace repository or endpoint is invalid.", error);
         }

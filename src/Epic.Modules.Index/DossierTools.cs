@@ -194,6 +194,5 @@ internal sealed partial class IndexTools
         UseStructuredContent = true, OutputSchemaType = typeof(DossierEntry))]
     [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
     public partial CallToolResult SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken = default) =>
-        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write,
-            () => ToolResults.Ok(dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken)), WriteFailure);
+        RunWrite(() => dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken));
 }

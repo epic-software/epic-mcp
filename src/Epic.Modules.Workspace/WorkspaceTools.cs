@@ -79,7 +79,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             bool canRecover = requested != WorkspaceModule.ModuleId && enabled.Length > 1
                 && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities);
             WorkspaceContextInput? recoveryContext = null;
-            CallToolResult workspace = Envelope.Run(authorization, WorkspaceActions.Read, () =>
+            CallToolResult workspace = Envelope.Run(authorization, [WorkspaceActions.Read], writes: false, () =>
             {
                 WorkspaceContextInput? requestedContext = WorkspaceRequestContext.Read(requestContext, context?.ToInput());
                 WorkspaceOpening opening;
@@ -127,7 +127,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
 
         bool canReadWorkspaces = authorization.Allows(WorkspaceActions.Read);
         return canReadWorkspaces
-            ? Envelope.Run(authorization, WorkspaceActions.Read, () =>
+            ? Envelope.Run(authorization, [WorkspaceActions.Read], writes: false, () =>
                 OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: true, cancellationToken))
             : OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: false, cancellationToken);
     }
@@ -177,7 +177,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial CallToolResult Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         HostContext? context = null, Guid? workspaceId = null) =>
-        Envelope.Run(authorization, WorkspaceActions.Read, () => EntryResult(ReadWorkspace(requestContext, WorkspaceRequestContext.Read(requestContext, context?.ToInput()), workspaceId, cancellationToken)));
+        Envelope.Run(authorization, [WorkspaceActions.Read], writes: false, () => EntryResult(ReadWorkspace(requestContext, WorkspaceRequestContext.Read(requestContext, context?.ToInput()), workspaceId, cancellationToken)));
 
     /// <summary>
     /// Saves the selected workspace for future launches in unlinked chats.
@@ -191,20 +191,20 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
         Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RememberedWorkspace))]
     [Description("Remembers the workspace the person opened in the Epic app as a fallback for later launches.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
-    public async partial ValueTask<CallToolResult> Remember(Guid workspaceId, RequestContext<CallToolRequestParams> requestContext,
+    public partial CallToolResult Remember(Guid workspaceId, RequestContext<CallToolRequestParams> requestContext,
         CancellationToken cancellationToken, HostContext? context = null) =>
-        WorkspaceToolEnvelope.Write(await Envelope.RunAsync(authorization, [WorkspaceActions.Read, WorkspaceActions.Write], () =>
+        Envelope.Run(authorization, [WorkspaceActions.Read, WorkspaceActions.Write], writes: true, () =>
         {
             try
             {
                 links.Remember(workspaceId, WorkspaceRequestContext.Read(requestContext, context?.ToInput()), cancellationToken);
-                return ValueTask.FromResult(ToolResults.Ok(new RememberedWorkspace(workspaceId)));
+                return ToolResults.Ok(new RememberedWorkspace(workspaceId));
             }
             catch (WorkspaceStorageException error)
             {
-                return ValueTask.FromResult(WorkspaceToolEnvelope.WriteFailure(error, new { workspaceId }));
+                return WorkspaceToolEnvelope.WriteFailure(error, new { workspaceId });
             }
-        }));
+        });
 
     /// <summary>
     /// Identifies the workspace saved as a fallback.
@@ -349,7 +349,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     [Description("Creates a new Epic workspace setup draft. Use epic_open to open a linked workspace or project default. Pass stable context identities to link the new workspace when it is launched.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial CallToolResult CreateWorkspace(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken, HostContext? context = null) =>
-        Envelope.Run(authorization, WorkspaceActions.Write, () =>
+        Envelope.Run(authorization, [WorkspaceActions.Write], writes: false, () =>
         {
             WorkspaceContextSelection selection = links.Resolve(WorkspaceRequestContext.Read(requestContext, context?.ToInput()), cancellationToken);
             WorkspaceEntry entry = registration.Entry(create: true, cancellationToken: cancellationToken);
@@ -370,7 +370,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     [Description("Lists the immediate child folders of an absolute local path on the Epic host for the setup folder picker.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public partial CallToolResult BrowseFolders(CancellationToken cancellationToken, string? path = null) =>
-        Envelope.Run(authorization, WorkspaceActions.Write, () => ToolResults.Ok(FolderListingResult.From(registration.BrowseFolders(path, cancellationToken))));
+        Envelope.Run(authorization, [WorkspaceActions.Write], writes: false, () => ToolResults.Ok(FolderListingResult.From(registration.BrowseFolders(path, cancellationToken))));
 
     /// <summary>
     /// Registers the confirmed draft and its checkout folders as one operation.
@@ -385,7 +385,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     [Description("Registers the workspace and selected repository folders with their names and short keys.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
     public partial CallToolResult LaunchWorkspace(Guid draftId, string name, RepositoryFolderArgument[] repositories, CancellationToken cancellationToken) =>
-        WorkspaceToolEnvelope.Write(Envelope.Run(authorization, WorkspaceActions.Write, () =>
+        Envelope.Run(authorization, [WorkspaceActions.Write], writes: true, () =>
         {
             WorkspaceRepositoryInput[] inputs = repositories is null
                 ? throw new WorkspaceSetupException("Provide repositories as a list. An empty list registers a workspace without repositories.")
@@ -398,7 +398,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             {
                 return WorkspaceToolEnvelope.WriteFailure(error, new { draftId });
             }
-        }));
+        });
 
     // A client that cannot display the view gets the state and where the view is available, never a prompt to look at it.
     private static string Summary(RequestContext<CallToolRequestParams> requestContext, string prompt, string state) =>
