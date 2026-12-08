@@ -1,5 +1,28 @@
 import { expect, test } from "@playwright/test"
 
+test("repository-only findings show source evidence and revisions without a comment composer", async ({ page }) => {
+  await page.goto("/finding-quickview.html?noPR")
+  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("heading", { name: "Sources", exact: true })).toBeVisible()
+  await expect(sheet.getByRole("region", { name: "Source code: src/Orders/SubmitOrderHandler.cs", exact: true })).toBeVisible()
+  await sheet.getByRole("button", { name: "Previous evidence version" }).click()
+  await expect(sheet.getByText("Initial version", { exact: true })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR" })).toHaveCount(0)
+})
+
+test("Next finding leaves comment mode when the next finding has no pull request", async ({ page }) => {
+  await page.goto("/finding-quickview.html?mixedPullRequests")
+  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("button", { name: "Post to PR" })).toBeVisible()
+
+  await sheet.getByRole("button", { name: "Next finding" }).click()
+
+  await expect(sheet.getByRole("region", { name: "Finding evidence" })).toBeVisible()
+  await expect(sheet.getByRole("button", { name: "Post to PR" })).toHaveCount(0)
+})
+
 for (const provider of ["ado", "github"]) for (const general of [false, true]) test(`${provider} posts exact edited comment with ${general ? "general" : "source line"} placement and retains success`, async ({ page }) => {
   await page.goto(`/finding-quickview.html?provider=${provider}`)
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
@@ -323,11 +346,36 @@ test("a confirmed receipt unlocks a pending lookup and ignores its late failure"
   await expect(page.getByLabel("External comment writes", { exact: true })).toHaveText("1")
 })
 
-test("missing PRs and unsupported line ranges cannot dispatch a comment", async ({ page }) => {
+test("a Finding without a PR keeps its evidence and omits the comment controls", async ({ page }) => {
   await page.goto("/finding-quickview.html?noPR")
-  await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
-  await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toBeDisabled()
-  await expect(page.getByText("This Finding has no pull request.", { exact: true })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Details FND-001", exact: true })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Comment FND-001", exact: true })).toHaveCount(0)
+  await page.getByRole("button", { name: "Quickview FND-001", exact: true }).click()
+  const sheet = page.getByRole("dialog")
+  await expect(sheet.getByRole("region", { name: /^Source code:/ })).toBeVisible()
+  await expect(sheet.getByText("Current chain step", { exact: true })).toBeVisible()
+  await expect(sheet.getByText("Observation: Current observation", { exact: true })).toBeVisible()
+  await sheet.getByRole("button", { name: "Previous evidence version" }).click()
+  await expect(sheet.getByText("Initial chain step", { exact: true })).toBeVisible()
+  await expect(sheet.getByText("Observation: Initial observation", { exact: true })).toBeVisible()
+  await expect(sheet.getByLabel("Suggested comment preview")).toHaveCount(0)
+  await expect(sheet.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
+  await sheet.getByRole("link", { name: "Open finding", exact: true }).click()
+  await expect(page.getByRole("article")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Review comment", exact: true })).toHaveCount(0)
+  await expect(page.getByRole("button", { name: "Open issue", exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Previous evidence version" }).click()
+  await page.getByRole("tab", { name: "Chain of events" }).click()
+  await expect(page.getByText("Initial chain step", { exact: true })).toBeVisible()
+  await page.getByRole("tab", { name: "Reproduction" }).click()
+  await expect(page.getByText("Observation: Initial observation", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Next evidence version" }).click()
+  await expect(page.getByText("Observation: Current observation", { exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "Open reviewed code", exact: true }).click()
+  await expect(page.getByRole("region", { name: /^Source code:/ }).first()).toBeVisible()
+})
+
+test("unsupported line ranges cannot dispatch a comment", async ({ page }) => {
   await page.goto("/finding-quickview.html")
   await page.getByRole("button", { name: "Comment FND-001", exact: true }).click()
   for (const range of ["46, 49", "1-999"]) {

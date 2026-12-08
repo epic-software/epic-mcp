@@ -1,5 +1,6 @@
-import { expect } from "@playwright/test"
+import { expect, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
+import type { OpenFindingIssue } from "../../src/features/reviews/review-contracts"
 
 test("publish from Finding detail with the keyboard and see the linked result", async ({ page }) => {
   await page.goto("/finding-quickview.html?issueVisibility=Public#/workspace/review/findings/FND-001")
@@ -26,8 +27,195 @@ test("publish from Finding detail with the keyboard and see the linked result", 
   await expect(page.getByRole("button", { name: "View issue #55" })).toBeFocused()
 })
 
-test("missing issue history keeps the Finding visible and retries before offering the issue form", async ({ page }) => {
-  await page.goto("/finding-quickview.html?missingIssueHistory#/workspace/review/findings/FND-001")
+test("an opened issue stays viewable without a GitHub repository link", async ({ page }) => {
+  await page.goto("/finding-quickview.html?issueExists&noGithubProvider#/workspace/review/findings/FND-001")
+  await page.getByRole("button", { name: "View issue #55", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("button", { name: "View issue #55", exact: true })).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Publish issue", exact: true })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+})
+
+test("the first issue can verify its repository link before offering publication", async ({ page }) => {
+  await page.goto("/finding-quickview.html?noGithubProvider#/workspace/review/findings/FND-001")
+  await expect(page.getByRole("button", { name: "Open issue", exact: true })).toHaveCount(0)
+  await page.getByRole("button", { name: "Verify repository link", exact: true }).click()
+
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Publish issue" })).toBeVisible()
+  await expect(page.getByLabel("Issue target reads")).toHaveText("1")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+})
+
+test("an uncertain attempt can be checked when hosted metadata is unavailable", async ({ page }) => {
+  await page.goto("/finding-quickview.html?noGithubProvider&issueEarlierUncertain&issueTargetFails#/workspace/review/findings/FND-001")
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("button", { name: "Check attempt", exact: true })).toBeVisible()
+  await dialog.getByRole("button", { name: "Check attempt", exact: true }).click()
+  await expect(dialog.getByRole("button", { name: "Check attempt", exact: true })).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+})
+
+test("an attempt status check stays read-only if its repository is unlinked mid-read", async ({ page }) => {
+  await page.goto("/finding-quickview.html?issueEarlierUncertain&holdIssueStatus#/workspace/review/findings/FND-001")
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Linked")
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("alert")).toHaveText("Checking the recorded attempt...")
+  await page.evaluate(() => window.dispatchEvent(new Event("unlink-issue-repository")))
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Unlinked")
+  await page.evaluate(() => window.dispatchEvent(new Event("release-issue-status")))
+  await expect(dialog.getByRole("button", { name: "Check attempt", exact: true })).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+})
+
+const finding = "#/workspace/review/findings/FND-001"
+
+async function retainLostIssue(page: Page) {
+  await page.goto("/finding-quickview.html?issueRequestLostBeforeDispatch" + finding)
+  await page.getByRole("button", { name: "Open issue", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await dialog.getByLabel("Issue title").fill("Retained issue title")
+  await dialog.getByLabel("Description").fill("Retained issue description")
+  await dialog.getByRole("button", { name: "Publish issue" }).click()
+  await expect(dialog.getByRole("button", { name: "Check attempt", exact: true })).toBeVisible()
+  const commands = JSON.parse(await page.getByLabel("Issue requests").innerText()) as OpenFindingIssue[]
+  expect(commands).toHaveLength(1)
+  return commands[0]
+}
+
+test("a retained attempt can verify an unlinked repository and retry the original request", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  const command = await retainLostIssue(page)
+  const dialog = page.getByRole("dialog")
+  await page.goto("/finding-quickview.html?noGithubProvider" + finding)
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  await expect(dialog.getByRole("alert")).toContainText("No receipt is available yet")
+  await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+
+  await dialog.getByRole("button", { name: "Verify repository link", exact: true }).focus()
+  await page.keyboard.press("Enter")
+  const retry = dialog.getByRole("button", { name: "Retry same attempt" })
+  await expect(retry).toBeFocused()
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("1")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("epic:issue-attempt:FND-001")!))).toEqual(command)
+
+  await retry.click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue #55 opened.")
+  expect(JSON.parse(await page.getByLabel("Issue requests").innerText())).toEqual([command])
+})
+
+test("a changed audience cannot save a link or enable retry", async ({ page }) => {
+  const dialog = page.getByRole("dialog")
+  const original = await retainLostIssue(page)
+  expect(original.confirmedVisibility).toBe("Private")
+
+  await page.goto("/finding-quickview.html?noGithubProvider&issueVisibility=Public" + finding)
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  await dialog.getByRole("button", { name: "Verify repository link" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("Repository visibility changed since this attempt.")
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Unlinked")
+  await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
+
+  await dialog.getByRole("button", { name: "Check attempt", exact: true }).click()
+  await expect(dialog.getByRole("button", { name: "Verify repository link" })).toBeVisible()
+  await expect(page.getByLabel("Issue target reads")).toHaveText("1")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("epic:issue-attempt:FND-001")!))).toEqual(original)
+})
+
+test("a replacement repository at the same URL requires a new draft and operation key", async ({ page }) => {
+  const original = await retainLostIssue(page)
+  await page.goto("/finding-quickview.html?noGithubProvider&issueRepositoryId=99" + finding)
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await dialog.getByRole("button", { name: "Verify repository link" }).click()
+  await expect(dialog.getByRole("alert")).toHaveText("Repository changed since this attempt.")
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Unlinked")
+  await expect(dialog.getByRole("button", { name: "Verify repository link" })).toBeFocused()
+  await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem("epic:issue-attempt:FND-001")!))).toEqual(original)
+
+  await dialog.getByRole("button", { name: "Start new draft" }).click()
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Linked")
+  await expect(page.getByLabel("Issue target reads")).toHaveText("2")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+  await expect(dialog.getByLabel("Issue title")).toBeFocused()
+  await expect(dialog.getByLabel("Issue title")).toHaveValue(original.title)
+  await expect(dialog.getByLabel("Description")).toHaveValue(original.body)
+  await dialog.getByRole("button", { name: "Publish issue" }).click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue #55 opened.")
+  const [replacement] = JSON.parse(await page.getByLabel("Issue requests").innerText()) as OpenFindingIssue[]
+  expect(replacement.operationKey).not.toBe(original.operationKey)
+  expect(replacement).toEqual({ ...original, operationKey: replacement.operationKey, confirmedRepositoryId: "99" })
+})
+
+test("a legacy attempt restores the text and asks for fresh public audience confirmation", async ({ page }) => {
+  const original = await retainLostIssue(page)
+  await page.evaluate(command => {
+    const saved: Partial<OpenFindingIssue> = { ...command }
+    delete saved.confirmedRepositoryId
+    sessionStorage.setItem("epic:issue-attempt:FND-001", JSON.stringify(saved))
+  }, original)
+  await page.goto("/finding-quickview.html?issueVisibility=Public" + finding)
+  await page.getByRole("button", { name: "Check issue attempt", exact: true }).click()
+  const dialog = page.getByRole("dialog")
+  await expect(dialog.getByRole("alert")).toContainText("no verified repository ID")
+  await expect(dialog.getByRole("button", { name: "Retry same attempt" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await dialog.getByRole("button", { name: "Start new draft" }).click()
+  await expect(dialog.getByLabel("Issue title")).toHaveValue(original.title)
+  await expect(dialog.getByLabel("Description")).toHaveValue(original.body)
+  await expect(dialog).toContainText("Public repository. Everyone can read the issue.")
+  await expect(page.getByLabel("Issue target reads")).toHaveText("1")
+  await expect(page.getByLabel("Issue requests")).toHaveText("[]")
+  const publish = dialog.getByRole("button", { name: "Publish issue" })
+  await expect(publish).toBeDisabled()
+  await dialog.getByRole("checkbox").check()
+  await publish.click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue #55 opened.")
+  const [replacement] = JSON.parse(await page.getByLabel("Issue requests").innerText()) as OpenFindingIssue[]
+  expect(replacement.operationKey).not.toBe(original.operationKey)
+  expect(replacement).toEqual({ ...original, operationKey: replacement.operationKey, confirmedVisibility: "Public" })
+})
+
+test("reopening a linked Finding after verification fails still requires verification", async ({ page }) => {
+  const original = await retainLostIssue(page)
+  await page.goto("/finding-quickview.html?issueTargetFails" + finding)
+  const check = page.getByRole("button", { name: "Check issue attempt", exact: true })
+  const dialog = page.getByRole("dialog")
+  const verify = dialog.getByRole("button", { name: "Verify repository link" })
+  const retry = dialog.getByRole("button", { name: "Retry same attempt" })
+  await check.click()
+  await verify.click()
+  await expect(dialog.getByRole("alert")).toHaveText("The GitHub token lacks permission for this operation.")
+  await expect(retry).toHaveCount(0)
+
+  await page.goto("/finding-quickview.html" + finding)
+  await page.reload()
+  await expect(page.getByLabel("Issue repository link")).toHaveText("Linked")
+  await check.click()
+  await expect(verify).toBeVisible()
+  await expect(retry).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await verify.click()
+  await retry.click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue #55 opened.")
+  expect(JSON.parse(await page.getByLabel("Issue requests").innerText())).toEqual([original])
+})
+
+test("recovering issue history stays read-only until repository verification is requested", async ({ page }) => {
+  await page.goto("/finding-quickview.html?missingIssueHistory&noGithubProvider#/workspace/review/findings/FND-001")
   await expect(page.getByRole("article")).toBeVisible()
   await expect(page.getByRole("button", { name: "Open reviewed code" })).toBeEnabled()
   await page.getByRole("button", { name: "Check issue history", exact: true }).click()
@@ -36,7 +224,13 @@ test("missing issue history keeps the Finding visible and retries before offerin
   await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
   await expect(page.getByLabel("Issue target reads")).toHaveText("0")
   await dialog.getByRole("button", { name: "Retry issue history" }).click()
+  await expect(dialog.getByRole("status")).toHaveText("Issue history checked.")
+  await expect(dialog.getByRole("button", { name: "Publish issue" })).toHaveCount(0)
+  await expect(page.getByLabel("Issue target reads")).toHaveText("0")
+  await dialog.getByRole("button", { name: "Close", exact: true }).click()
+  await page.getByRole("button", { name: "Verify repository link", exact: true }).click()
   await expect(dialog.getByRole("button", { name: "Publish issue" })).toBeEnabled()
+  await expect(page.getByLabel("Issue target reads")).toHaveText("1")
   await expect(page.getByLabel("Issue requests")).toHaveText("[]")
 })
 

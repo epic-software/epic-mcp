@@ -14,7 +14,11 @@
       "title": "Retry loses the payload",
       "description": "Retry starts with empty input.",
       "severity": "Medium",
-      "reporter": null
+      "reporter": null,
+      "location": {
+        "path": "Queue.cs",
+        "sourceLines": "3-4"
+      }
     },
     "initialRevisionId": "flag-revision",
     "sourceFlagId": "workflow-retry",

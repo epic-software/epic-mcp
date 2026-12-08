@@ -24,6 +24,8 @@ The installer asks where to register Epic: **Codex**, **Claude Code**, or **JetB
 
 These commands run the installer from this repository. [Manual setup](docs/client-setup.md#prepare-a-fresh-database) is also available.
 
+To check a download before you run it, use a tagged release asset and follow the [provenance verification steps](docs/release-maintenance.md#verify-build-provenance-manually).
+
 ## Explore
 
 | I want to… | Start here |

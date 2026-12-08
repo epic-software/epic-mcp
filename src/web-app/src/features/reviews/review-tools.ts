@@ -37,7 +37,9 @@ export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?:
       rejected(scoped("reviews_flag_decide", { flagId, verdict, expectedRevisionId }, signal), ReviewDecisionRejected),
     postFindingComment: (command, signal) =>
       rejected(scoped("reviews_finding_comment_post", { ...command }, signal), ReviewWriteRejected),
-    readFindingIssueTarget: (findingId, signal) => scoped("reviews_finding_issue_target", { findingId }, signal),
+    readFindingIssueTarget: (findingId, signal, confirmation) => scoped("reviews_finding_issue_target", confirmation
+      ? { findingId, expectedRepositoryId: confirmation.confirmedRepositoryId, expectedVisibility: confirmation.confirmedVisibility }
+      : { findingId }, signal),
     openFindingIssue: (command, signal) => rejected(scoped("reviews_finding_issue_open", { ...command }, signal), ReviewWriteRejected),
     readReviewOverview: (continuation = {}, signal) => scoped("reviews_findings_list", { ...continuation }, signal),
     readFindingDetail: (findingId, signal) => scoped("reviews_finding_detail", { findingId }, signal, detail => {

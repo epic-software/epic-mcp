@@ -111,7 +111,21 @@ public sealed record RevisionSummary(
     string Title,
     string Description,
     ReviewSeverity Severity,
-    Reporter? Reporter);
+    Reporter? Reporter)
+{
+    /// <summary>
+    /// Shows the first retained excerpt location while the full evidence is still unloaded.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public RevisionLocation? Location { get; init; }
+}
+
+/// <summary>
+/// Shows a retained path in the review inventory without returning the excerpt text.
+/// </summary>
+/// <param name="Path">The path of the retained source excerpt.</param>
+/// <param name="SourceLines">The authored line range, when supplied.</param>
+public sealed record RevisionLocation(string Path, string? SourceLines);
 
 /// <summary>
 /// Preserves source raising provenance independently of evidence authorship.
@@ -196,6 +210,12 @@ public sealed record FindingDetail(FindingSummary Summary, EvidenceRevision Init
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public ImmutableArray<FindingIssueReceipt> Issues { get; init; }
+
+    /// <summary>
+    /// Lets the detail view offer issue creation when the Finding's assigned repository has a resolved GitHub link.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasLinkedGitHubRepository { get; init; }
 }
 
 /// <summary>

@@ -96,6 +96,16 @@ internal sealed class GitHubConnectorHarness : ConnectorHarness
         }
     };
 
+    internal override void CancelDuringWrite(CancellationTokenSource cancellation) => _api.Hold = async (path, signal) =>
+    {
+        // The API records a request before it holds it, so the last one is the request that is held here.
+        if (path != "/graphql" && _api.Requests.Last().Method != HttpMethod.Get)
+        {
+            await cancellation.CancelAsync();
+            await Task.Delay(Timeout.InfiniteTimeSpan, signal);
+        }
+    };
+
     public override void Dispose()
     {
         _connection.Dispose();

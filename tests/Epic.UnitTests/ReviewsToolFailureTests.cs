@@ -5,6 +5,7 @@ using Epic.Reviews;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
+using Epic.Reviews.Contracts.Issues;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol;
@@ -379,7 +380,8 @@ public sealed class ReviewsToolFailureTests
     {
         internal int Posts { get; private set; }
 
-        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+            string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null) => throw new NotSupportedException();
         public Task<FindingIssueReceipt> OpenAsync(OpenFindingIssue command, CancellationToken cancellationToken) => throw new NotSupportedException();
         public Task<ReviewSnapshot> ReadAsync(ReviewQuery query, CancellationToken cancellationToken) =>
             Task.FromException<ReviewSnapshot>(readFailure ?? throw new NotSupportedException());

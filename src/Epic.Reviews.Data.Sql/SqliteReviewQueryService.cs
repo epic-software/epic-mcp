@@ -2,7 +2,6 @@ using System.Collections.Immutable;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
-using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Data.Sql.Stores;
 using Epic.Reviews.Domain.Base;
 using Epic.Workspace.Contracts;
@@ -22,10 +21,11 @@ namespace Epic.Reviews.Data.Sql;
 /// inventory.
 /// </remarks>
 /// <param name="unitOfWork">Runs each read with its own context and the shared failure policy.</param>
-/// <param name="catalog">Resolves the repositories of the workspace the caller selected.</param>
+/// <param name="assignments">Resolves the repositories of the workspace the caller selected.</param>
+/// <param name="catalog">Reads the hosted links for the Finding's assigned repository.</param>
 /// <param name="logger">Reports recoverable read-side damage when the host supplies logging.</param>
-public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments catalog,
-    ILogger<SqliteReviewQueryService>? logger = null) : IReviewQueryService
+public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments assignments,
+    IWorkspaceCatalogQueryService catalog, ILogger<SqliteReviewQueryService>? logger = null) : IReviewQueryService
 {
     private const int MaximumPageSize = 100;
     private readonly ILogger<SqliteReviewQueryService> _logger = logger ?? NullLogger<SqliteReviewQueryService>.Instance;
@@ -46,7 +46,7 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
 
         return InSnapshotAsync(
             query.WorkspaceId,
-            (db, labels) =>
+            (db, labels, _) =>
             {
                 var summaries = new ReviewSummaryStore(db, _logger);
                 ReviewPage<FindingSummary> findings = summaries.FindingsPage(labels, query.FindingCursor, query.PageSize, cancellationToken);
@@ -64,7 +64,7 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
         RequireIdentity(findingId, "A Finding identity is required.");
         return InSnapshotAsync<FindingDetail?>(
             workspaceId,
-            (db, labels) =>
+            (db, labels, checkouts) =>
             {
                 Guid[] repositories = [.. labels.Keys];
                 var summaries = new ReviewSummaryStore(db, _logger);
@@ -94,11 +94,30 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
                 return new FindingDetail(summary with { HasPostedComment = hasPostedComment }, initial, current)
                 {
                     Comments = comments,
-                    Issues = issues
+                    Issues = issues,
+                    HasLinkedGitHubRepository = HasLinkedGitHubRepository(
+                        checkouts.Single(checkout => checkout.RepositoryId == summary.Scope.RepositoryId), cancellationToken)
                 };
             },
             cancellationToken);
     }
+
+    private bool HasLinkedGitHubRepository(RepositoryCheckout checkout, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return RepositoryAdmission.SingleHostedIdentity(catalog.FindAssignedRepository(checkout, cancellationToken))
+                is { Provider: "github" };
+        }
+        catch (Exception error) when (error is WorkspaceStorageException or InvalidDataException)
+        {
+            HostedRepositoryUnreadable(_logger, checkout.RepositoryId, error.GetType().Name);
+            return false;
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Repository {RepositoryId} has unreadable hosted metadata ({FailureType}).")]
+    private static partial void HostedRepositoryUnreadable(ILogger logger, Guid repositoryId, string failureType);
 
     /// <inheritdoc/>
     public Task<FlagDetail?> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken)
@@ -106,7 +125,7 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
         RequireIdentity(flagId, "A Flag identity is required.");
         return InSnapshotAsync<FlagDetail?>(
             workspaceId,
-            (db, labels) =>
+            (db, labels, _) =>
             {
                 Guid[] repositories = [.. labels.Keys];
                 var summaries = new ReviewSummaryStore(db, _logger);
@@ -143,7 +162,7 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
     [LoggerMessage(Level = LogLevel.Warning, Message = "Finding {FindingId} has unreadable {History} publication history ({FailureType}).")]
     private static partial void PublicationHistoryUnreadable(ILogger logger, string findingId, string history, string failureType);
 
-    private Task<T> InSnapshotAsync<T>(Guid workspaceId, Func<ReviewsDbContext, Dictionary<Guid, string>, T> read, CancellationToken cancellationToken)
+    private Task<T> InSnapshotAsync<T>(Guid workspaceId, Func<ReviewsDbContext, Dictionary<Guid, string>, IReadOnlyList<RepositoryCheckout>, T> read, CancellationToken cancellationToken)
     {
         if (workspaceId == Guid.Empty)
         {
@@ -154,10 +173,11 @@ public sealed partial class SqliteReviewQueryService(ReviewsUnitOfWork unitOfWor
             db =>
             {
                 // The catalog is read inside the operation, so a catalog failure is reported like a store failure.
-                var labels = catalog.ListRepositories(workspaceId, cancellationToken: cancellationToken).ToDictionary(
+                IReadOnlyList<RepositoryCheckout> checkouts = assignments.ListRepositories(workspaceId, cancellationToken: cancellationToken);
+                var labels = checkouts.ToDictionary(
                     checkout => checkout.RepositoryId,
                     checkout => checkout.ShortName ?? checkout.RepositoryName);
-                return read(db, labels);
+                return read(db, labels, checkouts);
             },
             cancellationToken);
     }

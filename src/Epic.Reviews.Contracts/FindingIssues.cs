@@ -4,7 +4,7 @@ using Epic.Reviews.Contracts.Issues;
 namespace Epic.Reviews.Contracts;
 
 /// <summary>
-/// Binds the intent to open an issue to one Finding revision, one retry identity and the audience its author accepted.
+/// Binds the issue to the Finding revision, retry identity, repository and audience its author accepted.
 /// </summary>
 /// <param name="WorkspaceId">The workspace whose registered repositories define the scope.</param>
 /// <param name="FindingId">The retained Finding identity.</param>
@@ -13,8 +13,9 @@ namespace Epic.Reviews.Contracts;
 /// <param name="Title">The exact title: one line, at most 256 characters.</param>
 /// <param name="Body">The exact text, at most 65536 characters.</param>
 /// <param name="ConfirmedVisibility">The visibility of the repository as it was shown to the author.</param>
+/// <param name="ConfirmedRepositoryId">The native GitHub repository ID from the target shown to the author.</param>
 public sealed record OpenFindingIssue(Guid WorkspaceId, string FindingId, string RevisionId, Guid OperationKey,
-    string Title, string Body, RepositoryVisibility ConfirmedVisibility);
+    string Title, string Body, RepositoryVisibility ConfirmedVisibility, string ConfirmedRepositoryId);
 
 /// <summary>
 /// Separates an acknowledged issue from a rejection and from a write whose outcome cannot be proved.
@@ -70,11 +71,13 @@ public sealed record FindingIssueReceipt(
 /// <param name="WebUrl">The page of the repository on the provider's own host.</param>
 /// <param name="Visibility">Who can read an issue in this repository. The author confirms exactly this value.</param>
 /// <param name="AcceptsIssues"><see langword="false"/> when issues are switched off or the repository is read-only.</param>
+/// <param name="NativeRepositoryId">The stable GitHub repository ID used to bind an issue to this target.</param>
 public sealed record FindingIssueTarget(
     string RepositoryName,
     Uri WebUrl,
     RepositoryVisibility Visibility,
-    bool AcceptsIssues);
+    bool AcceptsIssues,
+    string NativeRepositoryId);
 
 /// <summary>
 /// Lets the app open an issue for a Finding without selecting provider APIs or supplying repository authority.
@@ -87,22 +90,25 @@ public interface IFindingIssueService
     /// <param name="workspaceId">The workspace whose registered repositories define the scope.</param>
     /// <param name="findingId">The retained Finding identity.</param>
     /// <param name="cancellationToken">Cancels admission and the provider read.</param>
+    /// <param name="expectedRepositoryId">The saved GitHub identity when verifying a retry.</param>
+    /// <param name="expectedVisibility">The saved audience when verifying a retry.</param>
     /// <returns>The repository as its provider describes it at this moment.</returns>
     /// <exception cref="ReviewValidationException">
     /// A required field is absent, the repository is not registered in the workspace, or it has no single
-    /// resolved provider identity.
+    /// resolved provider identity. A retry also fails if its repository or audience changed or issues are disabled.
     /// </exception>
     /// <exception cref="ReviewNotFoundException">The Finding does not exist in the selected workspace.</exception>
     /// <exception cref="ReviewStorageException">The Finding cannot be read.</exception>
     /// <exception cref="PullRequests.PullRequestAccessException">
     /// The provider cannot open issues, refuses the read, cannot be reached, or names another repository.
     /// </exception>
-    Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken);
+    Task<FindingIssueTarget> GetTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
+        string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null);
 
     /// <summary>
     /// Opens one issue per operation key and never redispatches an uncertain operation.
     /// </summary>
-    /// <param name="command">The workspace, Finding revision, exact title and text, and the confirmed visibility.</param>
+    /// <param name="command">The workspace, Finding revision, exact title and text, and the confirmed repository and visibility.</param>
     /// <param name="cancellationToken">Cancels admission and provider access; cancellation cannot undo an external write.</param>
     /// <returns>A durable provider receipt, a known rejection, or an outcome that needs a look at the provider.</returns>
     /// <exception cref="ArgumentNullException">The command is null.</exception>

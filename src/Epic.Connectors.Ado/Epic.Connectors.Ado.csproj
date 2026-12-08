@@ -6,6 +6,7 @@
   <ItemGroup>
     <Compile Include="../Shared/OperationFailure.cs" Link="Diagnostics/OperationFailure.cs" />
     <InternalsVisibleTo Include="Epic.Connectors.Tests" />
+    <ProjectReference Include="../Epic.Providers.Http/Epic.Providers.Http.csproj" />
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />

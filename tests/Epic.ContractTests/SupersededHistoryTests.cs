@@ -425,7 +425,7 @@ public sealed class SupersededHistoryTests
 
         var catalog = new SqliteWorkspaceCatalogQueryService(path);
         ReviewsUnitOfWork reviews = ReviewAdapters.UnitOfWork(path);
-        var query = new SqliteReviewQueryService(reviews, new ReviewsWorkspaceAssignments(catalog));
+        var query = new SqliteReviewQueryService(reviews, new ReviewsWorkspaceAssignments(catalog), catalog);
 
         // Act
         System.Collections.Immutable.ImmutableArray<FlagSummary> actual = (await query.ReadAsync(new(CatalogSeed.Workspace), cancellationToken)).Flags.Items;

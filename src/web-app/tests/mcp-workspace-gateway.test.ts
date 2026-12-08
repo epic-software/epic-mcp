@@ -320,8 +320,8 @@ test("opening an issue reads its target and forwards exact title text key confir
   const signal = new AbortController().signal
   const requests: unknown[] = []
   const command = { findingId: "finding", revisionId: "revision", operationKey: "stable-operation", title: "Exact title",
-    body: "Exact **text**\r\n\r\nEvidence.", confirmedVisibility: "Internal" as const }
-  const target = { repositoryName: "repo", webUrl: "https://github.com/acme/repo", visibility: "Internal", acceptsIssues: true }
+    body: "Exact **text**\r\n\r\nEvidence.", confirmedVisibility: "Internal" as const, confirmedRepositoryId: "42" }
+  const target = { repositoryName: "repo", webUrl: "https://github.com/acme/repo", visibility: "Internal", acceptsIssues: true, nativeRepositoryId: "42" }
   const receipt = { ...command, status: "Opened", issue: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" },
     number: 55, issueId: "6430608264", webUrl: "https://github.com/acme/repo/issues/55" }, message: null, openedAt: "2026-11-16T12:00:00Z" }
   const gateway = createMcpWorkspaceGateway({
@@ -333,9 +333,11 @@ test("opening an issue reads its target and forwards exact title text key confir
     },
   }, "workspace")
   assert.deepEqual(await gateway.readFindingIssueTarget("finding", signal), target)
+  assert.deepEqual(await gateway.readFindingIssueTarget("finding", signal, command), target)
   assert.deepEqual(await gateway.openFindingIssue(command, signal), receipt)
   assert.deepEqual(requests, [
     { name: "reviews_finding_issue_target", arguments: { workspaceId: "workspace", findingId: "finding" } },
+    { name: "reviews_finding_issue_target", arguments: { workspaceId: "workspace", findingId: "finding", expectedRepositoryId: "42", expectedVisibility: "Internal" } },
     { name: "reviews_finding_issue_open", arguments: { workspaceId: "workspace", ...command } },
   ])
 })

@@ -1,4 +1,4 @@
-import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FindingDetail, FlagDecisionReceipt, FlagDetail, FlagVerdict, PullRequestIdentity, RepositoryPullRequestDetail, RepositoryReviewCatalog, ReviewContinuation, ReviewSnapshot } from "./review-contracts.ts"
+import type { FindingCommentReceipt, FindingIssueReceipt, FindingIssueConfirmation, FindingIssueTarget, OpenFindingIssue, PostFindingComment, FindingDetail, FlagDecisionReceipt, FlagDetail, FlagVerdict, PullRequestIdentity, RepositoryPullRequestDetail, RepositoryReviewCatalog, ReviewContinuation, ReviewSnapshot } from "./review-contracts.ts"
 
 export interface ReviewReader {
   readReviewOverview(continuation?: ReviewContinuation, signal?: AbortSignal): Promise<ReviewSnapshot>
@@ -18,7 +18,7 @@ interface FindingCommentWriter {
 }
 
 interface FindingIssueWriter {
-  readFindingIssueTarget(findingId: string, signal?: AbortSignal): Promise<FindingIssueTarget>
+  readFindingIssueTarget(findingId: string, signal?: AbortSignal, confirmation?: FindingIssueConfirmation): Promise<FindingIssueTarget>
   openFindingIssue(command: OpenFindingIssue, signal?: AbortSignal): Promise<FindingIssueReceipt>
 }
 

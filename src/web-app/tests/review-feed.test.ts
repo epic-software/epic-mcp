@@ -253,7 +253,7 @@ for (const freshStatus of ["Rejected", "Uncertain"] as const) {
 
 test("opening an issue shares pending intent, reads the target in the session and keeps the opened state through stale reads", async () => {
   const delivery = deferred<FindingIssueReceipt>()
-  const command: OpenFindingIssue = { findingId: finding.id, revisionId: revision.id, operationKey: "issue-operation", title: "Exact title", body: "Exact text", confirmedVisibility: "Private" }
+  const command: OpenFindingIssue = { findingId: finding.id, revisionId: revision.id, operationKey: "issue-operation", title: "Exact title", body: "Exact text", confirmedVisibility: "Private", confirmedRepositoryId: "42" }
   const opened: FindingIssueReceipt = { ...command, status: "Opened", message: null, openedAt: "2026-11-16T12:00:00Z",
     issue: { repository: { provider: "github", organization: "https://github.com/acme", nativeRepositoryId: "42" }, number: 55, issueId: "6430608264", webUrl: "https://github.com/acme/repo/issues/55" } }
   let writes = 0
@@ -264,7 +264,7 @@ test("opening an issue shares pending intent, reads the target in the session an
     readFindingIssueTarget: async (findingId, signal) => {
       assert.equal(findingId, finding.id)
       assert.ok(signal)
-      return { repositoryName: "Repository", webUrl: "https://github.com/acme/repo", visibility: "Private", acceptsIssues: true }
+      return { repositoryName: "Repository", webUrl: "https://github.com/acme/repo", visibility: "Private", acceptsIssues: true, nativeRepositoryId: "42" }
     },
     openFindingIssue: async actual => { writes++; assert.deepEqual(actual, command); return delivery.promise },
   })
@@ -1160,7 +1160,7 @@ for (const claimArrivesFirst of [true, false]) test(`a confirmed issue link outl
     readFlagDetail: unused, decideFlag: unused, postFindingComment: unused, readFindingIssueTarget: unused, openFindingIssue: async () => delivery.promise,
   })
   await feed.start()
-  const opening = feed.openFindingIssue(issue)
+  const opening = feed.openFindingIssue({ ...issue, confirmedRepositoryId: "repo" })
   if (claimArrivesFirst) {
     delivery.resolve(claim)
     await opening

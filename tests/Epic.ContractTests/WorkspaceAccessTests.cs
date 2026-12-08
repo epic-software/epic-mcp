@@ -309,7 +309,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(() => issues.GetTargetAsync(arranged.Hidden, retained.Id, CancellationToken.None))
             .ThrowsExactly<ReviewNotFoundException>();
         await Assert.That(() => issues.OpenAsync(new(arranged.Hidden, retained.Id, "revision-follow-up", Guid.NewGuid(),
-            "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None))
+            "Issue title", "Body", RepositoryVisibility.Private, provider.Identity.NativeRepositoryId), CancellationToken.None))
             .ThrowsExactly<ReviewNotFoundException>();
         await Assert.That(provider.Dispatches).IsEqualTo(0);
 
@@ -317,7 +317,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(target.WebUrl).IsEqualTo(provider.Url);
         await Assert.That(provider.Resolutions).IsEqualTo(custom ? 0 : 1);
         FindingIssueReceipt receipt = await issues.OpenAsync(new(arranged.Permitted, retained.Id, "revision-follow-up", Guid.NewGuid(),
-            "Issue title", "Body", RepositoryVisibility.Private), CancellationToken.None);
+            "Issue title", "Body", RepositoryVisibility.Private, target.NativeRepositoryId), CancellationToken.None);
         await Assert.That(receipt.Status).IsEqualTo(FindingIssueStatus.Opened);
         await Assert.That(receipt.Issue!.Repository).IsEqualTo(provider.Identity);
         await Assert.That(provider.Dispatches).IsEqualTo(1);
@@ -357,7 +357,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         var issues = new FindingIssueService(host.GetRequiredService<IFindingPublicationTargetReader>(),
             host.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, new ReviewsWorkspaceAssignments(catalog),
             probe, probe, TimeProvider.System, pinHost.GetRequiredService<IWorkspaceRepositoryIdentityStore>());
-        var command = new OpenFindingIssue(arranged.Permitted, finding.Id, "revision-pin-failure", Guid.NewGuid(), "Issue title", "Body", RepositoryVisibility.Private);
+        var command = new OpenFindingIssue(arranged.Permitted, finding.Id, "revision-pin-failure", Guid.NewGuid(), "Issue title", "Body", RepositoryVisibility.Private, probe.Identity.NativeRepositoryId);
         var module = new ReviewsModule();
         module.AttachToApp("ui://test/workspace");
         Task<CallToolResult> Invoke(string tool, object arguments) => RegisteredTools.InvokeAsync(module, services =>
@@ -387,7 +387,8 @@ public sealed class WorkspaceAccessTests : IDisposable
             command.OperationKey,
             command.Title,
             command.Body,
-            command.ConfirmedVisibility
+            command.ConfirmedVisibility,
+            command.ConfirmedRepositoryId
         };
         if (lostAcknowledgement)
         {
@@ -549,10 +550,15 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(subject.Register(arranged.Hidden, "AzureDevOps", new Uri("https://dev.azure.com/acme"), default)).IsNull();
         await Assert.That((all.List(arranged.Hidden, default).Single()).Id).IsEqualTo(retained.Id);
 
-        // A connection belongs to the organization, so a permitted workspace of that organization sees it under its own ID.
-        await Assert.That(subject.List(arranged.Permitted, default).Single()).IsEqualTo(retained with { WorkspaceId = arranged.Permitted });
-        await Assert.That(subject.Find(arranged.Permitted, retained.Id, default)!.WorkspaceId).IsEqualTo(arranged.Permitted);
-        await Assert.That(subject.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!.Id).IsEqualTo(retained.Id);
+        // A connection belongs to the workspace that registered it, so a permitted workspace of the same organization does not get it.
+        await Assert.That(subject.List(arranged.Permitted, default)).IsEmpty();
+        await Assert.That(subject.Find(arranged.Permitted, retained.Id, default)).IsNull();
+
+        // The permitted workspace registers the same endpoint itself and gets it under the one identity of that endpoint.
+        WorkspaceProviderConnection own = subject.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!;
+        await Assert.That(own).IsEqualTo(retained with { WorkspaceId = arranged.Permitted });
+        await Assert.That(subject.List(arranged.Permitted, default).Single()).IsEqualTo(own);
+        await Assert.That(subject.Find(arranged.Permitted, retained.Id, default)).IsEqualTo(own);
     }
 
     [Test]
@@ -562,8 +568,8 @@ public sealed class WorkspaceAccessTests : IDisposable
         Arrangement arranged = await ArrangeAsync(_directory);
         await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
         await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
-        Guid connection = open.GetRequiredService<IWorkspaceProviderConnections>()
-            .Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!.Id;
+        IWorkspaceProviderConnections connections = open.GetRequiredService<IWorkspaceProviderConnections>();
+        Guid connection = connections.Register(arranged.Hidden, "GitHub", new Uri("https://github.com"), default)!.Id;
         var observed = new HostedRemoteIdentity(new("github", "https://github.com/acme", "42"), "acme/billing", new Uri("https://github.com/acme/billing.git"));
         IWorkspaceHostedRemoteStore subject = limited.GetRequiredService<IWorkspaceHostedRemoteStore>();
 
@@ -582,6 +588,11 @@ public sealed class WorkspaceAccessTests : IDisposable
         HostedCheckoutSnapshot permitted = (await Assert.That(subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default)).IsTypeOf<HostedCheckoutSnapshot>())!;
         await Assert.That(permitted.Path).IsEqualTo("C:/checkouts/permitted");
         await Assert.That(subject.TryBind(arranged.Permitted, arranged.HiddenRepository, hidden, connection, observed, default)).IsEqualTo(HostedBindOutcome.Changed);
+
+        // The endpoint is the hidden workspace's so far, and a checkout is not bound to the endpoint of another workspace.
+        await Assert.That(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, permitted, connection, observed, default)).IsEqualTo(HostedBindOutcome.Rejected);
+        await Assert.That(catalog.FindRepository(arranged.PermittedRepository)!.HostedRepositories).IsEmpty();
+        await Assert.That(connections.Register(arranged.Permitted, "GitHub", new Uri("https://github.com"), default)!.Id).IsEqualTo(connection);
         await Assert.That(subject.TryBind(arranged.Permitted, arranged.PermittedRepository, permitted, connection, observed, default)).IsEqualTo(HostedBindOutcome.Bound);
         HostedCheckoutSnapshot pinned = (await Assert.That(subject.ReadCheckout(arranged.Permitted, arranged.PermittedRepository, default)).IsTypeOf<HostedCheckoutSnapshot>())!;
         HostedRemoteIdentity transferred = observed with

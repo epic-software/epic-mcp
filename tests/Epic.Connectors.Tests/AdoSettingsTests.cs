@@ -232,15 +232,14 @@ public sealed class AdoSettingsTests
     /// Shows whether a token is configured, and never the token itself.
     /// </summary>
     [Test]
-    [Arguments(Token, true)]
-    [Arguments(" ", false)]
-    [Arguments(null, false)]
-    public async Task Page_ShowsThatATokenIsConfiguredAndNeverTheToken(string? token, bool configured)
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Page_ShowsTheCredentialStatusAndKeepsTheTokenOutOfValues(bool configured)
     {
         // Arrange
         var page = new AdoSettingsPageService(
             new AdoSettingsService(new Storage("{\"azureDevOpsOrganizationUrl\":\"https://dev.azure.com/contoso\",\"azureDevOpsCommentWritingStyle\":\"Style\"}")),
-            () => token);
+            () => configured);
 
         JsonElement values = await page.GetValuesAsync(CancellationToken.None);
 
@@ -265,7 +264,7 @@ public sealed class AdoSettingsTests
     {
         // Arrange
         var storage = new Storage(null);
-        var page = new AdoSettingsPageService(new AdoSettingsService(storage), () => null);
+        var page = new AdoSettingsPageService(new AdoSettingsService(storage), () => false);
         using var document = JsonDocument.Parse(submitted);
 
         JsonElement values = await page.SaveValuesAsync(document.RootElement, CancellationToken.None);
@@ -294,7 +293,7 @@ public sealed class AdoSettingsTests
     {
         // Arrange
         var storage = new Storage(null);
-        var page = new AdoSettingsPageService(new AdoSettingsService(storage), () => null);
+        var page = new AdoSettingsPageService(new AdoSettingsService(storage), () => false);
         using var document = JsonDocument.Parse(submitted);
 
         // Act
@@ -317,7 +316,7 @@ public sealed class AdoSettingsTests
     {
         // Arrange
         var storage = new Storage(null);
-        var page = new AdoSettingsPageService(new AdoSettingsService(storage), () => null);
+        var page = new AdoSettingsPageService(new AdoSettingsService(storage), () => false);
         using var document = JsonDocument.Parse(
             "{\"azureDevOpsOrganizationUrl\":\"https://untrusted.example/contoso\",\"azureDevOpsCommentWritingStyle\":\"Style\"}");
 
@@ -345,8 +344,8 @@ public sealed class AdoSettingsTests
 
         // Assert
         await Assert.That(((await Assert.That(() => new AdoSettingsService(null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("storage");
-        await Assert.That(((await Assert.That(() => new AdoSettingsPageService(null!, () => null)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("settings");
-        await Assert.That(((await Assert.That(() => new AdoSettingsPageService(service, null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("readToken");
+        await Assert.That(((await Assert.That(() => new AdoSettingsPageService(null!, () => false)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("settings");
+        await Assert.That(((await Assert.That(() => new AdoSettingsPageService(service, null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("isTokenConfigured");
     }
 
     /// <summary>

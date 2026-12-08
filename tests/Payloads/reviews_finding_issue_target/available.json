@@ -2,5 +2,6 @@
   "repositoryName": "Repository",
   "webUrl": "https://github.com/acme/repo",
   "visibility": "Public",
-  "acceptsIssues": true
+  "acceptsIssues": true,
+  "nativeRepositoryId": "1442702952"
 }

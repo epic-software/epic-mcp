@@ -2,6 +2,9 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Xml.Linq;
 using Epic.Testing;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Epic.Architecture.Tests;
 
@@ -206,7 +209,7 @@ public sealed class LayeringTests
         // Assert
         foreach (var dependency in ProjectDependencies("Epic.Workspace.Data.Providers"))
         {
-            await Assert.That(dependency == "Epic.Workspace.Contracts" || dependency.StartsWith("Epic.Connectors.", StringComparison.Ordinal)).IsTrue().Because($"Epic.Workspace.Data.Providers depends on {dependency}.");
+            await Assert.That(dependency is "Epic.Workspace.Contracts" or "Epic.Providers.Http" || dependency.StartsWith("Epic.Connectors.", StringComparison.Ordinal)).IsTrue().Because($"Epic.Workspace.Data.Providers depends on {dependency}.");
         }
         await Assert.That(Dependencies("Epic.Workspace.Data.Providers", "PackageReference")).IsEmpty();
         await Assert.That(ProjectDependencies("Epic.Modules.Workspace")).Contains("Epic.Workspace.Data.Providers");
@@ -219,14 +222,183 @@ public sealed class LayeringTests
         SourceProjects().Order(StringComparer.Ordinal);
 
     /// <summary>
-    /// Allows tests to access internals without allowing friend access between production assemblies.
+    /// Keeps connector construction inside the Workspace composition and its provider adapters.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    public async Task ConnectorReferences_BelongToWorkspaceProviderAccess()
+    {
+        string[] allowed = ["Epic.Modules.Workspace", "Epic.Workspace.Data.Providers"];
+        IEnumerable<string> direct = SourceProjects().Where(project => ProjectDependencies(project).Any(IsConnector));
+        await Assert.That(direct).IsEquivalentTo(allowed);
+
+        IEnumerable<string> compiled = SourceProjects().Where(project => System.Reflection.Assembly.Load(project).GetReferencedAssemblies()
+            .Any(reference => IsConnector(reference.Name!)));
+        await Assert.That(compiled).IsEquivalentTo(allowed);
+    }
+
+    private static bool IsConnector(string name) => name.StartsWith("Epic.Connectors.", StringComparison.Ordinal);
+
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    public async Task WorkspaceContracts_ExcludeHttpTypes()
+    {
+        var contracts = System.Reflection.Assembly.Load("Epic.Workspace.Contracts");
+        await Assert.That(contracts.GetReferencedAssemblies()).DoesNotContain(reference =>
+            reference.Name is "System.Net.Http" or "Epic.Providers.Http");
+    }
+
+    /// <summary>
+    /// Keeps provider settings in the credential source and lets startup diagnostics redact token values.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task ProviderEnvironmentVariables_BelongToProviderCredentials()
+    {
+        string[] names = ["EPIC_GITHUB_TOKEN", "EPIC_ADO_PAT", "EPIC_PROVIDER_CREDENTIAL_SCOPES"];
+        string credentialSource = Path.Combine("Epic.Workspace.Data.Providers", "ProviderCredentials.cs");
+        string startupRedaction = Path.Combine("Epic.Mcp.Host", "StartupFailure.cs");
+        foreach (string name in names)
+        {
+            IEnumerable<string> matches = ProviderSourceFiles()
+                .Where(file => File.ReadAllText(file).Contains(name, StringComparison.Ordinal))
+                .Select(file => Path.GetRelativePath(Path.Combine(Sut, "src"), file));
+            string[] expected = name is "EPIC_GITHUB_TOKEN" or "EPIC_ADO_PAT" ? [credentialSource, startupRedaction] : [credentialSource];
+            await Assert.That(matches).IsEquivalentTo(expected).Because(name);
+        }
+    }
+
+    /// <summary>
+    /// Leaves creating a credential, and every value derived from its token, to provider access code. A grant
+    /// is then a decision of the credential source and never a label that a caller chose.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-credential-grants")]
+    public async Task ProviderCredential_IsCreatedAndInspectedByProviderAccessOnly()
+    {
+        Type credential = System.Reflection.Assembly.Load("Epic.Workspace.Contracts")
+            .GetType("Epic.Workspace.Contracts.ProviderCredential", throwOnError: true)!;
+
+        await Assert.That(credential.GetConstructors()).IsEmpty();
+        await Assert.That(credential.GetProperties().Select(property => property.Name))
+            .IsEquivalentTo(new[] { "Provider", "Grant", "IsAnonymous", "MissingVariable" }, CollectionOrdering.Any);
+    }
+
+    /// <summary>
+    /// Prevents another unmanaged client, primary handler or Azure DevOps SDK connection from bypassing the
+    /// provider pipeline.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "provider-access-ownership")]
+    public async Task HttpClientAndPrimaryHandlers_BelongToProviderTransportFactories()
+    {
+        IEnumerable<SyntaxTree> trees = ProviderSourceFiles().Select(file =>
+            CSharpSyntaxTree.ParseText(File.ReadAllText(file), path: Path.GetRelativePath(Sut, file)));
+        await Assert.That(UnmanagedClients(trees)).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("class Reader { HttpClient Client { get; } = new(); }")]
+    [Arguments("class Reader { System.Net.Http.HttpClient Client { get; } = new(); }")]
+    [Arguments("class Reader { object Open() => new global::System.Net.Http.HttpClient(); }")]
+    [Arguments("using Client = System.Net.Http.HttpClient; class Reader { Client Open() => new Client(); }")]
+    public async Task HttpClientGuard_DetectsQualifiedAndInferredTypes(string source) =>
+        await Assert.That(UnmanagedClients([CSharpSyntaxTree.ParseText(source)])).HasSingleItem();
+
+    /// <summary>
+    /// Proves that the guard sees a second Azure DevOps stack built the way the SDK documents it: a connection
+    /// or a client from an address and credentials, with a handler of its own.
+    /// </summary>
+    [Test]
+    [Arguments("using Microsoft.VisualStudio.Services.WebApi; class Reader { object Open(System.Uri address) => new VssConnection(address, null); }")]
+    [Arguments("using Microsoft.VisualStudio.Services.WebApi; class Reader { VssConnection Open(System.Uri address) { VssConnection connection = new(address, null); return connection; } }")]
+    [Arguments("using Microsoft.VisualStudio.Services.Common; class Reader { object Open() => new VssHttpMessageHandler(null, null); }")]
+    [Arguments("using Microsoft.TeamFoundation.SourceControl.WebApi; class Reader { object Open(System.Uri address) => new GitHttpClient(address, null); }")]
+    [Arguments("using Microsoft.TeamFoundation.WorkItemTracking.WebApi; class Reader { object Open(System.Uri address) => new WorkItemTrackingHttpClient(address, null); }")]
+    public async Task SdkGuard_DetectsAConnectionOrClientBuiltOutsideTheTransport(string source) =>
+        await Assert.That(UnmanagedClients([CSharpSyntaxTree.ParseText(source)])).HasSingleItem();
+
+    private static IEnumerable<string> UnmanagedClients(IEnumerable<SyntaxTree> trees)
+    {
+        var compilation = CSharpCompilation.Create("ProviderOwnershipGuard",
+            trees.Append(CSharpSyntaxTree.ParseText("global using System.Net.Http;")),
+            SdkAssemblies().Prepend(typeof(HttpClient).Assembly.Location).Prepend(typeof(object).Assembly.Location)
+                .Select(path => MetadataReference.CreateFromFile(path)));
+        foreach (SyntaxTree tree in compilation.SyntaxTrees)
+        {
+            SemanticModel model = compilation.GetSemanticModel(tree);
+            foreach (BaseObjectCreationExpressionSyntax creation in tree.GetRoot().DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
+            {
+                if (IsUnowned(tree, creation, model.GetTypeInfo(creation).Type as INamedTypeSymbol))
+                {
+                    yield return $"{tree.FilePath}:{creation.GetLocation().GetLineSpan().StartLinePosition.Line + 1}";
+                }
+            }
+        }
+    }
+
+    // The SDK spreads its clients over one assembly per service area. A client whose assembly is missing here
+    // would stay an unresolved name without a base type, so every SDK assembly next to the tests is referenced.
+    private static IEnumerable<string> SdkAssemblies() =>
+        Directory.EnumerateFiles(AppContext.BaseDirectory, "Microsoft.*.dll").Where(path =>
+            Path.GetFileName(path).StartsWith("Microsoft.VisualStudio.Services.", StringComparison.Ordinal)
+            || Path.GetFileName(path).StartsWith("Microsoft.TeamFoundation.", StringComparison.Ordinal));
+
+    private static bool IsUnowned(SyntaxTree tree, BaseObjectCreationExpressionSyntax creation, INamedTypeSymbol? type) =>
+        IsUnmanagedHttpType(type) && !IsPrimaryHandlerFactory(tree, creation)
+        || IsAdoSdkType(type) && !IsSdkConnectionFactory(tree, creation);
+
+    private static bool IsUnmanagedHttpType(INamedTypeSymbol? type)
+    {
+        for (; type is not null; type = type.BaseType)
+        {
+            if (type.ToDisplayString() is "System.Net.Http.HttpClient" or "System.Net.Http.HttpClientHandler"
+                or "System.Net.Http.SocketsHttpHandler")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsPrimaryHandlerFactory(SyntaxTree tree, BaseObjectCreationExpressionSyntax creation) =>
+        tree.FilePath.Replace(Path.DirectorySeparatorChar, '/') is "src/Epic.Connectors.Ado/Transport/AdoTransport.cs"
+            or "src/Epic.Connectors.GitHub/Transport/GitHubTransport.cs"
+        && creation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "CreatePrimaryHandler";
+
+    // An SDK connection, its handler and every SDK client send requests. Built from an address and credentials
+    // they bring a handler, a retry loop and a credential of their own, which is a second path to Azure DevOps.
+    private static bool IsAdoSdkType(INamedTypeSymbol? type)
+    {
+        for (; type is not null; type = type.BaseType)
+        {
+            if (type.ToDisplayString() is "Microsoft.VisualStudio.Services.WebApi.VssConnection"
+                or "Microsoft.VisualStudio.Services.Common.VssHttpMessageHandler"
+                or "Microsoft.VisualStudio.Services.WebApi.VssHttpClientBase")
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsSdkConnectionFactory(SyntaxTree tree, BaseObjectCreationExpressionSyntax creation) =>
+        tree.FilePath.Replace(Path.DirectorySeparatorChar, '/') is "src/Epic.Connectors.Ado/Transport/AdoTransport.cs"
+        && creation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "CreateConnection";
+
+    private static IEnumerable<string> ProviderSourceFiles() =>
+        Directory.EnumerateFiles(Path.Combine(Sut, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => !file.Split(Path.DirectorySeparatorChar).Any(part => part is "bin" or "obj" or "node_modules"));
+
+    /// <summary>
+    /// Allows tests and the provider credential transport boundary to access internals.
     /// </summary>
     /// <param name="assemblyName">A production assembly built from the current source project inventory.</param>
     /// <remarks>Reads compiled metadata, including attributes generated by project configuration. It does not depend on AssemblyInfo file names.</remarks>
     [Test]
     [Property("Requirement", "assembly-boundaries")]
     [MethodDataSource(nameof(ProductionAssemblies))]
-    public async Task Assembly_ProductionProject_GrantsFriendAccessOnlyToTestProjects(string assemblyName)
+    public async Task Assembly_ProductionFriendAccessIsLimitedToTestsAndProviderCredentials(string assemblyName)
     {
         // Arrange
 
@@ -236,7 +408,7 @@ public sealed class LayeringTests
         // Assert
         foreach (InternalsVisibleToAttribute friend in assembly.GetCustomAttributes<InternalsVisibleToAttribute>())
         {
-            await Assert.That(IsTestFriend(friend)).IsTrue().Because($"{assemblyName} grants friend access to non-test assembly {friend.AssemblyName}.");
+            await Assert.That(IsTestFriend(friend) || IsProviderCredentialFriend(assemblyName, friend)).IsTrue().Because($"{assemblyName} grants friend access to non-test assembly {friend.AssemblyName}.");
         }
     }
 
@@ -256,6 +428,10 @@ public sealed class LayeringTests
         // Assert
         await Assert.That(actual).IsEqualTo(isTestProject);
     }
+
+    private static bool IsProviderCredentialFriend(string assembly, InternalsVisibleToAttribute friend) =>
+        assembly == "Epic.Workspace.Contracts" && new AssemblyName(friend.AssemblyName).Name is
+            "Epic.Connectors.Ado" or "Epic.Connectors.GitHub" or "Epic.Workspace.Data.Providers";
 
     private static bool IsTestFriend(InternalsVisibleToAttribute friend) =>
         new AssemblyName(friend.AssemblyName).Name is { } name && s_testAssemblies.Contains(name);

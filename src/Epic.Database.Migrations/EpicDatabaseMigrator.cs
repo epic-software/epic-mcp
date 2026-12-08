@@ -246,7 +246,10 @@ public static class EpicDatabaseMigrator
         }
     }
 
-    private static Task ApplyIndexUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex,
+    /// <summary>
+    /// Advances the Index timestamp schema while preserving the original values and references.
+    /// </summary>
+    internal static Task ApplyIndexUtcUpgradeAsync(EpicDbContext db, string[] migrations, int upgradeIndex,
         CancellationToken admissionToken, CancellationToken cancellationToken)
     {
         const string migrationName = "Index UTC";

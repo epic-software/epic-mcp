@@ -93,5 +93,10 @@ internal abstract class ConnectorHarness : IDisposable
     /// </summary>
     internal abstract void CancelDuringRead(CancellationTokenSource cancellation);
 
+    /// <summary>
+    /// Cancels the given source at the moment a new, changed or deleted comment arrives at the provider.
+    /// </summary>
+    internal abstract void CancelDuringWrite(CancellationTokenSource cancellation);
+
     public abstract void Dispose();
 }

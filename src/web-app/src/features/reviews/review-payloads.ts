@@ -24,7 +24,10 @@ const scope = shape<ReviewScope>({
   })),
 })
 const revisionMembers = { id: text, repositoryKey: text, title: text, description: text, severity }
-const revisionSummary = shape<RevisionSummary>({ ...revisionMembers, reporter: nullable(reporter) })
+const revisionSummary = shape<RevisionSummary>({
+  ...revisionMembers, reporter: nullable(reporter),
+  location: optional(shape<NonNullable<RevisionSummary["location"]>>({ path: text, sourceLines: nullable(text) })),
+})
 const attribution = shape<FlagAttribution>({ name: text, raisedAt: text, flagDisplayId: text })
 
 const findingSummary = shape<FindingSummary>({
@@ -174,7 +177,7 @@ export const findingIssueReceipt: Parser<FindingIssueReceipt> = (value, path) =>
   return receipt
 }
 export const findingIssueTarget = shape<FindingIssueTarget>({
-  repositoryName: text, webUrl: text, visibility, acceptsIssues: flag,
+  repositoryName: text, webUrl: text, visibility, acceptsIssues: flag, nativeRepositoryId: text,
 })
 
 type FindingDetailPayload = Omit<FindingDetail, "comments" | "issues" | "publicationHistoryUnavailable"> & {
@@ -185,6 +188,7 @@ type FindingDetailPayload = Omit<FindingDetail, "comments" | "issues" | "publica
 const unvalidated: Parser<unknown> = value => value
 const findingDetailPayload = shape<FindingDetailPayload>({
   summary: findingSummary,
+  hasLinkedGitHubRepository: optional(flag),
   initialRevision: evidenceRevision,
   currentRevision: evidenceRevision,
   comments: unvalidated,

@@ -39,9 +39,9 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(
+    public Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(
         string origin,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => _rest.RunAsync<IReadOnlyList<PullRequestPreviewDto>>(async () =>
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -73,13 +73,13 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         }).ConfigureAwait(false);
 
         return previews;
-    }
+    }, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<PullRequestPreviewDto> GetAsync(
+    public Task<PullRequestPreviewDto> GetAsync(
         string origin,
         PullRequestLocatorDto identity,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -88,13 +88,13 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         IReadOnlyList<ReviewDto> reviews = await ReadReviewsAsync(address, pullRequest, cancellationToken).ConfigureAwait(false);
 
         return PullRequestSnapshotMapping.MapPreview(pullRequest, reviews, _clock.GetUtcNow());
-    }
+    }, cancellationToken);
 
     /// <inheritdoc />
-    public async Task<PullRequestDetailsDto> GetDetailsAsync(
+    public Task<PullRequestDetailsDto> GetDetailsAsync(
         string origin,
         PullRequestLocatorDto identity,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -107,7 +107,7 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
         ValidateUnchangedRevision(initial, current);
 
         return new PullRequestDetailsDto(PullRequestSnapshotMapping.MapSnapshot(current, _clock.GetUtcNow()), evidence);
-    }
+    }, cancellationToken);
 
     private Task<IReadOnlyList<ReviewDto>> ReadReviewsAsync(
         GitHubRepositoryAddress address,

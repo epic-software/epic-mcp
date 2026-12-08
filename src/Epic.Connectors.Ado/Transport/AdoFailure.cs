@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Net;
+using Epic.Providers.Http;
 using Epic.Reviews.Contracts.PullRequests;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
@@ -17,6 +19,8 @@ internal static class AdoFailure
 {
     private const string UncertainWriteMessage = " A dispatched write may have completed. Inspect Azure DevOps before retrying.";
     private const string MalformedMessage = "Azure DevOps returned malformed data.";
+    private const string UnsupportedAddressMessage = "Azure DevOps returned an unsupported API address.";
+    private const string OversizedMessage = "Azure DevOps returned more data than Epic accepts.";
 
     /// <summary>
     /// Tells a provider failure from a programming error, so that the latter is never disguised as an outage.
@@ -25,7 +29,8 @@ internal static class AdoFailure
     /// <returns><see langword="true"/> when the exception is one the SDK or its transport reports.</returns>
     internal static bool IsExpected(Exception error) =>
         error is VssServiceException or VssAuthenticationException or VssUnauthorizedException
-            or HttpRequestException or OperationCanceledException
+            or HttpRequestException or OperationCanceledException or TimeoutException or ProviderUnreachableException or AdoResponseFailure
+            or AdoAddressFailure or ProviderResponseTooLargeException
             or Newtonsoft.Json.JsonException or System.Text.Json.JsonException;
 
     /// <summary>
@@ -34,6 +39,7 @@ internal static class AdoFailure
     /// <returns>The status code, or <see langword="null"/> when no answer came back.</returns>
     internal static HttpStatusCode? ReadStatus(Exception error) => error switch
     {
+        AdoResponseFailure response => response.Status,
         VssServiceResponseException response => response.HttpStatusCode,
         HttpRequestException { StatusCode: { } status } => status,
         _ => null
@@ -55,22 +61,35 @@ internal static class AdoFailure
     {
         PullRequestFailureKind kind = error switch
         {
+            AdoResponseFailure response => ClassifyStatus(response.Status),
             VssServiceResponseException response => ClassifyStatus(response.HttpStatusCode),
             HttpRequestException { StatusCode: { } status } => ClassifyStatus(status),
             VssAuthenticationException or VssUnauthorizedException => PullRequestFailureKind.Authentication,
             Newtonsoft.Json.JsonException or System.Text.Json.JsonException => PullRequestFailureKind.InvalidResponse,
+            AdoAddressFailure or ProviderResponseTooLargeException => PullRequestFailureKind.InvalidResponse,
             _ => PullRequestFailureKind.Unavailable
         };
 
-        string message = kind switch
+        string message = (error, kind) switch
         {
-            PullRequestFailureKind.Authentication => "Azure DevOps rejected the configured credentials.",
-            PullRequestFailureKind.Permission => "The Azure DevOps token lacks permission for this operation.",
-            PullRequestFailureKind.RateLimit => "Azure DevOps rate limited this operation. Wait before retrying.",
-            PullRequestFailureKind.Validation => "Azure DevOps rejected the operation's arguments or source location.",
-            PullRequestFailureKind.InvalidResponse => MalformedMessage,
+            (AdoAddressFailure, _) => UnsupportedAddressMessage,
+            (ProviderResponseTooLargeException, _) => OversizedMessage,
+            (_, PullRequestFailureKind.Authentication) => "Azure DevOps rejected the configured credentials.",
+            (_, PullRequestFailureKind.Permission) => "The Azure DevOps token lacks permission for this operation.",
+            (_, PullRequestFailureKind.RateLimit) => "Azure DevOps rate limited this operation.",
+            (_, PullRequestFailureKind.Validation) => "Azure DevOps rejected the operation's arguments or source location.",
+            (_, PullRequestFailureKind.InvalidResponse) => MalformedMessage,
             _ => "Could not communicate with Azure DevOps. Check the organization and the access of the token."
         };
+
+        if (error is AdoResponseFailure { RetryAfter: { } wait })
+        {
+            message += $" Wait {Math.Ceiling(wait.TotalSeconds).ToString(CultureInfo.InvariantCulture)} seconds before retrying.";
+        }
+        else if (kind == PullRequestFailureKind.RateLimit)
+        {
+            message += " Wait before retrying.";
+        }
 
         bool mayHaveCompleted = writeStarted && LeavesWriteInDoubt(kind, ReadStatus(error));
 
@@ -143,3 +162,30 @@ internal static class AdoFailure
         _ => PullRequestFailureKind.Unavailable
     };
 }
+
+/// <summary>
+/// Carries the status and wait of one failed response across SDK and raw read boundaries.
+/// </summary>
+internal sealed class AdoResponseFailure(HttpStatusCode status, TimeSpan? retryAfter)
+    : Exception("Azure DevOps returned an unsuccessful response.")
+{
+    /// <summary>
+    /// Keeps the status separate from any provider-controlled error text.
+    /// </summary>
+    internal HttpStatusCode Status { get; } = status;
+
+    /// <summary>
+    /// Keeps a provider wait with the specific response that advertised it.
+    /// </summary>
+    internal TimeSpan? RetryAfter { get; } = retryAfter;
+}
+
+/// <summary>
+/// Reports that the SDK was about to send a request to an address outside the admitted organization.
+/// </summary>
+/// <remarks>
+/// The SDK takes its addresses from the resource locations that Azure DevOps reports, so this is an answer of
+/// the provider that cannot be followed and no defect of the caller. Nothing was sent to the refused address.
+/// The message names no address, because the address is provider data.
+/// </remarks>
+internal sealed class AdoAddressFailure() : Exception("Azure DevOps directed a request outside the admitted organization.");

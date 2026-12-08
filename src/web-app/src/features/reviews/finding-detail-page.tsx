@@ -1,5 +1,5 @@
 import { CopyButton } from "@epic/web-ui/components/copy-button"
-import { ChainDetails, CitationDetails, ReproductionDetails } from "./review-evidence"
+import { ChainDetails, CitationDetails, EvidenceVersionPicker, ReproductionDetails } from "./review-evidence"
 import { useId, useState } from "react"
 import {
   FileCode2,
@@ -85,11 +85,11 @@ function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
         </h2>
         <dl className="grid min-w-0 gap-5 sm:grid-cols-2 md:grid-cols-1">
           <RecordField label="Owner">
-            {finding.owner.pullRequestNumber === null
-              ? "Repository review"
-              : `PR #${finding.owner.pullRequestNumber}`}
+            {finding.owner.pullRequestNumber !== null
+              ? `PR #${finding.owner.pullRequestNumber}`
+              : finding.owner.hasPullRequest ? "Pull request" : "Repository review"}
           </RecordField>
-          <RecordField label="Relative path">
+          <RecordField label="Current relative path">
             <span className="font-mono text-[11px]">
               {remark?.path ?? primaryCodeExcerpt(content)?.path ?? "Not supplied"}
             </span>
@@ -109,11 +109,11 @@ function FindingRecord({ detail }: { detail: FindingDetailViewModel }) {
             <RecordField label="Finding ID">
               <span className="min-w-0 wrap-anywhere font-mono">{finding.displayId ?? finding.id}</span>
             </RecordField>
-            <RecordField label="Origin">
-              {finding.origin.kind === "Direct"
-                ? "Direct creation"
-                : `Accepted Flag: ${finding.raisedBy?.flagDisplayId ?? finding.origin.flagId}`}
-            </RecordField>
+            {finding.origin.kind === "Direct" ? (
+              <RecordField label="Origin">Direct creation</RecordField>
+            ) : (
+              <RecordField label="Source Flag">{finding.raisedBy?.flagDisplayId ?? finding.origin.flagId}</RecordField>
+            )}
             <RecordField label="Initial content revision">
               <span className="font-mono">
                 {finding.initialContentRevisionId}
@@ -171,7 +171,11 @@ export function ConcernSummary({
 
 export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssueActions & { detail: FindingDetailViewModel; openLink: (url: string) => Promise<void> }) {
   const [tab, setTab] = useState("overview")
-  const { finding, content, remark } = detail
+  const [showInitial, setShowInitial] = useState(false)
+  const { finding, content: currentContent, initialContent, remark } = detail
+  const hasPreviousVersion = initialContent.id !== currentContent.id
+  const isInitial = showInitial && hasPreviousVersion
+  const content = isInitial ? initialContent : currentContent
   const primaryCode = primaryCodeExcerpt(content)
   return (
     <article aria-labelledby="finding-title" className="mx-auto w-full min-w-0 max-w-7xl px-4 py-6 sm:px-6">
@@ -183,7 +187,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
             <span className="min-w-0 wrap-anywhere font-mono text-foreground">{finding.displayId ?? finding.id}</span>
           </p>
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap justify-end gap-2">
-            <FindingIssueDialog key={detail.finding.id + ":" + content.id} detail={detail} openLink={openLink} {...actions} />
+            <FindingIssueDialog key={finding.id + ":" + currentContent.id} detail={detail} openLink={openLink} {...actions} />
             <Button size="sm" variant="outline" onClick={() => setTab("code")}>
               <FileCode2 />
               Open reviewed code
@@ -208,14 +212,14 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
         </div>
         <div className="min-w-0 max-w-4xl">
           <h1 id="finding-title" className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">
-            {content.title}
+            {currentContent.title}
           </h1>
           <p className="mt-4 max-w-3xl wrap-anywhere text-sm leading-7 text-muted-foreground">
-            {content.shortDescription}
+            {currentContent.shortDescription}
           </p>
         </div>
         <div className="mt-5 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-          <SeverityBadge severity={content.severity} />
+          <SeverityBadge severity={currentContent.severity} />
           <span className="flex min-w-0 items-center gap-1.5 wrap-anywhere text-xs text-muted-foreground">
             <FileCode2 className="size-3.5 shrink-0" aria-hidden="true" />
             {finding.owner.repositoryName}
@@ -228,6 +232,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
           )}
         </div>
       </header>
+      {hasPreviousVersion && <div className="mb-4"><EvidenceVersionPicker isInitial={isInitial} hasPrevious onChange={setShowInitial} /></div>}
       <Tabs value={tab} onValueChange={setTab} className="gap-8 sm:gap-10">
         <TabsList aria-label="Finding details" className={reviewTabListClass}>
           {[
@@ -246,7 +251,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
           <div className="min-w-0">
             <TabsContent value="overview" className="space-y-8">
               <ConcernSummary content={content} />
-              <section className="space-y-5 border-t pt-7">
+              {finding.owner.hasPullRequest && !isInitial && <section className="space-y-5 border-t pt-7">
                 <h2 className="text-base font-semibold">Review comment</h2>
                 {primaryCode ? (
                   <>
@@ -269,7 +274,7 @@ export function FindingDetailPage({ detail, openLink, ...actions }: FindingIssue
                   key={finding.id}
                   remark={remark}
                 />
-              </section>
+              </section>}
             </TabsContent>
             <TabsContent value="chain" className="space-y-6">
               <FindingSectionTitle number="02">Chain of events</FindingSectionTitle>

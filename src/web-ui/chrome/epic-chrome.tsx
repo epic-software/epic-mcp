@@ -1,15 +1,16 @@
 import type { ReactNode } from "react"
+import { Settings } from "lucide-react"
 import { followPage } from "./leave-guard.tsx"
 import { EpicWordmark } from "../components/epic-wordmark.tsx"
-import { AppBreadcrumbs, type WorkspaceBreadcrumbNavigation } from "../components/app-breadcrumbs.tsx"
 import { ThemeSwitch } from "../components/theme-switch.tsx"
+import { Button } from "../components/button.tsx"
 
 /** A plain click on a home or page link calls `onNavigate` instead of changing the hash, so the shell can protect drafts first. */
-export function EpicChrome({ home, navigation, workspace, controls, onNavigate, children }: {
+export function EpicChrome({ home, navigation, appSelector, settings, onNavigate, children }: {
   home: string
   navigation: { href: string; label: string; active: boolean }[]
-  workspace?: WorkspaceBreadcrumbNavigation
-  controls?: ReactNode
+  appSelector?: ReactNode
+  settings?: { href: string; active: boolean }
   onNavigate?: (href: string) => void
   children: ReactNode
 }) {
@@ -17,9 +18,9 @@ export function EpicChrome({ home, navigation, workspace, controls, onNavigate, 
     <button type="button" onClick={() => document.getElementById("page-content")?.focus()} className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-2">
       Skip to content
     </button>
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-top-navigation-accent bg-top-navigation px-4 py-2 text-top-navigation-foreground sm:px-6">
-      <a href={home} onClick={followPage(onNavigate, home)} aria-label="Epic home" className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-current"><EpicWordmark /></a>
-      {navigation.length > 0 && <nav aria-label="Epic pages" className="min-w-0 flex-1 overflow-x-auto">
+    <header className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-b border-top-navigation-accent bg-top-navigation px-4 py-2 text-top-navigation-foreground sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:px-6">
+      <a href={home} onClick={followPage(onNavigate, home)} aria-label="Epic home" className="justify-self-start rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-current"><EpicWordmark /></a>
+      {navigation.length > 0 && <nav aria-label="Epic pages" className="col-span-2 row-start-2 min-w-0 overflow-x-auto sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:ms-12">
         <ul className="flex w-max items-center gap-1">
           {navigation.map(({ href, label, active }) => <li key={href}>
             <a href={href} onClick={followPage(onNavigate, href)} aria-current={active ? "page" : undefined}
@@ -29,12 +30,17 @@ export function EpicChrome({ home, navigation, workspace, controls, onNavigate, 
           </li>)}
         </ul>
       </nav>}
-      <ThemeSwitch />
+      <div className="col-start-2 row-start-1 flex items-center justify-self-end gap-1 sm:col-start-3">
+        {appSelector}
+        {settings && <Button asChild variant="ghost" size="icon-sm" className="aria-[current=page]:bg-top-navigation-accent">
+          <a href={settings.href} onClick={followPage(onNavigate, settings.href)}
+            aria-label="Settings" title="Settings" aria-current={settings.active ? "page" : undefined}>
+            <Settings aria-hidden="true" />
+          </a>
+        </Button>}
+        <ThemeSwitch />
+      </div>
     </header>
-    {(workspace || controls) && <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 border-b bg-background px-4 py-2 sm:px-6">
-      {workspace && <AppBreadcrumbs workspaceNavigation={workspace} crumbs={[]} />}
-      {controls}
-    </div>}
     <main id="page-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">{children}</main>
   </div>
 }

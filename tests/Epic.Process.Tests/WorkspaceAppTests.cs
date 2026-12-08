@@ -415,10 +415,16 @@ public sealed class WorkspaceAppTests
                 "reviews_finding_detail" => ["findingId", "workspaceId"],
                 "reviews_flag_detail" => ["flagId", "workspaceId"],
                 "reviews_finding_comment_post" => ["body", "findingId", "operationKey", "placement", "revisionId", "workspaceId"],
-                "reviews_finding_issue_target" => ["findingId", "workspaceId"],
-                "reviews_finding_issue_open" => ["body", "confirmedVisibility", "findingId", "operationKey", "revisionId", "title", "workspaceId"],
+                "reviews_finding_issue_target" => ["expectedRepositoryId", "expectedVisibility", "findingId", "workspaceId"],
+                "reviews_finding_issue_open" => ["body", "confirmedRepositoryId", "confirmedVisibility", "findingId", "operationKey", "revisionId", "title", "workspaceId"],
                 _ => new[] { "findingCursor", "flagCursor", "pageSize", "workspaceId" }
             }, CollectionOrdering.Matching);
+            if (reviewTool == "reviews_finding_issue_target")
+            {
+                string[] required = tool.ProtocolTool.InputSchema.GetProperty("required").EnumerateArray()
+                    .Select(property => property.GetString()!).Order(StringComparer.Ordinal).ToArray();
+                await Assert.That(required).IsEquivalentTo(new[] { "findingId", "workspaceId" }, CollectionOrdering.Matching);
+            }
         }
         await Assert.That((await Call(first, "open")).GetProperty("reviewsAvailable").GetBoolean()).IsTrue();
         CallToolResult draft = await first.Client.CallToolAsync("workspace_create");

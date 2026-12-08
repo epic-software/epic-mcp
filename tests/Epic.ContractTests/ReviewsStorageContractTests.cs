@@ -50,6 +50,21 @@ public sealed class ReviewsStorageContractTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    [Test, Property("Requirement", "review-read-side")]
+    public async Task FindFindingAsync_UnavailableHostedMetadata_PreservesAssignedFindingEvidence()
+    {
+        Store store = await Sut;
+        FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
+        await using ReviewsDbContext context = store.CreateContext();
+        var catalog = new SqliteWorkspaceCatalogQueryService(context.Database.GetDbConnection().DataSource);
+        var query = new SqliteReviewQueryService(store.UnitOfWork, catalog, new UnreadableCatalog());
+
+        FindingDetail? detail = await query.FindFindingAsync(CatalogSeed.Workspace, registered.Id, Token);
+
+        await Assert.That(detail!.CurrentRevision.Id).IsEqualTo("golden-r1");
+        await Assert.That(detail.HasLinkedGitHubRepository).IsFalse();
+    }
+
     [Test, Property("Requirement", "review-stored-formats")]
     public async Task RegisterAsync_FullEvidence_StoresTheFrozenDocumentsAndColumns()
     {
@@ -100,6 +115,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
         ReviewSnapshot snapshot = await store.Query.ReadAsync(new ReviewQuery(CatalogSeed.Workspace), Token);
         await Assert.That((snapshot.Findings.Items.Single()).Scope.PullRequest!.ObservedAtUtc).IsEqualTo(Golden().PullRequest!.ObservedAtUtc);
         await Assert.That((snapshot.Findings.Items.Single()).Revision.Reporter).IsEqualTo(new Epic.Reviews.Contracts.Reporter("Reporter name", "RN", "subject-1"));
+        CodeLocationPayload reference = Golden().OptionalEvidence!.CodeExcerpts![0].Reference;
+        await Assert.That(snapshot.Findings.Items.Single().Revision.Location).IsEqualTo(new RevisionLocation(reference.Path, reference.Lines));
     }
 
     [Test, Property("Requirement", "review-stored-formats")]
@@ -184,7 +201,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
         var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", new Guid("30000000-0000-0000-0000-0000000000dd"),
-            "Title", "Body", RepositoryVisibility.Internal);
+            "Title", "Body", RepositoryVisibility.Internal, IssueRepository.NativeRepositoryId);
         FindingIssueClaim claim = await store.Issues.ClaimAsync(command, IssueRepository, Token);
         FindingIssueReceipt opened = claim.Receipt with
         {
@@ -215,7 +232,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         // Arrange
         Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
-        var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private, IssueRepository.NativeRepositoryId);
         await store.Issues.ClaimAsync(command, IssueRepository, Token);
         OpenFindingIssue other = command with { ConfirmedVisibility = RepositoryVisibility.Public };
 
@@ -235,7 +252,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         // Arrange
         Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
-        var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        var command = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private, IssueRepository.NativeRepositoryId);
         FindingIssueClaim first = await store.Issues.ClaimAsync(command, IssueRepository, Token);
 
         FindingIssueClaim whileUncertain = await store.Issues.ClaimAsync(command, IssueRepository, Token);
@@ -256,7 +273,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         // Arrange
         Store store = await Sut;
         FindingResponse registered = await store.Findings.RegisterAsync(Golden(), Token);
-        var first = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        var first = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private, IssueRepository.NativeRepositoryId);
         OpenFindingIssue second = first with { OperationKey = Guid.NewGuid() };
         var reference = new IssueReferenceDto(IssueRepository, 55, "6430608264", new Uri("https://github.com/acme/repo/issues/55"));
         FindingIssueClaim firstClaim = await store.Issues.ClaimAsync(first, IssueRepository, Token);
@@ -328,7 +345,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         var locator = new PullRequestLocatorDto(new ProviderRepositoryDto("github", "acme", "native-1"), "number:42");
         var command = new PostFindingComment(CatalogSeed.Workspace, "finding", "revision", Guid.NewGuid(), "Body");
         var receipt = new FindingCommentReceipt(command.OperationKey, "finding", "revision", "Body", null, FindingCommentStatus.Rejected, null, "Refused.", null);
-        var issue = new OpenFindingIssue(CatalogSeed.Workspace, "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private);
+        var issue = new OpenFindingIssue(CatalogSeed.Workspace, "finding", "revision", Guid.NewGuid(), "Title", "Body", RepositoryVisibility.Private, IssueRepository.NativeRepositoryId);
         var issueReceipt = new FindingIssueReceipt(issue.OperationKey, "finding", "revision", "Title", "Body", RepositoryVisibility.Private,
             FindingIssueStatus.Rejected, null, "Refused.", null);
 
@@ -487,7 +504,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
         }, Token);
 
         var issueCommand = new OpenFindingIssue(CatalogSeed.Workspace, registered.Id, "golden-r1", Guid.NewGuid(),
-            "Title", "Body", RepositoryVisibility.Internal);
+            "Title", "Body", RepositoryVisibility.Internal, IssueRepository.NativeRepositoryId);
         FindingIssueClaim issue = await store.Issues.ClaimAsync(issueCommand, IssueRepository, Token);
         FindingIssueReceipt opened = await store.Issues.CompleteAsync(issue.Receipt with
         {
@@ -729,7 +746,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
             if (issues)
             {
                 var command = new OpenFindingIssue(CatalogSeed.Workspace, finding.Id, "golden-r1", Guid.NewGuid(),
-                    "Title", "Body", RepositoryVisibility.Internal);
+                    "Title", "Body", RepositoryVisibility.Internal, IssueRepository.NativeRepositoryId);
                 FindingIssueClaim claim = await store.Issues.ClaimAsync(command, IssueRepository, Token);
                 await store.Issues.CompleteAsync(claim.Receipt with { Status = FindingIssueStatus.Rejected, Message = "Refused." }, Token);
             }
@@ -858,7 +875,7 @@ public sealed class ReviewsStorageContractTests : IDisposable
             Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, catalog);
             Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
             Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
-            Query = new SqliteReviewQueryService(UnitOfWork, catalog);
+            Query = new SqliteReviewQueryService(UnitOfWork, catalog, catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
             Flags = new FlagRegistrationService(FlagStorage, catalog, clock, LocalOnlyHostedCommitVerifier.Instance);
             Decisions = new FlagDecisionService(DecisionStorage, clock);
@@ -941,7 +958,8 @@ public sealed class ReviewsStorageContractTests : IDisposable
 
         public IReadOnlyList<RepositoryCheckout> ListRepositories(Guid workspaceId, Guid? organizationId = null, CancellationToken cancellationToken = default) => throw Locked();
 
-        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) => throw Locked();
+        public RepositoryRegistration? FindRepository(Guid repositoryId, CancellationToken cancellationToken = default) =>
+            throw new WorkspaceStorageException(false, Locked());
 
         private static SqliteException Locked() => new("database is locked", 5);
     }

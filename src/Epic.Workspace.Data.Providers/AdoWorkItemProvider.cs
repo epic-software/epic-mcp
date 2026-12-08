@@ -19,7 +19,8 @@ internal sealed class AdoWorkItemProvider(HostedProviderHttp http) : IWorkspaceW
         Uri endpoint = HostedRepositoryReader.NormalizeEndpoint(Provider, connection.ServiceUrl);
         string id = ParseId(endpoint, locator).ToString(CultureInfo.InvariantCulture);
         var route = new Uri(endpoint, $"_apis/wit/workitems/{id}?api-version=7.1&fields=System.Id,System.Title,System.TeamProject");
-        JsonElement payload = await http.JsonAsync(connection with { ServiceUrl = endpoint }, route, cancellationToken).ConfigureAwait(false);
+        JsonElement payload = await http.JsonAsync(connection with { ServiceUrl = endpoint },
+            new(route, "/{organization}/_apis/wit/workitems/{id}"), cancellationToken).ConfigureAwait(false);
 
         if (payload.ValueKind != JsonValueKind.Object || !payload.TryGetProperty("id", out JsonElement nativeId)
             || nativeId.ValueKind != JsonValueKind.Number || !nativeId.TryGetInt32(out int returnedId)

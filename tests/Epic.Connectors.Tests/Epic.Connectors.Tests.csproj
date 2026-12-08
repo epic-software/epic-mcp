@@ -5,8 +5,12 @@
   </PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/FixedProviderCredentials.cs" Link="Fixtures/FixedProviderCredentials.cs" />
+    <Compile Include="../Fixtures/ScriptedProviderEndpoints.cs" Link="Fixtures/ScriptedProviderEndpoints.cs" />
     <PackageReference Include="TUnit.Mocks" />
     <ProjectReference Include="../../src/Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
+    <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <ProjectReference Include="../../src/Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
   </ItemGroup>

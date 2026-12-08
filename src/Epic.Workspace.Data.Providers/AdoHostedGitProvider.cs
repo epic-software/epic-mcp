@@ -18,7 +18,8 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
             throw WorkspaceProviderException.Invalid("Use project/repository for Azure DevOps.");
         }
 
-        Uri route = Build(connection, $"{Uri.EscapeDataString(project)}/_apis/git/repositories/{Uri.EscapeDataString(repository)}");
+        HostedProviderRoute route = Build(connection, $"{Uri.EscapeDataString(project)}/_apis/git/repositories/{Uri.EscapeDataString(repository)}",
+            "/{project}/_apis/git/repositories/{repository}");
         return ReadRepositoryAsync(connection, route, cancellationToken);
     }
 
@@ -29,7 +30,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     /// <inheritdoc />
     public async Task VerifyReadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, CancellationToken cancellationToken)
     {
-        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(connection, repository.Identity.NativeRepositoryId, "/refs", "$top=1"),
+        JsonElement result = await http.JsonAsync(connection, RepositoryRoute(connection, repository.Identity.NativeRepositoryId, "/refs", "$top=1", "/refs"),
             cancellationToken).ConfigureAwait(false);
         _ = HostedGitJson.Array(result, "value");
     }
@@ -47,7 +48,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     public async Task<HostedCommitMatch?> VerifyCommitAsync(WorkspaceProviderConnection connection, string nativeRepositoryId, string commit,
         CancellationToken cancellationToken)
     {
-        Uri route = RepositoryRoute(connection, nativeRepositoryId, $"/commits/{commit}");
+        HostedProviderRoute route = RepositoryRoute(connection, nativeRepositoryId, $"/commits/{commit}", template: "/commits/{sha}");
         JsonElement? response = await http.CommitJsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
         if (response is not { } result)
         {
@@ -98,7 +99,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     {
         try
         {
-            return await http.JsonPageAsync(connection, RepositoryRoute(connection, id, "/refs", query), cancellationToken)
+            return await http.JsonPageAsync(connection, RepositoryRoute(connection, id, "/refs", query, "/refs"), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (WorkspaceProviderException error) when (isContinuation && error.Failure == WorkspaceProviderFailure.NotFound)
@@ -115,7 +116,7 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         string id = repository.Identity.NativeRepositoryId;
         string encoded = Uri.EscapeDataString("/" + path);
         string version = $"versionDescriptor.version={commit}&versionDescriptor.versionType=commit";
-        JsonElement item = await http.JsonAsync(connection, RepositoryRoute(connection, id, "/items", $"path={encoded}&{version}"),
+        JsonElement item = await http.JsonAsync(connection, RepositoryRoute(connection, id, "/items", $"path={encoded}&{version}", "/items"),
             cancellationToken).ConfigureAwait(false);
         if (HostedGitJson.Text(item, "path") != "/" + path || HostedGitJson.Text(item, "gitObjectType") != "blob"
             || HostedGitJson.Flag(item, "isSymLink"))
@@ -124,15 +125,15 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
         }
 
         string blob = HostedGitJson.ObjectId(item, "objectId");
-        byte[] content = await http.BlobAsync(connection, RepositoryRoute(connection, id, $"/blobs/{blob}", "resolveLfs=false"),
+        byte[] content = await http.BlobAsync(connection, RepositoryRoute(connection, id, $"/blobs/{blob}", "resolveLfs=false", "/blobs/{sha}"),
             "application/octet-stream", sizeLimit, cancellationToken).ConfigureAwait(false);
         string query = $"searchCriteria.itemPath={encoded}&searchCriteria.itemVersion.version={commit}&searchCriteria.itemVersion.versionType=commit"
             + "&searchCriteria.historyMode=simplifiedHistory&$top=1";
-        JsonElement history = await http.JsonAsync(connection, RepositoryRoute(connection, id, "/commits", query), cancellationToken).ConfigureAwait(false);
+        JsonElement history = await http.JsonAsync(connection, RepositoryRoute(connection, id, "/commits", query, "/commits"), cancellationToken).ConfigureAwait(false);
         return new(content, HostedGitJson.ObjectId(HostedGitJson.First(HostedGitJson.Member(history, "value")), "commitId"));
     }
 
-    private async Task<ResolvedHostedRepository> ReadRepositoryAsync(WorkspaceProviderConnection connection, Uri route, CancellationToken cancellationToken)
+    private async Task<ResolvedHostedRepository> ReadRepositoryAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken)
     {
         JsonElement payload = await http.JsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
         string project = HostedGitJson.Text(HostedGitJson.Member(payload, "project"), "name");
@@ -146,13 +147,14 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
             new Uri(connection.ServiceUrl, $"{Uri.EscapeDataString(project)}/_git/{Uri.EscapeDataString(name)}"));
     }
 
-    private static Uri RepositoryRoute(WorkspaceProviderConnection connection, string id, string suffix = "", string query = "") =>
+    private static HostedProviderRoute RepositoryRoute(WorkspaceProviderConnection connection, string id, string suffix = "",
+        string query = "", string template = "") =>
         Guid.TryParseExact(id, "D", out Guid native) && native != Guid.Empty
-            ? Build(connection, $"_apis/git/repositories/{native:D}{suffix}", query)
+            ? Build(connection, $"_apis/git/repositories/{native:D}{suffix}", "/_apis/git/repositories/{id}" + template, query)
             : throw WorkspaceProviderException.Unavailable("The retained Azure DevOps repository identity is invalid.");
 
-    private static Uri Build(WorkspaceProviderConnection connection, string path, string query = "") =>
-        new(connection.ServiceUrl, $"{path}?api-version=7.1&{query}");
+    private static HostedProviderRoute Build(WorkspaceProviderConnection connection, string path, string template, string query = "") =>
+        new(new Uri(connection.ServiceUrl, $"{path}?api-version=7.1&{query}"), "/{organization}" + template);
 
     private static bool ValidSegment(string value) => !string.IsNullOrWhiteSpace(value) && value is not ("." or "..")
         && !value.Any(character => char.IsControl(character) || character is '/' or '\\');

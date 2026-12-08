@@ -10,6 +10,7 @@ const owner = {
   repositoryName: "commerce-api",
   branch: "feature/order-processing",
   commit: "4f8a2c1",
+  hasPullRequest: true,
   pullRequestNumber: 248,
   pullRequestUrl: null,
 }

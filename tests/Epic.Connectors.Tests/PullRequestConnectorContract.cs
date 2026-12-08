@@ -454,6 +454,41 @@ public abstract class PullRequestConnectorContract
     }
 
     /// <summary>
+    /// Says that a write may have completed when the caller cancels after the write was sent, because a sent
+    /// write is never recalled. The caller gets that failure and no cancellation, and the write is not sent a
+    /// second time.
+    /// </summary>
+    [Test]
+    [Arguments("Post")]
+    [Arguments("Edit")]
+    [Arguments("Delete")]
+    public async Task Writes_SayThatACancellationAfterDispatchMayHideACompletedWrite(string operation)
+    {
+        // Arrange
+        using ConnectorHarness provider = Sut;
+        using var cancellation = new CancellationTokenSource();
+        provider.Expect(cancellation.Token);
+        provider.CancelDuringWrite(cancellation);
+
+        // Act
+        Func<Task> act = () => operation switch
+        {
+            "Post" => provider.Comments.PostAsync(provider.Origin, provider.Identity, "Body", null, cancellation.Token),
+            "Edit" => provider.Comments.EditAsync(provider.Origin, provider.Comment, "Edit", cancellation.Token),
+            _ => provider.Comments.DeleteAsync(provider.Origin, provider.Comment, cancellation.Token)
+        };
+
+        // Assert
+        PullRequestAccessException failure = (await Assert.That(act).ThrowsExactly<PullRequestAccessException>())!;
+
+        await Assert.That(failure.Kind).IsEqualTo(PullRequestFailureKind.Unavailable);
+        await Assert.That(failure.WriteMayHaveCompleted).IsTrue();
+        await Assert.That(failure.Message).Contains("may have completed", StringComparison.Ordinal);
+        await Assert.That(cancellation.IsCancellationRequested).IsTrue();
+        await Assert.That(provider.Writes).IsEqualTo(1);
+    }
+
+    /// <summary>
     /// Reports a write whose receipt cannot be used as an invalid response that may hide a completed write, and
     /// does not send it a second time.
     /// </summary>

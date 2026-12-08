@@ -53,12 +53,12 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
     }
 
     /// <inheritdoc />
-    public async Task<IssueReferenceDto> CreateAsync(
+    public Task<IssueReferenceDto> CreateAsync(
         string origin,
         ProviderRepositoryDto repository,
         RepositoryVisibility confirmedVisibility,
         IssueDraftDto draft,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) => _rest.RunAsync(async () =>
     {
         ArgumentNullException.ThrowIfNull(repository);
         ArgumentNullException.ThrowIfNull(draft);
@@ -90,11 +90,10 @@ internal sealed class GitHubIssueService : IRepositoryIssueService
             new IssueBody(draft.Title, draft.Body),
             GitHubRestJsonContext.Default.IssueBody,
             GitHubRestJsonContext.Default.IssueDto,
-            cancellationToken,
-            trackWriteOutcome: true).ConfigureAwait(false);
+            cancellationToken).ConfigureAwait(false);
 
         return ReadCreated(created, address, repository);
-    }
+    }, cancellationToken);
 
     /// <summary>
     /// Reads the repository behind the origin and proves that it is the repository the caller named. A renamed
