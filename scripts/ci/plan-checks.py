@@ -65,10 +65,15 @@ def proven_checks(event, before, previous_tree, candidates):
     title = f"CI PR {event['number']} base {pr['base']['sha']}"
     query = urlencode(dict(event="pull_request", head_sha=before, branch=pr["head"]["ref"], per_page=100))
     runs = api("workflows/ci.yml/runs?" + query)["workflow_runs"]
+    # Fork runs can lack a PR association. In that case the PR-specific title,
+    # head repository/branch/SHA and matching tree receipt still have to agree.
+    is_fork = pr["head"]["repo"]["id"] != pr["base"]["repo"]["id"]
     matching = [run for run in runs if run["id"] < int(os.environ["GITHUB_RUN_ID"])
-                and run["head_sha"] == before and run["display_title"] == title
+                and run["head_sha"] == before and run["head_branch"] == pr["head"]["ref"]
+                and run["display_title"] == title
                 and (run.get("head_repository") or {}).get("id") == pr["head"]["repo"]["id"]
-                and any(item["number"] == event["number"] for item in run["pull_requests"])]
+                and (bool(run["pull_requests"]) or is_fork)
+                and all(item["number"] == event["number"] for item in run["pull_requests"])]
     if not matching or not candidates:
         return set()
     run = max(matching, key=lambda row: row["id"])
@@ -117,16 +122,17 @@ def plan(event, tree):
         previous_tree = git("merge-tree", "--write-tree", base, before) if before else None
         if not previous_tree:
             raise ValueError("Missing pre-push revision")
-        push = f"{before}..{head}"
+        # Both trees use the current base, so upstream-only paths disappear
+        # while actual PR edits and reverts (including force pushes) remain.
         merged_push = f"{previous_tree}..{tree}"
-        required |= classify(push) | classify(merged_push)
+        required |= classify(merged_push)
     except (subprocess.SubprocessError, ValueError):
         print("Cannot reconstruct the pre-push tree, selecting all PR checks", file=sys.stderr)
         return {(suite, platform) for suite, (_, platforms, _) in CHECKS.items()
                 for platform in platforms or (None,)}, set()
     if not ancestor(before, head):
         return required, set()
-    affected = classify(push, include_package_inputs=True) | classify(merged_push, include_package_inputs=True)
+    affected = classify(merged_push, include_package_inputs=True)
     candidates = required - affected
     if candidates:
         try:

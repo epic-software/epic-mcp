@@ -33,6 +33,7 @@ else
       scripts/release/*|.github/workflows/*-release.yml|.github/workflows/conventional-commits.yml)
         enable policy ;;
       docs/*|README.md|CONTRIBUTING.md|COMMONS_CLAUSE.md|ONBOARDING.md|SECURITY.md|LICENSE|scripts/README.md|tests/README.md|.github/ISSUE_TEMPLATE/*|.github/pull_request_template.md|.github/workflows/macos-package.yml) ;;
+      tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj) enable dotnet integration ;;
       scripts/tests/Test-Integration.ps1|tests/Epic.Process.Tests/*|tests/Fixtures/Epic.CompositionHost/*)
         enable integration ;;
       tests/Payloads/*|tests/Epic.ContractTests/Requirements/*) enable web dotnet integration ;;
@@ -46,6 +47,8 @@ else
       src/web-*/*|package*.json|scripts/build/*)
         # Published hosts embed the frontend. The solution also builds the host.
         enable web dotnet integration smoke ;;
+      # Both installers run the bundled migration CLI during install and upgrade.
+      src/Epic.Database.Migrations/*) enable dotnet integration smoke linux_installer windows_installer ;;
       src/*|Directory.*.props|global.json|.editorconfig) enable dotnet integration smoke ;;
       Epic.slnx) enable dotnet integration ;;
       *) enable "${all[@]}" ;; # CI itself and unclassified inputs get full coverage.

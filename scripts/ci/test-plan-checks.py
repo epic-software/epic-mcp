@@ -15,7 +15,7 @@ smoke = ("smoke", planner["LINUX"])
 
 def run_record(revision, run_id):
     return dict(id=run_id, display_title="CI PR 1 base main", head_sha=revision,
-                head_repository={"id": 7}, pull_requests=[{"number": 1}])
+                head_branch="feature", head_repository={"id": 7}, pull_requests=[{"number": 1}])
 
 
 def job(check, conclusion="success", step_result="success"):
@@ -34,12 +34,12 @@ def receipt(*reused, tree="old-tree"):
 class PushSelection(unittest.TestCase):
     def setUp(self):
         self.event = dict(action="synchronize", before="prev", number=1, pull_request={
-            "base": {"sha": "main"}, "head": {"ref": "feature", "sha": "head", "repo": {"id": 7}}})
+            "base": {"sha": "main", "repo": {"id": 7}}, "head": {"ref": "feature", "sha": "head", "repo": {"id": 7}}})
         self.runs = [run_record("prev", 2)]
         self.jobs = [receipt()]
         self.all_pr = {linux, windows, signing}
         self.diffs = {"main...head": self.all_pr, "main..tree": set(), "prev..head": {signing},
-                      "old-tree..tree": set()}
+                      "old-tree..tree": {signing}}
 
     def select(self, ancestor=True, previous_tree="old-tree", installer_inputs=()):
         def api(path):
@@ -96,6 +96,29 @@ class PushSelection(unittest.TestCase):
             self.runs = [dict(run_record("prev", 2), **override)]
             self.assertEqual(self.select(), self.all_pr)
 
+    def test_fork_run_without_association_can_prove_only_its_own_pass(self):
+        self.event["pull_request"]["base"]["repo"]["id"] = 9
+        self.jobs += [job(linux), job(windows, "failure")]
+        self.runs[0]["pull_requests"] = []
+        self.assertEqual(self.select(), {windows, signing})
+        for mismatch in (dict(head_branch="other"), dict(head_repository={"id": 8}),
+                         dict(display_title="CI PR 2 base main"), dict(head_sha="older"),
+                         dict(pull_requests=[{"number": 2}])):
+            with self.subTest(mismatch=mismatch):
+                self.runs = [dict(run_record("prev", 2), pull_requests=[]) | mismatch]
+                self.assertEqual(self.select(), self.all_pr)
+        self.runs = [dict(run_record("prev", 2), pull_requests=[])]
+        self.jobs = [receipt(tree="wrong-tree"), job(linux)]
+        self.assertEqual(self.select(), self.all_pr)
+
+    def test_merging_main_only_does_not_schedule_upstream_files(self):
+        self.diffs["main...head"] = {linux, windows}
+        self.diffs["main..tree"] = {linux, windows}
+        self.diffs["prev..head"] = {linux, windows, signing, smoke}
+        self.diffs["old-tree..tree"] = set()
+        self.jobs.append(job(linux))
+        self.assertEqual(self.select(), {windows})
+
     def test_failed_or_unfinished_job_overrides_a_conflicting_receipt(self):
         for conclusion in ("failure", None):
             self.jobs = [receipt(linux), dict(job(linux, conclusion), steps=[])]
@@ -113,7 +136,7 @@ class PushSelection(unittest.TestCase):
 
     def test_effective_merge_inputs_invalidate_a_branch_pass(self):
         self.jobs = [receipt(windows, linux)]
-        self.diffs["old-tree..tree"] = {windows}
+        self.diffs["old-tree..tree"] = {windows, signing}
         self.diffs["main..tree"] = {smoke}
         self.assertEqual(self.select(), {windows, signing, smoke})
 
@@ -135,6 +158,10 @@ class DependencyRouting(unittest.TestCase):
     def test_shared_test_inputs(self):
         for path, suites in {
             ".editorconfig": {"dotnet", "integration", "smoke", "installer_package"},
+            "src/Epic.Database.Migrations/Program.cs": {
+                "dotnet", "integration", "smoke", "installer_package", "linux_installer", "windows_installer"},
+            "tests/Fixtures/Epic.CompositionHost/Epic.CompositionHost.csproj": {"dotnet", "integration"},
+            "tests/Fixtures/Epic.CompositionHost/Program.cs": {"integration"},
             "tests/Epic.UnitTests/test.cs": {"dotnet", "integration"},
             "tests/Epic.ContractTests/test.cs": {"dotnet", "integration"},
             "src/web-app/tests/browser/published-index.smoke.ts": {"web", "smoke"},
