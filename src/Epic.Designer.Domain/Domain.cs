@@ -1,5 +1,3 @@
-using Epic.Primitives;
-
 namespace Epic.Designer.Domain;
 
 /// <summary>
@@ -246,8 +244,8 @@ public sealed class Domain
 
     private static void UniqueName(string name, IEnumerable<string> names)
     {
-        string key = ModelName.Key(name);
-        if (names.Any(existing => ModelName.Key(existing) == key))
+        string key = DesignerNameKey.Write(name);
+        if (names.Any(existing => DesignerNameKey.Write(existing) == key))
         {
             throw new DefinitionRuleException("This name is already in use in the selected scope.");
         }

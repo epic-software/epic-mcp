@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Epic.Designer.Data.Sql.Configurations;
 
 /// <summary>
-/// Maps fields and keeps one name per concept without regard to case.
+/// Maps fields and keeps one name key per concept.
 /// </summary>
 internal sealed class FieldConfiguration : IEntityTypeConfiguration<FieldRow>
 {
@@ -16,8 +16,7 @@ internal sealed class FieldConfiguration : IEntityTypeConfiguration<FieldRow>
         builder.HasKey(row => row.Id);
         builder.Property(row => row.Version).IsConcurrencyToken();
         builder.Property(row => row.Name).UseCollation("NOCASE");
-        builder.Property<string>(DesignerNameKeys.Column).HasComputedColumnSql(DesignerNameKeys.Expression, stored: false);
-        builder.HasIndex(nameof(FieldRow.DomainId), nameof(FieldRow.ConceptId), DesignerNameKeys.Column).IsUnique();
+        builder.HasIndex(row => new { row.DomainId, row.ConceptId, row.NameKey }).IsUnique();
         builder.HasOne<ConceptRow>().WithMany().HasForeignKey(row => new { row.DomainId, row.ConceptId })
             .HasPrincipalKey(row => new { row.DomainId, row.Id }).OnDelete(DeleteBehavior.Restrict);
     }

@@ -17,11 +17,7 @@ public sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : DbC
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
 
     /// <inheritdoc/>
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        ReviewsDataModel.ConfigureRuntime(optionsBuilder);
-        DesignerDataModel.ConfigureRuntime(optionsBuilder);
-    }
+    protected override void OnConfiguring(DbContextOptionsBuilder options) => ReviewsDataModel.ConfigureRuntime(options);
 
     /// <inheritdoc/>
     protected override void OnModelCreating(ModelBuilder model)

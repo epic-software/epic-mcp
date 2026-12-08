@@ -1392,7 +1392,8 @@ public sealed class DesignerTests
     }
 
     /// <summary>
-    /// Checks stored Unicode uniqueness for concepts and fields after upgrading a populated database.
+    /// Checks stored Unicode uniqueness for concepts and fields after upgrading a populated database, and that
+    /// colliding concept names are reported by name while the previous schema stays in place.
     /// </summary>
     [Test]
     [EpicRequirement("designer-domain-definitions")]
@@ -1419,12 +1420,17 @@ public sealed class DesignerTests
                 """, cancellationToken);
         }
 
-        await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(path, cancellationToken).AsTask()).ThrowsExactly<SqliteException>();
+        SqliteException collision = (await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(path, cancellationToken).AsTask())
+            .ThrowsExactly<SqliteException>())!;
+        await Assert.That(collision.Message).Contains(
+            $"Designer names '{equivalent}' and '{authoredName}' in domain orders differ only by case.", StringComparison.Ordinal);
         await using EpicDbContext current = EpicDbContextFactory.Create(path);
         string[] history = [.. await current.Database.GetAppliedMigrationsAsync(cancellationToken)];
         await Assert.That(history[^1]).IsEqualTo(SchemaUpgradeFixture.BeforeDesignerNames);
         await Assert.That(await current.Database.SqlQueryRaw<int>(
             "SELECT count(*) AS Value FROM DesignerConcepts").SingleAsync(cancellationToken)).IsEqualTo(2);
+        await Assert.That(await current.Database.SqlQueryRaw<int>(
+            "SELECT count(*) AS Value FROM pragma_table_info('DesignerConcepts') WHERE name = 'NameKey'").SingleAsync(cancellationToken)).IsEqualTo(0);
         await current.Database.ExecuteSqlRawAsync("DELETE FROM DesignerConcepts WHERE Id = 'collision'", cancellationToken);
 
         await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
@@ -1433,14 +1439,122 @@ public sealed class DesignerTests
             "SELECT Name AS Value FROM DesignerConcepts WHERE Id = 'record'").SingleAsync(cancellationToken)).IsEqualTo(authoredName);
         await Assert.That(await current.Database.SqlQueryRaw<string>(
             "SELECT NameKey AS Value FROM DesignerFields WHERE Id = 'field' AND ConceptId = 'record'").SingleAsync(cancellationToken)).IsEqualTo(equivalent);
-        await Assert.That(() => current.Database.ExecuteSqlAsync($"""
+        await Assert.That(await current.Database.SqlQueryRaw<string>(
+            "SELECT NameKey AS Value FROM DesignerConcepts WHERE Id = 'record'").SingleAsync(cancellationToken)).IsEqualTo(equivalent);
+        // The key is stored text, so a writer supplies it and the index rejects a second name with the same key.
+        SqliteException concept = (await Assert.That(() => current.Database.ExecuteSqlAsync($"""
+            INSERT INTO DesignerConcepts (Id, DomainId, Name, NameKey, Definition, Notes, ReviewStatus, Version)
+            VALUES ('collision', 'orders', {equivalent}, {equivalent}, '', '', 'Draft', 0);
+            """, cancellationToken)).ThrowsExactly<SqliteException>())!;
+        await Assert.That(concept.Message).Contains("UNIQUE constraint failed: DesignerConcepts.DomainId, DesignerConcepts.NameKey", StringComparison.Ordinal);
+        SqliteException field = (await Assert.That(() => current.Database.ExecuteSqlAsync($"""
+            INSERT INTO DesignerFields (Id, DomainId, ConceptId, Name, NameKey, DataType, Required, Notes, Version)
+            VALUES ('collision', 'orders', 'record', {equivalent}, {equivalent}, 'Text', 0, '', 0);
+            """, cancellationToken)).ThrowsExactly<SqliteException>())!;
+        await Assert.That(field.Message).Contains(
+            "UNIQUE constraint failed: DesignerFields.DomainId, DesignerFields.ConceptId, DesignerFields.NameKey", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Reports two fields of one concept that differ only by case and leaves the previous schema in place.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-domain-definitions")]
+    public async Task DesignerNameUpgrade_FieldNamesThatDifferOnlyByCase_ReportsThemAndKeepsThePreviousSchema(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "designer-field-names.db");
+        string workspace = Guid.NewGuid().ToString("D");
+        await SchemaUpgradeFixture.PrepareAsync(path, SchemaUpgradeFixture.BeforeDesignerNames, cancellationToken);
+        await using EpicDbContext db = EpicDbContextFactory.Create(path);
+        db.InsertWorkspace(workspace, WorkspaceCatalogScope.OrganizationId.ToString("D"), "designer", "Designer");
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO DesignerDomains (Id, WorkspaceId, Name, Purpose, Scope, Exclusions, Notes, ReviewStatus, Version)
+            VALUES ('orders', {workspace}, 'Orders', '', '', '', '', 'Draft', 0);
             INSERT INTO DesignerConcepts (Id, DomainId, Name, Definition, Notes, ReviewStatus, Version)
-            VALUES ('collision', 'orders', {equivalent}, '', '', 'Draft', 0);
-            """, cancellationToken)).ThrowsExactly<SqliteException>();
-        await Assert.That(() => current.Database.ExecuteSqlAsync($"""
+            VALUES ('record', 'orders', 'Record', '', '', 'Draft', 0), ('other', 'orders', 'Other', '', '', 'Draft', 0);
             INSERT INTO DesignerFields (Id, DomainId, ConceptId, Name, DataType, Required, Notes, Version)
-            VALUES ('collision', 'orders', 'record', {equivalent}, 'Text', 0, '', 0);
-            """, cancellationToken)).ThrowsExactly<SqliteException>();
+            VALUES ('upper', 'orders', 'record', 'GRÖSSE', 'Text', 0, '', 0),
+                   ('lower', 'orders', 'record', 'Grösse', 'Text', 0, '', 0),
+                   ('apart', 'orders', 'other', 'grösse', 'Text', 0, '', 0);
+            """, cancellationToken);
+
+        // Act
+        Func<Task> act = () => EpicDatabaseMigrator.ApplyAsync(path, cancellationToken).AsTask();
+
+        // Assert
+        SqliteException error = (await Assert.That(act).ThrowsExactly<SqliteException>())!;
+        await Assert.That(error.Message).Contains(
+            "Designer names 'GRÖSSE' and 'Grösse' in concept record of domain orders differ only by case.", StringComparison.Ordinal);
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last()).IsEqualTo(SchemaUpgradeFixture.BeforeDesignerNames);
+        await Assert.That(await db.Database.SqlQueryRaw<int>(
+            "SELECT count(*) AS Value FROM pragma_table_info('DesignerFields') WHERE name = 'NameKey'").SingleAsync(cancellationToken)).IsEqualTo(0);
+        await Assert.That(await db.Database.SqlQueryRaw<int>(
+            "SELECT count(*) AS Value FROM pragma_index_list('DesignerFields') WHERE name = 'IX_DesignerFields_DomainId_ConceptId_Name'")
+            .SingleAsync(cancellationToken)).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// Gives retained names their keys and leaves a database that any connection can change without a custom function.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-domain-definitions")]
+    public async Task DesignerNameUpgrade_RetainedNames_GetStoredKeysThatNeedNoConnectionFunction()
+    {
+        // Arrange
+        await using Fixture app = await Fixture.CreateAsync(originalSchema: SchemaUpgradeFixture.BeforeDesignerNames);
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        await using (EpicDbContext previous = EpicDbContextFactory.Create(app.DatabasePath))
+        {
+            await previous.Database.ExecuteSqlAsync($"""
+                INSERT INTO DesignerConcepts (Id, DomainId, Name, Definition, Notes, ReviewStatus, Version)
+                VALUES ('record', {domain}, 'Résumé', 'A retained concept.', '', 'Draft', 0);
+                INSERT INTO DesignerFields (Id, DomainId, ConceptId, Name, DataType, Required, Notes, Version)
+                VALUES ('size', {domain}, 'record', 'Größe', 'Text', 0, '', 0), ('plain', {domain}, 'record', 'amount', 'Text', 0, '', 0);
+                """, Cancellation);
+        }
+
+        // Act
+        await EpicDatabaseMigrator.ApplyAsync(app.DatabasePath, Cancellation);
+
+        // Assert
+        using var plain = new SqliteConnection(EpicDatabase.ConnectionString(app.DatabasePath));
+        plain.Open();
+        using SqliteCommand command = plain.CreateCommand();
+        string Scalar(string sql)
+        {
+            command.CommandText = sql;
+            return Convert.ToString(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture)!;
+        }
+
+        await Assert.That(Scalar("SELECT NameKey FROM DesignerConcepts WHERE Id = 'record'")).IsEqualTo("RÉSUMÉ");
+        await Assert.That(Scalar("SELECT NameKey FROM DesignerFields WHERE Id = 'size'")).IsEqualTo("GRÖßE");
+        await Assert.That(Scalar("SELECT NameKey FROM DesignerFields WHERE Id = 'plain'")).IsEqualTo("AMOUNT");
+        // No table, index or trigger keeps a reference to a function of the upgrade.
+        await Assert.That(Scalar("SELECT count(*) FROM sqlite_schema WHERE instr(sql, 'epic_migration_') > 0 OR instr(sql, 'epic_name_key') > 0"))
+            .IsEqualTo("0");
+        await Assert.That(Scalar("""
+            INSERT INTO DesignerConcepts (Id, DomainId, Name, NameKey, Definition, Notes, ReviewStatus, Version)
+            SELECT 'added', DomainId, 'Added', 'ADDED', '', '', 'Draft', 0 FROM DesignerConcepts WHERE Id = 'record'
+            RETURNING Id;
+            """)).IsEqualTo("added");
+        await Assert.That(Scalar("UPDATE DesignerConcepts SET Name = 'Renamed', NameKey = 'RENAMED' WHERE Id = 'added' RETURNING NameKey;")).IsEqualTo("RENAMED");
+        await Assert.That(Scalar("DELETE FROM DesignerConcepts WHERE Id = 'added' RETURNING Id;")).IsEqualTo("added");
+        await Assert.That(Scalar("PRAGMA integrity_check;")).IsEqualTo("ok");
+
+        // The application reads the retained rows, compares the same keys and writes the key of a renamed name.
+        await Assert.That(() => app.Definitions.SaveConcept(s_workspace, domain, null, new("RÉSUMÉ", "The same name.", null, null, "Draft"), Cancellation))
+            .ThrowsExactly<DesignerValidationException>();
+        await Assert.That(() => app.Definitions.SaveField(s_workspace, domain, "record", null, new("GRÖßE", "Text", false, null), Cancellation))
+            .ThrowsExactly<DesignerValidationException>();
+        ConceptDetail renamed = app.Definitions.SaveConcept(s_workspace, domain, "record",
+            new("Lebenslauf", "A retained concept.", null, null, "Draft", 0), Cancellation);
+        await Assert.That(renamed.Name).IsEqualTo("Lebenslauf");
+        await Assert.That(Scalar("SELECT NameKey FROM DesignerConcepts WHERE Id = 'record'")).IsEqualTo("LEBENSLAUF");
+        ConceptDetail freed = app.Definitions.SaveConcept(s_workspace, domain, null, new("résumé", "The freed name.", null, null, "Draft"), Cancellation);
+        command.Parameters.AddWithValue("$id", freed.Id);
+        await Assert.That(Scalar("SELECT NameKey FROM DesignerConcepts WHERE Id = $id")).IsEqualTo("RÉSUMÉ");
     }
 
     /// <summary>

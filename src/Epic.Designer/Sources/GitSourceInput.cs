@@ -1,5 +1,5 @@
 using Epic.Designer.Contracts;
-using Epic.Primitives;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Designer;
 
@@ -30,7 +30,7 @@ internal static class GitSourceInput
     /// </summary>
     internal static string Commit(string value)
     {
-        if (!SourceIdentity.IsFullGitObjectId(value))
+        if (!GitObjectId.IsFull(value))
         {
             throw new DesignerValidationException("The source inspection needs a full Git commit ID.");
         }

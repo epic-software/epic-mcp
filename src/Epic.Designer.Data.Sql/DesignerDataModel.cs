@@ -10,13 +10,6 @@ namespace Epic.Designer.Data.Sql;
 /// </summary>
 public static class DesignerDataModel
 {
-    private static readonly DesignerNameKeys s_nameKeys = new();
-
-    /// <summary>
-    /// Installs the same deterministic name key on runtime and migration connections.
-    /// </summary>
-    public static void ConfigureRuntime(DbContextOptionsBuilder options) => options.AddInterceptors(s_nameKeys);
-
     /// <summary>
     /// Configures Designer's tables, keys and source constraints.
     /// </summary>

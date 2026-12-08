@@ -132,7 +132,7 @@ public static class EpicDatabaseMigrator
 
             if (applied.Length < migrations.Length)
             {
-                await db.Database.MigrateAsync(preparationToken);
+                await ApplyRemainingMigrationsAsync(db, applied, migrations, preparationToken);
             }
 
             await VerifyCurrentAsync(db, preparationToken);
@@ -284,6 +284,31 @@ public static class EpicDatabaseMigrator
 
             await VerifyAndRecordRebuildAsync(db, writer, id, migrationName, cancellationToken);
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Applies the migrations that need no rebuild, lending the Designer name key migration its functions.
+    /// </summary>
+    private static async Task ApplyRemainingMigrationsAsync(EpicDbContext db, string[] applied, string[] migrations,
+        CancellationToken cancellationToken)
+    {
+        if (applied.Length > Array.IndexOf(migrations, _20261208070336_CanonicalDesignerNames.Id))
+        {
+            await db.Database.MigrateAsync(cancellationToken);
+            return;
+        }
+
+        // The migration runs on this connection, so the functions are gone before any other statement uses it.
+        var connection = (SqliteConnection)db.Database.GetDbConnection();
+        DesignerNameKeyUpgrade.Register(connection);
+        try
+        {
+            await db.Database.MigrateAsync(cancellationToken);
+        }
+        finally
+        {
+            DesignerNameKeyUpgrade.Remove(connection);
         }
     }
 

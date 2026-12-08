@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Epic.Database.Migrations.Migrations;
 
 [DbContext(typeof(EpicDbContext))]
-[Migration("20261208004817_CanonicalDesignerNames")]
-partial class _20261208004817_CanonicalDesignerNames
+[Migration("20261208070336_CanonicalDesignerNames")]
+partial class _20261208070336_CanonicalDesignerNames
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -119,9 +119,8 @@ partial class _20261208004817_CanonicalDesignerNames
                     .UseCollation("NOCASE");
 
                 b.Property<string>("NameKey")
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("TEXT")
-                    .HasComputedColumnSql("epic_name_key(\"Name\")", false);
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Notes")
                     .IsRequired()
@@ -210,9 +209,8 @@ partial class _20261208004817_CanonicalDesignerNames
                     .UseCollation("NOCASE");
 
                 b.Property<string>("NameKey")
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("TEXT")
-                    .HasComputedColumnSql("epic_name_key(\"Name\")", false);
+                    .IsRequired()
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Notes")
                     .IsRequired()
