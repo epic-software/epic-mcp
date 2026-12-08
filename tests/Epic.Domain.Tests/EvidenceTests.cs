@@ -1,4 +1,3 @@
-using Epic.Primitives;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Code;
@@ -36,7 +35,7 @@ public sealed class EvidenceTests
         await Assert.That(same.GetHashCode()).IsEqualTo(snapshot.GetHashCode());
         await Assert.That(new EvidenceList<Citation>([new("second"), new("first")])).IsNotEqualTo(snapshot);
         await Assert.That(() => new EvidenceList<Citation>(null!)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => new EvidenceList<Citation>([null!])).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => new EvidenceList<Citation>([null!])).ThrowsExactly<ReviewRuleException>();
     }
 
     /// <summary>
@@ -57,9 +56,9 @@ public sealed class EvidenceTests
         await Assert.That<object>(new FlagId("same")).IsNotEqualTo((object)new FindingId("same"));
         await Assert.That(new FindingId("same")).IsEqualTo(new FindingId("same"));
         await Assert.That(new FindingId("same")).IsNotEqualTo(new FindingId("Same"));
-        await Assert.That(() => new FindingId(" ")).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new RepositoryKey(null!)).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new Severity("")).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => new FindingId(" ")).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new RepositoryKey(null!)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new Severity("")).ThrowsExactly<ReviewRuleException>();
     }
 
     [Test]
@@ -92,7 +91,7 @@ public sealed class EvidenceTests
         Func<Severity> act = () => Sut(input);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
     }
 
     [Test]
@@ -149,8 +148,8 @@ public sealed class EvidenceTests
         await Assert.That(pin.CodeReference).IsNull();
         var placement = new CodeReference(repository, "opaque-commit", "src/code.cs", new("authored range"));
         await Assert.That(new SourcePin(repository, "opaque-commit", placement).CodeReference).IsSameReferenceAs(placement);
-        await Assert.That(() => new SourcePin(new("other"), "opaque-commit", placement)).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new SourcePin(repository, "other-commit", placement)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => new SourcePin(new("other"), "opaque-commit", placement)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new SourcePin(repository, "other-commit", placement)).ThrowsExactly<ReviewRuleException>();
     }
 
     [Test]
@@ -209,23 +208,23 @@ public sealed class EvidenceTests
         Func<Reporter> act = () => new Reporter(" ");
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new ClaimAssessment("")).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new ChainOfEventsStep(" ")).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new ClaimAssessment("")).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new ChainOfEventsStep(" ")).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => new ConcernContent("title", "description", new("custom"),
-            chainOfEvents: new([new("explains the concern", "unknown-excerpt")]))).ThrowsExactly<InputRuleException>();
+            chainOfEvents: new([new("explains the concern", "unknown-excerpt")]))).ThrowsExactly<ReviewRuleException>();
         var excerpt = new CodeExcerpt(new(new("repo"), "commit", "file"), "source", "excerpt");
         await Assert.That(() => new ConcernContent("title", "description", new("custom"),
-            codeExcerpts: new([excerpt, excerpt]))).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new DocumentCapture("")).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new Citation("")).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => new ReproductionReport("")).ThrowsExactly<InputRuleException>();
+            codeExcerpts: new([excerpt, excerpt]))).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new DocumentCapture("")).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new Citation("")).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => new ReproductionReport("")).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => new CodeExcerpt(null!, "source")).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => new CodeReference(new("repo"), "", "file")).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => new CodeReference(new("repo"), "", "file")).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => new RepositoryAdmissionScope(null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new RevisionReference(Samples.Scope(), null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new ConcernContent("title", "description", null!)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => new ConcernContent(" ", "description", new("custom"))).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => new ConcernContent(" ", "description", new("custom"))).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => new VerificationObservation(null!, Samples.Revision().Reference, new(new("repo"), "commit"), new("outcome"))).ThrowsExactly<ArgumentNullException>();
     }
 }

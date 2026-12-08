@@ -1,4 +1,3 @@
-using Epic.Primitives;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 
@@ -91,7 +90,7 @@ public sealed class FindingTests
         Func<Finding> act = () => finding.Revise(Samples.Revision(revision, repository, Samples.Content(title)), Samples.At);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
         await Assert.That(finding.CurrentContentRevisionId.RevisionId.Value).IsEqualTo("revision-a");
     }
 
@@ -122,7 +121,7 @@ public sealed class FindingTests
         Func<Finding> act = () => updated.Revise(original.InitialContentRevision, Samples.At);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
     }
 
     [Test]
@@ -169,10 +168,10 @@ public sealed class FindingTests
         await Assert.That((cleared.Notes.Single()).Placement).IsNull();
         await Assert.That(removed.Notes).IsEmpty();
         await Assert.That(removed.CurrentContentRevision).IsSameReferenceAs(finding.CurrentContentRevision);
-        await Assert.That(() => added.AddNote(id, "Duplicate", Samples.At)).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => finding.EditNote(id, "Absent", Samples.At)).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => finding.RemoveNote(id, Samples.At)).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => added.EditNote(id, " ", Samples.At)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => added.AddNote(id, "Duplicate", Samples.At)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => finding.EditNote(id, "Absent", Samples.At)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => finding.RemoveNote(id, Samples.At)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => added.EditNote(id, " ", Samples.At)).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => edited.RemoveNote(id, Samples.At)).ThrowsExactly<ArgumentOutOfRangeException>();
     }
 
@@ -197,8 +196,8 @@ public sealed class FindingTests
         Finding Restore(params Note[] notes) => Finding.Rehydrate(finding.Id, finding.Owner, null,
             finding.InitialContentRevision, finding.CurrentContentRevision, finding.CreatedAt, finding.UpdatedAt, notes);
 
-        await Assert.That(() => Restore(foreign)).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => Restore(note, note)).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => Restore(late)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => Restore(foreign)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => Restore(note, note)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => Restore(late)).ThrowsExactly<ReviewRuleException>();
     }
 }

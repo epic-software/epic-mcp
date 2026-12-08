@@ -1,5 +1,4 @@
 using System.Text;
-using Epic.Primitives;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 
@@ -49,7 +48,7 @@ public sealed class RevisionTests
         Func<ConcernContentRevision> act = () => Samples.Revision(report: report);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
     }
 
     /// <summary>
@@ -65,9 +64,9 @@ public sealed class RevisionTests
         Func<ConcernContentRevision> act = () => new ConcernContentRevision(reference, 1, Samples.Content(), [0xff]);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => Samples.Revision(schema: 0)).ThrowsExactly<ArgumentOutOfRangeException>();
-        await Assert.That(() => Samples.Revision(schema: -1)).ThrowsExactly<ArgumentOutOfRangeException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => Samples.Revision(schema: 0)).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => Samples.Revision(schema: -1)).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => new ConcernContentRevision(null!, 1, Samples.Content(), [])).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new ConcernContentRevision(reference, 1, null!, [])).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => new ConcernContentRevision(reference, 1, Samples.Content(), null!)).ThrowsExactly<ArgumentNullException>();

@@ -20,7 +20,7 @@ public sealed record DocumentCapture
     /// </summary>
     /// <param name="passage">Nonblank exact captured passage.</param>
     /// <param name="suppliedBy">Optional capture attribution; not Reporter or authenticated authority.</param>
-    /// <exception cref="ArgumentException">The passage is null or blank.</exception>
+    /// <exception cref="ReviewRuleException">The passage is null or blank.</exception>
     public DocumentCapture(string passage, string? suppliedBy = null)
     {
         Passage = DomainGuard.Text(passage, nameof(passage));

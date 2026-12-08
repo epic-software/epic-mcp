@@ -1,4 +1,3 @@
-using Epic.Primitives;
 using Epic.Reviews.Domain.Code;
 
 namespace Epic.Reviews.Domain.Base;
@@ -59,7 +58,7 @@ public sealed record ConcernContent
     /// <param name="reproductionReport">Optional plan and retained evidence.</param>
     /// <param name="citations">Optional documentary evidence; null and empty remain distinct.</param>
     /// <exception cref="ArgumentNullException">The title, description or severity is null.</exception>
-    /// <exception cref="InputRuleException">A required string is blank, excerpt IDs repeat, or a causal step cites an absent excerpt.</exception>
+    /// <exception cref="ReviewRuleException">A required string is blank, excerpt IDs repeat, or a causal step cites an absent excerpt.</exception>
     public ConcernContent(string title, string shortDescription, Severity severity, Reporter? reporter = null, EvidenceList<CodeExcerpt>? codeExcerpts = null, ClaimAssessment? claimAssessment = null, ChainOfEvents? chainOfEvents = null, ReproductionReport? reproductionReport = null, EvidenceList<Citation>? citations = null)
     {
         var excerptIds = new HashSet<string>(StringComparer.Ordinal);
@@ -69,14 +68,14 @@ public sealed record ConcernContent
             {
                 if (excerpt.Id is { } id && !excerptIds.Add(id))
                 {
-                    throw new InputRuleException("Excerpt IDs must be unique within a revision.", nameof(codeExcerpts));
+                    throw new ReviewRuleException("Excerpt IDs must be unique within a revision.", nameof(codeExcerpts));
                 }
             }
         }
 
         if (chainOfEvents?.Steps.Any(step => step.CodeExcerptId is { } id && !excerptIds.Contains(id)) == true)
         {
-            throw new InputRuleException("Every cited excerpt must exist in the same revision.", nameof(chainOfEvents));
+            throw new ReviewRuleException("Every cited excerpt must exist in the same revision.", nameof(chainOfEvents));
         }
 
         Title = DomainGuard.Text(title, nameof(title));

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Epic.Reviews.Data.Sql.StoredFormats.Converters;
+using Epic.Reviews.Domain;
 
 namespace Epic.Reviews.Data.Sql.StoredFormats;
 
@@ -63,7 +64,7 @@ internal static class StoredDocuments
             return JsonSerializer.Deserialize<T>(json, s_options)
                 ?? throw new InvalidDataException("A stored review document is missing.");
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             throw new InvalidDataException("A stored review document breaks the rules of its type.", error);
         }

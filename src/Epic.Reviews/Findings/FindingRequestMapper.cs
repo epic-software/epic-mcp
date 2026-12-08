@@ -1,4 +1,3 @@
-using Epic.Primitives;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Findings;
 using Epic.Reviews.Domain;
@@ -26,13 +25,13 @@ public static class FindingRequestMapper
         {
             if (request.RepositoryId == Guid.Empty)
             {
-                throw new InputRuleException("A repository ID is required.", nameof(request));
+                throw new ReviewRuleException("A repository ID is required.", nameof(request));
             }
 
             var operationKey = new OperationKey(request.OperationKey);
             var owner = new OwnerReference(request.OwnerReference);
             RevisionReference reference = RevisionReferences.For(request.RepositoryKey, request.RevisionId);
-            InputRuleException.RequireValue(request.ReportBase64, nameof(request));
+            ReviewAdmission.Require(request.ReportBase64, nameof(request));
             byte[] report;
             try
             {
@@ -40,7 +39,7 @@ public static class FindingRequestMapper
             }
             catch (FormatException error)
             {
-                throw new InputRuleException("Report must be valid base64.", nameof(request), error);
+                throw new ReviewRuleException("Report must be valid base64.", nameof(request), error);
             }
 
             ConcernContent content = EvidencePayloadMapper.ToContent(request.OptionalEvidence ?? new(), request.Title, request.ShortDescription, request.Severity);

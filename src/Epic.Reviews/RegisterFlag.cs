@@ -1,5 +1,4 @@
 using System.Text;
-using Epic.Primitives;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Domain;
@@ -54,7 +53,7 @@ public sealed record RegisterFlag(
     /// </summary>
     internal (Flag Flag, FlagSource Source) Admit(string repositoryKey, DateTimeOffset now) => ReviewAdmission.Admit(() =>
     {
-        InputRuleException.RequireValue(Evidence);
+        ReviewAdmission.Require(Evidence);
         var id = new FlagId(FlagId);
         RevisionReference reference = RevisionReferences.For(repositoryKey, InitialRevisionId(id));
         ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());

@@ -1,5 +1,4 @@
 using System.Globalization;
-using Epic.Primitives;
 
 namespace Epic.Reviews.Domain.PullRequests;
 
@@ -115,7 +114,7 @@ public sealed class PullRequest
     /// <param name="webUrl">An absolute HTTP or HTTPS URL, or null when unavailable.</param>
     /// <param name="observedAtUtc">The capture instant, normalized to UTC.</param>
     /// <exception cref="ArgumentNullException">The target repository is null.</exception>
-    /// <exception cref="InputRuleException">Identity, URL or known timestamp ordering is invalid.</exception>
+    /// <exception cref="ReviewRuleException">Identity, URL or known timestamp ordering is invalid.</exception>
     public PullRequest(PullRequestRepository targetRepository, long? number, string? externalReference,
         PullRequestRepository? sourceRepository, string? sourceRefName, string? targetRefName,
         string? title, string? status, bool? isDraft, string? createdBy, DateTimeOffset? createdAtUtc,
@@ -124,17 +123,17 @@ public sealed class PullRequest
         TargetRepository = targetRepository ?? throw new ArgumentNullException(nameof(targetRepository));
         if (number is <= 0 || number is null && string.IsNullOrWhiteSpace(externalReference))
         {
-            throw new InputRuleException("A pull request needs a positive number or an external reference.", nameof(number));
+            throw new ReviewRuleException("A pull request needs a positive number or an external reference.", nameof(number));
         }
 
         if (webUrl is not null && (!webUrl.IsAbsoluteUri || webUrl.Scheme is not ("http" or "https")))
         {
-            throw new InputRuleException("The pull request URL must use HTTP or HTTPS.", nameof(webUrl));
+            throw new ReviewRuleException("The pull request URL must use HTTP or HTTPS.", nameof(webUrl));
         }
 
         if (closedAtUtc < createdAtUtc)
         {
-            throw new InputRuleException("Closure cannot precede creation.", nameof(closedAtUtc));
+            throw new ReviewRuleException("Closure cannot precede creation.", nameof(closedAtUtc));
         }
 
         Number = number;
@@ -157,7 +156,7 @@ public sealed class PullRequest
     /// </summary>
     /// <param name="observation">A non-null observation with the same target repository and canonical reference.</param>
     /// <exception cref="ArgumentNullException">The observation is null.</exception>
-    /// <exception cref="InputRuleException">The identity differs from the retained pull request.</exception>
+    /// <exception cref="ReviewRuleException">The identity differs from the retained pull request.</exception>
     /// <remarks>
     /// A newer observation replaces all mutable metadata, including fields that become null. An older
     /// observation is ignored. At equal time, only a missing source repository is filled, and only when
@@ -168,7 +167,7 @@ public sealed class PullRequest
         ArgumentNullException.ThrowIfNull(observation);
         if (Identity != observation.Identity)
         {
-            throw new InputRuleException("The pull request does not match the retained repository identity.", nameof(observation));
+            throw new ReviewRuleException("The pull request does not match the retained repository identity.", nameof(observation));
         }
 
         if (observation.ObservedAtUtc > ObservedAtUtc)

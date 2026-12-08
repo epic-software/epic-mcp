@@ -1,5 +1,6 @@
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 
 namespace Epic.Reviews.Data.Sql.RowMappers;
@@ -87,7 +88,7 @@ internal static class PullRequestRowMapper
                 webUrl: row.WebUrl is null ? null : new Uri(row.WebUrl),
                 observedAtUtc: row.ObservedAtUtc);
         }
-        catch (Exception error) when (error is ArgumentException or UriFormatException)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException or UriFormatException)
         {
             throw new InvalidDataException("Stored pull request breaks the rules of its observation.", error);
         }

@@ -1,5 +1,6 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Workspace.Contracts;
 
@@ -15,7 +16,7 @@ internal static class PullRequestMapping
     /// </summary>
     /// <param name="value">The provider observation.</param>
     /// <returns>The validated observation.</returns>
-    /// <exception cref="ArgumentException">The provider fields break a rule of the model.</exception>
+    /// <exception cref="ReviewRuleException">The provider fields break a rule of the model.</exception>
     internal static PullRequest ToDomain(PullRequestSnapshotDto value) => new(
         targetRepository: Repository(value.TargetRepository),
         number: value.Number,

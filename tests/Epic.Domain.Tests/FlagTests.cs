@@ -1,4 +1,3 @@
-using Epic.Primitives;
 using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
@@ -105,8 +104,8 @@ public sealed class FlagTests
         await Assert.That(updated.DraftContentRevision).IsSameReferenceAs(next);
         await Assert.That(flag.DraftContentRevisionId.RevisionId.Value).IsEqualTo("revision-a");
         await Assert.That(flag.Revise(Samples.Revision())).IsSameReferenceAs(flag);
-        await Assert.That(() => flag.Revise(Samples.Revision("revision-b", "repository-b"))).ThrowsExactly<InputRuleException>();
-        await Assert.That(() => flag.Revise(Samples.Revision(content: Samples.Content("Rewritten")))).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => flag.Revise(Samples.Revision("revision-b", "repository-b"))).ThrowsExactly<ReviewRuleException>();
+        await Assert.That(() => flag.Revise(Samples.Revision(content: Samples.Content("Rewritten")))).ThrowsExactly<ReviewRuleException>();
     }
 
     [Test]
@@ -244,10 +243,10 @@ public sealed class FlagTests
         // Assert
         await Assert.That(act).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => flag.Accept(new("finding-a"), null!, "authority", Samples.At)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), " ", Samples.At)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), " ", Samples.At)).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => flag.Accept(new("finding-a"), new("operation-a"), "authority", Samples.At.AddTicks(-1))).ThrowsExactly<ArgumentOutOfRangeException>();
         await Assert.That(() => flag.Dismiss(null!, "authority", Samples.At)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => flag.Dismiss(new("operation-a"), " ", Samples.At)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => flag.Dismiss(new("operation-a"), " ", Samples.At)).ThrowsExactly<ReviewRuleException>();
         await Assert.That(() => flag.Dismiss(new("operation-a"), "authority", Samples.At.AddTicks(-1))).ThrowsExactly<ArgumentOutOfRangeException>();
         await Assert.That(flag.State).IsEqualTo(FlagState.Raised);
         await Assert.That(flag.Decision).IsNull();
@@ -268,6 +267,6 @@ public sealed class FlagTests
         await Assert.That(act).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => Flag.Raise(new("flag-a"), null!, Samples.Revision(), Samples.At, "raiser", Samples.FlagSource)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), null!, Samples.At, "raiser", Samples.FlagSource)).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " ", Samples.FlagSource)).ThrowsExactly<InputRuleException>();
+        await Assert.That(() => Flag.Raise(new("flag-a"), new("owner-a"), Samples.Revision(), Samples.At, " ", Samples.FlagSource)).ThrowsExactly<ReviewRuleException>();
     }
 }

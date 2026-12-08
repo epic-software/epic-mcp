@@ -107,7 +107,7 @@ internal static class FindingRowMapper
                 row.UpdatedUtc,
                 notes);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             throw new InvalidDataException("Stored Finding breaks the rules of its aggregate.", error);
         }

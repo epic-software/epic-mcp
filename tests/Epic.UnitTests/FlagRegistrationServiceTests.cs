@@ -67,9 +67,37 @@ public sealed class FlagRegistrationServiceTests
         ReviewValidationException error = (await Assert.That(() =>
             Subject(storage).RegisterAsync(Request with { Title = " " }, CancellationToken.None)).ThrowsExactly<ReviewValidationException>())!;
 
-        // The caller reads the rule, not the name of the parameter that checks it.
+        // The caller reads the rule, not the name of the member that broke it.
         await Assert.That(error.Message).DoesNotContain("(Parameter", StringComparison.Ordinal);
-        await Assert.That((await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>())!.ParamName).IsNotNull();
+        await Assert.That((await Assert.That(error.InnerException).IsTypeOf<ReviewRuleException>())!.Member).IsNotNull();
+        await Assert.That(storage.Begun).IsNull();
+    }
+
+    /// <summary>
+    /// Supplies evidence a caller can send that the model cannot hold, with the rule the caller must read.
+    /// </summary>
+    /// <value>An unknown execution outcome, an excerpt without a source location and a null array entry.</value>
+    public static IEnumerable<Func<(EvidencePayload, string)>> UnadmittableEvidence() =>
+    [
+        () => (new EvidencePayload(ReproductionReport: new("Run the queue test.", [new ExecutionPayload("Passed")])), "Invalid execution outcome."),
+        () => (new EvidencePayload(CodeExcerpts: [new CodeExcerptPayload(null!, "retry();")]), "An excerpt requires a source location."),
+        () => (new EvidencePayload(Citations: [null!]), "Evidence arrays require non-null entries.")
+    ];
+
+    /// <summary>
+    /// Evidence the payload mapper refuses is a validation failure of the caller, not an internal error.
+    /// </summary>
+    [Test]
+    [MethodDataSource(nameof(UnadmittableEvidence))]
+    public async Task RegisterAsync_EvidenceTheMapperRefuses_ReportsTheRuleBeforeTakingTheWriterLock(EvidencePayload evidence, string rule)
+    {
+        var storage = new FlagStorageDouble();
+
+        ReviewValidationException error = (await Assert.That(() =>
+            Subject(storage).RegisterAsync(Request with { Evidence = evidence }, CancellationToken.None)).ThrowsExactly<ReviewValidationException>())!;
+
+        await Assert.That(error.Message).IsEqualTo(rule);
+        await Assert.That(error.InnerException).IsTypeOf<ReviewRuleException>();
         await Assert.That(storage.Begun).IsNull();
     }
 
@@ -195,7 +223,7 @@ public sealed class FlagRegistrationServiceTests
             Subject(storage).ReviseAsync(Revision("flag-flag-1", "Rewritten title"), CancellationToken.None)).ThrowsExactly<ReviewConflictException>())!;
 
         await Assert.That(error.Message).IsEqualTo("A revision identity cannot be rewritten.");
-        await Assert.That((await Assert.That(error.InnerException).IsTypeOf<ArgumentException>())!.ParamName).IsEqualTo("content");
+        await Assert.That((await Assert.That(error.InnerException).IsTypeOf<ReviewRuleException>())!.Member).IsEqualTo("content");
         await Assert.That(storage.Replaced).IsEmpty();
     }
 

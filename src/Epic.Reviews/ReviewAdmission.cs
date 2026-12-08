@@ -1,5 +1,7 @@
-using Epic.Primitives;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Domain;
 
 namespace Epic.Reviews;
 
@@ -7,8 +9,8 @@ namespace Epic.Reviews;
 /// Turns a rule that caller input breaks into the validation failure that transports report.
 /// </summary>
 /// <remarks>
-/// Domain constructors signal a broken rule with <see cref="InputRuleException"/>. Unexpected argument
-/// exceptions stay programming errors and reach the host's internal error boundary.
+/// Domain constructors and request mappers signal a broken rule with <see cref="ReviewRuleException"/>. Runtime
+/// argument exceptions stay programming errors and reach the host's internal error boundary.
 /// </remarks>
 internal static class ReviewAdmission
 {
@@ -25,26 +27,23 @@ internal static class ReviewAdmission
         {
             return build();
         }
-        catch (InputRuleException error)
+        catch (ReviewRuleException error)
         {
-            throw new ReviewValidationException(Describe(error), error);
+            throw new ReviewValidationException(error.Message, error);
         }
     }
 
     /// <summary>
-    /// Gives the rule a domain rejection states, without the parameter name that .NET appends to the message.
+    /// Rejects an absent required value of caller input as a broken rule.
     /// </summary>
-    /// <param name="error">The domain rejection.</param>
-    /// <returns>The rule in words a caller can act on. The parameter name stays on the inner exception.</returns>
-    internal static string Describe(Exception error)
+    /// <param name="value">The value the caller must supply.</param>
+    /// <param name="member">The input member, taken from the argument expression when omitted.</param>
+    /// <exception cref="ReviewRuleException">The value is null.</exception>
+    internal static void Require([NotNull] object? value, [CallerArgumentExpression(nameof(value))] string? member = null)
     {
-        string message = error.Message;
-        if (error is not ArgumentException { ParamName: { } parameter })
+        if (value is null)
         {
-            return message;
+            throw new ReviewRuleException("Supply a value.", member);
         }
-
-        string suffix = $" (Parameter '{parameter}')";
-        return message.EndsWith(suffix, StringComparison.Ordinal) ? message[..^suffix.Length] : message;
     }
 }
