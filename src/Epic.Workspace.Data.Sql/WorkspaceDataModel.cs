@@ -30,6 +30,7 @@ public static class WorkspaceDataModel
         ArgumentNullException.ThrowIfNull(model);
         model.ApplyConfiguration(new WorkspaceConfiguration());
         model.ApplyConfiguration(new WorkspaceContextBindingConfiguration());
+        model.ApplyConfiguration(new WorkspaceRecentSelectionConfiguration());
         model.ApplyConfiguration(new WorkspaceRepositoryConfiguration());
         model.ApplyConfiguration(new ProviderConnectionConfiguration());
         model.ApplyConfiguration(new WorkspaceProviderConnectionConfiguration());

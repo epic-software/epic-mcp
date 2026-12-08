@@ -287,6 +287,69 @@ for (const source of ["none", "project"] as const) {
   })
 }
 
+test("a workspace opened without linking is restored on the next Epic launch", {
+  tag: "@requirement:epic-shell-browser-recent-workspace",
+}, async ({ page }) => {
+  const options = "views=workspace,index&twoWorkspaces&workspaceDetails&rememberWorkspace"
+  await page.goto(`/epic-app.html?view=workspace&${options}&confirmLaunchLink`)
+  const app = page.frameLocator("iframe")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(picker).toHaveText("Select workspace")
+  await picker.click()
+  await app.getByRole("option", { name: "Zulu" }).click()
+  await app.getByRole("dialog", { name: "Link Zulu?" }).getByRole("button", { name: "Open without linking" }).click()
+  await expect(picker).toHaveText("Zulu")
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("fixture-recent-workspace"))).toBe("workspace-2")
+  // Each view the person has opened keeps its own header, so the marker is read from the view on screen.
+  const restored = app.getByText("Last opened", { exact: true }).filter({ visible: true })
+
+  await page.reload()
+  await expect(picker).toHaveText("Zulu")
+  await expect(restored).toHaveCount(1)
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+
+  await page.goto(`/epic-app.html?view=index&${options}`)
+  await expect(picker).toHaveText("Zulu")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(picker).toHaveText("Zulu")
+  // The host restores the last selection for the Workspace view too, so the shell names no workspace of its own.
+  await expect(restored).toHaveCount(1)
+  expect(await page.locator("body").getAttribute("data-workspace-opened")).toBeNull()
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+})
+
+test("the user can link the recently restored Workspace in place", {
+  tag: "@requirement:epic-shell-browser-recent-workspace",
+}, async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) sessionStorage.setItem("fixture-recent-workspace", "workspace-2")
+  })
+  await page.goto("/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&workspaceDetails&rememberWorkspace&confirmLaunchLink")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(picker).toHaveText("Zulu")
+  await expect(app.getByText("Last opened", { exact: true })).toBeVisible()
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+  await app.getByRole("link", { name: "Settings", exact: true }).click()
+  const draft = app.getByRole("checkbox", { name: "Ask before linking" })
+  await draft.check()
+  await app.getByRole("button", { name: "Link this workspace", exact: true }).click()
+  const confirmation = app.getByRole("dialog", { name: "Link Zulu?" })
+  await expect(confirmation).toBeVisible()
+  await expect(app.getByRole("dialog", { name: "Discard drafts?" })).toHaveCount(0)
+  await confirmation.getByRole("button", { name: "Link workspace", exact: true }).click()
+  await expect(confirmation).toHaveCount(0)
+  await expect(app.getByText("Last opened", { exact: true })).toHaveCount(0)
+  await expect(picker).toHaveText("Zulu")
+  await expect(draft).toBeChecked()
+  await expect(app.getByRole("button", { name: "Save settings" })).toBeEnabled()
+  const links = await page.locator("body").evaluate(body => JSON.parse(body.dataset.contextLinks ?? "[]") as unknown[])
+  expect(links).toEqual([
+    { workspaceId: "workspace-2", context: { authority: "test", threadId: "thread-1" }, scope: "thread" },
+    { workspaceId: "workspace-2", context: { authority: "test", threadId: "thread-1" }, scope: "thread", confirmed: true },
+  ])
+})
+
 test("a refused launch link stays quiet and a user-requested link reports the refusal", {
   tag: "@requirement:epic-shell-browser-workspace-link-errors",
 }, async ({ page }) => {

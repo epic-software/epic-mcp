@@ -30,13 +30,15 @@ export interface WorkspaceContextSelection {
   requestedWorkspaceId?: string | null
 }
 
+export type WorkspaceSelectionSource = "thread" | "project" | "explicit" | "recent"
+
 export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   reviewsAvailable: boolean
   canLinkWorkspaces: boolean
   context?: WorkspaceContext
-  selectionSource?: "thread" | "project" | "explicit" | null
+  selectionSource?: WorkspaceSelectionSource | null
 }
 
 /** The key of the Workspace setup draft in the launch scope. The feature holds the draft under it, and the shell discards it when setup is left. */
@@ -47,6 +49,7 @@ export type EpicBridge = ToolBridge & LinkBridge & MessageBridge & ResourceReade
 
 export interface PageContext {
   workspace?: WorkspaceIdentity
+  workspaceSelectionSource?: WorkspaceSelectionSource
   workspaceEntry?: WorkspaceEntry
   workspaces?: readonly WorkspaceIdentity[]
   workspacePending: boolean

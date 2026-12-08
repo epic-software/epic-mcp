@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208113123_CanonicalDesignerNames";
+    public override string LastMigrationId => "20261208113703_AddWorkspaceRecentSelections";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1754,6 +1754,28 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("WorkspaceProviderConnections");
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
+            {
+                b.Property<string>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Authority")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OrganizationId", "Authority");
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceRecentSelections", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceRecentSelections_Authority", "length(Authority) <= 256");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRepositoryRow", b =>
             {
                 b.Property<string>("RepositoryId")
@@ -2357,6 +2379,16 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("WorkspaceId", "OrganizationId")
                     .HasPrincipalKey("WorkspaceId", "OrganizationId")
                     .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

@@ -201,6 +201,26 @@ test("a link receipt for another workspace or one that still asks for confirmati
   assert.deepEqual(commits, [])
 })
 
+test("a launch on the last selected workspace is not linked until the person chooses it in this chat", async () => {
+  const { hook, links, commits } = await selection({ source: "recent", replies: [linked(first.id)] })
+  let started = true
+
+  await act(async () => {
+    started = hook.current.linkLaunchSelection(first)
+    await settle()
+  })
+
+  assert.equal(started, false)
+  assert.deepEqual(links, [])
+  assert.equal(hook.current.source, "recent")
+
+  await act(() => hook.current.select(first))
+
+  assert.deepEqual(links, [{ workspaceId: first.id, scope: "thread", confirmed: false }])
+  assert.deepEqual(commits, [{ changed: false, workspace: first }])
+  assert.equal(hook.current.source, "thread")
+})
+
 test("a pending workspace launch refuses switches and the launch link until it settles", async () => {
   const { hook, links, commits, guardChecks } = await selection({ source: null, replies: [linked(first.id), linked(second.id)] })
   let finish = () => {}
