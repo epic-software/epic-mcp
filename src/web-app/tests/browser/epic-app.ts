@@ -271,6 +271,12 @@ if (params.has("app")) {
     }
   }
   const release = (event: string) => new Promise<void>(resolve => window.addEventListener(event, () => resolve(), { once: true }))
+  // Like the host: the last selection is a fallback of an unlinked launch, and only when there is more than one workspace.
+  const recentWorkspace = () => params.has("rememberWorkspace") && workspaces.length > 1
+    ? workspaces.find(workspace => workspace.id === sessionStorage.getItem("fixture-recent-workspace")) : undefined
+  // After hold-dossier-list every read of a dossier list waits for release-dossier-list.
+  let heldDossierList: Promise<void> | undefined
+  window.addEventListener("hold-dossier-list", () => { heldDossierList = release("release-dossier-list") })
   const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
   const heldLaunch = params.has("holdWorkspaceLaunch") ? release("release-workspace-launch") : undefined
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
@@ -748,7 +754,8 @@ if (params.has("app")) {
         revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title, description: "", executiveSummary: "Summary",
         mainPage: { id: "main-page", title: "Main page", markdown: "Text" }, subpages: [], sourceIds: [], statements: [] } }
     },
-    index_dossier_list: () => {
+    index_dossier_list: async () => {
+      await heldDossierList
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     },
     workspace_browse_folders: args => {
@@ -778,12 +785,13 @@ if (params.has("app")) {
       if ((args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
         const requested = typeof args?.workspaceId === "string" ? args.workspaceId : undefined
         const linked = params.get("linked") === "zulu" ? zulu.id : params.get("linked") === "research" ? alpha.id : undefined
-        const picked = workspaces.find(workspace => workspace.id === (requested ?? linked))
+        const recent = requested || linked ? undefined : recentWorkspace()
+        const picked = workspaces.find(workspace => workspace.id === (requested ?? linked)) ?? recent
           ?? (workspaces.length === 1 && !requested && !linked ? workspaces[0] : undefined)
         if (requested) document.body.dataset.workspaceOpened = requested
         if (params.has("implicitWorkspace") || params.has("workspaceDetails")) {
           return { content: [], structuredContent: { ...openZulu, workspace: picked, context: args?.context,
-            selectionSource: requested ? "explicit" : linked ? "thread" : null } }
+            selectionSource: requested ? "explicit" : linked ? "thread" : recent ? "recent" : null } }
         }
         return { content: [], structuredContent: workspaceEntry }
       }
@@ -809,8 +817,7 @@ if (params.has("app")) {
       : params.has("missingDesignerWorkspace") || params.has("staleWorkspaceLaunch") || initial === "missing" ? "missing-workspace" : undefined
     const linked = params.get("linked") === "zulu" ? zulu.id : params.get("linked") === "research" ? alpha.id : undefined
     const unlinkedLaunch = params.get("unlinkedLaunch")
-    const recent = params.has("rememberWorkspace") && !workspaceId && !linked
-      ? workspaces.find(workspace => workspace.id === sessionStorage.getItem("fixture-recent-workspace")) : undefined
+    const recent = workspaceId || linked ? undefined : recentWorkspace()
     // Like the host, epic_open describes the Workspace entry only when it opens the Workspace view.
     const workspaceEntryOverride = launchView !== "workspace" ? undefined
       : params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }

@@ -27,7 +27,7 @@ internal sealed record EpicOpenResult(
     [property: Description("Host context the view keeps for a later switch to Workspace; null when there is none.")] HostContext? WorkspaceContext = null,
     [property: Description("Workspace selected for this opening, or null when the view has no active workspace.")] Guid? WorkspaceId = null,
     IReadOnlyList<WorkspaceTools.WorkspaceLaunchIdentity>? Workspaces = null,
-    string? SelectionSource = null,
+    [property: Description(WorkspaceTools.SelectionSourceDescription)] string? SelectionSource = null,
     string? CatalogError = null,
     bool ReviewsAvailable = false,
     bool CanLinkWorkspaces = false);

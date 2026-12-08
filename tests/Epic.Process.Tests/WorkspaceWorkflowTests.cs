@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Testing;
+using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -90,67 +91,209 @@ public sealed class WorkspaceWorkflowTests(ApplicationHost host)
         await Assert.That(other.GetProperty("context").GetProperty("projectId").ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 
-    [Test]
-    public async Task OpenEpic_RestoresLastSelectionAcrossHostRestartsAndRespectsLinks(CancellationToken cancellationToken)
+    private const string RecentModules = "workspace,index,designer";
+    private const string RecentAccount = "workflow/account";
+    private static readonly Lazy<Task<RecentSelections>> s_recentSelections = new(SeedRecentSelectionsAsync);
+
+    /// <summary>
+    /// A database in which the account selected <paramref name="Second"/> last and the installation the seeded workspace.
+    /// </summary>
+    private sealed record RecentSelections(string Database, Guid Second)
     {
-        var database = Path.Combine(PreparedPackages.WorkRoot, $"workspace-recent-{Guid.NewGuid():N}.db");
-        var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = database };
-        const string modules = "workspace,index,designer";
-        var account = new { authority = "workflow/account", threadId = "chooser" };
-        var next = new { authority = account.authority, threadId = "new-chat" };
-        var project = new { authority = account.authority, projectId = "project" };
-        var linkedChat = new { authority = account.authority, projectId = project.projectId, threadId = "linked-chat" };
-        var otherAccount = new { authority = "workflow/another-account", threadId = next.threadId };
-        Guid first = CatalogSeed.Workspace;
-        Guid second;
-        await using (ServerProcess original = await ServerProcess.StartAsync(modules, extra: environment, seedCatalog: true,
-            capabilities: ServerProcess.AppsClient))
+        internal Dictionary<string, string?> Environment() => new() { ["EPIC_DATABASE"] = Database };
+    }
+
+    // A writable host registers a second workspace and saves both selections, then stops. Every case reads after that restart.
+    private static async Task<RecentSelections> SeedRecentSelectionsAsync()
+    {
+        var seed = new RecentSelections(Path.Combine(PreparedPackages.WorkRoot, $"workspace-recent-{Guid.NewGuid():N}.db"), Guid.NewGuid());
+        var chooser = new { authority = RecentAccount, threadId = "chooser" };
+        await using ServerProcess writable = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), seedCatalog: true,
+            capabilities: ServerProcess.AppsClient);
+        Guid second = (await ReadAsync(writable.Client, "workspace_create", new(), CancellationToken.None)).GetProperty("draftId").GetGuid();
+        await ReadAsync(writable.Client, "workspace_launch",
+            new() { ["draftId"] = second, ["name"] = "Recently opened", ["repositories"] = Array.Empty<object>() }, CancellationToken.None);
+        await ReadAsync(writable.Client, "workspace_remember", new() { ["workspaceId"] = CatalogSeed.Workspace }, CancellationToken.None);
+        await ReadAsync(writable.Client, "workspace_remember", new() { ["workspaceId"] = CatalogSeed.Workspace, ["context"] = chooser }, CancellationToken.None);
+        await ReadAsync(writable.Client, "workspace_remember", new() { ["workspaceId"] = second, ["context"] = chooser }, CancellationToken.None);
+        return seed with { Second = second };
+    }
+
+    private static async Task<JsonElement> ReadAsync(McpClient client, string tool, Dictionary<string, object?> arguments, CancellationToken cancellationToken)
+    {
+        CallToolResult result = await client.CallToolAsync(tool, arguments, cancellationToken: cancellationToken);
+        await Assert.That(result.IsError).IsNotEqualTo(true);
+        return result.StructuredContent!.Value;
+    }
+
+    [Test, Property("Requirement", "workspace-recent-selection")]
+    [Arguments("workspace")]
+    [Arguments("index")]
+    [Arguments("designer")]
+    public async Task OpenEpic_UnlinkedChatAfterRestart_RestoresTheLastSelectionOfItsAccount(string module, CancellationToken cancellationToken)
+    {
+        // Arrange
+        RecentSelections seed = await s_recentSelections.Value;
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        var chat = new { authority = RecentAccount, threadId = "new-chat-" + module };
+
+        // Act
+        JsonElement launch = await ReadAsync(restarted.Client, "epic_open", new() { ["module"] = module, ["context"] = chat }, cancellationToken);
+
+        // Assert
+        JsonElement selection = module == "workspace" ? launch.GetProperty("workspaceEntry") : launch;
+        JsonElement id = module == "workspace" ? selection.GetProperty("workspace").GetProperty("id") : selection.GetProperty("workspaceId");
+        await Assert.That(id.GetGuid()).IsEqualTo(seed.Second);
+        await Assert.That(selection.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
+
+        // Restoring links nothing: the chat still resolves to no workspace.
+        JsonElement link = await ReadAsync(restarted.Client, "workspace_context_resolve", new() { ["context"] = chat }, cancellationToken);
+        await Assert.That(link.GetProperty("workspaceId").ValueKind).IsEqualTo(JsonValueKind.Null);
+    }
+
+    /// <summary>
+    /// A host that supplies no context gets the selection of the installation, and another account gets none.
+    /// </summary>
+    [Test, Property("Requirement", "workspace-recent-selection")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task OpenEpic_NoContextOrAnotherAccount_DoesNotRestoreTheSelectionOfThisAccount(bool otherAccount, CancellationToken cancellationToken)
+    {
+        // Arrange
+        RecentSelections seed = await s_recentSelections.Value;
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        Dictionary<string, object?> arguments = new() { ["module"] = "index" };
+        if (otherAccount)
         {
-            McpClient client = original.Client;
-            second = (await Read(client, "workspace_create", new())).GetProperty("draftId").GetGuid();
-            await Read(client, "workspace_launch", new() { ["draftId"] = second, ["name"] = "Recently opened", ["repositories"] = Array.Empty<object>() });
-            await Read(client, "workspace_remember", new() { ["workspaceId"] = first });
-            await Read(client, "workspace_remember", new() { ["workspaceId"] = first, ["context"] = account });
-            await Read(client, "workspace_remember", new() { ["workspaceId"] = second, ["context"] = account });
-            await Read(client, "workspace_context_link", new() { ["workspaceId"] = first, ["context"] = project, ["scope"] = "project" });
+            arguments["context"] = new { authority = "workflow/another-account", threadId = "new-chat" };
         }
 
-        await using ServerProcess restarted = await ServerProcess.StartAsync(modules, extra: environment, capabilities: ServerProcess.AppsClient);
-        McpClient reopened = restarted.Client;
-        foreach (string module in new[] { "workspace", "index", "designer" })
+        // Act
+        JsonElement launch = await ReadAsync(restarted.Client, "epic_open", arguments, cancellationToken);
+
+        // Assert
+        if (otherAccount)
         {
-            JsonElement launch = await Read(reopened, "epic_open", new() { ["module"] = module, ["context"] = next });
-            JsonElement selection = module == "workspace" ? launch.GetProperty("workspaceEntry") : launch;
-            JsonElement id = module == "workspace" ? selection.GetProperty("workspace").GetProperty("id") : selection.GetProperty("workspaceId");
-            await Assert.That(id.GetGuid()).IsEqualTo(second);
-            await Assert.That(selection.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
+            await Assert.That(launch.GetProperty("workspaceId").ValueKind).IsEqualTo(JsonValueKind.Null);
+            await Assert.That(launch.GetProperty("selectionSource").ValueKind).IsEqualTo(JsonValueKind.Null);
+            return;
         }
 
-        JsonElement local = await Read(reopened, "epic_open", new() { ["module"] = "index" });
-        await Assert.That(local.GetProperty("workspaceId").GetGuid()).IsEqualTo(first);
-        await Assert.That(local.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
+        await Assert.That(launch.GetProperty("workspaceId").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+        await Assert.That(launch.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
+    }
 
-        JsonElement unlinked = await Read(reopened, "workspace_context_resolve", new() { ["context"] = next });
-        await Assert.That(unlinked.GetProperty("workspaceId").ValueKind).IsEqualTo(JsonValueKind.Null);
-        JsonElement inherited = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = linkedChat });
-        await Assert.That(inherited.GetProperty("workspaceId").GetGuid()).IsEqualTo(first);
-        await Assert.That(inherited.GetProperty("selectionSource").GetString()).IsEqualTo("project");
-        await Read(reopened, "workspace_context_link", new() { ["workspaceId"] = first, ["context"] = next });
-        JsonElement linked = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = next });
-        await Assert.That(linked.GetProperty("workspaceId").GetGuid()).IsEqualTo(first);
-        await Assert.That(linked.GetProperty("selectionSource").GetString()).IsEqualTo("thread");
-        JsonElement oneOff = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = next, ["workspaceId"] = second });
-        await Assert.That(oneOff.GetProperty("workspaceId").GetGuid()).IsEqualTo(second);
-        await Assert.That(oneOff.GetProperty("selectionSource").GetString()).IsEqualTo("explicit");
-        JsonElement other = await Read(reopened, "epic_open", new() { ["module"] = "index", ["context"] = otherAccount });
-        await Assert.That(other.GetProperty("workspaceId").ValueKind).IsEqualTo(JsonValueKind.Null);
-
-        async Task<JsonElement> Read(McpClient client, string tool, Dictionary<string, object?> arguments)
+    [Test, Property("Requirement", "workspace-recent-selection"), Property("Requirement", "workspace-context-links")]
+    [Arguments("project")]
+    [Arguments("thread")]
+    [Arguments("explicit")]
+    public async Task OpenEpic_LinkedOrNamedWorkspace_WinsOverTheLastSelection(string source, CancellationToken cancellationToken)
+    {
+        // Arrange
+        RecentSelections seed = await s_recentSelections.Value;
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        string unique = Guid.NewGuid().ToString("N");
+        var chat = new { authority = RecentAccount, threadId = "chat-" + unique, projectId = "project-" + unique };
+        Dictionary<string, object?> arguments = new() { ["module"] = "index", ["context"] = chat };
+        if (source == "explicit")
         {
-            CallToolResult result = await client.CallToolAsync(tool, arguments, cancellationToken: cancellationToken);
-            await Assert.That(result.IsError).IsNotEqualTo(true);
-            return result.StructuredContent!.Value;
+            arguments["workspaceId"] = CatalogSeed.Workspace;
         }
+        else
+        {
+            object linked = source == "project" ? new { chat.authority, chat.projectId } : chat;
+            await ReadAsync(restarted.Client, "workspace_context_link",
+                new() { ["workspaceId"] = CatalogSeed.Workspace, ["context"] = linked, ["scope"] = source }, cancellationToken);
+        }
+
+        // Act
+        JsonElement launch = await ReadAsync(restarted.Client, "epic_open", arguments, cancellationToken);
+
+        // Assert
+        await Assert.That(launch.GetProperty("workspaceId").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+        await Assert.That(launch.GetProperty("selectionSource").GetString()).IsEqualTo(source);
+    }
+
+    /// <summary>
+    /// The account selected a workspace this host may not open. The host says nothing about it and opens its only workspace.
+    /// </summary>
+    [Test, Property("Requirement", "workspace-recent-selection")]
+    public async Task OpenEpic_HostLimitedToOneWorkspace_OpensItAsTheImplicitChoice(CancellationToken cancellationToken)
+    {
+        // Arrange
+        RecentSelections seed = await s_recentSelections.Value;
+        Dictionary<string, string?> environment = seed.Environment();
+        environment["MCP_ALLOWED_WORKSPACES"] = CatalogSeed.Workspace.ToString("D");
+        await using ServerProcess limited = await ServerProcess.StartAsync(RecentModules, extra: environment, capabilities: ServerProcess.AppsClient);
+        var chat = new { authority = RecentAccount, threadId = "limited-chat" };
+
+        // Act
+        JsonElement launch = await ReadAsync(limited.Client, "epic_open", new() { ["module"] = "index", ["context"] = chat }, cancellationToken);
+
+        // Assert
+        await Assert.That(launch.GetProperty("workspaceId").GetGuid()).IsEqualTo(CatalogSeed.Workspace);
+        await Assert.That(launch.GetProperty("selectionSource").ValueKind).IsEqualTo(JsonValueKind.Null);
+    }
+
+    [Test, Property("Requirement", "workspace-recent-selection")]
+    public async Task Remember_ReadOnlyHost_IsRefusedAndTheHostStillRestoresTheSavedSelection(CancellationToken cancellationToken)
+    {
+        // Arrange
+        RecentSelections seed = await s_recentSelections.Value;
+        Dictionary<string, string?> environment = seed.Environment();
+        environment["MCP_ALLOWED_ACTIONS"] = "workspace.read";
+        await using ServerProcess readOnly = await ServerProcess.StartAsync("workspace", extra: environment, capabilities: ServerProcess.AppsClient);
+        var chat = new { authority = RecentAccount, threadId = "read-only-chat" };
+
+        // Act
+        CallToolResult refused = await readOnly.Client.CallToolAsync("workspace_remember",
+            new Dictionary<string, object?> { ["workspaceId"] = CatalogSeed.Workspace, ["context"] = chat }, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(refused.IsError).IsTrue();
+        await Assert.That(refused.Meta?["epic/writeOutcome"]?.GetValue<string>()).IsEqualTo("Rejected");
+        JsonElement entry = (await ReadAsync(readOnly.Client, "epic_open", new() { ["context"] = chat }, cancellationToken)).GetProperty("workspaceEntry");
+        await Assert.That(entry.GetProperty("workspace").GetProperty("id").GetGuid()).IsEqualTo(seed.Second);
+        await Assert.That(entry.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
+    }
+
+    /// <summary>
+    /// The fallback is optional: a launch opens without it, and the operator finds the cause on standard error.
+    /// </summary>
+    [Test, Property("Requirement", "workspace-recent-selection"), Property("Requirement", "failure-tracing-tools")]
+    public async Task OpenEpic_UnreadableLastSelection_OpensWithoutItAndTracesTheCause(CancellationToken cancellationToken)
+    {
+        // Arrange
+        // The table is renamed, so this case has its own database.
+        RecentSelections seed = await SeedRecentSelectionsAsync();
+        await using ServerProcess restarted = await ServerProcess.StartAsync(RecentModules, extra: seed.Environment(), capabilities: ServerProcess.AppsClient);
+        await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = seed.Database, Pooling = false }.ToString()))
+        {
+            await connection.OpenAsync(cancellationToken);
+            await using SqliteCommand command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE WorkspaceRecentSelections RENAME TO UnavailableWorkspaceRecentSelections";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        // Act
+        JsonElement launch = await ReadAsync(restarted.Client, "epic_open",
+            new() { ["module"] = "workspace", ["context"] = new { authority = RecentAccount, threadId = "new-chat" } }, cancellationToken);
+
+        // Assert
+        await Assert.That(launch.GetProperty("workspaceEntry").GetProperty("workspace").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(launch.GetProperty("workspaceEntry").GetProperty("workspaces").GetArrayLength()).IsEqualTo(2);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(5));
+        string[] logs;
+        while ((logs = restarted.Errors.Where(line => line.Contains("\"EventId\":3102", StringComparison.Ordinal)).ToArray()).Length == 0)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), deadline.Token);
+        }
+
+        string line = await Assert.That(logs).HasSingleItem();
+        using var parsed = JsonDocument.Parse(line);
+        await Assert.That(parsed.RootElement.GetProperty("LogLevel").GetString()).IsEqualTo("Warning");
+        await Assert.That(parsed.RootElement.GetProperty("Exception").GetString()!).Contains("WorkspaceStorageException").And.Contains("SqliteException");
     }
 
     [Test, Property("Requirement", "workspace-scoped-review"), Property("Requirement", "flag-registration-evidence")]

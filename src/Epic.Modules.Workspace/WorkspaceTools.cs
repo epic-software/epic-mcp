@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
-using Epic.Configuration;
 using Epic.Mcp;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -22,8 +22,17 @@ namespace Epic.Modules.Workspace;
 [McpServerToolType]
 internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     ICapabilityAuthorization authorization, WorkspaceContextLinks links, IWorkspaceCatalogQueryService catalog,
-    EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null, IConfigurationStorage? preferences = null)
+    ILogger<WorkspaceTools> logger, EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null)
 {
+    private const string RememberName = "workspace_remember";
+
+    /// <summary>
+    /// Tells a client what each selection source means, in every result that carries one.
+    /// </summary>
+    internal const string SelectionSourceDescription = "What selected the workspace: explicit for the workspaceId argument, thread for the chat link, "
+        + "project for the project default, recent for the workspace selected last on this host account. A recent workspace is a fallback: "
+        + "this chat is not linked to it and the person did not choose it here. Null when nothing selected one or the only workspace opened.";
+
     /// <summary>
     /// Associates tools with the view for the current Workspace contract.
     /// </summary>
@@ -50,7 +59,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     [Description("Opens Epic. Set module to workspace, index, or designer to request that view. Pass stable context identities when the host does not supply epic/context metadata. An optional workspaceId selects a workspace for this opening only.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
-    public async partial ValueTask<CallToolResult> OpenEpic(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
+    public partial CallToolResult OpenEpic(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         EpicView? module = null, HostContext? context = null, Guid? workspaceId = null)
     {
         string[] enabled = appModules?.Enabled ?? [WorkspaceModule.ModuleId];
@@ -70,13 +79,13 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             bool canRecover = requested != WorkspaceModule.ModuleId && enabled.Length > 1
                 && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities);
             WorkspaceContextInput? recoveryContext = null;
-            CallToolResult workspace = await Envelope.RunAsync(authorization, WorkspaceActions.Read, async () =>
+            CallToolResult workspace = Envelope.Run(authorization, WorkspaceActions.Read, () =>
             {
                 WorkspaceContextInput? requestedContext = WorkspaceRequestContext.Read(requestContext, context?.ToInput());
                 WorkspaceOpening opening;
                 try
                 {
-                    opening = await ReadWorkspace(requestContext, requestedContext, workspaceId, cancellationToken, restoreRecent: true);
+                    opening = ReadWorkspace(requestContext, requestedContext, workspaceId, cancellationToken);
                 }
                 catch (WorkspaceStorageException)
                 {
@@ -118,19 +127,19 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
 
         bool canReadWorkspaces = authorization.Allows(WorkspaceActions.Read);
         return canReadWorkspaces
-            ? await Envelope.RunAsync(authorization, WorkspaceActions.Read, () =>
+            ? Envelope.Run(authorization, WorkspaceActions.Read, () =>
                 OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: true, cancellationToken))
-            : await OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: false, cancellationToken);
+            : OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: false, cancellationToken);
     }
 
-    private async ValueTask<CallToolResult> OpenView(RequestContext<CallToolRequestParams> requestContext, string[] enabled, string selected,
+    private CallToolResult OpenView(RequestContext<CallToolRequestParams> requestContext, string[] enabled, string selected,
         WorkspaceContextInput? context, Guid? workspaceId, bool includeCatalog, CancellationToken cancellationToken)
     {
         WorkspaceContextInput? workspaceContext = includeCatalog || enabled.Contains(WorkspaceModule.ModuleId)
             ? WorkspaceRequestContext.Read(requestContext, context)
             : null;
         (WorkspaceLaunchIdentity[]? workspaces, string? catalogError) = includeCatalog ? ReadLaunchCatalog(cancellationToken) : (null, null);
-        WorkspaceContextSelection? selection = null;
+        WorkspaceContextSelection selection = new(null, null, workspaceContext);
         if (includeCatalog && workspaceId is null && workspaceContext is ({ ThreadId: not null } or { ProjectId: not null }))
         {
             try
@@ -145,17 +154,11 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
         bool designer = selected == "designer";
         string view = designer ? "Designer" : "Index";
         string launcher = designer ? "./epic.ps1 designer" : "./epic.ps1 index";
-        Guid? selectedId = workspaceId ?? selection?.WorkspaceId;
-        string? source = ExplicitSource(workspaceId) ?? selection?.Source;
-        if (selectedId is null && catalogError is null && workspaces is { Length: > 0 })
-        {
-            Guid? recentId = await ReadRecentWorkspace(workspaceContext, cancellationToken);
-            bool available = workspaces.Any(workspace => workspace.Id == recentId);
-            selectedId = available ? recentId : WorkspaceCatalogScope.ImplicitWorkspace(workspaces)?.Id;
-            source = available ? RecentSource : null;
-        }
+        WorkspaceLaunchIdentity[]? available = catalogError is null ? workspaces : null;
+        selection = SelectForLaunch(workspaceId, selection, available?.Select(workspace => workspace.Id) ?? [], cancellationToken);
+        Guid? selectedId = selection.WorkspaceId ?? WorkspaceCatalogScope.ImplicitWorkspace(available)?.Id;
         return LaunchResult(new ViewLaunch(enabled, selected, workspaceContext, workspaces, selectedId,
-            source, catalogError), McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
+            selection.Source, catalogError), McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
             ? $"Epic {view} is open."
             : McpAppDisplay.Unavailable($"Epic {view} app", launcher) + $" The {view} data tools still work in this client.");
     }
@@ -166,39 +169,81 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// <param name="requestContext">The current request; its metadata may carry the host context.</param>
     /// <param name="cancellationToken">Cancels the workspace and link reads.</param>
     /// <param name="context">Stable IDs of the current chat and project. Pass them when the host does not send epic/context metadata, and omit them otherwise. Never invent an ID.</param>
-    /// <param name="workspaceId">ID of a workspace to open for this call only, from workspace_catalog or an earlier Workspace result. Omit it to open the workspace linked to the chat or project. No link changes.</param>
+    /// <param name="workspaceId">ID of a workspace to open for this call only, from workspace_catalog or an earlier Workspace result. Omit it to use the chat link, project default, or last selected workspace. No link changes.</param>
     /// <returns>The Workspace entry: setup, or the workspace that opens with what selected it.</returns>
     [McpServerTool(Name = "workspace_open", Title = "Open Epic workspace", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(WorkspaceEntryPayload))]
-    [Description("Returns the Workspace entry and opens the thread override or project default. Use epic_open to launch Epic. Pass stable context identities when the host does not supply epic/context metadata. An explicit workspaceId selects only this opening and does not change links. Shows setup when no workspace exists.")]
+    [Description("Returns the Workspace entry and opens the thread override or project default, or else the last selected workspace as an unlinked fallback. Use epic_open to launch Epic. Pass stable context identities when the host does not supply epic/context metadata. An explicit workspaceId selects only this opening and does not change links. Shows setup when no workspace exists.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
-    public partial ValueTask<CallToolResult> Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
+    public partial CallToolResult Open(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         HostContext? context = null, Guid? workspaceId = null) =>
-        Envelope.RunAsync(authorization, WorkspaceActions.Read, async () => EntryResult(await ReadWorkspace(requestContext,
-            WorkspaceRequestContext.Read(requestContext, context?.ToInput()), workspaceId, cancellationToken)));
+        Envelope.Run(authorization, WorkspaceActions.Read, () => EntryResult(ReadWorkspace(requestContext, WorkspaceRequestContext.Read(requestContext, context?.ToInput()), workspaceId, cancellationToken)));
 
-    private static string? ExplicitSource(Guid? workspaceId) => workspaceId.HasValue ? "explicit" : null;
+    /// <summary>
+    /// Saves the selected workspace for future launches in unlinked chats.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace the person just opened using the workspace picker or setup.</param>
+    /// <param name="requestContext">The current request, which may supply the host context.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits.</param>
+    /// <param name="context">Stable host context supplied by the app when the host does not send it.</param>
+    /// <returns>The saved workspace ID.</returns>
+    [McpServerTool(Name = RememberName, Title = "Remember the opened workspace", ReadOnly = false, Destructive = false,
+        Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(RememberedWorkspace))]
+    [Description("Remembers the workspace the person opened in the Epic app as a fallback for later launches.")]
+    [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.App])]
+    public async partial ValueTask<CallToolResult> Remember(Guid workspaceId, RequestContext<CallToolRequestParams> requestContext,
+        CancellationToken cancellationToken, HostContext? context = null) =>
+        WorkspaceToolEnvelope.Write(await Envelope.RunAsync(authorization, [WorkspaceActions.Read, WorkspaceActions.Write], () =>
+        {
+            try
+            {
+                links.Remember(workspaceId, WorkspaceRequestContext.Read(requestContext, context?.ToInput()), cancellationToken);
+                return ValueTask.FromResult(ToolResults.Ok(new RememberedWorkspace(workspaceId)));
+            }
+            catch (WorkspaceStorageException error)
+            {
+                return ValueTask.FromResult(WorkspaceToolEnvelope.WriteFailure(error, new { workspaceId }));
+            }
+        }));
+
+    /// <summary>
+    /// Identifies the workspace saved as a fallback.
+    /// </summary>
+    /// <param name="WorkspaceId">The opened workspace.</param>
+    private sealed record RememberedWorkspace(Guid WorkspaceId);
+
+    private static string? ExplicitSource(Guid? workspaceId) => workspaceId.HasValue ? WorkspaceContextLinks.ExplicitSource : null;
 
     private const string NotRegistered = "The workspace is not registered in this installation.";
 
-    private async ValueTask<WorkspaceOpening> ReadWorkspace(RequestContext<CallToolRequestParams> requestContext, WorkspaceContextInput? context,
-        Guid? workspaceId, CancellationToken cancellationToken, bool restoreRecent = false)
+    // Every launch selects through the application service. The fallback is optional, so a launch opens without it.
+    private WorkspaceContextSelection SelectForLaunch(Guid? workspaceId, WorkspaceContextSelection linked, IEnumerable<Guid> available,
+        CancellationToken cancellationToken)
     {
-        WorkspaceContextSelection selection = links.Resolve(context, cancellationToken);
-        WorkspaceEntry entry = registration.Entry(cancellationToken: cancellationToken);
-        Guid? selectedId = workspaceId ?? selection.WorkspaceId;
-        cancellationToken.ThrowIfCancellationRequested();
-        string? source = ExplicitSource(workspaceId) ?? selection.Source;
-        RegisteredWorkspace? workspace = selectedId is null ? null : entry.Workspaces.SingleOrDefault(item => item.Id == selectedId);
-        if (restoreRecent && selectedId is null && entry.Workspaces.Length > 0)
+        try
         {
-            Guid? recentId = await ReadRecentWorkspace(context, cancellationToken);
-            workspace = entry.Workspaces.SingleOrDefault(item => item.Id == recentId);
-            if (workspace is not null)
-            {
-                source = RecentSource;
-            }
+            return links.Launch(workspaceId, linked, [.. available], cancellationToken);
         }
+        catch (WorkspaceStorageException error)
+        {
+            // Only the read of the recent selection reaches storage here, and only when nothing else selected a workspace.
+            RecentSelectionUnavailable(logger, error);
+            return linked;
+        }
+    }
+
+    [LoggerMessage(EventId = 3102, Level = LogLevel.Warning, Message = "The last selected workspace could not be read. The launch opens without it.")]
+    private static partial void RecentSelectionUnavailable(ILogger logger, Exception cause);
+
+    private WorkspaceOpening ReadWorkspace(RequestContext<CallToolRequestParams> requestContext, WorkspaceContextInput? context,
+        Guid? workspaceId, CancellationToken cancellationToken)
+    {
+        WorkspaceContextSelection linked = links.Resolve(context, cancellationToken);
+        WorkspaceEntry entry = registration.Entry(cancellationToken: cancellationToken);
+        WorkspaceContextSelection selection = SelectForLaunch(workspaceId, linked, entry.Workspaces.Select(item => item.Id), cancellationToken);
+        Guid? selectedId = selection.WorkspaceId;
+        cancellationToken.ThrowIfCancellationRequested();
+        RegisteredWorkspace? workspace = selectedId is null ? null : entry.Workspaces.SingleOrDefault(item => item.Id == selectedId);
         if (workspace is not null)
         {
             entry = entry with { Workspace = workspace };
@@ -208,9 +253,13 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             ? Summary(requestContext, "Open the Epic view to create your first workspace.", "No workspace is registered yet.")
             : entry.Workspaces.Length == 0
                 ? Summary(requestContext, "No workspace is available to this Epic host.", "No workspace is available to this Epic host.")
-                : Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
-                    entry.Workspace is { } active ? $"Selected workspace: {active.Name}." : "No workspace is selected.");
-        return new(entry, selection.Context, source, summary,
+                : selection.Source == WorkspaceContextLinks.RecentSource && entry.Workspace is { } restored
+                    // The person did not choose this workspace in this chat, so the text must not read as a selection.
+                    ? Summary(requestContext, $"Epic workspace: {restored.Name}. It is the last selected workspace; this chat is not linked to it.",
+                        $"Last selected workspace: {restored.Name}. This chat is not linked to it.")
+                    : Summary(requestContext, "Epic workspace: " + entry.Workspace?.Name,
+                        entry.Workspace is { } active ? $"Selected workspace: {active.Name}." : "No workspace is selected.");
+        return new(entry, selection.Context, selection.Source, summary,
             Registered: selectedId is null || workspace is not null);
     }
 
@@ -366,7 +415,8 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// Gives setup and the shared shell the same Workspace entry shape.
     /// </summary>
     internal sealed record WorkspaceEntryPayload(string Mode, bool FirstWorkspace, Guid? DraftId, RegisteredWorkspace? Workspace,
-        RegisteredWorkspace[] Workspaces, WorkspaceContextInput? Context, string? SelectionSource)
+        RegisteredWorkspace[] Workspaces, WorkspaceContextInput? Context,
+        [property: Description(SelectionSourceDescription)] string? SelectionSource)
     {
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public bool? ReviewsAvailable { get; init; }

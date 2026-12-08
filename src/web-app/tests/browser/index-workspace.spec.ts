@@ -189,6 +189,28 @@ test("Refresh Index reloads dossier lists and Sources in place", { tag: "@requir
   await expect.poll(hash).toBe("#/index/workspace-1/GUIDE/sources")
 })
 
+test("Refresh Index stays busy and keeps focus until the dossier lists have reloaded", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  const calls = await recordToolCalls(page)
+  await page.goto("/epic-app.html?guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const refresh = app.getByRole("button", { name: "Refresh Index", exact: true })
+  await expect(app.getByText("0 dossiers")).toBeVisible()
+  const dossierReads = await calls("index_dossier_list")
+  await page.evaluate(() => window.dispatchEvent(new Event("hold-dossier-list")))
+
+  await refresh.press("Enter")
+
+  // The catalog has answered once the dossier lists are read again; the refresh is still running then.
+  await expect.poll(() => calls("index_dossier_list")).toBe(dossierReads + 1)
+  await expect(refresh).toHaveAttribute("aria-busy", "true")
+  await expect(app.getByRole("status")).toHaveText("Refreshing Index…")
+  await expect(refresh).toBeFocused()
+  await page.evaluate(() => window.dispatchEvent(new Event("release-dossier-list")))
+  await expect(refresh).toHaveAttribute("aria-busy", "false")
+  await expect(app.getByRole("status")).toHaveCount(0)
+  await expect(refresh).toBeFocused()
+})
+
 test("Refresh Index reloads the open source document", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
   const calls = await recordToolCalls(page)
   await page.goto("/epic-app.html?guide&initial=research&storedIndexSource")

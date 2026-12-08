@@ -32,13 +32,21 @@ function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : "Epic could not complete the Index operation."
 }
 
-function DocumentReader({ index, document, gateway, revision }: {
-  index: KnowledgeIndex; document: IndexDocument; gateway: IndexGateway; revision: number
+/** A read the header refresh runs again. It is set while the reader that owns the read is shown. */
+type Reread = { current?: () => Promise<unknown> }
+
+function DocumentReader({ index, document, gateway, reread }: {
+  index: KnowledgeIndex; document: IndexDocument; gateway: IndexGateway; reread: Reread
 }) {
-  const { data, error } = useToolRead(["index_document_read", index.workspaceId, index.shortKey, document.id], signal => gateway.call("read", {
+  const { data, error, refresh } = useToolRead(["index_document_read", index.workspaceId, index.shortKey, document.id], signal => gateway.call("read", {
     workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: document.id,
-  }, signal), { revision })
+  }, signal))
   const markdown = data?.markdown
+  // The header refresh waits for this read, so its busy state covers the open document too.
+  useEffect(() => {
+    reread.current = refresh
+    return () => { reread.current = undefined }
+  })
 
   return <article aria-label={document.title}>
     <header className="mb-7 border-b pb-4">
@@ -68,7 +76,13 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
     callIndex("sources", { workspaceId: index.workspaceId, shortKey: index.shortKey }, signal)), [callIndex])
   const { byIndex, pendingUploads, errors: sourceErrors } = useSyncExternalStore(sourceState.subscribe, sourceState.getSnapshot)
   const sourceViewRead = useRef<AbortController | null>(null)
-  const [documentRevision, setDocumentRevision] = useState(0)
+  const documentReread = useRef<Reread["current"]>(undefined)
+  const [refreshing, setRefreshing] = useState(false)
+  const dossierListReads = useRef(new Set<Promise<void>>())
+  const trackDossierListRead = useCallback((read: Promise<void>) => {
+    dossierListReads.current.add(read)
+    void read.finally(() => dossierListReads.current.delete(read))
+  }, [])
 
   const catalogRead = useToolRead(["index_catalog"], signal => callIndex("catalog", {}, signal), { keepLastOn: () => true })
   const { data: catalog, error: catalogError, update: updateRead } = catalogRead
@@ -215,14 +229,30 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
   }
 
   const toolbarBusy = busy || summarizing || Boolean(action)
-  const refreshAction = <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh Index" title="Refresh Index"
-    disabled={toolbarBusy || catalogRead.status === "loading"} onClick={() => {
-      catalogRead.reload()
-      if (sourceWorkspaceId && sourceShortKey) void readSourceView({ workspaceId: sourceWorkspaceId, shortKey: sourceShortKey })
-      if (activeDocument) setDocumentRevision(revision => revision + 1)
-    }}>
-    <RefreshCw aria-hidden />
-  </Button>
+  // One refresh covers the catalog, the Sources of the shown index, the open document and the dossier lists. None of these reads rejects.
+  async function refreshIndex() {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      await Promise.all([
+        catalogRead.refresh(),
+        sourceWorkspaceId && sourceShortKey ? readSourceView({ workspaceId: sourceWorkspaceId, shortKey: sourceShortKey }) : undefined,
+        documentReread.current?.(),
+      ])
+      // The new catalog makes the dossier lists read again. Those reads have started by now and belong to this refresh.
+      await Promise.all(dossierListReads.current)
+    } finally { setRefreshing(false) }
+  }
+  // While its own refresh runs the button stays focusable and only reports that it is busy, so keyboard focus is not lost.
+  // The dossier reader and editor have no refresh: they show one opened revision or an unsaved draft, and reopening reads again.
+  const refreshAction = <>
+    <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh Index" title="Refresh Index"
+      aria-busy={refreshing} aria-disabled={refreshing || undefined}
+      disabled={toolbarBusy || (!refreshing && catalogRead.status === "loading")} onClick={() => { void refreshIndex() }}>
+      <RefreshCw aria-hidden className={refreshing ? "motion-safe:animate-spin" : undefined} />
+    </Button>
+    {refreshing && <p role="status" className="sr-only">Refreshing Index…</p>}
+  </>
   const catalogFeedback = loadError && <div className="p-5">
     <Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert>
   </div>
@@ -317,7 +347,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
     <DraftMarker label="Index" dirty={hasDraft} />
     {catalog && workspace && !missing && location.view !== "sources" ? <DossierPanel key={visit + reopened}
       sidebar={indexRail} workspace={workspace} actions={refreshAction} catalogFeedback={catalogFeedback}
-      activeIndex={index} indexes={dossierIndexes} sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
+      activeIndex={index} indexes={dossierIndexes} sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen} onListRead={trackDossierListRead}
       uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={uploadSignal}
       onIndex={(item) => navigate(indexDestination("index", item))}
       refreshSources={refreshSources} sourceErrors={sourceErrors}
@@ -379,7 +409,7 @@ export function IndexApp({ gateway, workspaceId: scopeId, chosen, workspaceUnava
                   setBusy(true)
                   try { await refreshUpload(index) } finally { setBusy(false) }
                 }}>Refresh uploaded document</Button>}
-              {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} revision={documentRevision} />
+              {activeDocument ? <DocumentReader key={indexKey(index) + "/" + activeDocument.id} index={index} document={activeDocument} gateway={gateway} reread={documentReread} />
                 : <section>
                   <h1 className="text-lg font-semibold">Sources</h1>
                   {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}

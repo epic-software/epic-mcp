@@ -31,6 +31,8 @@ export function WorkspaceControls({ workspace, linkContext, canLinkWorkspaces, s
   const linking = transition.phase === "linking"
   return <>
     {showWorkspaceLinks && selection.source === "project" && <span className="text-xs text-muted-foreground">Project default</span>}
+    {showWorkspaceLinks && selection.source === "recent" && <span className="text-xs text-muted-foreground"
+      title="This chat is not linked to this workspace. Epic opened the workspace you selected last.">Last opened</span>}
     {showWorkspaceLinks && canLinkWorkspaces && selection.source === "thread" && linkContext?.projectId && <Button variant="ghost" size="sm" disabled={blocked}
       onClick={selection.restoreDefault}>Use project default</Button>}
     {showWorkspaceLinks && canLinkWorkspaces && linkContext?.projectId && workspace && <Button variant="ghost" size="sm" disabled={blocked}

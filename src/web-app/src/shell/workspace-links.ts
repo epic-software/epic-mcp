@@ -19,7 +19,10 @@ export function createWorkspaceLinkTools(bridge: ToolBridge) {
       // Keep successive opens in order if the person switches again before the preference is saved.
       saved = saved.then(async () => {
         await call("workspace_remember", { workspaceId, ...(context && { context }) })
-      }).catch(() => { /* An unavailable preference store must leave the selected workspace usable. */ })
+      }).catch((error: unknown) => {
+        // The selected workspace stays usable without the fallback. A refusal or a result this view cannot read must still leave a trace.
+        console.warn("Epic could not remember the opened workspace.", error)
+      })
     },
     linkWorkspaceContext: (workspaceId: string, context: WorkspaceContext, scope: "thread" | "project", signal?: AbortSignal, confirmed?: boolean) =>
       call("workspace_context_link_app", { workspaceId, context, scope, ...(confirmed ? { confirmed: true } : {}) }, signal),

@@ -51,6 +51,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     /// </summary>
     internal DbSet<WorkspaceContextBindingRow> WorkspaceContextBindings => Set<WorkspaceContextBindingRow>();
 
+    /// <summary>
+    /// The most recent workspace selection of each host account.
+    /// </summary>
+    internal DbSet<WorkspaceRecentSelectionRow> WorkspaceRecentSelections => Set<WorkspaceRecentSelectionRow>();
+
     /// <inheritdoc/>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
 
