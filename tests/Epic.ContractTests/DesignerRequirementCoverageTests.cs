@@ -9,7 +9,7 @@ namespace Epic.ContractTests;
 public sealed class DesignerRequirementCoverageTests
 {
     private static IEnumerable<MethodInfo> Sut =>
-        DesignerRequirementCoverage.TestCases(typeof(DesignerTests), typeof(DesignerProviderTests))
+        DesignerRequirementCoverage.TestCases(typeof(DesignerTests), typeof(DesignerProviderTests), typeof(DesignerScenarioCreationTests))
             .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceAccessTests))
                 .Single(test => test.Name == nameof(WorkspaceAccessTests.Designer_LimitedHost_ReadsAndWritesOnlyInPermittedWorkspacesWithoutContactingAProvider)))
             .Append(DesignerRequirementCoverage.TestCases(typeof(WorkspaceHostedCommitTests))

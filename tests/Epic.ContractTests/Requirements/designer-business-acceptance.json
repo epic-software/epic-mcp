@@ -96,6 +96,14 @@
       "suite": "process",
       "description": "Opening Designer in an existing thread returns the linked workspace for that opening."
     },
+    "designer-atomic-scenario-create": {
+      "suite": "contract",
+      "description": "The authoring prompt ends review-only requests after returning the preview and gates writes on explicit save intent. Scenario preview validates one new catalogue entry, its proposed process structure and links without persisting it, and returns wording versions to carry into an approved save. Create revalidates the current placement, references and supplied requirement wording versions. Missing step or subprocess positions reject the input. A null plan returns a validation error, with a rejected outcome for create. The scenario, flow tree, steps, links and replay receipt commit together. A failure rolls back the change. Exact replay returns the original receipt from the frozen request fingerprint and stored receipt format. An existing scenario ID or a key used for different content rejects the write."
+    },
+    "designer-scenario-create-process": {
+      "suite": "process",
+      "description": "The published Designer tools preview a scenario without saving it. Each creation returns one peer scenario and its saved root and step IDs. Six separately requested peers are read back in the requested section order with six distinct roots, and their returned IDs match the saved catalogue entries and flow steps."
+    },
     "designer-process-workflow": {
       "suite": "process",
       "description": "The published Designer tools can save scoped scenarios and flows, return a dedicated requirement link receipt, and read the retained scenario trace."
