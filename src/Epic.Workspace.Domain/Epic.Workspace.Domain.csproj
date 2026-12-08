@@ -2,7 +2,4 @@
   <PropertyGroup>
     <Description>Workspace and repository registration aggregates without storage or transport dependencies.</Description>
   </PropertyGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Epic.Primitives/Epic.Primitives.csproj" />
-  </ItemGroup>
 </Project>

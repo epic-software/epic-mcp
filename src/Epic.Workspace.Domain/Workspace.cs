@@ -1,5 +1,3 @@
-using Epic.Primitives;
-
 namespace Epic.Workspace.Domain;
 
 /// <summary>
@@ -46,7 +44,7 @@ public sealed class Workspace
     /// <param name="organizationId">A nonempty owning organization identity.</param>
     /// <param name="code">One to 20 lowercase ASCII letters, digits or hyphens, retained verbatim.</param>
     /// <param name="name">A nonblank single-line name, trimmed and limited to 200 UTF-16 characters.</param>
-    /// <exception cref="ArgumentException">An identity, code or display name is invalid.</exception>
+    /// <exception cref="WorkspaceRuleException">An identity, code or display name is invalid.</exception>
     public Workspace(Guid id, Guid organizationId, string code, string name)
     {
         Id = WorkspaceGuard.Identity(id, nameof(id));
@@ -54,7 +52,7 @@ public sealed class Workspace
         if (code is null || code.Length is < 1 or > 20
             || !code.All(static c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-'))
         {
-            throw new ArgumentException("Use 1 through 20 lowercase ASCII letters, digits or hyphens.", nameof(code));
+            throw new WorkspaceRuleException("Use 1 through 20 lowercase ASCII letters, digits or hyphens.", nameof(code));
         }
 
         Code = code;
@@ -65,7 +63,7 @@ public sealed class Workspace
     /// Changes the display name while preserving identity and URLs.
     /// </summary>
     /// <param name="name">A nonblank single-line name, trimmed and limited to 200 UTF-16 characters.</param>
-    /// <exception cref="ArgumentException">The name is null, blank, too long or contains a control or line-separator character.</exception>
+    /// <exception cref="WorkspaceRuleException">The name is null, blank, too long or contains a control or line-separator character.</exception>
     public void Rename(string name) => Name = ValidateName(name);
 
     /// <summary>
@@ -75,7 +73,7 @@ public sealed class Workspace
     /// <param name="origin">A defined repository provenance value.</param>
     /// <param name="shortName">A nonblank short label, or null when absent.</param>
     /// <returns>A new repository already assigned to this workspace, with no remotes or branches.</returns>
-    /// <exception cref="ArgumentException">The checkout name or short label is invalid.</exception>
+    /// <exception cref="WorkspaceRuleException">The checkout name or short label is invalid.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The origin is undefined.</exception>
     /// <exception cref="InvalidOperationException">The checkout name is already reserved.</exception>
     public GitRepository CreateRepository(string checkoutName, RepositoryOrigin origin = RepositoryOrigin.Local, string? shortName = null)
@@ -91,7 +89,7 @@ public sealed class Workspace
     /// <param name="repository">The non-null unassigned repository instance to update with this reservation.</param>
     /// <param name="checkoutName">One to 100 UTF-16 characters forming a portable directory segment, without leading or trailing spaces, a trailing period, device names or forbidden filename characters.</param>
     /// <exception cref="ArgumentNullException">The repository is null.</exception>
-    /// <exception cref="ArgumentException">The checkout name is invalid.</exception>
+    /// <exception cref="WorkspaceRuleException">The checkout name is invalid.</exception>
     /// <exception cref="InvalidOperationException">Organizations differ, the repository is assigned, or the name is reserved after invariant uppercasing.</exception>
     public void AssignRepository(GitRepository repository, string checkoutName)
     {
@@ -107,7 +105,7 @@ public sealed class Workspace
         }
 
         WorkspaceGuard.CheckoutName(checkoutName);
-        var checkoutNameKey = ModelName.Key(checkoutName);
+        var checkoutNameKey = WorkspaceRepository.KeyOf(checkoutName);
         if (_repositories.Values.Any(item => item.CheckoutNameKey == checkoutNameKey))
         {
             throw new InvalidOperationException("The checkout name is already in use in this workspace.");
@@ -141,11 +139,11 @@ public sealed class Workspace
 
     private static string ValidateName(string name)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        WorkspaceGuard.Text(name, "Supply a nonblank workspace name.", nameof(name));
         var trimmed = name.Trim();
         if (trimmed.Length > 200 || name.Any(static c => char.IsControl(c) || c is '\u2028' or '\u2029'))
         {
-            throw new ArgumentException("Use 1 through 200 characters on one line.", nameof(name));
+            throw new WorkspaceRuleException("Use 1 through 200 characters on one line.", nameof(name));
         }
 
         return trimmed;
@@ -185,5 +183,11 @@ public sealed class WorkspaceRepository
     /// <summary>
     /// Shares the case-insensitive checkout comparison with persistence.
     /// </summary>
-    public string CheckoutNameKey => ModelName.Key(CheckoutName);
+    public string CheckoutNameKey => KeyOf(CheckoutName);
+
+    /// <summary>
+    /// Folds a checkout name to the key that decides whether two names collide in one workspace.
+    /// </summary>
+    /// <remarks>Invariant uppercasing, so names that differ only by case reserve the same directory.</remarks>
+    internal static string KeyOf(string checkoutName) => checkoutName.ToUpperInvariant();
 }

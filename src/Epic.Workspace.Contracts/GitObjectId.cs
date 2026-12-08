@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using Epic.Primitives;
 
 namespace Epic.Workspace.Contracts;
 
@@ -18,7 +17,8 @@ public sealed record GitObjectId
     /// <summary>
     /// Checks the syntax of a full Git object ID when a caller does not need to retain the typed value.
     /// </summary>
-    public static bool IsFull([NotNullWhen(true)] string? value) => SourceIdentity.IsFullGitObjectId(value);
+    /// <remarks>A full ID is a SHA-1 or SHA-256 object name: 40 or 64 ASCII hexadecimal digits in either case.</remarks>
+    public static bool IsFull([NotNullWhen(true)] string? value) => value is { Length: 40 or 64 } && value.All(char.IsAsciiHexDigit);
 
     /// <summary>
     /// Admits a full 40- or 64-character hexadecimal object ID and normalizes its casing.

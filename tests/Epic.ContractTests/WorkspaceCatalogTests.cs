@@ -135,7 +135,7 @@ public sealed class WorkspaceCatalogTests : IDisposable
     }
 
     /// <summary>
-    /// Verifies the published Workspace types depend only on the framework and shared primitives.
+    /// Verifies the published Workspace types depend only on the framework.
     /// </summary>
     [Test]
     public async Task PublishedContract_HasNoDomainPersistenceOrTransportDependency()
@@ -147,7 +147,7 @@ public sealed class WorkspaceCatalogTests : IDisposable
 
         // Assert
         await Assert.That(references).DoesNotContain(reference =>
-            reference.Name != "Epic.Primitives" && reference.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
+            reference.Name?.StartsWith("System.", StringComparison.Ordinal) != true);
     }
 
     private static async Task<(Guid WorkspaceId, Guid RepositoryId)> SeedAsync(string path)

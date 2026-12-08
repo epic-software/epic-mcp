@@ -10,7 +10,4 @@
     <InternalsVisibleTo Include="Epic.ContractTests" />
     <InternalsVisibleTo Include="Epic.UnitTests" />
   </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Epic.Primitives/Epic.Primitives.csproj" />
-  </ItemGroup>
 </Project>

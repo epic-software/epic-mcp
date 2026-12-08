@@ -2,10 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Configuration;
 using Epic.Mcp;
-using Epic.Primitives;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
+using Epic.Workspace.Domain;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Modules.Workspace;
@@ -31,7 +31,7 @@ internal static class WorkspaceToolEnvelope
     {
         WorkspaceStorageException storage => new(StorageFailure(storage), error.Message, error),
         WorkItemReportAccessException => new(ModuleFailure.Unavailable, error.Message),
-        WorkspaceSetupException or RepositoryChangesException or ConfigurationRequestException or InputRuleException =>
+        WorkspaceSetupException or RepositoryChangesException or ConfigurationRequestException or WorkspaceRuleException =>
             new(ModuleFailure.Validation, error.Message),
         _ => null
     };

@@ -10,7 +10,4 @@
     <ProjectReference Include="../Epic.Connectors.Ado/Epic.Connectors.Ado.csproj" />
     <ProjectReference Include="../Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="../Epic.Primitives/Epic.Primitives.csproj" />
-  </ItemGroup>
 </Project>

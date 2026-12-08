@@ -1,5 +1,3 @@
-using Epic.Primitives;
-
 namespace Epic.Workspace.Domain;
 
 /// <summary>
@@ -50,7 +48,7 @@ public sealed class ProviderConnection
     /// <param name="organizationId">A nonempty owning organization identity.</param>
     /// <param name="provider">A defined provider routing value.</param>
     /// <param name="serviceUrl">An absolute HTTPS URL without user information, query or fragment.</param>
-    /// <exception cref="ArgumentException">An identity is empty or the service URL violates the address policy.</exception>
+    /// <exception cref="WorkspaceRuleException">An identity is empty or the service URL violates the address policy.</exception>
     /// <exception cref="ArgumentNullException">The service URL is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The provider value is undefined.</exception>
     /// <remarks>Construction does not resolve credentials or verify that the service is reachable.</remarks>
@@ -64,9 +62,10 @@ public sealed class ProviderConnection
         }
 
         ArgumentNullException.ThrowIfNull(serviceUrl);
-        if (!SourceIdentity.IsCleanHttps(serviceUrl))
+        if (!serviceUrl.IsAbsoluteUri || serviceUrl.Scheme != Uri.UriSchemeHttps || serviceUrl.Host.Length == 0
+            || serviceUrl.UserInfo.Length != 0 || serviceUrl.Query.Length != 0 || serviceUrl.Fragment.Length != 0)
         {
-            throw new ArgumentException("Use an absolute HTTPS service URL without user information, query or fragment.", nameof(serviceUrl));
+            throw new WorkspaceRuleException("Use an absolute HTTPS service URL without user information, query or fragment.", nameof(serviceUrl));
         }
 
         Provider = provider;

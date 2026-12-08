@@ -857,7 +857,7 @@ public sealed class WorkspaceHostedCommitTests
         Func<Task> act = () => arranged.Verifier.VerifyAsync(CatalogSeed.Workspace, CatalogSeed.Repository, commit, cancellationToken);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>().WithParameterName(nameof(commit));
+        await Assert.That(act).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName(nameof(commit));
 
         await Assert.That(arranged.Origin.Reads).IsEqualTo(0);
         await Assert.That(arranged.Requests).IsEmpty();

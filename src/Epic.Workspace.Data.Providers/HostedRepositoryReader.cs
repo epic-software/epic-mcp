@@ -1,6 +1,5 @@
 using Epic.Connectors.Ado;
 using Epic.Connectors.GitHub;
-using Epic.Primitives;
 using Epic.Workspace.Contracts;
 
 namespace Epic.Workspace.Data.Providers;
@@ -123,7 +122,7 @@ internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Fu
     /// </summary>
     internal static Uri NormalizeEndpoint(string provider, Uri address)
     {
-        if (!SourceIdentity.IsCleanHttps(address) || !address.IsDefaultPort)
+        if (!HostedServiceAddress.IsCleanHttps(address) || !address.IsDefaultPort)
         {
             throw WorkspaceProviderException.Invalid("Use an HTTPS provider endpoint without credentials, a query, or a fragment.");
         }
