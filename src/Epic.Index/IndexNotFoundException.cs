@@ -11,4 +11,4 @@ namespace Epic.Index;
 /// <see cref="Epic.Index.Domain.IndexRuleException"/>.
 /// </remarks>
 /// <param name="message">Caller-readable statement of what could not be found.</param>
-public sealed class IndexNotFoundException(string message) : Exception(message);
+public class IndexNotFoundException(string message) : Exception(message);

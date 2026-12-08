@@ -291,24 +291,23 @@ public sealed class FindingTests
     }
 
     [Test, Property("Requirement", "finding-registration-policy")]
-    public async Task GetAsync_UnknownIdentity_ForwardsIdentityAndReturnsNull()
+    public async Task GetAsync_UnknownIdentity_ForwardsIdentityAndReportsNotFound()
     {
         // Arrange
         using var caller = new CancellationTokenSource();
+        _storage.Find = async (id, token) =>
+        {
+            await Assert.That(id).IsEqualTo("missing-47");
+            await Assert.That(token).IsEqualTo(caller.Token);
+            return null;
+        };
 
         // Act
+        Func<Task> act = () => Sut.GetAsync("missing-47", caller.Token).AsTask();
 
         // Assert
-        _storage.Find = async (id, token) =>
-            {
-                await Assert.That(id).IsEqualTo("missing-47");
-                await Assert.That(token).IsEqualTo(caller.Token);
-                return null;
-            };
-
-        FindingResponse? result = await Sut.GetAsync("missing-47", caller.Token);
-
-        await Assert.That(result).IsNull();
+        ReviewNotFoundException failure = (await Assert.That(act).ThrowsExactly<ReviewNotFoundException>())!;
+        await Assert.That(failure.Message).Contains("missing-47");
         await Assert.That(_storage.Calls).IsEqualTo(1);
     }
 
@@ -320,7 +319,7 @@ public sealed class FindingTests
         // Arrange
 
         // Act
-        Func<Task<FindingResponse?>> act = () => Sut.GetAsync(id!, CancellationToken.None).AsTask();
+        Func<Task> act = () => Sut.GetAsync(id!, CancellationToken.None).AsTask();
 
         // Assert
         await Assert.That(act).ThrowsExactly<ReviewValidationException>();

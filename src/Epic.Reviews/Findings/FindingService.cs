@@ -37,11 +37,12 @@ public sealed class FindingService(IFindingStorageService storage, IWorkspaceCat
     }
 
     /// <inheritdoc />
-    public async ValueTask<FindingResponse?> GetAsync(string id, CancellationToken cancellationToken)
+    public async ValueTask<FindingResponse> GetAsync(string id, CancellationToken cancellationToken)
     {
         _ = ReviewAdmission.Admit(() => new FindingId(id));
-        RetainedFinding? retained = await storage.FindAsync(id, cancellationToken);
-        return retained is null ? null : FindingResponseMapper.Detail(retained);
+        RetainedFinding retained = await storage.FindAsync(id, cancellationToken)
+            ?? throw new ReviewNotFoundException($"Finding '{id}' does not exist.");
+        return FindingResponseMapper.Detail(retained);
     }
 
     /// <inheritdoc />

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Epic.Testing;
+using ModelContextProtocol.Protocol;
 
 namespace Epic.Process.Tests;
 
@@ -62,6 +63,28 @@ public sealed class BehaviorTests(ApplicationHost host)
         JsonElement receipt = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         await Assert.That(receipt.GetProperty("operationKey").GetString()).IsEqualTo("operation-29");
         await Assert.That(receipt.GetProperty("id").GetString()).IsNotNullOrEmpty();
+    }
+
+    /// <summary>
+    /// A valid ID with no visible Finding yields the same failure and no write outcome over either transport.
+    /// </summary>
+    [Test, Property("Requirement", "failure-contract")]
+    public async Task ReadFinding_MissingId_ReturnsTheSameClassifiedFailureOverHttpAndMcp(CancellationToken cancellationToken)
+    {
+        const string id = "missing-finding";
+        using HttpResponseMessage response = await HttpClientJsonExtensions.PostAsJsonAsync(Sut, "/api/actions/reviews.read", new { id }, cancellationToken);
+        JsonElement httpFailure = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+        CallToolResult mcp = await host.Server.Client.CallToolAsync("reviews_finding_get",
+            new Dictionary<string, object?> { ["id"] = id }, cancellationToken: cancellationToken);
+
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+        await Assert.That(httpFailure.GetProperty("code").GetString()).IsEqualTo("MOD104");
+        await Assert.That(httpFailure.GetProperty("failure").GetString()).IsEqualTo("NotFound");
+        await Assert.That(httpFailure.GetProperty("writeOutcome").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(mcp.IsError).IsTrue();
+        var mcpFailure = JsonElement.Parse(mcp.Meta!["epic/failure"]!.ToJsonString());
+        await Assert.That(JsonElement.DeepEquals(httpFailure, mcpFailure)).IsTrue();
+        await Assert.That(mcp.Meta.ContainsKey("epic/writeOutcome")).IsFalse();
     }
 
     [Test, Property("Requirement", "module-removal")]

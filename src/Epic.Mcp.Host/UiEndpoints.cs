@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Epic.Mcp;
-using ModelContextProtocol;
 
 namespace Epic.Mcp.Host;
 
@@ -48,7 +47,7 @@ internal static class UiEndpoints
     public static void Map(WebApplication app, IReadOnlyList<IMcpModule> modules, CapabilityRegistry registry, string token, IPAddress address)
     {
         var handlers = app.Services.GetServices<IModuleActions>().ToDictionary(handler => handler.ModuleId, StringComparer.Ordinal);
-        var httpActions = new Dictionary<string, (IModuleActions Handler, bool Writes)>(StringComparer.Ordinal);
+        var httpActions = new Dictionary<string, (IModuleActions Handler, ModuleCapability Capability)>(StringComparer.Ordinal);
         foreach (IMcpModule item in modules)
         {
             if (!handlers.TryGetValue(item.Id, out IModuleActions? handler))
@@ -58,7 +57,7 @@ internal static class UiEndpoints
 
             foreach (ModuleCapability capability in item.Capabilities)
             {
-                httpActions.Add(capability.Action, (handler, capability.Writes));
+                httpActions.Add(capability.Action, (handler, capability));
             }
         }
 
@@ -110,45 +109,19 @@ internal static class UiEndpoints
             Actions = registry.Ready ? httpActions.Keys.Where(authorization.Allows).Order(StringComparer.Ordinal).ToArray() : []
         };
         app.MapGet("/api/capabilities", DescribeHttpCapabilities);
-        app.MapPost("/api/actions/{action}", async (string action, JsonElement input, HttpContext context,
-            ICapabilityAuthorization authorization) =>
+        app.MapPost("/api/actions/{action}", async (string action, JsonElement input, HttpContext context) =>
         {
-            if (!registry.Ready || !httpActions.TryGetValue(action, out (IModuleActions Handler, bool Writes) route))
+            if (!registry.Ready || !httpActions.TryGetValue(action, out (IModuleActions Handler, ModuleCapability Capability) route))
             {
                 return Results.NotFound();
             }
 
-            if (!authorization.Allows(action))
+            ModuleResult<object?> result = await route.Handler.InvokeAsync(route.Capability, input, context.RequestAborted);
+            return result switch
             {
-                return Failure(ModuleFailure.Forbidden, "Capability is not authorized.", route.Writes);
-            }
-
-            if (input.ValueKind != JsonValueKind.Object)
-            {
-                return Failure(ModuleFailure.Validation, "Invalid action input.", route.Writes);
-            }
-
-            try
-            {
-                return Results.Json(await route.Handler.InvokeAsync(action, input, context.RequestAborted), ModuleContract.Json);
-            }
-            catch (CapabilityDeniedException)
-            {
-                return Failure(ModuleFailure.Forbidden, "Capability is not authorized.", route.Writes);
-            }
-            catch (OperationBudgetExceededException error)
-            {
-                return Failure(ModuleFailure.Throttled, error.Message, route.Writes);
-            }
-            catch (ModuleOperationException error)
-            {
-                return Failure(error.Failure, error.Message, route.Writes);
-            }
-            catch (McpException)
-            {
-                return Failure(route.Writes ? ModuleFailure.OutcomeUnknown : ModuleFailure.Unavailable,
-                    "Module operation unavailable.", route.Writes);
-            }
+                ModuleResult<object?>.Succeeded success => Results.Json(success.Value, ModuleContract.Json),
+                ModuleResult<object?>.Failed failed => Failure(failed.Failure)
+            };
         });
         if (Diagnostics.Enabled)
         {
@@ -158,9 +131,9 @@ internal static class UiEndpoints
         }
     }
 
-    private static IResult Failure(ModuleFailure failure, string message, bool writes)
+    private static IResult Failure(ToolFailure failure)
     {
-        int status = failure switch
+        int status = failure.Failure switch
         {
             ModuleFailure.Validation => StatusCodes.Status400BadRequest,
             ModuleFailure.Forbidden => StatusCodes.Status403Forbidden,
@@ -169,8 +142,7 @@ internal static class UiEndpoints
             ModuleFailure.Throttled => StatusCodes.Status429TooManyRequests,
             _ => StatusCodes.Status503ServiceUnavailable
         };
-        var details = ToolFailure.Create(failure, message, ToolFailure.OutcomeFor(failure, writes));
-        return Results.Json(details, ModuleContract.Json, statusCode: status);
+        return Results.Json(failure, ModuleContract.Json, statusCode: status);
     }
 
     private const string Shell = """

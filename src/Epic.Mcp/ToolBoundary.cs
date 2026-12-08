@@ -64,13 +64,6 @@ public static partial class ToolBoundary
                 CallToolResult result = refusal ?? await next(context, cancellationToken).ConfigureAwait(false);
                 if (result.IsError == true && ToolResults.FailureOf(result) is { } failure)
                 {
-                    // A classified read failure has a server-side cause. Refusals before dispatch keep their outcome.
-                    if (failure is { Cause: not null, Failure.WriteOutcome: not null } && tool?.Annotations?.ReadOnlyHint == true)
-                    {
-                        failure = failure with { Failure = failure.Failure with { WriteOutcome = null } };
-                        ToolResults.State(result, failure);
-                    }
-
                     if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
                     {
                         LogFailure(logger, failure);

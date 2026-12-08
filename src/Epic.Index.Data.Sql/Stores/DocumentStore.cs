@@ -28,39 +28,38 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// <param name="document">The validated metadata with its candidate identity.</param>
     /// <param name="bytes">The original file bytes.</param>
     /// <param name="digest">The SHA-256 digest of the bytes, as uppercase hexadecimal.</param>
-    /// <returns>False when the candidate identity already belongs to the index; nothing is staged then.</returns>
-    /// <exception cref="UploadConflictException">The destination is unavailable or already holds that filename.</exception>
+    /// <returns>The rejection reason, or null when the document was staged.</returns>
     /// <remarks>
     /// Call it under the writer lock after checking for a committed replay. Each rule is one indexed
     /// lookup. The document key and the folder filename index remain the final guards.
     /// </remarks>
-    internal bool TryAdd(Guid workspace, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes, string digest)
+    internal UploadRejection? StageUpload(Guid workspace, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes, string digest)
     {
         var documentId = document.Id.Value;
         var fileNameKey = IndexNameKey.Write(document.OriginalFileName);
         if (!new IndexStore(db).Exists(workspace, shortKey))
         {
-            throw new UploadConflictException("Choose an index in this workspace.");
+            return new UploadRejection.DestinationMissing("Choose an index in this workspace.");
         }
 
         if (!new FolderStore(db).Exists(workspace, shortKey, folderId))
         {
-            throw new UploadConflictException("Choose a folder in this index.");
+            return new UploadRejection.DestinationMissing("Choose a folder in this index.");
         }
 
         if (db.IndexDocuments.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId))
         {
-            return false;
+            return new UploadRejection.IdentityCollision();
         }
 
         if (db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey))
         {
-            throw new UploadConflictException("A document with that filename already exists in this folder.");
+            return new UploadRejection.Conflict("A document with that filename already exists in this folder.");
         }
 
         db.IndexDocuments.Add(DocumentRowMapper.ToRow(document, workspace, shortKey, folderId, digest));
         db.IndexDocumentPayloads.Add(DocumentRowMapper.ToPayloadRow(document, workspace, shortKey, bytes));
-        return true;
+        return null;
     }
 
     /// <summary>

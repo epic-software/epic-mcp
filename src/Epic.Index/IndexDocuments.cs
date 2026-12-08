@@ -14,7 +14,8 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
     /// <param name="cancellationToken">Cancels admission and the storage operation.</param>
     /// <returns>A durable receipt and whether this call created the document.</returns>
     /// <exception cref="IndexRuleException">The destination, identity, filename, content or metadata is invalid.</exception>
-    /// <exception cref="UploadConflictException">The store ruled out a replay and could not admit the upload.</exception>
+    /// <exception cref="UploadDestinationNotFoundException">The destination is unavailable and the exact upload did not commit.</exception>
+    /// <exception cref="UploadConflictException">The store ruled out a replay and the upload conflicts with retained state.</exception>
     /// <exception cref="IndexStorageException">Storage cannot commit or validate the retained receipt.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested; a lost response can leave the commit outcome uncertain.</exception>
     /// <remarks>Retry uncertain outcomes with the same command. A receipt is an acknowledgement, not current catalog metadata.</remarks>
@@ -26,13 +27,15 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
         for (var attempt = 0; attempt < 8; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (store.Upload(upload, cancellationToken) is UploadStoreResult.Committed committed)
+            UploadStoreResult<UploadResult> result = store.Upload(upload, cancellationToken);
+            if (result is not UploadStoreResult<UploadResult>.Refused { Reason: UploadRejection.IdentityCollision })
             {
-                return new(committed.Receipt, committed.Created);
+                return result.GetCommitted();
             }
+
             upload = upload.WithDocumentId(DocumentId.New());
         }
-        throw new UploadConflictException("Epic could not reserve a document ID. Retry the upload.");
+        throw new UploadRejection.IdentityCollision().ToException();
     }
 
     /// <summary>

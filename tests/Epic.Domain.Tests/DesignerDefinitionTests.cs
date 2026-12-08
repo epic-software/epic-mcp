@@ -72,10 +72,10 @@ public sealed class DesignerDefinitionTests
     }
 
     /// <summary>
-    /// Rejects names with the same Unicode case key inside their own scope while preserving authored casing.
+    /// Rejects equal invariant uppercase keys inside their scope while preserving authored casing.
     /// </summary>
     [Test]
-    public async Task Names_AreUniqueWithoutRegardToUnicodeCaseInTheirOwnScope()
+    public async Task Names_AreUniqueByInvariantUppercaseKeyInTheirOwnScope()
     {
         // Arrange
         Model domain = Sut;
@@ -91,10 +91,14 @@ public sealed class DesignerDefinitionTests
         await Assert.That(domain.SaveConcept(order.Id, "order", "Renamed in place.", "AggregateRoot", null, "Draft", 0).Name).IsEqualTo("order");
         Concept(domain, "ärger", null);
         await Assert.That(() => Concept(domain, "Ärger", null)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(Concept(domain, "Größe", null).Name).IsEqualTo("Größe");
+        await Assert.That(Concept(domain, "GRÖẞE", null).Name).IsEqualTo("GRÖẞE");
 
         domain.SaveField(order.Id, null, "Amount", "decimal", true, null, null);
         await Assert.That(() => domain.SaveField(order.Id, null, "amount", "int", false, null, null)).ThrowsExactly<DefinitionRuleException>();
         await Assert.That(domain.SaveField(quote.Id, null, "Amount", "decimal", true, null, null).Name).IsEqualTo("Amount");
+        await Assert.That(domain.SaveField(order.Id, null, "Größe", "Text", false, null, null).Name).IsEqualTo("Größe");
+        await Assert.That(domain.SaveField(order.Id, null, "GRÖẞE", "Text", false, null, null).Name).IsEqualTo("GRÖẞE");
     }
 
     [Test]

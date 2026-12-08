@@ -165,8 +165,8 @@ public sealed class FlagRevisionAcceptanceTests
             DomainFinding concern = (await scenario.ExecuteAsync<IFindingStorageService, RetainedFinding?>((storage, token) => storage.FindAsync(receipt.FindingId!, token)))!.Finding;
             await Assert.That(retained.Owner.Value).IsEqualTo(ReviewsScenario.Workspace.ToString("D"));
             await Assert.That(concern.Owner).IsEqualTo(retained.Owner);
-            await Assert.That((await scenario.ExecuteAsync<IFindingService, Reviews.Contracts.Findings.FindingResponse?>(
-                (service, token) => service.GetAsync(receipt.FindingId, token).AsTask()))!.Detail!.Origin).IsEqualTo("accepted_flag");
+            await Assert.That((await scenario.ExecuteAsync<IFindingService, Reviews.Contracts.Findings.FindingResponse>(
+                (service, token) => service.GetAsync(receipt.FindingId, token).AsTask())).Detail!.Origin).IsEqualTo("accepted_flag");
             await Assert.That(concern.Origin.FlagId!.Value).IsEqualTo(RetryEvidence.FlagId);
             await Assert.That(retained.Decision!.AcceptedContentRevisionId!.RevisionId.Value).IsEqualTo(RetryEvidence.RevisionB);
             await Assert.That(retained.Decision.FindingId!.Value).IsEqualTo(receipt.FindingId);

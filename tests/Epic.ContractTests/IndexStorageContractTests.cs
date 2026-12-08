@@ -1230,7 +1230,7 @@ public sealed class IndexStorageContractTests : IDisposable
         var command = new UploadCommand(s_upload, new(s_workspace, Index), folder.Id, "Evidence.md",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence)), null, null);
         var admitted = AdmittedUpload.Create(command, new DocumentId(Document));
-        await Assert.That(store.Upload(admitted, CancellationToken.None)).IsTypeOf<UploadStoreResult.Committed>();
+        await Assert.That(store.Upload(admitted, CancellationToken.None)).IsTypeOf<UploadStoreResult<UploadResult>.Committed>();
         return folder.Id;
     }
 

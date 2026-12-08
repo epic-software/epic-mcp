@@ -120,12 +120,9 @@ public interface IModuleActions
     /// <summary>
     /// Authorizes and invokes one module-owned action.
     /// </summary>
-    /// <param name="action">A capability declared by this module.</param>
-    /// <param name="input">Caller-owned JSON object matching the selected action's schema.</param>
+    /// <param name="capability">The action and its write declaration supplied by the owning module.</param>
+    /// <param name="input">Caller-owned JSON for the selected action.</param>
     /// <param name="cancellationToken">Request-abort signal; effectful work may commit before cancellation.</param>
-    /// <returns>A module-owned response, or null for a missing result.</returns>
-    /// <exception cref="CapabilityDeniedException">The action is not permitted.</exception>
-    /// <exception cref="ModuleOperationException">The input is invalid or the operation failed; the failure selects the HTTP status.</exception>
-    /// <exception cref="ArgumentException">The action or its input is invalid.</exception>
-    ValueTask<object?> InvokeAsync(string action, JsonElement input, CancellationToken cancellationToken);
+    /// <returns>A module-owned response or the classified failure shared with MCP.</returns>
+    ValueTask<ModuleResult<object?>> InvokeAsync(ModuleCapability capability, JsonElement input, CancellationToken cancellationToken);
 }

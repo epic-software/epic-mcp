@@ -62,7 +62,7 @@ public sealed class IssuePublicationAcceptanceTests
         await Assert.That(_probe.Created).HasSingleItem();
         Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
         await Assert.That(detail.Issues.Single()).IsEqualTo(opened);
-        FindingResponse original = (await scenario.ExecuteAsync<IFindingService, FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
+        FindingResponse original = await scenario.ExecuteAsync<IFindingService, FindingResponse>((store, token) => store.GetAsync(id, token).AsTask());
         await Assert.That(original.Detail!.Notes).IsEmpty();
     }
 

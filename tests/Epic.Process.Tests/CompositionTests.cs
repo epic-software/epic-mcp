@@ -150,12 +150,18 @@ public sealed class CompositionTests
         await Assert.That(result.GetProperty("modules").EnumerateArray().Select(value => value.GetString()!)).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews" }, CollectionOrdering.Matching);
         await Assert.That(actions).IsEquivalentTo(CompositionCases.Actions.Values.SelectMany(value => value).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
 
+        object registration = CompositionCases.ValidArguments("reviews_finding_register")["request"]!;
+        using HttpResponseMessage registered = await server.ActionAsync("reviews.register", registration);
+        await Assert.That(registered.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        JsonElement finding = await registered.Content.ReadFromJsonAsync<JsonElement>();
+        string? id = finding.GetProperty("id").GetString();
+
         foreach (var action in actions)
         {
             object input = action switch
             {
-                "reviews.read" => new { id = "unknown" },
-                "reviews.register" => CompositionCases.ValidArguments("reviews_finding_register")["request"]!,
+                "reviews.read" => new { id },
+                "reviews.register" => registration,
                 "reviews.query" => new { },
                 _ => throw new InvalidOperationException($"Missing HTTP test input for {action}.")
             };
