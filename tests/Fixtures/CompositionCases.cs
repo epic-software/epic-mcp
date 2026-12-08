@@ -5,11 +5,17 @@ namespace Epic.Testing;
 /// </summary>
 internal static class CompositionCases
 {
+    /// <summary>
+    /// Lists the expected wire names by the module that owns them.
+    /// </summary>
+    /// <summary>
+    /// Lists the exact tools expected from each composed module.
+    /// </summary>
     internal static readonly IReadOnlyDictionary<string, string[]> Tools = new Dictionary<string, string[]>
     {
-        ["workspace"] = ["settings_pages_list", "settings_page_get", "settings_page_save", "epic_open", "workspace_open", "workspace_create", "workspace_context_resolve", "workspace_context_link", "workspace_context_link_app", "workspace_context_unlink", "workspace_remember", "workspace_work_item_read", "workspace_browse_folders", "workspace_launch", "repository_changes_list", "repository_changes_patch", "repository_commits_list"],
+        ["workspace"] = ["settings_pages_list", "settings_page_get", "settings_page_save", "epic_open", "workspace_open", "workspace_create", "workspace_context_resolve", "workspace_context_link", "workspace_context_link_app", "workspace_context_unlink", "workspace_remember", "workspace_work_item_read", "workspace_browse_folders", "workspace_launch", "repository_changes_list", "repository_changes_patch", "repository_commits_list", "workspace_repositories_list", "repository_worktrees_list", "workspace_repository_candidates_list", "workspace_repositories_sync", "workspace_repository_link", "workspace_repository_link_abandon", "repository_clone", "workspace_repository_adoption_preview", "workspace_repository_adopt", "repository_worktree_create", "repository_worktree_remove", "workspace_repository_delete"],
         ["workspace-catalog"] = ["workspace_catalog"],
-        ["reviews"] = ["reviews_catalog", "reviews_finding_register", "reviews_finding_get", "reviews_findings_query", "reviews_flag_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail",
+        ["reviews"] = ["reviews_catalog", "reviews_finding_register", "reviews_finding_get", "reviews_findings_query", "reviews_flag_register", "reviews_list", "reviews_pull_request_review", "reviews_pull_request_detail", "reviews_pull_request_worktree",
             "reviews_findings_list", "reviews_flag_decide", "reviews_finding_detail", "reviews_flag_detail", "reviews_finding_comment_post",
             "reviews_finding_issue_target", "reviews_finding_issue_open"],
         ["index"] = ["index_catalog", "index_sources", "index_document_read", "index_create", "index_folder_create", "index_upload",

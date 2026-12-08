@@ -31,3 +31,7 @@ export interface WorkspaceReviewGateway extends ReviewGateway {
   readPullRequestDetail(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryPullRequestDetail>
   reviewPullRequest(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<RepositoryReviewCatalog["pullRequests"][number]>
 }
+
+export interface ReviewWorktreeCommands {
+  openPullRequestWorktree(repositoryId: string, identity: PullRequestIdentity, signal?: AbortSignal): Promise<{ id: string }>
+}

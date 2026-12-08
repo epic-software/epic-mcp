@@ -1,8 +1,8 @@
 import { errorMessage, openExternalLink, ToolError, type LinkBridge, type ToolBridge } from "@epic/web-ui/tools"
-import { PayloadMismatch } from "@epic/web-ui/payload"
+import { PayloadMismatch, shape, text } from "@epic/web-ui/payload"
 import { pullRequestDetail, pullRequestSummary, reviewCatalog, reviewMembership } from "./pull-request-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
-import { ReviewDecisionRejected, ReviewWriteRejected, type WorkspaceReviewGateway } from "./review-gateway.ts"
+import { ReviewDecisionRejected, ReviewWriteRejected, type WorkspaceReviewGateway, type ReviewWorktreeCommands } from "./review-gateway.ts"
 import { mergeReviewMembership } from "./review-membership.ts"
 import { findingCommentReceipt, findingDetail, findingIssueReceipt, findingIssueTarget, flagDecisionReceipt, flagDetail, reviewSnapshot } from "./review-payloads.ts"
 
@@ -27,9 +27,10 @@ export const reviewParsers = {
   reviews_list: reviewMembership,
   reviews_pull_request_review: pullRequestSummary,
   reviews_pull_request_detail: pullRequestDetail,
+  reviews_pull_request_worktree: shape<{ id: string }>({ id: text }),
 }
 
-export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?: string): WorkspaceReviewGateway {
+export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?: string): WorkspaceReviewGateway & ReviewWorktreeCommands {
   const { scoped } = workspaceToolClient(bridge, reviewParsers, workspaceId)
   return {
     openExternalLink: url => openExternalLink(bridge, url),
@@ -62,5 +63,7 @@ export function createReviewTools(bridge: ToolBridge & LinkBridge, workspaceId?:
     },
     reviewPullRequest: (repositoryId, identity, signal) => scoped("reviews_pull_request_review", { repositoryId, identity }, signal),
     readPullRequestDetail: (repositoryId, identity, signal) => scoped("reviews_pull_request_detail", { repositoryId, identity }, signal),
+    openPullRequestWorktree: (repositoryId, identity, signal) =>
+      scoped("reviews_pull_request_worktree", { repositoryId, identity }, signal, undefined, 8 * 60_000),
   }
 }

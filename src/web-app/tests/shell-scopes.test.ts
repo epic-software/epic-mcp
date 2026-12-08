@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { workspaceSetupDraft } from "@epic/web-ui/contracts"
 import type { ViewId } from "@epic/web-ui/router"
 import { createScope } from "@epic/web-ui/scope"
+import { settingsDraftKey, workspaceSettingsDraftKey } from "../src/features/workspace/settings-draft.ts"
 import { createShellScopes } from "../src/shell/scopes.ts"
 
 const views = ["workspace", "index", "designer"] as const
@@ -157,6 +158,34 @@ test("a page link asks about the reported drafts of its own view and the held dr
   assert.deepEqual(scopes.pageDrafts("workspace", "#/workspace/changes"), ["Reviews issue"])
   assert.deepEqual(scopes.pageDrafts("index", "#/index"), ["Index"])
   assert.deepEqual(scopes.pageDrafts("designer", "#/designer"), [])
+})
+
+test("the draft of a workspace settings page is named by a page link out of Settings and by a workspace change, and each ends it", () => {
+  const { launch, scopes } = shell()
+  const installation = launch.drafts.open(settingsDraftKey("connector.ado"), { label: "Azure DevOps", initial: "", href: settingsPage })
+  const folder = scopes.workspace.drafts.open(workspaceSettingsDraftKey("workspace-2", "workspace.folder"), { label: "Workspace folder", initial: "", href: settingsPage })
+  installation.set("typed")
+  folder.set("/projects/zulu")
+
+  // A page link out of Settings names both drafts. A workspace change names the one it ends.
+  assert.deepEqual(scopes.pageDrafts("workspace", settingsPage), ["Azure DevOps", "Workspace folder"])
+  assert.deepEqual(scopes.workspaceDrafts(), ["Workspace folder"])
+
+  assert.equal(scopes.commit(otherWorkspace), true)
+
+  assert.equal(folder.get(), "")
+  assert.equal(installation.get(), "typed")
+  assert.deepEqual(scopes.pageDrafts("workspace", settingsPage), ["Azure DevOps"])
+  assert.deepEqual(scopes.workspaceDrafts(), [])
+
+  // The next workspace holds a draft of its own, and a confirmed page link discards it with the installation draft.
+  const next = scopes.workspace.drafts.open(workspaceSettingsDraftKey("workspace-1", "workspace.folder"), { label: "Workspace folder", initial: "", href: settingsPage })
+  next.set("/projects/alpha")
+  scopes.discardPage("workspace", settingsPage)
+
+  assert.equal(next.get(), "")
+  assert.equal(installation.get(), "")
+  assert.deepEqual(scopes.workspaceDrafts(), [])
 })
 
 test("a page discard ends the page of one view and discards the held drafts of that page only", () => {

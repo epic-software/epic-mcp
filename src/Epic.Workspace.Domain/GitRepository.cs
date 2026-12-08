@@ -25,6 +25,11 @@ public sealed class GitRepository
     public Guid OrganizationId { get; }
 
     /// <summary>
+    /// Remembers which workspace may recover this repository after its checkout is released.
+    /// </summary>
+    public Guid? OwnerWorkspaceId { get; private set; }
+
+    /// <summary>
     /// Gives the repository a compact label independent of its checkout.
     /// </summary>
     public string? ShortName { get; }
@@ -50,18 +55,28 @@ public sealed class GitRepository
     public RepositoryRemote? PrimaryRemote => _remotes.Count == 0 ? null : _remotes[0];
 
     /// <summary>
+    /// The address a missing checkout can be cloned from again: the first hosted remote that Epic may clone over HTTPS, or null.
+    /// </summary>
+    /// <remarks>A clone-only remote is not a source for a replacement clone, because no provider vouches for it.</remarks>
+    public Uri? HostedCloneUrl => _remotes.Where(static remote => remote.HostedTarget is not null)
+        .Select(static remote => remote.HttpsCloneUrl).FirstOrDefault(static address => address is not null);
+
+    /// <summary>
     /// Registers a repository independently of a checkout.
     /// </summary>
     /// <param name="id">A nonempty stable repository identity.</param>
     /// <param name="organizationId">A nonempty organization identity.</param>
     /// <param name="origin">A defined provenance value.</param>
     /// <param name="shortName">A nonblank label, trimmed before retention, or null when absent.</param>
+    /// <param name="ownerWorkspaceId">The retained owner, or null for a candidate that has never been assigned.</param>
     /// <exception cref="WorkspaceRuleException">An identity is empty or a supplied short name is blank.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The origin is undefined.</exception>
-    public GitRepository(Guid id, Guid organizationId, RepositoryOrigin origin = RepositoryOrigin.Unknown, string? shortName = null)
+    public GitRepository(Guid id, Guid organizationId, RepositoryOrigin origin = RepositoryOrigin.Unknown, string? shortName = null,
+        Guid? ownerWorkspaceId = null)
     {
         Id = WorkspaceGuard.Identity(id, nameof(id));
         OrganizationId = WorkspaceGuard.Identity(organizationId, nameof(organizationId));
+        OwnerWorkspaceId = ownerWorkspaceId is { } owner ? WorkspaceGuard.Identity(owner, nameof(ownerWorkspaceId)) : null;
         if (!Enum.IsDefined(origin))
         {
             throw new ArgumentOutOfRangeException(nameof(origin));
@@ -122,7 +137,8 @@ public sealed class GitRepository
     /// <returns>The restored remote.</returns>
     /// <remarks>
     /// A retained remote was judged when it was linked and is not judged against the others again. Use this
-    /// only to rebuild the repository from storage before an edit.
+    /// only to rebuild the repository from storage before an edit. A hosted remote that was retained without
+    /// an identity is restored with <see cref="RestoreUnresolvedRemote"/>.
     /// </remarks>
     /// <exception cref="WorkspaceRuleException">
     /// The clone address is invalid, or the connection, the locator and the identity are not given together.
@@ -139,6 +155,51 @@ public sealed class GitRepository
             connectionId is { } connection ? new(connection, repositoryLocator!, identity!) : null);
         _remotes.Add(remote);
         return remote;
+    }
+
+    /// <summary>
+    /// Restores, in its retained position, a hosted remote that was retained before its provider identity was resolved.
+    /// </summary>
+    /// <param name="cloneUrl">The retained clone address.</param>
+    /// <param name="connectionId">The provider connection of the remote.</param>
+    /// <param name="repositoryLocator">The retained locator, nonblank.</param>
+    /// <returns>The restored remote. Its <see cref="HostedRepositoryTarget.Identity"/> is null.</returns>
+    /// <remarks>
+    /// Such a remote still makes the repository a hosted one, but it matches no provider repository: it
+    /// refuses a pin, and a relink never matches it by identity. Its address still counts, so a clone whose
+    /// origin no provider verified matches the repository by address. Use this only to rebuild the
+    /// repository from storage.
+    /// </remarks>
+    /// <exception cref="WorkspaceRuleException">The clone address is invalid, the connection is empty or the locator is blank.</exception>
+    public RepositoryRemote RestoreUnresolvedRemote(Uri cloneUrl, Guid connectionId, string repositoryLocator)
+    {
+        WorkspaceGuard.Text(repositoryLocator, "A hosted repository locator is required.", nameof(repositoryLocator));
+        var remote = new RepositoryRemote(Guid.NewGuid(), cloneUrl,
+            new(WorkspaceGuard.Identity(connectionId, nameof(connectionId)), repositoryLocator, null));
+        _remotes.Add(remote);
+        return remote;
+    }
+
+    /// <summary>
+    /// Restores the reservation that a workspace holds for this repository, when that workspace itself is not rebuilt.
+    /// </summary>
+    /// <param name="workspaceId">The workspace that holds the reservation.</param>
+    /// <param name="checkoutName">The checkout name exactly as storage holds it.</param>
+    /// <param name="placement">The retained placement, from <see cref="CheckoutPlacement.Restore"/>.</param>
+    /// <returns>The restored reservation, which no workspace instance tracks.</returns>
+    /// <exception cref="WorkspaceRuleException">The workspace identity is empty.</exception>
+    /// <exception cref="ArgumentNullException">The checkout name or the placement is null.</exception>
+    /// <remarks>
+    /// This tells a decision that the repository is taken, without loading the workspace that took it. To
+    /// rebuild a workspace together with its repositories, use <see cref="Workspace.RestoreAssignment"/>.
+    /// </remarks>
+    public WorkspaceRepository RestoreAssignment(Guid workspaceId, string checkoutName, CheckoutPlacement placement)
+    {
+        ArgumentNullException.ThrowIfNull(checkoutName);
+        ArgumentNullException.ThrowIfNull(placement);
+        var assignment = new WorkspaceRepository(WorkspaceGuard.Identity(workspaceId, nameof(workspaceId)), Id, checkoutName, placement);
+        SetAssignment(assignment);
+        return assignment;
     }
 
     /// <summary>
@@ -185,8 +246,9 @@ public sealed class GitRepository
             return true;
         }
 
+        // A hosted remote without a resolved identity cannot be compared, so it refuses the pin as another repository would.
         if (_remotes.Exists(remote => remote.HostedTarget is { } pinned && (pinned.ConnectionId != connection.Id
-            || !pinned.Identity.HasSameNativeId(identity))))
+            || !identity.HasSameNativeId(pinned.Identity))))
         {
             return false;
         }
@@ -203,9 +265,100 @@ public sealed class GitRepository
     }
 
     /// <summary>
+    /// Records what a provider now says about a hosted repository that this repository was matched to.
+    /// </summary>
+    /// <param name="cloneUrl">The current clone address.</param>
+    /// <param name="connection">The provider connection the repository was resolved through.</param>
+    /// <param name="repositoryLocator">The provider's current locator of the repository.</param>
+    /// <param name="identity">The provider's identity of the repository.</param>
+    /// <returns>
+    /// True when the repository now carries the current address, locator and identity. False, with nothing
+    /// changed, when the repository has hosted remotes and none of them is this native repository through
+    /// this connection.
+    /// </returns>
+    /// <remarks>
+    /// A repository without a hosted remote gets one after its other remotes. Otherwise every remote of this
+    /// connection and this native repository keeps its position and takes the new values, which is how a
+    /// rename or a transfer is followed. Unlike <see cref="TryPinHostedRemote"/>, the other hosted remotes
+    /// stay as they are: <see cref="RepositoryRelink"/> already matched this repository by this identity, so
+    /// a mirror on another connection is no reason to keep a stale locator.
+    /// </remarks>
+    /// <exception cref="WorkspaceRuleException">A required value or the clone address is invalid.</exception>
+    /// <exception cref="InvalidOperationException">The connection belongs to another organization.</exception>
+    public bool TryRefreshHostedRemote(Uri cloneUrl, ProviderConnection connection, string repositoryLocator, RepositoryIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        WorkspaceGuard.Text(repositoryLocator, "A hosted repository locator is required.", nameof(repositoryLocator));
+        ArgumentNullException.ThrowIfNull(identity);
+        if (connection.OrganizationId != OrganizationId)
+        {
+            throw new InvalidOperationException("The provider connection belongs to a different organization.");
+        }
+
+        if (!IsHosted)
+        {
+            LinkHostedRemote(cloneUrl, connection, repositoryLocator, identity);
+            return true;
+        }
+
+        bool refreshed = false;
+        for (int index = 0; index < _remotes.Count; index++)
+        {
+            if (_remotes[index].HostedTarget is { } pinned && pinned.ConnectionId == connection.Id && identity.HasSameNativeId(pinned.Identity))
+            {
+                _remotes[index] = new RepositoryRemote(_remotes[index].Id, cloneUrl, new(connection.Id, repositoryLocator, identity));
+                refreshed = true;
+            }
+        }
+
+        return refreshed;
+    }
+
+    /// <summary>
     /// Keeps both sides of the in-memory reservation tied to the same assignment.
     /// </summary>
-    internal void SetAssignment(WorkspaceRepository? assignment) => Assignment = assignment;
+    internal void SetAssignment(WorkspaceRepository? assignment)
+    {
+        if (assignment is not null)
+        {
+            EnsureOwner(assignment.WorkspaceId);
+            OwnerWorkspaceId ??= assignment.WorkspaceId;
+        }
+
+        Assignment = assignment;
+    }
+
+    /// <summary>
+    /// Refuses a checkout assignment that would hand retained history to a different workspace.
+    /// </summary>
+    internal void EnsureOwner(Guid workspaceId)
+    {
+        if (OwnerWorkspaceId is { } owner && owner != workspaceId)
+        {
+            throw new InvalidOperationException("The repository belongs to a different workspace.");
+        }
+    }
+
+    /// <summary>
+    /// True when a remote of this repository carries a provider connection.
+    /// </summary>
+    public bool IsHosted => _remotes.Exists(static remote => remote.HostedTarget is not null);
+
+    /// <summary>
+    /// Tells whether a remote of this repository is pinned, through the same connection, to the same native repository.
+    /// </summary>
+    /// <remarks>
+    /// The address, the locator and the organization are not compared, so a rename or a transfer still matches.
+    /// A remote without a resolved identity is pinned to nothing.
+    /// </remarks>
+    internal bool IsPinnedTo(HostedRepositoryTarget target) => _remotes.Exists(remote => remote.HostedTarget is { } pinned
+        && pinned.ConnectionId == target.ConnectionId && target.Identity is { } wanted && wanted.HasSameNativeId(pinned.Identity));
+
+    /// <summary>
+    /// Tells whether a remote of this repository has exactly this clone address, compared ordinally.
+    /// </summary>
+    internal bool HasCloneUrl(Uri cloneUrl) => _remotes.Exists(remote =>
+        string.Equals(remote.CloneUrl.AbsoluteUri, cloneUrl.AbsoluteUri, StringComparison.Ordinal));
 
     private RepositoryRemote AddRemote(RepositoryRemote remote)
     {
@@ -260,6 +413,18 @@ public sealed class RepositoryRemote
     /// Supplies API routing when this remote is linked to a provider connection.
     /// </summary>
     public HostedRepositoryTarget? HostedTarget { get; }
+
+    /// <summary>
+    /// The clone address when Epic may clone from it over HTTPS, or null otherwise.
+    /// </summary>
+    /// <remarks>
+    /// The address must be HTTPS with a host and without user information, query or fragment. A retained
+    /// address is judged here on every read, because a restored remote is not judged against this rule.
+    /// </remarks>
+    public Uri? HttpsCloneUrl => CloneUrl.Scheme == Uri.UriSchemeHttps && CloneUrl.Host.Length > 0 && CloneUrl.UserInfo.Length == 0
+        && CloneUrl.Query.Length == 0 && CloneUrl.Fragment.Length == 0
+        ? CloneUrl
+        : null;
 }
 
 /// <summary>
@@ -270,7 +435,7 @@ public sealed record HostedRepositoryTarget
     /// <summary>
     /// Retains the connection, opaque locator and resolved identity already admitted by the repository.
     /// </summary>
-    internal HostedRepositoryTarget(Guid connectionId, string repositoryLocator, RepositoryIdentity identity)
+    internal HostedRepositoryTarget(Guid connectionId, string repositoryLocator, RepositoryIdentity? identity)
     {
         ConnectionId = connectionId;
         RepositoryLocator = repositoryLocator;
@@ -290,5 +455,10 @@ public sealed record HostedRepositoryTarget
     /// <summary>
     /// Matches pull request targets without interpreting the provider's locator.
     /// </summary>
-    public RepositoryIdentity Identity { get; }
+    /// <remarks>
+    /// Null only on a restored remote that was retained before its provider identity was resolved. Such a
+    /// remote still routes to its connection, but matches no provider repository. A newly linked remote
+    /// always carries its identity.
+    /// </remarks>
+    public RepositoryIdentity? Identity { get; }
 }

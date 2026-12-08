@@ -1,9 +1,12 @@
+import { repositoryOverviewTools } from "./fixtures/repository-overview"
 import { fakeHost, malformed, parsed, type Tool } from "./fixtures/fake-host"
 import { PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { hostedFlagSource } from "./flag-detail-fixtures"
 import { evidence as emptyEvidence } from "./fixtures/review-data"
 import settingsPages from "../../../../tests/Payloads/settings_pages_list/seeded.json"
 import settingsValues from "../../../../tests/Payloads/settings_page_get/seeded.json"
+import folderSettings from "../../../../tests/Payloads/settings_page_get/workspace-folder.json"
+import savedFolderSettings from "../../../../tests/Payloads/settings_page_save/workspace-folder.json"
 import unbornChanges from "../../../../tests/Payloads/repository_changes_list/unborn.json"
 import workItemUnlinked from "../../../../tests/Payloads/designer_scenario_work_item_unlink/seeded.json"
 import openedIssue from "../../../../tests/Payloads/reviews_finding_issue_open/opened.json"
@@ -38,6 +41,8 @@ if (params.has("app")) {
   const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument") || storedIndexSource
   const alpha = { id: uploadFixture ? "10000000-0000-0000-0000-000000000052" : "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: params.has("unbornRepository") ? [{ id: "local-repo", name: "Local" }] : [] }
+  const overviewTools = repositoryOverviewTools(params, zulu.id, id =>
+    [alpha, zulu, savedSetupWorkspace].find(workspace => workspace.id === id)?.repositories ?? [])
   const workspaceRoute = params.has("reviews")
   const workspaceSetup = params.has("setup")
   const setupWorkspaceId = "10000000-0000-0000-0000-000000000051"
@@ -228,6 +233,8 @@ if (params.has("app")) {
   let failIndexCatalog = params.has("failFirstIndexCatalog")
   window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false })
   window.addEventListener("fail-index-catalog", () => { failIndexCatalog = true })
+  let dossierReads = 0
+  let failedCatalog = false
   const workspaceLaunches: unknown[] = []
   const workspaceLinks: unknown[] = []
   const contextLinks: unknown[] = []
@@ -281,9 +288,27 @@ if (params.has("app")) {
   const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
   const heldLaunch = params.has("holdWorkspaceLaunch") ? release("release-workspace-launch") : undefined
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
-  // allSettings: Settings has two pages. The values of the second page, as Epic saved them.
+  // allSettings: Settings has every page of the fixture. The values of the Azure DevOps page, as Epic saved them.
   const adoSettings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/example", azureDevOpsCommentWritingStyle: "", azureDevOpsPatConfigured: true }
   window.addEventListener("change-ado-organization", () => { adoSettings.azureDevOpsOrganizationUrl = "https://dev.azure.com/updated" })
+  // A page of the workspace scope keeps its values per workspace. Every workspace starts from the fixture: no folder.
+  const workspaceFolders = new Map<string, { folder: string | null; state: string }>()
+  const folderState = params.get("folderState")
+  if (folderState === "Missing" || folderState === "Invalid") {
+    workspaceFolders.set(zulu.id, { folder: folderState === "Missing" ? "/projects/zulu" : null, state: folderState })
+  }
+  const workspaceSettingsPage = (pageId: unknown) => settingsPages.pages.find(page => page.id === pageId)?.scope === "workspace"
+  /**
+   * What the workspace argument of a settings call is refused with. A page of a workspace needs it, as Epic says.
+   * A page of the installation must come without it. Epic ignores it there, and the app's contract is to leave it out:
+   * the fake refuses it, so every settings case proves that the app sends it for a workspace page only.
+   */
+  function refusedSettingsOwner(args: Record<string, unknown> | undefined) {
+    const refusal = workspaceSettingsPage(args?.pageId)
+      ? typeof args?.workspaceId === "string" ? undefined : "This settings page belongs to a workspace. Provide workspaceId."
+      : args?.workspaceId === undefined ? undefined : "The app sent workspaceId for a settings page of the installation."
+    return refusal === undefined ? undefined : { isError: true, content: [{ type: "text" as const, text: refusal }] }
+  }
   // A page reads twice when it mounts or shows again in the development build, and only the second read counts.
   // So these switches hold for every read until the case ends them, not for one read.
   // Keep reads pending or failed until the fixture explicitly resumes them.
@@ -334,6 +359,9 @@ if (params.has("app")) {
         await heldSettingsRead
         document.documentElement.dataset.heldSettingsRead = "false"
       }
+      const refused = refusedSettingsOwner(args)
+      if (refused) return refused
+      if (workspaceSettingsPage(args?.pageId)) return { content: [], structuredContent: workspaceFolders.get(String(args?.workspaceId)) ?? folderSettings }
       return { content: [], structuredContent: args?.pageId === "connector.ado" ? adoSettings : settingsValues }
     },
     settings_page_save: async (args) => {
@@ -341,7 +369,20 @@ if (params.has("app")) {
         document.documentElement.dataset.heldSettingsSave = "true"
         await heldSettings
       }
+      const refused = refusedSettingsOwner(args)
+      if (refused) return refused
       const values = args?.values as Record<string, unknown>
+      if (workspaceSettingsPage(args?.pageId)) {
+        const owner = String(args?.workspaceId)
+        const folder = typeof values.folder === "string" ? values.folder : null
+        // Epic refuses a folder that another workspace uses, and never names that workspace.
+        if (folder !== null && [...workspaceFolders].some(([id, saved]) => id !== owner && saved.folder === folder)) return { isError: true, content: [{ type: "text",
+          text: "This folder is the same as, inside or around the folder of another workspace. Choose a folder that no workspace uses." }] }
+        // Epic returns the folder it saved with the state it found. No folder clears the setting.
+        const saved = folder === null ? folderSettings : { ...savedFolderSettings, folder }
+        workspaceFolders.set(owner, saved)
+        return { content: [], structuredContent: saved }
+      }
       // Epic returns what it saved: the organization URL without a trailing slash, with the values the page cannot edit.
       if (args?.pageId === "connector.ado") return { content: [], structuredContent: { ...adoSettings, ...values,
         azureDevOpsOrganizationUrl: String(values.azureDevOpsOrganizationUrl ?? "").replace(/\/+$/, "") } }
@@ -476,7 +517,7 @@ if (params.has("app")) {
     },
     reviews_pull_request_detail: (args) => {
       if (workspaceRoute) return { content: [], structuredContent: {
-        repositoryId: "repository", repositoryName: "Repository", details: {
+        repositoryId: "repository", repositoryName: "Repository", canOpenWorktree: params.has("pullRequestWorktree"), details: {
           summary: { identity: args?.identity, title: "Retained pull request", number: 42, externalReference: null,
             createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
             observedAtUtc: "2026-12-04T10:00:00Z", isLocal: true },
@@ -635,6 +676,7 @@ if (params.has("app")) {
         return malformed({ content: [], structuredContent: { indexes } })
       }
       if (failIndexCatalog) {
+        failedCatalog = true
         return { isError: true, _meta: { "epic/failure": { code: "MOD101", failure: "Unavailable" } },
           content: [{ type: "text", text: "Index is temporarily unavailable." }] }
       }
@@ -765,6 +807,8 @@ if (params.has("app")) {
         mainPage: { id: "main-page", title: "Main page", markdown: "Text" }, subpages: [], sourceIds: [], statements: [] } }
     },
     index_dossier_list: async () => {
+      document.documentElement.dataset.dossierReads = String(++dossierReads)
+      if (failedCatalog) document.documentElement.dataset.dossiersAfterFailedCatalog = "true"
       await heldDossierList
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     },
@@ -809,6 +853,7 @@ if (params.has("app")) {
     designer_scenario_work_item_list: workItemTool,
     designer_scenario_work_item_link: workItemTool,
     designer_scenario_work_item_unlink: workItemTool,
+    ...overviewTools,
   } })
   bridge.onopenlink = async ({ url }) => {
     if (params.has("blockWorkItemOpen")) throw new Error("Link blocked by host.")
@@ -831,6 +876,7 @@ if (params.has("app")) {
     // Like the host, epic_open describes the Workspace entry only when it opens the Workspace view.
     const workspaceEntryOverride = launchView !== "workspace" ? undefined
       : params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
+      : params.has("chooseWorkspace") ? { ...openZulu, workspace: null }
       // The server names the only workspace without a link; "project" stands for an inherited project default.
       : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
         canLinkWorkspaces, context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }

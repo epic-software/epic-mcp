@@ -105,7 +105,7 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
     const committed = outcome === "confirmed" || outcome === "unlinked"
     await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText(committed ? "Alpha" : "Zulu")
     if (committed) {
-      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/repositories")
+      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/repositories/pull-requests")
       await expect(pullRequest).toHaveCount(0)
     } else await expect(pullRequest).toBeVisible()
   })
@@ -250,7 +250,9 @@ test("a workspace switch after setup keeps the Settings route", async ({ page })
   await expect(app.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
 })
 
-test("the folder picker keeps the last successful listing after a browse fails", async ({ page }) => {
+test("repository setup cannot select the last successful folder after a browse fails", {
+  tag: "@requirement:workspace-folder-browser-display",
+}, async ({ page }) => {
   await page.goto("/epic-app.html?view=workspace&setup&folderPicker")
   const app = page.frameLocator("iframe")
   await app.getByRole("button", { name: /add repository/i }).click()
@@ -260,7 +262,11 @@ test("the folder picker keeps the last successful listing after a browse fails",
   await expect(picker.getByRole("alert")).toContainText("Cannot read this folder.")
   await expect(folder).toBeVisible()
   await expect(picker.getByRole("button", { name: "Parent folder" })).toBeEnabled()
-  await picker.getByRole("button", { name: "Use this folder" }).click()
+  const select = picker.getByRole("button", { name: "Use this folder" })
+  await expect(select).toBeDisabled()
+  await picker.getByRole("textbox", { name: "Folder path" }).fill("/projects")
+  await picker.getByRole("button", { name: "Go", exact: true }).click()
+  await select.click()
   await expect(picker).toHaveCount(0)
 })
 
@@ -1490,6 +1496,16 @@ test("Designer aligns the visualization and edit button with the scenario header
   }
   await completion.scrollIntoViewIfNeeded()
   await expect(completion).toBeInViewport({ ratio: fullViewportRatio })
+})
+
+test("Index refresh rereads dossiers when the last catalog is kept", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(page.locator("html")).toHaveAttribute("data-dossier-reads", /^[1-9]/)
+  await page.evaluate(() => window.dispatchEvent(new Event("fail-index-catalog")))
+  await app.getByRole("button", { name: "Refresh Index" }).click()
+  await expect(app.getByRole("alert")).toHaveText("Index is temporarily unavailable.")
+  await expect(page.locator("html")).toHaveAttribute("data-dossiers-after-failed-catalog", "true")
 })
 
 test("a successful Index reload replaces the previous catalog error", async ({ page }) => {

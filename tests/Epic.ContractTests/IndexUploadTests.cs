@@ -133,7 +133,9 @@ public sealed class IndexUploadTests : IDisposable
         await using (EpicDbContext previous = EpicDbContextFactory.Create(path))
         {
             previous.InsertWorkspace(workspaceKey, WorkspaceCatalogScope.OrganizationId.ToString("D"), "uploads", "Uploads");
-            documents.Catalogs.CreateIndex(workspace, "research", "Research", "", cancellationToken);
+            // The index is created before the upgrade, where the Workspace adapter cannot read the catalog yet.
+            new IndexTestApplication(new IndexTestStore(path, new PreUpgradeWorkspaceCatalog(path)))
+                .Catalogs.CreateIndex(workspace, "research", "Research", "", cancellationToken);
             await previous.Database.ExecuteSqlAsync($"""
                 INSERT INTO IndexFolders (WorkspaceId, IndexKey, FolderId, Name, NameKey)
                     VALUES ({workspaceKey}, 'research', {folderKey}, 'Sources', 'SOURCES');

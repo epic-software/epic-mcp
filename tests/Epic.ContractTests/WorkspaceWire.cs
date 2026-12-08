@@ -10,6 +10,7 @@ using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Contracts.WorkItems;
+using Epic.Workspace.Data.Providers;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -44,6 +45,11 @@ internal sealed class WorkspaceWire : IAsyncDisposable
     /// The repository registered in <see cref="Workspace"/>.
     /// </summary>
     internal static readonly Guid Repository = new("6b2e1d7f-4c1c-4b5f-8b63-1a2b3c4d5e6f");
+
+    /// <summary>
+    /// Exposes the isolated composition for seeding repository fixtures after the host starts.
+    /// </summary>
+    internal IServiceProvider Services => _host.Services;
 
     private readonly IHost _host;
     private readonly TemporaryDirectory _storage;
@@ -93,10 +99,11 @@ internal sealed class WorkspaceWire : IAsyncDisposable
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="diffReader">Overrides the reader for a test that changes the patch between calls.</param>
     /// <param name="authorization">Overrides the caller and budget policy.</param>
+    /// <param name="overrides">Optional provider or Git fixture registrations for checkout operations.</param>
     /// <returns>A started fixture the caller disposes.</returns>
     internal static async Task<WorkspaceWire> StartAsync(string protocolVersion = PerRequest, string? answer = null, bool apps = false,
-        bool askBeforeLinking = false, CancellationToken cancellationToken = default, FixedDiffReader? diffReader = null,
-        ICapabilityAuthorization? authorization = null)
+        bool askBeforeLinking = false, FixedDiffReader? diffReader = null, ICapabilityAuthorization? authorization = null,
+        Action<IServiceCollection>? overrides = null, CancellationToken cancellationToken = default)
     {
         var storage = new TemporaryDirectory();
         string path = Path.Combine(storage.Path, "workspace.db");
@@ -118,8 +125,10 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         builder.Services.AddSingleton<WorkspaceContextLinks>();
         builder.Services.AddSingleton<WorkspaceLaunch>();
         builder.Services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
+        WorkspaceModule.ConfigureRepositoryServices(builder.Services);
+        builder.Services.AddWorkspaceProviders();
         builder.Services.AddSingleton<IRepositoryDiffReader>(diffReader ?? new FixedDiffReader());
-        builder.Services.AddSingleton<RepositoryChanges>();
+        overrides?.Invoke(builder.Services);
         builder.Services.AddSingleton(new WorkItemReports(new FixedWorkItems()));
         new WorkspaceModule().ConfigureMcp(mcp);
         IHost host = builder.Build();
@@ -192,7 +201,7 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(Workspace.ToString("D"), organization, "payments", "Payments");
-        db.InsertRepository(Repository.ToString("D"), organization, "Local", "API");
+        db.InsertRepository(Repository.ToString("D"), organization, Workspace.ToString("D"), "Local", "API");
         db.InsertCheckout(Repository.ToString("D"), Workspace.ToString("D"), organization, "Api", "API", checkout);
     }
 
@@ -216,13 +225,13 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         /// </summary>
         internal string Text { get; set; } = PatchText;
 
-        public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken) =>
+        public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken, string? worktreeId = null) =>
             Task.FromResult(new RepositoryChangeList("main", Head, null, null, [new RepositoryChangedFile("unstaged", "M", "src/api.cs")], comparison, commit));
 
-        public Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken) =>
+        public Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken, string? worktreeId = null) =>
             Task.FromResult<RepositoryCommit[]>([new RepositoryCommit(Head, Head[..7], "Change the API", "Author", "2026-12-01T10:00:00+01:00")]);
 
-        public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken) =>
+        public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file, CancellationToken cancellationToken, string? worktreeId = null) =>
             Task.FromResult(new RepositoryPatch("text", Text));
     }
 

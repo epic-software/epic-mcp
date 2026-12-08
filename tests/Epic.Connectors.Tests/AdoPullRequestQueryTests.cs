@@ -26,6 +26,40 @@ public sealed class AdoPullRequestQueryTests : IDisposable
     public void Dispose() => _api.Dispose();
 
     /// <summary>
+    /// Reads the provider-reported source branch and commit, and for a fork resolves the source by native ID.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Head_UsesVerifiedSourceRepositoryAndFullRevision(bool fork, CancellationToken cancellationToken)
+    {
+        _api.Git.SourceHead = new string('a', 40);
+        if (fork)
+        {
+            _api.Git.ForkRepository = new GitRepository
+            {
+                Id = new("7ed4f3cd-43bd-4af6-8849-52d66fc15a79"),
+                ProjectReference = new() { Name = "Fork Project" },
+                Name = "Fork Repository",
+                RemoteUrl = "https://example.test/forged"
+            };
+        }
+
+        var heads = (IPullRequestHeadReader)Sut;
+        WorkspaceReviewHead head = await heads.ReadHeadAsync(AdoTestApi.Origin, AdoTestApi.Identity, cancellationToken);
+
+        await Assert.That(head.Number).IsEqualTo(42);
+        await Assert.That(head.Origin).IsEqualTo(AdoTestApi.Origin);
+        await Assert.That(head.FetchUrl.AbsoluteUri).IsEqualTo(fork
+            ? "https://dev.azure.com/example/Fork%20Project/_git/Fork%20Repository"
+            : AdoTestApi.Origin);
+        await Assert.That(head.RefName).IsEqualTo("refs/heads/topic");
+        await Assert.That(head.Commit.Value).IsEqualTo(_api.Git.SourceHead);
+        string[] calls = fork ? ["Read", "ForkRepository"] : ["Read"];
+        await Assert.That(_api.Git.Calls).IsEquivalentTo(calls, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
     /// Projects list, metadata and detail from the provider. Each call opens one connection, uses the Git
     /// client for metadata and both Git and policy clients for detail, then disposes the connection.
     /// </summary>

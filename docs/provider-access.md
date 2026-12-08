@@ -30,7 +30,7 @@ Reviews selects the provider from each repository's Git origin. The connector su
 
 ## Provider credential scopes
 
-Workspace owns provider access for the host. Pull requests, repositories, comments, issues and Azure DevOps work item reports use the host grant. Designer's hosted reads and hosted Flag verification use the workspace grant. A workspace grant sends a token only to an endpoint you approve for that workspace. Set `EPIC_PROVIDER_CREDENTIAL_SCOPES` to a comma-separated list of `workspace-id=endpoint` entries.
+Workspace owns provider access for the host. Pull requests, repositories, comments, issues and Azure DevOps work item reports use the host grant. Repository candidate listing, link resolution, Designer hosted reads and hosted Flag verification use the workspace grant. A workspace grant sends a token only to an endpoint you approve for that workspace. Set `EPIC_PROVIDER_CREDENTIAL_SCOPES` to a comma-separated list of `workspace-id=endpoint` entries.
 
 ```powershell
 $env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<workspace-id>=https://dev.azure.com/<organization>'
@@ -39,6 +39,8 @@ $env:EPIC_PROVIDER_CREDENTIAL_SCOPES = '<workspace-id>=https://github.com,<works
 The endpoint is `https://github.com` or an Azure DevOps Services organization. Get the workspace ID from `workspace_catalog` in Reviews or `designer_workspace_list` in Designer. An approved GitHub endpoint gets `EPIC_GITHUB_TOKEN` and an approved Azure DevOps endpoint gets `EPIC_ADO_PAT`, so an approval covers every repository that token can read. The host does not start with an entry in another form, whichever modules are selected. The host log then names the variable and the position of the entry, never its value.
 
 Workspace reads use public access when approval or a token is absent. A private repository then looks the same as one that does not exist, and a Flag can retain its SHA and branch without a hosted identity. A configured token containing a control or non-ASCII character fails validation under either grant. A 401 or 403 that refuses an approved token is reported as unavailable evidence. [Credential scope checks](../tests/Epic.ContractTests/DesignerProviderTests.cs)
+
+Repositories > Overview lists repositories from the workspace's registered connections and excludes tracked repositories. Each connection reports its own failure. GitHub listing requires a workspace-approved credential to enumerate repositories visible to its account. A public GitHub repository can still be resolved directly by HTTPS URL. Azure DevOps lists from the registered organization endpoint. Provider credentials read metadata. Git uses the operator's Git sign-in for the actual clone and pull request fetch.
 
 Database preparation scopes each retained endpoint to the workspaces with a hosted checkout, Designer source, or work-item reference using it. Endpoints without a recorded use retain their IDs. Register the same endpoint again in each workspace that needs it. [Workspace migration coverage](../tests/Epic.ContractTests/WorkspaceStorageContractTests.cs)
 

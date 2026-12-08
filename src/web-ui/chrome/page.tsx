@@ -2,14 +2,17 @@ import { createContext, useContext, useEffect, useId, type ReactNode } from "rea
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 import { AppBreadcrumbs, type AppBreadcrumb } from "../components/app-breadcrumbs.tsx"
 import { Button } from "../components/button.tsx"
+import type { PageSection } from "../contracts/epic-module.ts"
+import { SectionMenu } from "./section-menu.tsx"
 import { DraftInteractionLocked } from "./leave-guard.tsx"
 
 export const PageHeaderControls = createContext<ReactNode>(null)
 
-export function Page({ title, crumbs = [{ title }], sidebar, sidebarControl, actions, pageControlsInert, children }: {
+export function Page({ title, crumbs = [{ title }], sidebar: customSidebar, section, sidebarControl, actions, pageControlsInert, children }: {
   title: string
   crumbs?: AppBreadcrumb[]
   sidebar?: ReactNode
+  section?: PageSection
   sidebarControl?: { expanded: boolean; onToggle: () => void }
   actions?: ReactNode
   pageControlsInert?: boolean
@@ -18,6 +21,7 @@ export function Page({ title, crumbs = [{ title }], sidebar, sidebarControl, act
   const locked = useContext(DraftInteractionLocked)
   const controls = useContext(PageHeaderControls)
   const inert = locked || pageControlsInert
+  const sidebar = customSidebar ?? (section && section.items.length > 1 ? <SectionMenu section={section} /> : undefined)
   const sidebarId = useId()
   const visible = Boolean(sidebar) && (sidebarControl?.expanded ?? true)
   const SidebarIcon = visible ? PanelLeftClose : PanelLeftOpen

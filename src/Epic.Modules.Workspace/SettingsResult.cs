@@ -19,12 +19,14 @@ internal sealed record SettingsPagesResult(
 /// <param name="ReadAction">Capability that reads the page.</param>
 /// <param name="SaveAction">Capability that saves the page.</param>
 /// <param name="Fields">Fields of the page.</param>
+/// <param name="Scope">Whose settings the page holds.</param>
 internal sealed record SettingsPageResult(
     [property: Description("ID of the page. Pass it as pageId to settings_page_get and settings_page_save.")] string Id,
     [property: Description("Title of the page as the view shows it.")] string Title,
     [property: Description("Capability action that reading the page requires.")] string ReadAction,
     [property: Description("Capability action that saving the page requires.")] string SaveAction,
-    [property: Description("Fields of the page in display order.")] IReadOnlyList<SettingsFieldResult> Fields)
+    [property: Description("Fields of the page in display order.")] IReadOnlyList<SettingsFieldResult> Fields,
+    [property: Description("Whose settings the page holds: installation or workspace. A workspace page has values per workspace, so settings_page_get and settings_page_save need workspaceId for it.")] string Scope)
 {
     /// <summary>
     /// Projects a page specification.
@@ -33,7 +35,8 @@ internal sealed record SettingsPageResult(
     /// <returns>The page as the Settings view reads it.</returns>
     internal static SettingsPageResult From(ConfigurationSpec page) =>
         new(page.Id, page.Title, page.ReadAction, page.SaveAction,
-            [.. page.Fields.Select(field => new SettingsFieldResult(field.Id, field.Label, field.Editor, field.ReadOnly, field.MaximumLength))]);
+            [.. page.Fields.Select(field => new SettingsFieldResult(field.Id, field.Label, field.Editor, field.ReadOnly, field.MaximumLength))],
+            page.Scope);
 }
 
 /// <summary>
@@ -47,7 +50,7 @@ internal sealed record SettingsPageResult(
 internal sealed record SettingsFieldResult(
     [property: Description("ID of the field; the member name of its value in the page values.")] string Id,
     [property: Description("Label of the field as the view shows it.")] string Label,
-    [property: Description("How the view edits the value: url, multiline, status or toggle.")] string Editor,
+    [property: Description("How the view edits the value: url, multiline, status, toggle or folder. A folder is the path of a folder on the Epic host.")] string Editor,
     [property: Description("True when the field only shows a value and is not saved.")] bool ReadOnly,
     [property: Description("Longest text the field accepts, in characters; null when the owner sets no limit.")] int? MaximumLength);
 

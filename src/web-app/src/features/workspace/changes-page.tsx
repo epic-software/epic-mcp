@@ -23,7 +23,7 @@ const filters = [
 
 const comparisons = [
   { id: "workingTree", label: "Working tree" },
-  { id: "againstMain", label: "Main / master" },
+  { id: "againstMain", label: "Default branch" },
   { id: "previousCommit", label: "Previous commit" },
   { id: "againstCommit", label: "Select commit" },
 ] as const
@@ -32,9 +32,9 @@ const layerLabels: Record<ChangeLayer, string> = {
   staged: "Staged", unstaged: "Unstaged", conflict: "Conflicts", committed: "Committed",
 }
 
-export function ChangesPage({ gateway, repositories, onNavigationChange }: { gateway: WorkspaceChangesGateway; repositories: WorkspaceRepositoryIdentity[]; onNavigationChange?: (navigation: ChangesNavigation | undefined) => void }) {
+export function ChangesPage({ gateway, repositories, checkout, onNavigationChange }: { gateway: WorkspaceChangesGateway; repositories: WorkspaceRepositoryIdentity[]; checkout?: WorkspaceRepositoryIdentity; onNavigationChange?: (navigation: ChangesNavigation | undefined) => void }) {
   const [requestedRepositoryId, setRepositoryId] = useState<string>()
-  const repository = repositories.find(item => item.id === requestedRepositoryId) ?? repositories[0]
+  const repository = checkout ?? repositories.find(item => item.id === requestedRepositoryId) ?? repositories[0]
   const repositoryId = repository?.id ?? ""
   const [comparison, setComparison] = useState<RepositoryComparison>("workingTree")
   const [refresh, setRefresh] = useState(0)
@@ -64,13 +64,13 @@ export function ChangesPage({ gateway, repositories, onNavigationChange }: { gat
           <h1 className="text-2xl font-semibold tracking-tight">Changes</h1>
           <p className="mt-1 text-sm text-muted-foreground">Inspect changes in your local checkout.</p>
         </div>
-        {repositories.length > 0 && <div className="flex flex-wrap items-center gap-2">
-          <Select value={repositoryId} onValueChange={setRepositoryId}>
+        {repository && <div className="flex flex-wrap items-center gap-2">
+          {!checkout && <Select value={repositoryId} onValueChange={setRepositoryId}>
             <SelectTrigger aria-label="Repository" className="w-56 max-w-[65vw]"><SelectValue /></SelectTrigger>
             <SelectContent>
               {repositories.map(repository => <SelectItem key={repository.id} value={repository.id}>{repository.name}</SelectItem>)}
             </SelectContent>
-          </Select>
+          </Select>}
           <Button variant="outline" onClick={() => setRefresh(value => value + 1)}><RefreshCw /> Refresh</Button>
         </div>}
       </div>

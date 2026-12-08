@@ -1,0 +1,11 @@
+{
+  "linked": [
+    "Local"
+  ],
+  "skipped": [
+    {
+      "checkoutName": "Api",
+      "message": "A registered checkout already uses this name, or the directory name is invalid."
+    }
+  ]
+}

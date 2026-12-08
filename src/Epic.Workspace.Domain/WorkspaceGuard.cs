@@ -38,14 +38,45 @@ internal static class WorkspaceGuard
     internal static void CheckoutName(string checkoutName)
     {
         const string rule = "Use a portable checkout directory name of 1 through 100 characters.";
-        Text(checkoutName, rule, nameof(checkoutName));
-        var dot = checkoutName.IndexOf('.');
-        var stem = dot < 0 ? checkoutName : checkoutName[..dot];
-        if (checkoutName.Length > 100 || checkoutName[0] == ' ' || checkoutName[^1] is ' ' or '.'
-            || DeviceNames.Contains(stem.TrimEnd(' '))
-            || checkoutName.Any(static c => char.IsControl(c) || "\\/:\"<>|?*".Contains(c)))
+        if (!IsDirectoryName(checkoutName))
         {
             throw new WorkspaceRuleException(rule, nameof(checkoutName));
         }
+    }
+
+    /// <summary>
+    /// Keeps the name of a clone in the workspace folder apart from Epic's own temporary folders there.
+    /// </summary>
+    /// <exception cref="WorkspaceRuleException">The name is not one portable directory segment, or it starts with a period.</exception>
+    internal static void ManagedCheckoutName(string checkoutName)
+    {
+        if (!WorkspaceLayout.IsManagedCheckoutName(checkoutName))
+        {
+            throw new WorkspaceRuleException("Choose a portable checkout name that does not start with a period.", nameof(checkoutName));
+        }
+    }
+
+    /// <summary>
+    /// Decides whether a name is one directory segment that every supported filesystem accepts.
+    /// </summary>
+    /// <param name="name">A typed or stored name. Null and blank are not names.</param>
+    /// <returns>
+    /// False for more than 100 UTF-16 characters, a leading or trailing space, a trailing period, a
+    /// Windows device name with or without an extension, a path separator, a control character or a
+    /// character Windows forbids in a filename. A name of periods only is refused by the trailing
+    /// period rule, so no accepted name steps out of its parent folder.
+    /// </returns>
+    internal static bool IsDirectoryName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        int dot = name.IndexOf('.');
+        string stem = dot < 0 ? name : name[..dot];
+        return name.Length <= 100 && name[0] != ' ' && name[^1] is not (' ' or '.')
+            && !DeviceNames.Contains(stem.TrimEnd(' '))
+            && !name.Any(static c => char.IsControl(c) || "\\/:\"<>|?*".Contains(c));
     }
 }

@@ -17,7 +17,7 @@ namespace Epic.Modules.Workspace;
 /// <summary>
 /// Owns Workspace tools and lifecycle and selects storage and provider implementations.
 /// </summary>
-public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
+public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
 {
     private readonly EpicAppModules _appModules;
 
@@ -65,11 +65,13 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         ..SettingsTools.Features,
         ..WorkspaceTools.Names.Select(name => new McpFeature("tool", name)),
         ..WorkspaceContextTools.Names.Select(name => new McpFeature("tool", name)),
+        ..WorkspaceRepositoryTools.Names.Select(name => new McpFeature("tool", name)),
         new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName), new("tool", RepositoryChangesTools.CommitsName),
         new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
-        new(WorkspaceActions.Read, "workspace_open"), new(WorkspaceActions.Write, "workspace_launch")];
+        new(WorkspaceActions.Read, "workspace_open"), new(WorkspaceActions.Write, "workspace_launch"),
+        new(WorkspaceActions.Checkout, WorkspaceRepositoryTools.CreateName)];
 
     /// <summary>
     /// Registers Workspace storage, provider access and hosted commit verification for the host.
@@ -87,20 +89,50 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<WorkspaceLinkSettings>();
         services.AddSingleton<IConfigurationOwner>(provider => provider.GetRequiredService<WorkspaceLinkSettings>());
         services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
-        services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
-        services.AddSingleton<RepositoryChanges>();
+        services.AddSingleton<WorkspaceFolders>();
+        services.AddSingleton<IWorkspaceConfigurationOwner, WorkspaceFolderSettings>();
+        ConfigureRepositoryServices(services);
         // Workspace owns the checkout binding and the provider adapters that verify an origin for it.
-        services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.TryAddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
         services.TryAddSingleton<IWorkspaceHostedCommitVerifier, WorkspaceHostedCommitVerifier>();
         services.AddProviderAccess(EpicDatabase.ResolvePath());
+    }
+
+    /// <summary>
+    /// Registers the repository workflows and their local Git adapters.
+    /// </summary>
+    internal static void ConfigureRepositoryServices(IServiceCollection services)
+    {
+        services.AddSingleton<IRepositoryDiffReader, GitRepositoryDiffReader>();
+        services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
+        services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
+        services.AddSingleton<RepositoryChanges>();
+        services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();
+        services.AddSingleton<IRepositoryWorktreeReader, GitWorktreeReader>();
+        services.AddSingleton<GitCheckoutWriter>();
+        services.AddSingleton<IRepositoryCheckoutWriter>(provider => provider.GetRequiredService<GitCheckoutWriter>());
+        services.AddSingleton<IRepositoryCloneWriter>(provider => provider.GetRequiredService<GitCheckoutWriter>());
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ICheckoutOperationScheduler, CheckoutOperationRunner>();
+        services.AddSingleton<CheckoutOperations>();
+        services.AddSingleton<RepositoryOverview>();
+        services.AddSingleton<RepositoryCandidates>();
+        services.AddSingleton<RepositoryTracking>();
+        services.AddSingleton<RepositorySync>();
+        services.AddSingleton<RepositoryLinking>();
+        services.AddSingleton<RepositoryWorktrees>();
+        services.AddSingleton<IWorkspaceWorktrees>(provider => provider.GetRequiredService<RepositoryWorktrees>());
+        services.AddSingleton<WorkspaceCheckoutAccess>();
+        services.AddSingleton<IWorkspaceCheckoutLookup>(provider => provider.GetRequiredService<WorkspaceCheckoutAccess>());
+        services.AddSingleton<IWorkspaceWorktreeEligibility>(provider => provider.GetRequiredService<WorkspaceCheckoutAccess>());
+        services.AddSingleton<RepositoryDeletion>();
     }
 
     /// <inheritdoc/>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
         SettingsTools.Register(server, AppUri);
-        server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>().WithTools<RepositoryChangesTools>().WithTools<WorkspaceContextTools>()
+        server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>().WithTools<RepositoryChangesTools>().WithTools<WorkspaceRepositoryTools>().WithTools<WorkspaceContextTools>()
             .WithResources([WorkspaceResource.Create(), WorkspaceResource.CreateDiagramRenderer()]).WithMcpApps();
     }
 
@@ -111,5 +143,21 @@ public sealed class WorkspaceModule : IMcpModule, IMcpAppHost
         await SqliteSettingsSchemaService.VerifyReadyAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
         await services.GetRequiredService<ConfigurationCatalog>().InitializeAsync(cancellationToken);
         await WorkspacePersistence.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
+        IWorkspaceCatalogQueryService catalog = services.GetRequiredService<IWorkspaceCatalogQueryService>();
+        CheckoutOperations operations = services.GetRequiredService<CheckoutOperations>();
+        ILogger<WorkspaceModule>? logger = services.GetService<ILogger<WorkspaceModule>>();
+        foreach (WorkspaceSummary workspace in catalog.ListWorkspaces(cancellationToken: cancellationToken))
+        {
+            operations.RecoverWorkspace(workspace.Id, error =>
+            {
+                if (logger is not null)
+                {
+                    LogRecoveryFailure(logger, workspace.Id, error);
+                }
+            }, cancellationToken);
+        }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An interrupted checkout deletion still needs recovery in workspace {WorkspaceId}.")]
+    private static partial void LogRecoveryFailure(ILogger logger, Guid workspaceId, Exception error);
 }

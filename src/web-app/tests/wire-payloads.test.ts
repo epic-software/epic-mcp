@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
 import { readEpicLaunch, readWorkspaceEntry, type EpicLaunch } from "../src/shell/launch.ts"
 import type { WorkspaceEntry } from "@epic/web-ui/contracts"
+import { settingsParsers } from "../src/features/workspace/settings-tools.ts"
 import { callers, parsers, registries } from "./web-wire-parsers.ts"
 
 const payloadRoot = new URL("../../../tests/Payloads/", import.meta.url)
@@ -37,6 +38,23 @@ test("C# wire fixtures parse with the same frontend functions used by the app", 
         assert.notEqual(parse(value, ""), undefined)
       })
     }
+  }
+})
+
+// The form of a workspace page reads the scope of its page to name the workspace, and shows a value for every field.
+// The browser tests start the folder page from these fixtures, so a field or a scope that moves fails here first.
+test("the settings fixtures give the workspace folder page its scope, its folder editor and a value for every field", () => {
+  const fixture = (path: string) => JSON.parse(readFileSync(new URL(path, payloadRoot), "utf8")) as unknown
+  const { pages } = settingsParsers.settings_pages_list(fixture("settings_pages_list/seeded.json"), "")
+  const folder = pages.find(page => page.id === "workspace.folder")
+
+  assert.ok(folder, "the fixture lists the workspace folder page")
+  assert.equal(folder.scope, "workspace")
+  assert.deepEqual(folder.fields.map(field => [field.id, field.editor, field.readOnly]), [["folder", "folder", false], ["state", "status", true]])
+  assert.ok(pages.some(page => page.scope === "installation"), "the fixture keeps a page of the installation")
+  for (const tool of ["settings_page_get", "settings_page_save"] as const) {
+    const values = settingsParsers[tool](fixture(tool + "/workspace-folder.json"), "")
+    assert.deepEqual(Object.keys(values).sort(), folder.fields.map(field => field.id).sort(), tool)
   }
 })
 

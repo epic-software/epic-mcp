@@ -36,5 +36,6 @@
     "resolvedThreads": 0,
     "commentCount": 2,
     "requiredApprovals": null
-  }
+  },
+  "worktreeUnavailableReason": "This pull request provider cannot open worktrees."
 }

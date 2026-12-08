@@ -59,12 +59,13 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
     /// </summary>
     /// <param name="pageId">ID of a settings page, from settings_pages_list.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
+    /// <param name="workspaceId">ID of the workspace whose values are read. Required when the page's scope is workspace; leave it out for an installation page.</param>
     /// <returns>The owner's current values, or an error result.</returns>
     [McpServerTool(Name = "settings_page_get", Title = "Read a settings page", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SettingsValuesResult))]
     [Description("Reads one selected settings page.")]
-    public partial Task<CallToolResult> Get(string pageId, CancellationToken cancellationToken) =>
-        Run(pageId, false, service => service.GetValuesAsync(cancellationToken), cancellationToken);
+    public partial Task<CallToolResult> Get(string pageId, CancellationToken cancellationToken, Guid? workspaceId = null) =>
+        Run(pageId, false, () => catalog.GetValuesAsync(pageId, workspaceId, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Checks owner permission before passing an edit to its validation and storage.
@@ -72,25 +73,25 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
     /// <param name="pageId">ID of a settings page, from settings_pages_list.</param>
     /// <param name="values">The page's values as one JSON object, one member per field ID from settings_pages_list. The page owner validates them; read-only fields are not saved.</param>
     /// <param name="cancellationToken">Cancels the save.</param>
+    /// <param name="workspaceId">ID of the workspace whose values are saved. Required when the page's scope is workspace; leave it out for an installation page.</param>
     /// <returns>The saved values, or an error result.</returns>
     [McpServerTool(Name = "settings_page_save", Title = "Save a settings page", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(SettingsValuesResult))]
     [Description("Saves validated values for one selected settings page.")]
-    public partial Task<CallToolResult> Save(string pageId, JsonElement values, CancellationToken cancellationToken) =>
-        Run(pageId, true, service => service.SaveValuesAsync(values, cancellationToken), cancellationToken);
+    public partial Task<CallToolResult> Save(string pageId, JsonElement values, CancellationToken cancellationToken, Guid? workspaceId = null) =>
+        Run(pageId, true, () => catalog.SaveValuesAsync(pageId, workspaceId, values, cancellationToken), cancellationToken);
 
-    private async Task<CallToolResult> Run(string pageId, bool write, Func<IConfigurationOwner, ValueTask<JsonElement>> operation, CancellationToken cancellationToken)
+    // The page's own actions are demanded before its owner is asked, so a page that is unknown reads the same for every caller.
+    private async Task<CallToolResult> Run(string pageId, bool write, Func<ValueTask<JsonElement>> operation, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(pageId))
         {
             return ToolResults.Error(ModuleFailure.Validation, "Supply a settings page ID.", write ? WriteOutcome.Rejected : null);
         }
 
-        IConfigurationOwner service;
         ConfigurationSpec definition;
         try
         {
-            service = catalog.GetService(pageId);
             definition = await catalog.GetSpecificationAsync(pageId, cancellationToken);
         }
         catch (ConfigurationRequestException error)
@@ -99,6 +100,6 @@ public sealed partial class SettingsTools(ConfigurationCatalog catalog, ICapabil
         }
 
         return await WorkspaceToolEnvelope.Instance.RunAsync(authorization, [write ? definition.SaveAction : definition.ReadAction], write,
-            async () => ToolResults.Ok(await operation(service)));
+            async () => ToolResults.Ok(await operation()));
     }
 }

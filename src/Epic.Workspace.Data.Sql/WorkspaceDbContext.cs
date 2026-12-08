@@ -27,6 +27,21 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceRepositoryRow> WorkspaceRepositories => Set<WorkspaceRepositoryRow>();
 
     /// <summary>
+    /// The checkout operations that hosts run or that failed, one per checkout name key of a workspace.
+    /// </summary>
+    internal DbSet<WorkspaceCheckoutOperationRow> WorkspaceCheckoutOperations => Set<WorkspaceCheckoutOperationRow>();
+
+    /// <summary>
+    /// The checkout deletions that must be recovered after interruption.
+    /// </summary>
+    internal DbSet<WorkspaceCheckoutDeletionRow> WorkspaceCheckoutDeletions => Set<WorkspaceCheckoutDeletionRow>();
+
+    /// <summary>
+    /// The verified links whose catalog assignment still needs to commit.
+    /// </summary>
+    internal DbSet<WorkspaceCheckoutLinkRow> WorkspaceCheckoutLinks => Set<WorkspaceCheckoutLinkRow>();
+
+    /// <summary>
     /// The repositories.
     /// </summary>
     internal DbSet<RepositoryRow> Repositories => Set<RepositoryRow>();

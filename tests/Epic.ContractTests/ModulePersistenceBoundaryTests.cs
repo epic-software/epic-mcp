@@ -104,7 +104,7 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         {
             string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
             prepared.InsertWorkspace(workspace.ToString("D"), organization, "retained", "Retained workspace");
-            prepared.InsertRepository(repository.ToString("D"), organization, "Local");
+            prepared.InsertLegacyRepository(repository.ToString("D"), organization, "Local");
             prepared.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPO", null);
             var connection = Guid.NewGuid().ToString("D");
             prepared.InsertProvider(connection, organization, "GitHub", "https://github.com");
@@ -114,6 +114,8 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
 
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path);
+        // Reviews and Index data is retained before the upgrade, where the Workspace adapter cannot read the catalog yet.
+        services.AddSingleton<IWorkspaceCatalogQueryService>(new PreUpgradeWorkspaceCatalog(path));
         services.AddReviewsPersistence(path);
         services.AddIndexDataSql(path);
         await using ServiceProvider provider = services.BuildServiceProvider();

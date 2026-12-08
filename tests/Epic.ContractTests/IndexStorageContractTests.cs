@@ -551,7 +551,8 @@ public sealed class IndexStorageContractTests : IDisposable
         var subpageRevision = Guid.NewGuid();
         string workspace = s_workspace.ToString("D");
         string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
-        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
+        // The database stops at a historical migration, which the Workspace adapter cannot read.
+        var store = new IndexTestStore(path, new PreUpgradeWorkspaceCatalog(path));
         db.InsertWorkspace(workspace, organization, "migration", "Migration");
         store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), cancellationToken);
         await db.Database.ExecuteSqlAsync($"""

@@ -26,6 +26,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+using WorkspaceLayout = Epic.Workspace.Domain.WorkspaceLayout;
 
 namespace Epic.ContractTests;
 
@@ -571,6 +572,36 @@ public sealed class WorkspaceAccessTests : IDisposable
     }
 
     [Test]
+    public async Task WorkspaceFolders_LimitedHost_ReadsAndSavesOnlyForPermittedWorkspacesAndStillCountsEveryTakenFolder()
+    {
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
+        IWorkspaceFolderStorage all = open.GetRequiredService<IWorkspaceFolderStorage>();
+        string taken = Path.Combine(_directory.Path, "hidden-folder");
+        await Assert.That(all.Save(arranged.Hidden, WorkspaceLayout.Create(taken), default)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        IWorkspaceFolderStorage subject = limited.GetRequiredService<IWorkspaceFolderStorage>();
+
+        // Act
+        StoredWorkspaceFolder? actual = subject.Find(arranged.Hidden, default);
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(subject.Save(arranged.Hidden, WorkspaceLayout.Create(Path.Combine(_directory.Path, "other")), default)).IsEqualTo(WorkspaceFolderSaveOutcome.WorkspaceUnavailable);
+        await Assert.That(subject.Save(arranged.Hidden, null, default)).IsEqualTo(WorkspaceFolderSaveOutcome.WorkspaceUnavailable);
+        await Assert.That(subject.OtherFolders(arranged.Hidden, default)).IsEmpty();
+        await Assert.That(all.Find(arranged.Hidden, default)).IsEqualTo(new StoredWorkspaceFolder(taken, false));
+
+        // The hidden workspace's folder still counts for the permitted one, because both share the host's disk.
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(Path.Combine(taken, "inner")), default)).IsEqualTo(WorkspaceFolderSaveOutcome.FolderUnavailable);
+        await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(null, false));
+        string own = Path.Combine(_directory.Path, "permitted-folder");
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(own), default)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(own, false));
+    }
+
+    [Test]
     public async Task HostedCheckouts_LimitedHost_ReadsAndBindsOnlyInPermittedWorkspaces()
     {
         // Arrange
@@ -708,6 +739,7 @@ public sealed class WorkspaceAccessTests : IDisposable
             services.AddSingleton(assignments);
         }
         services.AddWorkspacePersistence(path, access);
+        services.AddSingleton<IWorkspaceFolderFiles, Epic.Infra.Git.WorkspaceFolderFiles>();
         services.AddReviewsPersistence(path);
         services.AddIndexDataSql(path);
         services.AddSingleton<WorkspaceContextLinks>();
@@ -761,7 +793,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         })
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, name, name);
-            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertRepository(repository.ToString("D"), organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, name, name.ToUpperInvariant(), "C:/checkouts/" + name);
         }
 

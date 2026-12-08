@@ -28,7 +28,7 @@ public sealed class WorkspaceCheckoutTests : IDisposable
             foreach (var name in new[] { "Zulu", "Alpha" })
             {
                 var id = Guid.NewGuid().ToString("D");
-                db.InsertRepository(id, organization.ToString("D"), "Local");
+                db.InsertRepository(id, organization.ToString("D"), populatedId.ToString("D"), "Local");
                 db.InsertCheckout(id, populatedId.ToString("D"), organization.ToString("D"), name, name.ToUpperInvariant(), "C:/checkouts/" + name);
             }
         }

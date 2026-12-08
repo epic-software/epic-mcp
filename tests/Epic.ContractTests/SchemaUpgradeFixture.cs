@@ -1,5 +1,6 @@
 using Epic.Database.Migrations;
 using Epic.Database.Migrations.Migrations;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -27,6 +28,11 @@ internal static class SchemaUpgradeFixture
     internal const string BeforeWorkspaceProviderConnections = _20261207024823_StoreIndexTimesInUtc.Id;
 
     /// <summary>
+    /// Identifies the last schema before workspace folders and persisted checkout operations.
+    /// </summary>
+    internal const string BeforeWorkspaceCheckoutStorage = "20261208113703_AddWorkspaceRecentSelections";
+
+    /// <summary>
     /// Identifies the last schema whose Designer names used SQLite's ASCII collation.
     /// </summary>
     internal const string BeforeDesignerNames = "20261207230241_RecordScenarioCreations";
@@ -43,11 +49,11 @@ internal static class SchemaUpgradeFixture
         await db.Database.OpenConnectionAsync(cancellationToken);
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(
             db, migrations, Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id), cancellationToken);
-        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections or BeforeDesignerNames)
+        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections or BeforeDesignerNames or BeforeWorkspaceCheckoutStorage)
         {
             await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(
                 db, migrations, Array.IndexOf(migrations, BeforeIndexTimestamps), cancellationToken);
-            if (target is BeforeWorkspaceProviderConnections or BeforeDesignerNames)
+            if (target != BeforeIndexTimestamps)
             {
                 await EpicDatabaseMigrator.ApplyIndexUtcUpgradeAsync(
                     db, migrations, Array.IndexOf(migrations, BeforeWorkspaceProviderConnections), cancellationToken, cancellationToken);
@@ -56,6 +62,19 @@ internal static class SchemaUpgradeFixture
             if (target == BeforeDesignerNames)
             {
                 await migrator.MigrateAsync(target, cancellationToken);
+            }
+            else if (target == BeforeWorkspaceCheckoutStorage)
+            {
+                var connection = (SqliteConnection)db.Database.GetDbConnection();
+                DesignerNameKeyUpgrade.Register(connection);
+                try
+                {
+                    await migrator.MigrateAsync(target, cancellationToken);
+                }
+                finally
+                {
+                    DesignerNameKeyUpgrade.Remove(connection);
+                }
             }
         }
         else

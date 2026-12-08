@@ -11,17 +11,42 @@ Start with the [security policy](../SECURITY.md) for private reporting.
 
 ## Registered checkouts
 
-Register only folders you trust. Epic reads a checkout with Git and applies these limits to every read:
+Register only folders you trust. Epic applies these limits to Git operations on a checkout.
 
 - Git does not receive the host's `EPIC_` and `MCP_` settings, which include provider tokens.
 - A filter driver from the checkout's own configuration does not run. A driver from your user or system configuration, such as Git LFS after `git lfs install`, stays active. A checkout that configures a driver for itself, such as git-crypt, shows the stored content of the affected files.
 - Signature display is off, so the signature program the checkout names does not start.
 
-[Checkout hardening](../tests/Epic.ContractTests/GitCheckoutHardeningTests.cs)
+Epic uses your Git sign-in for cloning and review fetches. Git runs without prompts, checkout hooks, submodule recursion or provider tokens. Managed writes derive their paths from the workspace layout and reject links along the destination. Review fetches use the provider-resolved repository and ref and verify the fetched commit before creating a worktree.
+
+[Checkout hardening](../tests/Epic.ContractTests/GitCheckoutHardeningTests.cs), [repository tool contracts](../tests/Epic.ContractTests/WorkspaceRepositoryWireTests.cs)
+
+## Workspace folder
+
+A workspace can have one folder in which Epic keeps its repositories. The folder is a setting of that workspace: the settings page `workspace.folder`. Reading it needs `workspace.read` and saving it needs `workspace.write`.
+
+- The folder is the full path of a local folder below a drive or filesystem root, of at most 150 characters after host normalization. A network path, a device path and a root itself are refused. A drive letter that you mapped to a network share is accepted.
+- The folder of one workspace cannot be the same as, inside or around the folder of another workspace. Epic checks the filesystem identities of the folders and their ancestors under the database writer lock, so alternate spellings on case-insensitive volumes cannot claim the same directory. The check counts every workspace in the database, and the refusal keeps other workspace identities private.
+- Saving creates `repos` and `worktrees` in the folder. Repair resubmits the current folder when those directories are missing. Epic creates the folder itself only when its parent exists. Saving, replacing or clearing the folder moves nothing and deletes nothing on disk.
+- A repository without a registered path is read at `repos/<checkout name>` in the folder. A registered path always wins. The folder cannot be cleared while the workspace has such a repository.
+- A folder or a checkout name that fails these rules gives no path, even when it is already in the database. A changed database row therefore cannot point Epic at a network share.
+- Repositories sync assigns clones discovered under the workspace's repositories directory. The overview runs sync when it opens or refreshes with workspace write permission. Adoption requires a verified matching origin. Replacement clones resolve the retained provider identity again before publishing. Folder changes wait for active checkout operations and unresolved deletion recovery.
+- Deleting a managed repository releases its assignment and removes only its verified checkout and registered managed worktrees. Ignored files, local changes, unpushed commits, stashes, private refs such as Git notes, and outside worktrees can require a second confirmation. Initialized submodules are inspected for independent local history. Removal stops if Git metadata or filenames cannot be inspected reliably. Removing an individual worktree also requires confirmation if its detached tip has no surviving branch or tag. Resubmit the receipt supplied by the preview. Changed state requires a fresh receipt. Outside worktrees and unrelated folders stay on disk. A persisted quarantine record lets the host restore or finish a deletion after interruption. A missing or external checkout releases only the assignment. The original workspace retains the repository and its review history and can recover them by relinking. Upgrade preparation uses retained assignments to establish ownership and refuses repositories whose owner cannot be established.
+- Managed checkout reads verify the workspace layout before invoking Git. Linked worktree reads also verify registration and Git metadata. A stale registration stays in the inventory so the host can report it, while filesystem changes can make the selection unavailable for status, patches and commits.
+- A workspace outside `MCP_ALLOWED_WORKSPACES` is answered like an unknown workspace, for reading and for saving.
+
+- Registration and Settings reserve workspace folders through the same policy. An active checkout lease or pending link or deletion recovery holds the layout until it settles. A workspace with managed checkouts needs a folder.
+- Adoption uses the pinned provider identity when available. For a normal local registration without a saved remote, Epic verifies the original checkout's readable HTTPS or local origin against the managed clone. The overview checks eligibility on request and explains a refusal. Epic verifies the origins again before changing placement.
+- Link records the verified repository before publishing a managed clone. Retry or Sync can finish the interrupted assignment only when directory identity and the sealed local Git configuration match the staged clone. A replaced or repointed checkout stays untouched. A clone discovered by URL needs provider verification before it can restore retained hosted history. New provider membership and the Link reservation commit together after verification. An expired staging attempt keeps its original layout until cleanup succeeds. To release the pending link, move the checkout out of the managed repositories folder and call `workspace_repository_link_abandon` with its workspace and name. The existing repository and its history remain available for relinking. Keep the workspace folder assigned until the pending link is finished or abandoned.
+
+**Checkout contract changes.** Refresh worktree lists to obtain the case-preserving opaque IDs. Link candidates and operations now share a provider `sourceKey`. Clone-only Sync returns a verification requirement for retained hosted history, and pending links without configuration proof require explicit recovery.
+
+[Folder rule](../tests/Epic.Domain.Tests/WorkspaceLayoutTests.cs), [folder setting](../tests/Epic.ContractTests/WorkspaceFolderTests.cs), [checkout paths](../tests/Epic.ContractTests/CheckoutPathReadBackTests.cs), [workspace access tests](../tests/Epic.ContractTests/WorkspaceAccessTests.cs)
 
 ## What a client is offered
 
 - A tool made only for the app view is hidden from a client that did not declare MCP Apps support, and a call to it from such a client is refused. This keeps the tools that post a review comment or open an issue behind a button a person clicks. Do not rely on it as a permission check: restrict the actions with `MCP_ALLOWED_ACTIONS`.
+- `workspace.checkout` permits clone, worktree creation and removal, and deletion of a present managed clone. Link and managed repository deletion also require `workspace.write`. Without `workspace.checkout`, `workspace.write` still allows folder settings, sync, adoption and release of external or missing checkouts. The repository and worktree removal tools require an MCP Apps client.
 - `reviews.publish` covers every write to Azure DevOps or GitHub. Leave it out of `MCP_ALLOWED_ACTIONS` on a host that should never post.
 - The scripts an app view loads are resources. A client without MCP Apps support is neither offered them nor allowed to read them.
 - Arguments are checked against the schema a tool declares before the tool runs. A call with an undeclared argument, a missing required one, a wrong type or a value outside the declared set or range is refused, and the refusal never repeats the value.

@@ -9,13 +9,46 @@ namespace Epic.Workspace.Data.Providers;
 /// GitHub and on Azure DevOps Services.
 /// </summary>
 internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Func<HostedProviderHttp> ado)
-    : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
+    : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryDiscovery, IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
 {
     private readonly Lazy<IHostedGitProvider> _gitHub = new(() => new GitHubHostedGitProvider(gitHub()), LazyThreadSafetyMode.PublicationOnly);
     private readonly Lazy<IHostedGitProvider> _ado = new(() => new AdoHostedGitProvider(ado()), LazyThreadSafetyMode.PublicationOnly);
 
     /// <inheritdoc cref="IWorkspaceHostedRepositories.NormalizeServiceUrl" />
     public Uri NormalizeServiceUrl(string provider, Uri serviceUrl) => NormalizeEndpoint(provider, serviceUrl);
+
+    /// <summary>
+    /// Routes a supported HTTPS repository address without contacting a provider or reading a credential.
+    /// </summary>
+    public HostedRepositoryAddress ParseAddress(Uri address)
+    {
+        if (address is not null && address.IsAbsoluteUri && address.Scheme == Uri.UriSchemeHttps && address.IsDefaultPort
+            && address.UserInfo.Length == 0 && address.Query.Length == 0 && address.Fragment.Length == 0
+            && !address.OriginalString.Any(char.IsControl))
+        {
+            if (GitHubRepositoryAddress.TryParse(address.OriginalString, out GitHubRepositoryAddress? gitHub))
+            {
+                return new HostedRepositoryAddress("GitHub", new Uri("https://github.com/"), $"{gitHub.Owner}/{gitHub.Repository}");
+            }
+
+            if (AdoRepositoryAddress.TryParse(address.OriginalString, out AdoRepositoryAddress? ado)
+                && AdoHostedGitProvider.ValidSegment(ado.Project) && AdoHostedGitProvider.ValidSegment(ado.Repository))
+            {
+                return new HostedRepositoryAddress("AzureDevOps", NormalizeEndpoint("AzureDevOps", ado.OrganizationUrl), $"{ado.Project}/{ado.Repository}");
+            }
+        }
+
+        throw WorkspaceProviderException.Invalid("Enter the HTTPS URL of a GitHub or Azure DevOps Services repository without credentials, a query, or a fragment.");
+    }
+
+    /// <summary>
+    /// Lists repositories through the selected workspace connection after normalizing its endpoint.
+    /// </summary>
+    public Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken)
+    {
+        connection = Normalize(connection);
+        return Provider(connection).ListAsync(connection, cancellationToken);
+    }
 
     /// <inheritdoc />
     public async Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, string locator,

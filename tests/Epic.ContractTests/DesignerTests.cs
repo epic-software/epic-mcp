@@ -2090,7 +2090,14 @@ public sealed class DesignerTests
                 var services = new ServiceCollection();
                 var queries = new DesignerQueryLog();
                 services.AddLogging(builder => builder.AddProvider(queries).AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Information));
-                services.AddWorkspacePersistence(file, restrictWorkspace ? WorkspaceAccess.Only(s_workspace) : WorkspaceAccess.Unrestricted);
+                WorkspaceAccess access = restrictWorkspace ? WorkspaceAccess.Only(s_workspace) : WorkspaceAccess.Unrestricted;
+                services.AddWorkspacePersistence(file, access);
+                if (originalSchema is not null)
+                {
+                    // Designer data is stored before the upgrade, where the Workspace adapter cannot read the catalog yet.
+                    services.AddSingleton<IWorkspaceCatalogQueryService>(new PreUpgradeWorkspaceCatalog(file, access));
+                }
+
                 services.AddSingleton(clock ?? TimeProvider.System);
                 services.AddSingleton<IHostedGitSourceReader>(git);
                 services.AddSingleton<IWorkspaceHostedRepositoryResolver>(git);
@@ -2111,7 +2118,21 @@ public sealed class DesignerTests
                     paths.Add(repository, (checkout, null));
                 }
 
-                await Assert.That(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation)).IsTrue();
+                if (originalSchema is null)
+                {
+                    await Assert.That(provider.GetRequiredService<IWorkspaceRegistrationStorageService>().TryRegister(workspace, paths, Cancellation)).IsTrue();
+                }
+                else if (withCheckout)
+                {
+                    throw new NotSupportedException("A fixture on an earlier schema arranges no checkout.");
+                }
+                else
+                {
+                    // The adapter writes the current Workspace row, so the workspace is inserted as the earlier schema stores it.
+                    await using EpicDbContext previous = EpicDbContextFactory.Create(file);
+                    previous.InsertWorkspace(workspace.Id.ToString("D"), workspace.OrganizationId.ToString("D"), workspace.Code, workspace.Name);
+                }
+
                 return new(directory, provider, git, queries, repository, checkout);
             }
             catch

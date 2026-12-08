@@ -1,0 +1,14 @@
+{
+  "id": "fixture-worktree-2",
+  "branch": "topic",
+  "placement": "managed",
+  "missing": false,
+  "changedFiles": null,
+  "addedLines": null,
+  "deletedLines": null,
+  "commitsAhead": null,
+  "uncommitted": null,
+  "lastCommit": null,
+  "author": null,
+  "statsError": null
+}

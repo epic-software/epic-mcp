@@ -1,7 +1,8 @@
 import type { ToolBridge } from "@epic/web-ui/tools"
 import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
-import type { RepositoryFolderListing, WorkspaceChangesGateway } from "./workspace-contracts.ts"
-import { repositoryChangeList, repositoryCommits, repositoryFolderListing, repositoryPatch, workspaceIdentity } from "./workspace-payloads.ts"
+import type { RepositoryFolderListing, RepositoryLinkRequest, WorkspaceChangesGateway, WorktreeStart } from "./workspace-contracts.ts"
+import { checkoutOperation, repositoryAdopted, repositoryAdoption, repositoryCandidates, repositoryChangeList, repositoryCommits, repositoryDeleted,
+  repositoryFolderListing, repositoryPatch, repositorySync, repositoryWorktrees, workspaceIdentity, workspaceRepositories, worktree, worktreeRemoved } from "./workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
 
 export interface WorkspaceRepositoryDraft {
@@ -22,18 +23,30 @@ export const workspaceParsers = {
   repository_changes_list: repositoryChangeList,
   repository_commits_list: repositoryCommits,
   repository_changes_patch: repositoryPatch,
+  workspace_repositories_list: workspaceRepositories,
+  repository_worktrees_list: repositoryWorktrees,
+  workspace_repositories_sync: repositorySync,
+  workspace_repository_candidates_list: repositoryCandidates,
+  workspace_repository_link: checkoutOperation,
+  repository_clone: checkoutOperation,
+  workspace_repository_adoption_preview: repositoryAdoption,
+  workspace_repository_adopt: repositoryAdopted,
+  repository_worktree_create: worktree,
+  repository_worktree_remove: worktreeRemoved,
+  workspace_repository_delete: repositoryDeleted,
 }
 
-export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string): WorkspaceChangesGateway & WorkspaceSetupGateway {
+const checkoutWriteTimeout = 6 * 60_000
+
+export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string, worktreeId?: string) {
   const { call, scoped } = workspaceToolClient(bridge, workspaceParsers, workspaceId)
-  return {
-    browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
-    launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
-    listRepositoryChanges: (repositoryId, comparison, signal, commit) => scoped("repository_changes_list", { repositoryId, comparison, ...(commit ? { commit } : {}) }, signal),
+  const checkout = (repositoryId: string) => worktreeId ? { repositoryId, worktreeId } : { repositoryId }
+  const changes: WorkspaceChangesGateway = {
+    listRepositoryChanges: (repositoryId, comparison, signal, commit) => scoped("repository_changes_list", { ...checkout(repositoryId), comparison, ...(commit ? { commit } : {}) }, signal),
     listRepositoryCommits: async (repositoryId, query, signal) =>
-      (await scoped("repository_commits_list", { repositoryId, ...(query ? { query } : {}) }, signal)).commits,
+      (await scoped("repository_commits_list", { ...checkout(repositoryId), ...(query ? { query } : {}) }, signal)).commits,
     async readRepositoryPatch(repositoryId, { layer, path }, { headCommit, baseCommit, comparison, commit }, signal) {
-      const args = { repositoryId, layer, path, headCommit, baseCommit, comparison, commit }
+      const args = { ...checkout(repositoryId), layer, path, headCommit, baseCommit, comparison, commit }
       const first = await scoped("repository_changes_patch", args, signal)
       if (first.state !== "text" || !first.window) return first
       let text = first.text
@@ -50,5 +63,25 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string): 
       }
       return { state: "text", text }
     },
+  }
+  const setup: WorkspaceSetupGateway = {
+    browseFolders: (path, signal) => call("workspace_browse_folders", path === undefined ? {} : { path }, signal),
+    launchWorkspace: (draftId, name, repositories) => call("workspace_launch", { draftId, name, repositories }),
+  }
+  return {
+    ...setup, ...changes,
+    listRepositories: (signal?: AbortSignal) => scoped("workspace_repositories_list", {}, signal),
+    listWorktrees: (repositoryId: string, includeOutside: boolean, signal?: AbortSignal) =>
+      scoped("repository_worktrees_list", { repositoryId, includeOutside }, signal),
+    syncRepositories: (signal?: AbortSignal) => scoped("workspace_repositories_sync", {}, signal),
+    listCandidates: (signal?: AbortSignal) => scoped("workspace_repository_candidates_list", {}, signal),
+    linkRepository: (request: RepositoryLinkRequest) => scoped("workspace_repository_link", request),
+    cloneRepository: (repositoryId: string) => scoped("repository_clone", { repositoryId }),
+    checkAdoption: (repositoryId: string, signal?: AbortSignal) => scoped("workspace_repository_adoption_preview", { repositoryId }, signal),
+    adoptRepository: (repositoryId: string) => scoped("workspace_repository_adopt", { repositoryId }),
+    createWorktree: (repositoryId: string, start: WorktreeStart) => scoped("repository_worktree_create", { repositoryId, ...start }, undefined, undefined, checkoutWriteTimeout),
+    removeWorktree: (repositoryId: string, id: string, confirmation?: string) =>
+      scoped("repository_worktree_remove", { repositoryId, worktreeId: id, confirmation }, undefined, undefined, checkoutWriteTimeout),
+    deleteRepository: (repositoryId: string, confirmation?: string) => scoped("workspace_repository_delete", { repositoryId, confirmation }, undefined, undefined, checkoutWriteTimeout),
   }
 }

@@ -1,18 +1,18 @@
 import { DraftMarker } from "@epic/web-ui/chrome/leave-guard"
 import { useDraft, type Scope } from "@epic/web-ui/scope"
-import { useToolRead } from "@epic/web-ui/tool-read"
 import { href } from "@epic/web-ui/router"
 import { ToolError } from "@epic/web-ui/tools"
 import { changesRoute } from "./routes"
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react"
-import { ArrowRight, ArrowUp, Folder, FolderPlus, X } from "lucide-react"
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
+import { ArrowRight, Folder, FolderPlus, X } from "lucide-react"
 
 import { Button } from "@epic/web-ui/components/button"
 import { Card, CardContent } from "@epic/web-ui/components/card"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
+import { Dialog, DialogTrigger } from "@epic/web-ui/components/dialog"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
 import { workspaceSetupDraft, type WorkspaceEntry, type WorkspaceIdentity } from "@epic/web-ui/contracts"
+import { FolderPicker } from "./folder-picker"
 import type { WorkspaceRepositoryDraft, WorkspaceSetupGateway } from "./workspace-tools"
 
 function WorkspaceFlask() {
@@ -29,57 +29,6 @@ function WorkspaceFlask() {
       <path fill="#73d4ff" d="M11 2h3v3h-3zM7 6h2v2H7z" />
       <path fill="#c3ecff" d="M12 2h1v1h-1zM8 22h1v1H8z" />
     </svg>
-  )
-}
-
-function RepositoryFolderPicker({ gateway, onSelect }: { gateway: WorkspaceSetupGateway; onSelect: (path: string) => void }) {
-  const [request, setRequest] = useState<{ path?: string }>({})
-  const [address, setAddress] = useState("")
-  const [lastListing, setLastListing] = useState<Awaited<ReturnType<WorkspaceSetupGateway["browseFolders"]>>>()
-  const { data, error, status, reload } = useToolRead(["workspace_browse_folders", request.path],
-    signal => gateway.browseFolders(request.path, signal))
-  const loading = status === "idle" || status === "loading"
-  const listing = data ?? lastListing
-  useEffect(() => {
-    if (!data) return
-    setLastListing(data)
-    setAddress(data.path)
-  }, [data])
-
-  function navigate(path: string) {
-    if (path === request.path) reload()
-    else setRequest({ path })
-  }
-  const parent = listing?.parent
-
-  return (
-    <DialogContent className="min-w-0 bg-card">
-      <DialogHeader>
-        <DialogTitle>Select repository folder</DialogTitle>
-        <DialogDescription>Browse folders on the computer running Epic.</DialogDescription>
-      </DialogHeader>
-      <form className="flex min-w-0 gap-2" onSubmit={(event) => { event.preventDefault(); if (!loading && address.trim()) navigate(address) }}>
-        <Input aria-label="Folder path" value={address} onChange={(event) => setAddress(event.target.value)} disabled={loading} />
-        <Button type="submit" variant="outline" disabled={loading || !address.trim()}>Go</Button>
-      </form>
-      <div className="min-w-0 space-y-2">
-        {parent && <Button type="button" variant="ghost" size="sm" disabled={loading} onClick={() => navigate(parent)}><ArrowUp aria-hidden="true" /> Parent folder</Button>}
-        {loading ? <p role="status" className="px-2 text-sm text-muted-foreground">Loading folders…</p>
-          : listing?.folders.length ? <ul aria-label="Folders" className="max-h-[40dvh] overflow-auto rounded-md border border-border p-1">
-            {listing.folders.map((folder) => <li key={folder.path}>
-              <Button type="button" variant="ghost" className="w-full justify-start text-left" onClick={() => navigate(folder.path)}>
-                <Folder aria-hidden="true" className="text-primary" /><span className="truncate">{folder.name}</span>
-              </Button>
-            </li>)}
-          </ul>
-            : listing && <p className="px-2 text-sm text-muted-foreground">This folder has no subfolders.</p>}
-        {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
-      </div>
-      <DialogFooter>
-        <Button type="button" disabled={loading || !parent} onClick={() => { if (listing) onSelect(listing.path) }}
-          className="bg-action text-action-foreground hover:bg-action/90">Use this folder</Button>
-      </DialogFooter>
-    </DialogContent>
   )
 }
 
@@ -249,7 +198,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
             <ArrowRight aria-hidden="true" />
           </Button>
         </form>
-        {pickerOpen && <RepositoryFolderPicker gateway={gateway} onSelect={addRepository} />}
+        {pickerOpen && <FolderPicker title="Select repository folder" browseFolders={gateway.browseFolders} onSelect={addRepository} />}
       </Dialog>}
       <footer className="workspace-empty-epicness-glow mt-auto w-full pt-10 text-center font-mono text-xs tracking-[0.18em] text-muted-foreground">
         <a href={href(changesRoute, {})} className="inline-block rounded-sm px-2 py-1 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

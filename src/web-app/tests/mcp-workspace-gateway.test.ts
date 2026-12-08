@@ -2,6 +2,7 @@ import { ToolError } from "@epic/web-ui/tools"
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
+import { createWorkspaceTools } from "../src/features/workspace/workspace-tools.ts"
 import { createMcpWorkspaceGateway } from "./workspace-test-gateway.ts"
 import { ReviewDecisionRejected, ReviewWriteRejected } from "../src/features/reviews/review-gateway.ts"
 test("workspace setup sends the selected folders with editable repository names and short keys", async () => {
@@ -36,7 +37,7 @@ test("workspace setup sends the selected folders with editable repository names 
 test("settings discovery and edits use owner-scoped tools and preserve cancellation", async () => {
   const requests: unknown[] = []
   const controller = new AbortController()
-  const page = { id: "connector.ado", title: "Azure DevOps", fields: [] }
+  const page = { id: "connector.ado", title: "Azure DevOps", fields: [], scope: "installation" }
   const settings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/contoso", azureDevOpsCommentWritingStyle: "Use short sentences.", azureDevOpsPatConfigured: true }
   const gateway = createMcpWorkspaceGateway({
     async openLink() { throw new Error("Unexpected external link.") },
@@ -47,13 +48,35 @@ test("settings discovery and edits use owner-scoped tools and preserve cancellat
     },
   })
   assert.deepEqual(await gateway.listSettingsPages(controller.signal), [page])
-  assert.deepEqual(await gateway.getSettingsPage(page.id, controller.signal), settings)
+  assert.deepEqual(await gateway.getSettingsPage(page.id, undefined, controller.signal), settings)
   const values = { azureDevOpsOrganizationUrl: settings.azureDevOpsOrganizationUrl, azureDevOpsCommentWritingStyle: settings.azureDevOpsCommentWritingStyle }
-  assert.deepEqual(await gateway.saveSettingsPage(page.id, values, controller.signal), settings)
+  assert.deepEqual(await gateway.saveSettingsPage(page.id, values, undefined, controller.signal), settings)
   assert.deepEqual(requests, [
     { name: "settings_pages_list", arguments: {} },
     { name: "settings_page_get", arguments: { pageId: page.id } },
     { name: "settings_page_save", arguments: { pageId: page.id, values } },
+  ])
+})
+
+test("a settings page of a workspace names its workspace on the read and on the save", async () => {
+  const requests: unknown[] = []
+  const controller = new AbortController()
+  const saved = { folder: "C:\\Epic\\second", state: "Ready" }
+  const gateway = createMcpWorkspaceGateway({
+    async openLink() { throw new Error("Unexpected external link.") },
+    async callServerTool(request, options) {
+      requests.push(request)
+      assert.equal(options?.signal, controller.signal)
+      return { content: [], structuredContent: request.name === "settings_page_get" ? { folder: null, state: "Not set" } : saved }
+    },
+  })
+
+  assert.deepEqual(await gateway.getSettingsPage("workspace.folder", "workspace-2", controller.signal), { folder: null, state: "Not set" })
+  assert.deepEqual(await gateway.saveSettingsPage("workspace.folder", { folder: saved.folder }, "workspace-2", controller.signal), saved)
+
+  assert.deepEqual(requests, [
+    { name: "settings_page_get", arguments: { pageId: "workspace.folder", workspaceId: "workspace-2" } },
+    { name: "settings_page_save", arguments: { pageId: "workspace.folder", values: { folder: saved.folder }, workspaceId: "workspace-2" } },
   ])
 })
 
@@ -150,6 +173,34 @@ test("repository changes use repository tools and pass the list endpoints to the
   assert.deepEqual(calls, [
     [{ name: "repository_changes_list", arguments: { workspaceId: "workspace", repositoryId: "repo", comparison: "workingTree" } }, signal],
     [{ name: "repository_changes_patch", arguments: { workspaceId: "workspace", repositoryId: "repo", layer: "staged", path: "both.txt", headCommit: "head", baseCommit: null, comparison: "workingTree", commit: null } }, signal],
+  ])
+})
+
+test("worktree Changes keeps the same checkout for the list, commit search and every patch window", async () => {
+  const calls: unknown[] = []
+  const file = { path: "checkout.txt", layer: "staged", status: "M" } as const
+  const list = { branch: "feature", headCommit: "head", baseRef: null, baseCommit: null, comparison: "workingTree" as const, commit: null, files: [file] }
+  const gateway = createWorkspaceTools({
+    async callServerTool(request) {
+      calls.push(request)
+      const result = request.name === "repository_changes_list" ? list
+        : request.name === "repository_commits_list" ? { commits: [] }
+        : request.arguments?.offset ? { state: "text", text: "+x", patchDigest: "digest", window: { offset: 2, totalLength: 4, nextOffset: null } }
+        : { state: "text", text: "ab", patchDigest: "digest", window: { offset: 0, totalLength: 4, nextOffset: 2 } }
+      return { content: [], structuredContent: result }
+    },
+  }, "workspace", "selected-worktree")
+
+  assert.deepEqual(await gateway.listRepositoryChanges("repo", "workingTree"), list)
+  assert.deepEqual(await gateway.listRepositoryCommits("repo", "feature"), [])
+  assert.deepEqual(await gateway.readRepositoryPatch("repo", file, list), { state: "text", text: "ab+x" })
+  const checkout = { workspaceId: "workspace", repositoryId: "repo", worktreeId: "selected-worktree" }
+  const patch = { ...checkout, layer: "staged", path: "checkout.txt", headCommit: "head", baseCommit: null, comparison: "workingTree", commit: null }
+  assert.deepEqual(calls, [
+    { name: "repository_changes_list", arguments: { ...checkout, comparison: "workingTree" } },
+    { name: "repository_commits_list", arguments: { ...checkout, query: "feature" } },
+    { name: "repository_changes_patch", arguments: patch },
+    { name: "repository_changes_patch", arguments: { ...patch, offset: 2, patchDigest: "digest" } },
   ])
 })
 

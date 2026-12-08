@@ -46,6 +46,8 @@ public static class WorkspaceProviders
         services.AddSingleton<IWorkspaceWorkItemProvider>(provider =>
             new AdoWorkItemProvider(provider.GetRequiredKeyedService<HostedProviderHttp>(ProviderEndpoint.AzureDevOps)));
         services.TryAddSingleton<IWorkspaceHostedRepositories>(provider => provider.GetRequiredService<HostedRepositoryReader>());
+        services.TryAddSingleton<IWorkspaceHostedRepositoryLookup>(provider => provider.GetRequiredService<HostedRepositoryReader>());
+        services.TryAddSingleton<IWorkspaceHostedRepositoryDiscovery>(provider => provider.GetRequiredService<HostedRepositoryReader>());
         services.TryAddSingleton<IWorkspaceHostedCommitReader>(provider => provider.GetRequiredService<HostedRepositoryReader>());
         // The checkout binding asks every resolver for the provider identity of a checkout's origin.
         services.AddSingleton<IWorkspaceHostedRepositoryResolver>(provider => provider.GetRequiredService<HostedRepositoryReader>());

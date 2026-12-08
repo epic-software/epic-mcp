@@ -30,8 +30,13 @@ internal static class WorkspaceToolEnvelope
     internal static ModuleOperationFailure? Classify(Exception error) => error switch
     {
         WorkspaceStorageException storage => new(StorageFailure(storage), error.Message, error),
+        WorkspaceProviderException { Failure: WorkspaceProviderFailure.InvalidRequest } => new(ModuleFailure.Validation, error.Message),
+        WorkspaceProviderException { Failure: WorkspaceProviderFailure.NotFound } => new(ModuleFailure.NotFound, error.Message),
+        WorkspaceProviderException => new(ModuleFailure.Unavailable, error.Message),
         WorkItemReportAccessException => new(ModuleFailure.Unavailable, error.Message),
-        WorkspaceSetupException or RepositoryChangesException or ConfigurationRequestException or WorkspaceRuleException =>
+        WorkspaceWorktreeException { OutcomeUnknown: true } =>
+            new(ModuleFailure.OutcomeUnknown, ModuleErrorCodes.OutcomeUnknown + ": " + error.Message, error),
+        WorkspaceSetupException or RepositoryChangesException or ConfigurationRequestException or WorkspaceRuleException or WorkspaceWorktreeException =>
             new(ModuleFailure.Validation, error.Message),
         _ => null
     };

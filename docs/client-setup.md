@@ -109,6 +109,8 @@ After Codex registration, restart Codex and call `workspace_catalog` on `epic-al
 
 ## Open a workspace
 
+Managed worktree operations require Git 2.41.0 or later so Epic can read their registrations before changing a checkout. Choose a workspace folder and parents without filesystem links. Git uses the managed path for every checkout write.
+
 1. Restart your MCP Apps client and ask it to **Open Epic** (`epic_open`).
 2. With Git on the host’s `PATH`, create a workspace, choose your Git checkout folders, and launch it.
 3. Open **Changes** for local edits or **Repositories** for hosted reviews. [Configure provider access](provider-access.md) only if you need it.

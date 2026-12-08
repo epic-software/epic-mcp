@@ -24,7 +24,7 @@ public interface IWorkspaceRecentSelectionStorageService
     /// <param name="authority">The provider and account namespace, or null for a host that supplies no context.</param>
     /// <param name="workspaceId">The selected workspace of that organization.</param>
     /// <param name="cancellationToken">Cancels before the change commits.</param>
-    /// <exception cref="ArgumentException">The workspace is outside the operator's limit.</exception>
+    /// <exception cref="Domain.WorkspaceRuleException">The workspace is outside the operator's limit.</exception>
     /// <exception cref="WorkspaceStorageException">
     /// The selection cannot be saved. <see cref="WorkspaceStorageException.OutcomeUnknown"/> is true only when
     /// the failure came after the commit was attempted.
