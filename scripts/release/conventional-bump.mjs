@@ -25,7 +25,7 @@ export function nextVersion(stable, log) {
     const match = header.exec(subject);
     if (!match) continue;
     if (match[2] || hasBreakingFooter(body)) {
-      impact = 2;
+      impact = parts[0] === 0 ? 1 : 2;
       break;
     }
     if (match[1].toLowerCase() === 'feat') impact = 1;
