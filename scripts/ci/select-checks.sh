@@ -79,7 +79,9 @@ select_path() {
     src/web-*/*|package*.json|scripts/build/*)
       # Published hosts embed the frontend. The solution also builds the host.
       enable web dotnet integration smoke ;;
-    # Both installers run the bundled migration CLI during install and upgrade.
+    # Both installers publish a self-contained host and exercise database migration.
+    src/Epic.Mcp.Host/Epic.Mcp.Host.csproj|\
+    src/Epic.Infra.Sqlite/EpicDatabase.cs|\
     src/Epic.Database.Migrations/*) enable dotnet integration smoke linux_installer windows_installer ;;
     src/*|Directory.*.props|global.json|.editorconfig) enable dotnet integration smoke ;;
     Epic.slnx) enable dotnet integration ;;

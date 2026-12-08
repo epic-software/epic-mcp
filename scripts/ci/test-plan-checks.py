@@ -186,6 +186,17 @@ class PushSelection(unittest.TestCase):
 
 
 class DependencyRouting(unittest.TestCase):
+    def assert_both_installers_run(self, path):
+        suites = planner.selected_suites(path.encode() + b"\0")
+        checks = planner.platform_checks(suites.intersection(planner.SUITES))
+        self.assertEqual(planner.outputs(checks)["installer_os"], [planner.LINUX, planner.WINDOWS])
+
+    def test_host_project_alone_runs_both_installers(self):
+        self.assert_both_installers_run("src/Epic.Mcp.Host/Epic.Mcp.Host.csproj")
+
+    def test_database_file_alone_runs_both_installers(self):
+        self.assert_both_installers_run("src/Epic.Infra.Sqlite/EpicDatabase.cs")
+
     def test_shared_test_inputs(self):
         for path, suites in {
             ".editorconfig": {"dotnet", "integration", "smoke", "installer_package"},
