@@ -27,23 +27,25 @@
 - The [test execution contract](../tests/README.md) owns suite boundaries, package preparation, configuration and evidence. `test` now defaults to the .NET suite; use `-Suite all` for full verification.
 - Source workflows need PowerShell 7, the SDK pinned in `global.json` and Node 24 or later. Browser checks install Chromium. `doctor` also checks npm and Git.
 - On Unix, select a backup destination on a filesystem that supports hard links. The database tool uses a hard link to give one completed snapshot the requested filename without replacing another backup.
-- For day-one setup, see [setup options](../ONBOARDING.md). Every named development registration has its own pointer at `artifacts/dev-tools/<name>/current.txt`. Use the same `-Name` for setup, update and browser/database commands.
+- For a source checkout, start with [Contributing](../CONTRIBUTING.md#build-and-test). Every named development registration has its own pointer at `artifacts/dev-tools/<name>/current.txt`. Use the same `-Name` for setup, update and browser/database commands.
 - `-Build` selects a prepared publish directory. Source setup and updates restrict candidates to this checkout's `artifacts` directory.
 - Setup and updates use the packaged database tool, not `dotnet ef`. EF tooling remains for authoring migrations.
 - Keep credentials in the launching environment or your MCP client. See [provider access](../docs/provider-access.md).
 
 ## Release installation
 
+For a regular install, start with the [Quick Start](../README.md#quick-start) and [client tutorials](../docs/install/README.md). This section documents installer behavior for contributors.
+
 - Public bootstrap URLs remain `scripts/install.ps1` and `scripts/install.sh`. Both are standalone files because a first install has no checkout.
 - Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both installers use self-contained packages. For macOS ARM64, [install the release archive manually](../docs/macos-package.md).
 - Run the same installer again to update. An unchanged version and the same recorded database skip the download.
 - Beta numbering starts at `.1` for each `major.minor.patch` series and increments the highest published beta in that series. Before the first stable release the default series is `0.0.1`. After that, the largest Conventional Commit change since the latest stable tag chooses the series: `fix:` is patch, `feat:` is minor, and a breaking `!` header or `BREAKING CHANGE:` footer is major. If no commit indicates a bump, use the next patch. Set the GitHub Actions repository variable `EPIC_BETA_BASE` (for example `2.0.0`) to start a new minor or major series. Clear it or choose a newer series after promoting that version to stable.
-- The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.
+- The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. You can set the database path with `-Database` or `--database`.
 - Keep the beta opt-in when updating a beta installation. Moving to a version that predates your database may require restoring the matching database backup.
 - The default database is the host's existing per-user `Epic/epic.db`. `EPIC_DATABASE` overrides it. The printed registration command includes its absolute path.
-- Run the downloaded script in a terminal to choose a client and set it up. `-Client` (Windows) or `--client` (Linux) with `codex`, `claude`, or `junie` prints manual setup, and `skip` installs only Epic. CI and redirected input/output default to printing the Codex command. See the [client setup guide](../docs/client-setup.md).
+- Run the downloaded script in a terminal to choose a client and set it up. `-Client` (Windows) or `--client` (Linux) with `codex`, `claude`, or `junie` prints manual setup, and `skip` installs only Epic. CI and redirected input/output default to printing the Codex command. See the [client tutorials](../docs/install/README.md#connect-your-agent).
 - Keep the database outside the binary installation directory so replacing binaries cannot move or delete module data.
-- Download the installer to a file and run that file, as the [public installer commands](../ONBOARDING.md#use-the-public-installer) do. Do not pipe the download into a shell: an interrupted transfer would run a truncated script.
+- [Public installers](../ONBOARDING.md#use-the-public-installer) download the script before starting it. Do not pipe a partially downloaded script to a shell.
 - The beta workflow adds `install.ps1` and `install.sh` with `.sha256` files, copied from the released commit, to each beta. Promotion copies them to the stable release. Older releases have none, so the bootstrap commands keep downloading from `main` until a stable release carries them.
 - The Linux installer gives only the current user access to its installation directory, the database and the retained database backups. It also removes group and other access from an existing installation directory, database and `<database>.previous-*` backups. It leaves the mode of an existing database directory unchanged.
 
