@@ -255,6 +255,37 @@ public sealed class RepositoryWorktreesTests : IAsyncDisposable
     }
 
     [Test]
+    public async Task ForgetMissingAsync_StaleOutsideWorktree_RequiresConfirmationAndOnlyRemovesTheRegistration()
+    {
+        GitRepository repository = AddManagedCheckout();
+        string checkout = _layout.MainCheckoutPath("pricing");
+        _reader.AddLocation(checkout, new RepositoryWorktreeLocation("stale-id", s_outsidePath, null, true) { CanForget = true });
+
+        WorktreeRemoval preview = await _worktrees.ForgetMissingAsync(_workspaceId, repository.Id, "stale-id", null, CancellationToken.None);
+        await Assert.That(preview.Removed).IsFalse();
+        await Assert.That(preview.Confirmation).IsNotNull();
+        await Assert.That((await _reader.LocationsAsync(checkout, CancellationToken.None)).Any(item => item.Id == "stale-id")).IsTrue();
+
+        WorktreeRemoval removed = await _worktrees.ForgetMissingAsync(_workspaceId, repository.Id, "stale-id", preview.Confirmation, CancellationToken.None);
+        await Assert.That(removed.Removed).IsTrue();
+        await Assert.That((await _reader.LocationsAsync(checkout, CancellationToken.None)).Any(item => item.Id == "stale-id")).IsFalse();
+        await Assert.That(_writer.Removals).IsEmpty();
+    }
+
+    [Test]
+    public async Task ForgetMissingAsync_LiveManagedWorktree_DoesNotFallThroughToDeletion()
+    {
+        GitRepository repository = AddManagedCheckout();
+        string checkout = _layout.MainCheckoutPath("pricing");
+        string path = _layout.WorktreePath("pricing", "feature");
+        _reader.AddLocation(checkout, new RepositoryWorktreeLocation("live-id", path, "feature", false));
+
+        await Assert.That(() => _worktrees.ForgetMissingAsync(_workspaceId, repository.Id, "live-id", null, CancellationToken.None))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+        await Assert.That(_writer.Removals).IsEmpty();
+    }
+
+    [Test]
     public async Task RemoveAsync_UnknownWorktree_ThrowsAndAsksForARefresh()
     {
         // Arrange

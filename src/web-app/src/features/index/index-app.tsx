@@ -401,6 +401,30 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   const [dossierOpen, setDossierOpen] = useState(false)
   usePageHome(dossierOpen || action ? openDashboard : undefined)
 
+  const sourceNavigation = index && location.view === "sources" &&
+    <nav aria-label="Source folders and documents" className="min-w-0 space-y-1 border-t border-sidebar-border p-3">
+      <h2 className="px-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">Folders</h2>
+      {folders.map((folder) => <Collapsible key={folder.id} defaultOpen>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="sm" className="group w-full justify-start px-2 font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+            <ChevronRight className="motion-safe:transition-transform group-data-[state=open]:rotate-90" aria-hidden />
+            <Folder aria-hidden /><span className="truncate">{folder.name}</span>
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="ms-4 border-s border-sidebar-border ps-2">
+          {documents.filter((item) => item.folderId === folder.id).map((item) =>
+            <Button key={item.id} variant="ghost" size="sm"
+              className="w-full justify-start px-2 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-accent-foreground" title={item.originalFileName}
+              aria-current={item.id === activeDocument?.id ? "page" : undefined}
+              disabled={toolbarBusy} onClick={() => navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: item.id })}>
+              <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
+            </Button>)}
+          {!documents.some((item) => item.folderId === folder.id) &&
+            <p className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</p>}
+        </CollapsibleContent>
+      </Collapsible>)}
+    </nav>
+
   const indexRail = <aside aria-label="Epic Indexes" className="min-w-0">
       <div className="space-y-4 p-3">
         <Button type="button" className="w-full justify-start" disabled={toolbarBusy || !catalog?.workspaces.length}
@@ -425,6 +449,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
           </ul>
         </nav>
       </div>
+      {sourceNavigation}
     </aside>
 
   const listWorkspace = location.view !== "sources" && !missing ? workspace : undefined
@@ -456,45 +481,21 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
             <Button type="button" variant="outline" size="sm" onClick={() => void readSourceView(index)}>Try again</Button>
           </div>}
           {!indexSources && !activeSourceError && <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading sources…</p>}
-          <div className="grid lg:grid-cols-[minmax(10rem,15rem)_minmax(0,1fr)]">
-            <nav aria-label="Source folders and documents" className="min-w-0 space-y-1 border-b bg-muted/20 p-3 lg:border-e lg:border-b-0">
-              <h2 className="px-2 text-xs font-semibold text-muted-foreground">Folders</h2>
-              {folders.map((folder) => <Collapsible key={folder.id} defaultOpen>
-                <CollapsibleTrigger asChild>
-                  <Button variant="ghost" size="sm" className="group w-full justify-start px-2 font-medium">
-                    <ChevronRight className="transition-transform group-data-[state=open]:rotate-90" aria-hidden />
-                    <Folder aria-hidden /><span className="truncate">{folder.name}</span>
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="ml-4 border-l pl-2">
-                  {documents.filter((item) => item.folderId === folder.id).map((item) =>
-                    <Button key={item.id} variant={item.id === activeDocument?.id ? "secondary" : "ghost"} size="sm"
-                      className="w-full justify-start px-2" title={item.originalFileName}
-                      aria-current={item.id === activeDocument?.id ? "true" : undefined}
-                      disabled={toolbarBusy} onClick={() => navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: item.id })}>
-                      <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
-                    </Button>)}
-                  {!documents.some((item) => item.folderId === folder.id) &&
-                    <p className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</p>}
-                </CollapsibleContent>
-              </Collapsible>)}
-            </nav>
-            <div className="min-w-0 px-5 py-6">
-              {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
-              {pendingUploads.some(upload => indexKey(upload.result.receipt.destination) === indexKey(index)) &&
-                <Button type="button" variant="outline" disabled={toolbarBusy} onClick={async () => {
-                  setBusy(true)
-                  try { await refreshUpload(index) } finally { setBusy(false) }
-                }}>Refresh uploaded document</Button>}
-              {activeDocument ? <DocumentReader document={activeDocument} markdown={documentRead.data?.markdown} error={documentRead.error?.message} />
-                : <section>
-                  <h1 className="text-lg font-semibold">Sources</h1>
-                  {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
-                  {folders.length > 0 ? <div className="mt-5">
-                    <MarkdownDropzone disabled={toolbarBusy || Boolean(uploadRetry)} onChoose={([file]) => openAction("upload", file)} />
-                  </div> : indexSources && <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
-                </section>}
-            </div>
+          <div className="min-w-0 px-5 py-6">
+            {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
+            {pendingUploads.some(upload => indexKey(upload.result.receipt.destination) === indexKey(index)) &&
+              <Button type="button" variant="outline" disabled={toolbarBusy} onClick={async () => {
+                setBusy(true)
+                try { await refreshUpload(index) } finally { setBusy(false) }
+              }}>Refresh uploaded document</Button>}
+            {activeDocument ? <DocumentReader document={activeDocument} markdown={documentRead.data?.markdown} error={documentRead.error?.message} />
+              : <section>
+                <h1 className="text-lg font-semibold">Sources</h1>
+                {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
+                {folders.length > 0 ? <div className="mt-5">
+                  <MarkdownDropzone disabled={toolbarBusy || Boolean(uploadRetry)} onChoose={([file]) => openAction("upload", file)} />
+                </div> : indexSources && <p className="mt-2 text-sm text-muted-foreground">Create a folder to start uploading Markdown.</p>}
+              </section>}
           </div>
         </> : missing ? <div className="p-5">
           <h1 className="text-lg font-semibold">Index not found</h1>

@@ -3,7 +3,7 @@ import type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "@epic/web-u
 import type {
   ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit,
   RepositoryComparison, RepositoryFolderListing, RepositoryPatch, SettingsFieldDefinition,
-  SettingsPageDefinition, SettingsValues, WorkspaceRepositoryOverview, RepositoryWorktree, RepositoryWorktrees, CheckoutOperation, RepositoryCandidates
+  SettingsPageDefinition, SettingsValues, WorkspaceRepositoryOverview, RepositoryWorktree, RepositoryWorktrees, WorktreeRemoval, CheckoutOperation, RepositoryCandidates
 } from "./workspace-contracts.ts"
 
 // Parsers for the Workspace, repository and settings tool results.
@@ -73,9 +73,9 @@ export const workspaceRepositories = shape<WorkspaceRepositoryOverview>({
 const count = optional(nullable(number))
 const worktreeText = optional(nullable(text))
 export const worktree = shape<RepositoryWorktree>({
-  id: text, branch: nullable(text), placement: oneOf("main", "managed", "outside"), missing: flag,
+  id: text, branch: nullable(text), placement: oneOf("main", "managed", "outside"), missing: flag, canForget: optional(flag),
   changedFiles: count, addedLines: count, deletedLines: count, commitsAhead: count, uncommitted: count,
-  lastCommit: worktreeText, author: worktreeText, statsError: worktreeText,
+  lastCommit: worktreeText, author: worktreeText, statsError: worktreeText, forgetBlockedReason: worktreeText,
 })
 export const repositoryWorktrees = shape<RepositoryWorktrees>({
   baseRef: nullable(text), truncated: flag, worktrees: list(worktree),
@@ -87,16 +87,17 @@ export const repositoryCandidates = shape<RepositoryCandidates>({
   })),
   errors: list(shape<RepositoryCandidates["errors"][number]>({ connectionId: text, message: text })),
 })
-export const repositorySync = shape<{ linked: string[]; skipped: { checkoutName: string; message: string }[] }>({
+export const repositorySync = shape<{ linked: string[]; skipped: { checkoutName: string; message: string }[]; recoveredWorktreeRemovals?: string[] }>({
   linked: list(text), skipped: list(shape<{ checkoutName: string; message: string }>({ checkoutName: text, message: text })),
+  recoveredWorktreeRemovals: optional(list(text)),
 })
 export const repositoryAdoption = shape<{ eligible: boolean; reason: string | null }>({ eligible: flag, reason: nullable(text) })
 export const repositoryAdopted = shape<{ adopted: true }>({ adopted: oneOf(true) })
 export const repositoryDeleted = shape<{ deleted: boolean; localWork: string[]; outsideWorktrees: string[]; cleanupError?: string | null; confirmation?: string | null }>({
   deleted: flag, localWork: list(text), outsideWorktrees: list(text), cleanupError: optional(nullable(text)), confirmation: optional(nullable(text)),
 })
-export const worktreeRemoved = shape<{ removed: boolean; localWork: string[]; confirmation?: string | null }>({
-  removed: flag, localWork: list(text), confirmation: optional(nullable(text)),
+export const worktreeRemoved = shape<WorktreeRemoval>({
+  removed: flag, localWork: list(text), confirmation: optional(nullable(text)), cleanupError: optional(nullable(text)),
 })
 
 const settingsField = shape<SettingsFieldDefinition>({

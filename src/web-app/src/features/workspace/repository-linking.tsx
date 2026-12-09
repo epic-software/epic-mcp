@@ -1,10 +1,11 @@
 import { useId, useState, type FormEvent } from "react"
+import { FolderGit2 } from "lucide-react"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { errorMessage } from "@epic/web-ui/tools"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
+import { Card } from "@epic/web-ui/components/card"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
 import type { CheckoutOperation, RepositoryCandidates, RepositoryLinkRequest } from "./workspace-contracts"
 import type { createWorkspaceTools } from "./workspace-tools"
@@ -23,7 +24,7 @@ export function RepositoryLinking({ gateway, operations, repositoryIds, revision
   const candidates = useToolRead(["workspace_repository_candidates_list", ...repositoryIds],
     signal => gateway.listCandidates(signal), { revision })
   const repositories = candidates.data?.repositories ?? []
-  return <section aria-label="Not yet linked" className="space-y-3 rounded-lg border bg-card p-4">
+  return <section aria-label="Not yet linked" className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="text-lg font-semibold">Not yet linked</h2>
       {canLink && <LinkDialog gateway={gateway} onStart={onStart} />}
@@ -31,20 +32,23 @@ export function RepositoryLinking({ gateway, operations, repositoryIds, revision
     {candidates.error && <p role="alert" className="text-sm">{candidates.error.message}</p>}
     {!candidates.data && !candidates.error && <p role="status" className="text-sm">Reading provider repositories...</p>}
     {candidates.data?.errors.map(failure => <p role="alert" className="text-sm" key={failure.connectionId}>{failure.message}</p>)}
-    {repositories.length > 0 && <Table aria-label="Remote repositories" containerProps={{ tabIndex: 0, "aria-label": "Remote repository table", role: "region",
-      className: "rounded-md border focus-visible:ring-2 focus-visible:ring-ring" }}>
-      <TableHeader><TableRow><TableHead scope="col">Repository</TableHead><TableHead scope="col">Source</TableHead>
-        <TableHead scope="col">Actions</TableHead></TableRow></TableHeader>
-      <TableBody>{repositories.map(candidate => {
-        const operation = operations.find(item => item.sourceKey === candidate.sourceKey)
-        return <TableRow key={JSON.stringify([candidate.connectionId, candidate.locator])}>
-          <TableHead scope="row">{candidate.name}</TableHead>
-          <TableCell>{candidate.provider} / {candidate.owner}</TableCell>
-          <TableCell>{operation?.state === "linking" ? <span role="status">Linking...</span>
-            : canLink && <LinkDialog candidate={candidate} retry={operation?.state === "failed" ? operation.checkoutName : undefined} gateway={gateway} onStart={onStart} />}</TableCell>
-        </TableRow>
-      })}</TableBody>
-    </Table>}
+    {repositories.length > 0 && <Card className="gap-0 rounded-xl py-0 shadow-none">
+      <ul aria-label="Remote repositories" className="divide-y">
+        {repositories.map(candidate => {
+          const operation = operations.find(item => item.sourceKey === candidate.sourceKey)
+          return <li key={JSON.stringify([candidate.connectionId, candidate.locator])}
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
+            <FolderGit2 className="mt-0.5 size-4 self-start text-primary" aria-hidden />
+            <div className="min-w-0 space-y-0.5 wrap-anywhere">
+              <h3 className="text-base leading-snug font-semibold">{candidate.name}</h3>
+              <p className="text-sm text-muted-foreground">{candidate.provider} / {candidate.owner}</p>
+            </div>
+            {operation?.state === "linking" ? <span role="status" className="text-sm text-muted-foreground">Linking...</span>
+              : canLink && <LinkDialog candidate={candidate} retry={operation?.state === "failed" ? operation.checkoutName : undefined} gateway={gateway} onStart={onStart} />}
+          </li>
+        })}
+      </ul>
+    </Card>}
     {candidates.data && repositories.length === 0 && <p className="text-sm text-muted-foreground">No unlinked provider repositories.</p>}
     {operations.map(operation => <p key={operation.checkoutName}
       role={operation.state === "failed" ? "alert" : "status"} className="break-words text-sm">

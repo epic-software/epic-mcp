@@ -75,6 +75,41 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
         }, cancellationToken);
 
     /// <summary>
+    /// Forgets a stale Git registration under the checkout lock without removing working files.
+    /// </summary>
+    public Task<WorktreeRemoval> ForgetMissingAsync(Guid workspaceId, Guid repositoryId, string worktreeId, string? confirmation,
+        CancellationToken cancellationToken) =>
+        WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, checkoutPath, locations, token) =>
+        {
+            if (RepositoryWorktreeLocation.Resolve(locations, worktreeId) is not { CanForget: true } location
+                || RepositorySelection.NameEquals(location.Path, checkoutPath))
+            {
+                throw new WorkspaceWorktreeException("This worktree is no longer eligible for removal as a missing entry. Refresh the list.");
+            }
+
+            CheckoutDeletionInspection inspection = await writer.InspectMissingAsync(layout, checkoutName, location, token).ConfigureAwait(false);
+            if (inspection.ConfirmationRequired(workspaceId, repositoryId, worktreeId, confirmation) is { } receipt)
+            {
+                return new WorktreeRemoval(false, inspection.LocalWork, receipt);
+            }
+
+            MissingWorktreeRemovalStatus result = await writer.ForgetMissingAsync(layout, checkoutName, location, inspection.Fingerprint, token)
+                .ConfigureAwait(false);
+            if (result == MissingWorktreeRemovalStatus.Changed)
+            {
+                CheckoutDeletionInspection current = await writer.InspectMissingAsync(layout, checkoutName, location, token).ConfigureAwait(false);
+                return new WorktreeRemoval(false, current.LocalWork, current.Receipt(workspaceId, repositoryId, worktreeId));
+            }
+
+            return new WorktreeRemoval(true, [])
+            {
+                CleanupError = result == MissingWorktreeRemovalStatus.CleanupPending
+                    ? "The entry was removed. Epic will retry cleaning up its Git metadata on the next authorized refresh."
+                    : null,
+            };
+        }, cancellationToken);
+
+    /// <summary>
     /// Checks that the managed checkout still has the verified origin, then creates the pinned review worktree.
     /// </summary>
     public async Task<WorkspaceReviewWorktree> OpenReviewAsync(Guid workspaceId, Guid repositoryId, WorkspaceReviewHead head,
@@ -219,4 +254,10 @@ public sealed record BranchSelection
 /// <param name="Removed">Whether Git removed the worktree.</param>
 /// <param name="LocalWork">Local work the caller must confirm discarding.</param>
 /// <param name="Confirmation">The receipt to resubmit after explicitly confirming this preview.</param>
-public sealed record WorktreeRemoval(bool Removed, string[] LocalWork, string? Confirmation = null);
+public sealed record WorktreeRemoval(bool Removed, string[] LocalWork, string? Confirmation = null)
+{
+    /// <summary>
+    /// Warns when the registration was removed but Git metadata could not be fully cleaned up.
+    /// </summary>
+    public string? CleanupError { get; init; }
+}

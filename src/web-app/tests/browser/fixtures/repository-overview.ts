@@ -17,12 +17,21 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   const withFolder = overview && !params.has("noFolder")
   const permitted = withFolder && !params.has("overviewReadOnly")
   const pullRequest = params.has("pullRequestWorktree")
+  const longNames = params.has("longOverviewNames")
   const repositories: Repository[] = overview ? [repository("Repository")] : []
   if (params.has("repositoryLifecycle")) repositories.push(
     repository("Missing", { state: "missing" }), repository("External", { placement: "external", canAdopt: true }))
+  const branch = longNames ? "feature/workspace-provider-integration-for-repository-registration-and-clone-readback" : "main"
   const worktrees = new Map<string, RepositoryWorktree[]>([
-    ["repository", [worktree("worktree-main", "main", "main"), worktree("worktree-outside", "feature/outside", "outside")]],
+    ["repository", [worktree("worktree-main", branch, "main"), worktree("worktree-outside", "feature/outside", "outside")]],
   ])
+  if (params.has("missingOutsideWorktree")) worktrees.get("repository")?.push({
+    id: "missing-outside", branch: null, placement: "outside", missing: true, canForget: true,
+  })
+  if (params.has("lockedMissingWorktree")) worktrees.get("repository")?.push({
+    id: "locked-outside", branch: "feature/locked", placement: "outside", missing: true,
+    forgetBlockedReason: "Git has locked this worktree registration.",
+  })
   const linkedCandidates = new Set<string>()
   let dropped = params.has("repositoryLifecycle")
   let operation: CheckoutOperation | undefined
@@ -81,7 +90,9 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
       checkScope(args)
       mark("includeOutside", args?.includeOutside)
       return reply({ ...sections, worktrees: (worktrees.get(String(args?.repositoryId)) ?? []).map(tree =>
-        tree.placement === "outside" && args?.includeOutside === false ? { id: tree.id, branch: tree.branch, placement: tree.placement, missing: tree.missing } : tree) })
+        tree.placement === "outside" && args?.includeOutside === false
+          ? { id: tree.id, branch: tree.branch, placement: tree.placement, missing: tree.missing, canForget: tree.canForget,
+              forgetBlockedReason: tree.forgetBlockedReason } : tree) })
     },
     repository_changes_list: args => {
       checkScope(args)
@@ -92,7 +103,8 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
     },
     workspace_repository_candidates_list: args => {
       checkScope(args)
-      const candidate = { connectionId: "test-connection", locator: "team/broken", name: "broken", provider: "GitHub", owner: "team", sourceKey: "provider-broken" }
+      const name = longNames ? "epic-workspace-provider-integration-for-repository-registration-and-clone-readback" : "broken"
+      const candidate = { connectionId: "test-connection", locator: `team/${name}`, name, provider: "GitHub", owner: "team", sourceKey: "provider-broken" }
       const candidates = params.has("sameNameCandidates") ? [candidate, { ...candidate, connectionId: "another-connection",
         locator: "another/broken", owner: "another", sourceKey: "another-broken" }] : [candidate]
       return reply({ repositories: candidates.filter(item => !linkedCandidates.has(item.sourceKey)), errors: [] })
@@ -135,7 +147,13 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
     },
     repository_worktree_remove: args => {
       checkScope(args)
-      if (args?.confirmation !== "worktree-preview") return reply({ removed: false, localWork: ["This worktree has uncommitted changes."], confirmation: "worktree-preview" })
+      const missing = args?.worktreeId === "missing-outside"
+      if (missing !== (args?.forgetMissing === true)) throw new Error("Worktree removal requested the wrong operation.")
+      const confirmation = missing ? "missing-preview" : "worktree-preview"
+      const detail = missing ? "The Git registration can still hold staged changes or local commit history." : "This worktree has uncommitted changes."
+      const revised = missing && params.has("changedMissingPreview")
+      if (revised && args?.confirmation === confirmation) return reply({ removed: false, localWork: [detail], confirmation: "updated-missing-preview" })
+      if (args?.confirmation !== (revised ? "updated-missing-preview" : confirmation)) return reply({ removed: false, localWork: [detail], confirmation })
       const key = String(args?.repositoryId)
       worktrees.set(key, (worktrees.get(key) ?? []).filter(tree => tree.id !== args.worktreeId))
       return reply({ removed: true, localWork: [] })

@@ -90,6 +90,24 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         }
     }
 
+    /// <inheritdoc />
+    public string? WorktreeRemovalJournalPath(WorkspaceLayout layout, string checkoutName)
+    {
+        string checkout = layout.MainCheckoutPath(checkoutName);
+        return IsManagedCheckout(layout, checkout) && new GitWorktreeRemovalJournal(checkout).Exists
+            ? GitWorktreeRemovalJournal.RelativePath : null;
+    }
+
+    /// <inheritdoc />
+    public void RecoverWorktreeRemoval(WorkspaceLayout layout, string checkoutName)
+    {
+        string checkout = layout.MainCheckoutPath(checkoutName);
+        if (IsManagedCheckout(layout, checkout))
+        {
+            new GitWorktreeRemovalJournal(checkout).Recover();
+        }
+    }
+
     private static string LinkSeal(Guid operationId) => $"epic-checkout-link-{operationId:N}";
 
     /// <inheritdoc />

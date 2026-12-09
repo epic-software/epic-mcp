@@ -5,7 +5,7 @@ import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { Drafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { WorkspaceUnavailable } from "../lib/workspace-unavailable"
-import { Page, PageHeaderControls } from "@epic/web-ui/chrome/page"
+import { Page, PageHeaderControls, PageSidebarProvider } from "@epic/web-ui/chrome/page"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { epicModuleContext } from "../model-context"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
@@ -150,9 +150,11 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
                 if (href && routeView(href)) followPage(leavePage, href)(event)
               }}>
               <ModuleErrorBoundary key={workspaceRevision} name={view.title}>
-                <FeatureScopes features={view.features} context={context} hash={hash} resolution={resolution}>
-                  <RenderView key={discarded[view.id] ?? 0} view={view} resolution={resolution} context={context} />
-                </FeatureScopes>
+                <PageSidebarProvider>
+                  <FeatureScopes features={view.features} context={context} hash={hash} resolution={resolution}>
+                    <RenderView key={discarded[view.id] ?? 0} view={view} resolution={resolution} context={context} />
+                  </FeatureScopes>
+                </PageSidebarProvider>
               </ModuleErrorBoundary>
             </div>
           </DraftInteractionLocked.Provider></Drafts.Provider>

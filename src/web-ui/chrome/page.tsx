@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from "react"
 import { PanelLeftClose, PanelLeftOpen } from "lucide-react"
 import { AppBreadcrumbs, type AppBreadcrumb } from "../components/app-breadcrumbs.tsx"
 import { Button } from "../components/button.tsx"
@@ -8,33 +8,42 @@ import { DraftInteractionLocked } from "./leave-guard.tsx"
 
 export const PageHeaderControls = createContext<ReactNode>(null)
 
-export function Page({ title, crumbs = [{ title }], sidebar: customSidebar, section, sidebarControl, actions, pageControlsInert, children }: {
+const PageSidebar = createContext<{ expanded: boolean; toggle: () => void } | undefined>(undefined)
+
+export function PageSidebarProvider({ children }: { children: ReactNode }) {
+  const [expanded, setExpanded] = useState(true)
+  return <PageSidebar.Provider value={{ expanded, toggle: () => setExpanded(current => !current) }}>{children}</PageSidebar.Provider>
+}
+
+export function Page({ title, crumbs = [{ title }], sidebar: customSidebar, section, actions, pageControlsInert, children }: {
   title: string
   crumbs?: AppBreadcrumb[]
   sidebar?: ReactNode
   section?: PageSection
-  sidebarControl?: { expanded: boolean; onToggle: () => void }
   actions?: ReactNode
   pageControlsInert?: boolean
   children: ReactNode
 }) {
   const locked = useContext(DraftInteractionLocked)
   const controls = useContext(PageHeaderControls)
+  const sharedSidebar = useContext(PageSidebar)
+  const [expanded, setExpanded] = useState(true)
   const inert = locked || pageControlsInert
-  const sidebar = customSidebar ?? (section && section.items.length > 1 ? <SectionMenu section={section} /> : undefined)
+  const sidebar = customSidebar ?? (section?.items.some(item => !item.active) ? <SectionMenu section={section} /> : undefined)
   const sidebarId = useId()
-  const visible = Boolean(sidebar) && (sidebarControl?.expanded ?? true)
+  const visible = Boolean(sidebar) && (sharedSidebar?.expanded ?? expanded)
+  const toggleSidebar = sharedSidebar?.toggle ?? (() => setExpanded(current => !current))
   const SidebarIcon = visible ? PanelLeftClose : PanelLeftOpen
   const label = visible ? "Collapse sidebar" : "Expand sidebar"
+  const sidebarTrigger = sidebar && <Button type="button" variant="ghost" size="icon-sm" className="shrink-0"
+    aria-label={label} aria-controls={sidebarId} aria-expanded={visible} inert={inert} onClick={toggleSidebar}>
+    <SidebarIcon aria-hidden />
+  </Button>
   useEffect(() => { document.title = title + " | Epic" }, [title])
   // The header stays in view with the page's actions, such as record navigation. Sticky content below offsets by --page-header-height.
   return <section aria-label={title} className="flex min-w-0 flex-1 flex-col [--page-header-height:3rem]">
     <header className="sticky top-0 z-20 flex min-h-(--page-header-height) flex-wrap items-center gap-3 border-b bg-background px-4 py-2 empty:hidden sm:px-6">
-      {sidebar && sidebarControl && <Button type="button" variant="ghost" size="icon-sm"
-        aria-label={label} aria-controls={sidebarId} aria-expanded={visible} inert={inert} onClick={sidebarControl.onToggle}>
-        <SidebarIcon aria-hidden />
-      </Button>}
-      <AppBreadcrumbs crumbs={crumbs} inert={inert} />
+      <AppBreadcrumbs crumbs={crumbs} sidebarTrigger={sidebarTrigger} inert={inert} />
       {actions && <div inert={inert} className="flex min-w-0 items-center gap-2">{actions}</div>}
       {controls && <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden">{controls}</div>}
     </header>

@@ -697,8 +697,9 @@ test("Designer refreshes scenario data and toggles the sidebar without losing th
   const navigation = app.getByRole("navigation", { name: "Scenarios" })
   const refresh = app.getByRole("button", { name: "Refresh Designer" })
   const theme = app.getByRole("banner").getByRole("button", { name: /Switch to/ })
-  const collapse = app.getByRole("button", { name: "Collapse sidebar" })
-  const expand = app.getByRole("button", { name: "Expand sidebar" })
+  const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
+  const collapse = breadcrumb.getByRole("button", { name: "Collapse sidebar" })
+  const expand = breadcrumb.getByRole("button", { name: "Expand sidebar" })
   const main = app.locator("[data-epic-page-content]")
 
   await expect(theme).toHaveAccessibleName(/Switch to (light|dark) theme/)
@@ -1577,7 +1578,9 @@ test("Index retries the readback when the catalog omits the confirmed upload", a
   await expect(retry).toHaveCount(0)
 })
 
-test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ page }) => {
+test("Sources keeps the sidebar toggle and workspace switcher usable at 375 pixels", {
+  tag: "@requirement:epic-shell-browser-index-sidebar",
+}, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto("/epic-app.html?views=workspace,index&guide&initial=research")
   const app = page.frameLocator("iframe")
@@ -1587,9 +1590,48 @@ test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ pa
   const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
   const picker = breadcrumb.getByRole("combobox", { name: "Switch workspace" })
   await expect(breadcrumb).toHaveCount(1)
+  const collapse = breadcrumb.getByRole("button", { name: "Collapse sidebar" })
+  const expand = breadcrumb.getByRole("button", { name: "Expand sidebar" })
+  const control = await collapse.getAttribute("aria-controls")
+  expect(control).toBeTruthy()
+  const sidebar = app.locator(`[id="${control}"]`)
+  const folders = sidebar.getByRole("navigation", { name: "Source folders and documents" })
+  await expect(folders).toBeVisible()
+  await collapse.press("Enter")
+  await expect(expand).toBeFocused()
+  await expect(expand).toHaveAttribute("aria-expanded", "false")
+  await expect(sidebar).toBeHidden()
+  await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
+  await expand.press("Space")
+  await expect(collapse).toHaveAttribute("aria-expanded", "true")
+  await expect(folders).toBeVisible()
   await picker.click()
   await app.getByRole("option", { name: "Operations" }).click()
   await expect(picker).toHaveText("Operations")
+})
+
+test("Index keeps the sidebar collapsed when opening a dossier", {
+  tag: "@requirement:epic-shell-browser-index-sidebar",
+}, async ({ page }) => {
+  await page.setViewportSize({ width: 1120, height: 820 })
+  await page.goto("/epic-app.html?guide&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
+  const indexNavigation = app.getByRole("navigation", { name: "Indexes", exact: true })
+  const dossierNavigation = app.getByRole("complementary", { name: "Dossier navigation" })
+  const main = app.locator("[data-epic-page-content]")
+  await expect(indexNavigation).toBeVisible()
+  const expandedWidth = (await main.boundingBox())!.width
+  await breadcrumb.getByRole("button", { name: "Collapse sidebar" }).click()
+  await expect(indexNavigation).toBeHidden()
+  await expect.poll(async () => (await main.boundingBox())!.width).toBeGreaterThan(expandedWidth)
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await expect(main.getByRole("heading", { name: "Research brief", exact: true })).toBeVisible()
+  const expand = breadcrumb.getByRole("button", { name: "Expand sidebar" })
+  await expect(expand).toHaveAttribute("aria-expanded", "false")
+  await expect(dossierNavigation).toBeHidden()
+  await expand.click()
+  await expect(dossierNavigation).toBeVisible()
 })
 
 test("Epic home clicked while the catalog loads keeps the overview and Create index in Zulu", async ({ page }) => {

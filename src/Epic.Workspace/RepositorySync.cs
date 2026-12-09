@@ -20,13 +20,14 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, IWorkspaceChec
     /// </summary>
     /// <param name="workspaceId">The workspace whose folder is scanned.</param>
     /// <param name="cancellationToken">Stops before the next clone is tracked.</param>
+    /// <param name="recoverWorktrees">Whether the caller may reconcile previously staged worktree removals.</param>
     /// <returns>
     /// The names that were assigned and the folders that were not, each with its reason. Both are empty
     /// when the workspace has no usable folder.
     /// </returns>
     /// <exception cref="WorkspaceSetupException">The workspace is unknown or outside the host's workspace limit.</exception>
     /// <exception cref="WorkspaceStorageException">The workspace cannot be read.</exception>
-    public async Task<RepositorySyncResult> SyncAsync(Guid workspaceId, CancellationToken cancellationToken)
+    public async Task<RepositorySyncResult> SyncAsync(Guid workspaceId, CancellationToken cancellationToken, bool recoverWorktrees = false)
     {
         (WorkspaceCheckouts current, CheckoutLinkIntent[] pending) = store.Read(
             reader => (RepositorySelection.Require(reader, workspaceId), reader.Links(workspaceId)), cancellationToken);
@@ -38,6 +39,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, IWorkspaceChec
         WorkspaceRepository[] assignments = [.. current.Repositories.Select(static repository => repository.Assignment!)];
         var linked = new List<string>();
         var skipped = new List<RepositorySyncSkip>();
+        var recovered = new List<string>();
         var pendingNames = pending.Select(link => CheckoutOperation.NameKey(link.CheckoutName)).ToHashSet(StringComparer.Ordinal);
         IEnumerable<string> names = pending.OrderBy(link => link.CheckoutName, StringComparer.Ordinal).Select(link => link.CheckoutName)
             .Concat(files.GitFolders(layout).Where(name => !pendingNames.Contains(CheckoutOperation.NameKey(name))));
@@ -51,13 +53,28 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, IWorkspaceChec
                 continue;
             }
 
-            if (existing is not null && !pendingNames.Contains(CheckoutOperation.NameKey(name)))
-            {
-                continue;
-            }
-
             try
             {
+                if (existing is not null && !pendingNames.Contains(CheckoutOperation.NameKey(name)))
+                {
+                    if (recoverWorktrees && files.WorktreeRemovalJournalPath(layout, name) is not null)
+                    {
+                        // Admission reconciles the journal under the same lock as other checkout writes.
+                        string? pendingJournal = await operations.RunReservedAsync(workspaceId, name,
+                            (_, _) => Task.FromResult(files.WorktreeRemovalJournalPath(layout, name)), cancellationToken, layout);
+                        if (pendingJournal is null)
+                        {
+                            recovered.Add(name);
+                        }
+                        else
+                        {
+                            skipped.Add(new(name, $"Git reused a worktree registration name. The earlier registration is still in {pendingJournal}."));
+                        }
+                    }
+
+                    continue;
+                }
+
                 RepositoryLinkResult result = await operations.RunReservedAsync(workspaceId, name, (operation, token) =>
                 {
                     CheckoutLinkIntent? publication = store.Read(reader => CheckoutLinkRecovery.Find(reader, workspaceId, name), token);
@@ -80,7 +97,7 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, IWorkspaceChec
             }
         }
 
-        return new(linked.ToArray(), skipped.ToArray());
+        return new(linked.ToArray(), skipped.ToArray()) { RecoveredWorktreeRemovals = recovered.ToArray() };
     }
 
     private async Task<RepositoryLinkResult> DiscoverAndTrackAsync(CheckoutOperation operation, WorkspaceLayout layout, string name,
@@ -134,7 +151,13 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, IWorkspaceChec
 /// </summary>
 /// <param name="Linked">Names of newly assigned clones.</param>
 /// <param name="Skipped">Directories the sync could not assign.</param>
-public sealed record RepositorySyncResult(string[] Linked, RepositorySyncSkip[] Skipped);
+public sealed record RepositorySyncResult(string[] Linked, RepositorySyncSkip[] Skipped)
+{
+    /// <summary>
+    /// Names the checkouts whose registrations may have changed during recovery.
+    /// </summary>
+    public string[] RecoveredWorktreeRemovals { get; init; } = [];
+}
 
 /// <summary>
 /// Explains why a managed clone could not be tracked.

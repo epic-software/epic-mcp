@@ -86,6 +86,7 @@ export interface PageSection {
 
 export interface CheckoutAction {
   label: string
+  icon?: ReactNode
   href(checkout: { repositoryId: string; branch: string | null }): string | undefined
 }
 

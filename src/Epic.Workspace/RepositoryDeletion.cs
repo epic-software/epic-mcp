@@ -46,6 +46,11 @@ public sealed class RepositoryDeletion(IWorkspaceCheckoutStore store, IWorkspace
                 return RepositoryDeletionOutcome.CheckoutPermissionRequired;
             }
 
+            if (files.WorktreeRemovalJournalPath(layout, assignment.CheckoutName) is { } pendingJournal)
+            {
+                throw new WorkspaceWorktreeException($"Resolve the pending worktree registration in {pendingJournal} before deleting this checkout.");
+            }
+
             RepositoryWorktreeLocation[] worktrees = await reader.LocationsAsync(path, token).ConfigureAwait(false);
             RepositoryWorktreeLocation[] targets = [.. worktrees.Where(tree => !tree.Missing
                 && (RepositorySelection.NameEquals(tree.Path, path) || files.IsManagedWorktree(layout, assignment.CheckoutName, tree.Path)))];

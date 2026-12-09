@@ -81,6 +81,59 @@ public sealed class GitCheckoutWriteHardeningTests
     }
 
     /// <summary>
+    /// Changes to an existing metadata file or to the file list invalidate the staged snapshot.
+    /// </summary>
+    [Test]
+    public async Task MissingWorktree_ChangedStagedSnapshot_RestoresAndRecoversBothJournalPhases(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var files = new WorkspaceCheckoutFiles();
+        var writer = new GitCheckoutWriter(files);
+        string clone = layout.MainCheckoutPath("pricing");
+        await fixture.CommitAsync("earlier.txt", "earlier\r\n", cancellationToken);
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), Guid.NewGuid(), cancellationToken);
+        string previous = await fixture.GitAsync(["-C", clone, "rev-parse", "HEAD^"], cancellationToken);
+        string outside = Path.Join(Path.GetDirectoryName(fixture.Path), "outside");
+        await fixture.GitAsync(["-C", clone, "worktree", "add", "--detach", outside], cancellationToken);
+        string admin = await fixture.GitAsync(["-C", outside, "rev-parse", "--absolute-git-dir"], cancellationToken);
+        File.Delete(Path.Join(outside, ".git"));
+
+        using IDisposable gate = files.AcquireMutation(layout, "pricing");
+        var reader = new GitWorktreeReader();
+        RepositoryWorktreeLocation location = (await reader.LocationsAsync(clone, cancellationToken)).Single(item => item.CanForget);
+        CheckoutDeletionInspection preview = await writer.InspectMissingAsync(layout, "pricing", location, cancellationToken);
+        string head = Path.Join(admin, "HEAD");
+        // Both tips have a surviving branch. The approval must change because of the HEAD file alone.
+        await File.WriteAllTextAsync(head, previous + "\r\n", cancellationToken);
+        CheckoutDeletionInspection updated = await writer.InspectMissingAsync(layout, "pricing", location, cancellationToken);
+        await Assert.That(updated.LocalWork).IsEquivalentTo(preview.LocalWork);
+        await Assert.That(updated.Fingerprint).IsNotEqualTo(preview.Fingerprint);
+        await Assert.That(await writer.ForgetMissingAsync(layout, "pricing", location, preview.Fingerprint, cancellationToken))
+            .IsEqualTo(MissingWorktreeRemovalStatus.Changed);
+        await Assert.That((await File.ReadAllTextAsync(head, cancellationToken)).Trim()).IsEqualTo(previous);
+
+        await File.WriteAllTextAsync(Path.Join(admin, "MERGE_MSG"), "New metadata\r\n", cancellationToken);
+        MissingWorktreeRemovalStatus changed = await writer.ForgetMissingAsync(layout, "pricing", location, updated.Fingerprint, cancellationToken);
+        await Assert.That(changed).IsEqualTo(MissingWorktreeRemovalStatus.Changed);
+        await Assert.That(File.Exists(Path.Join(admin, "MERGE_MSG"))).IsTrue();
+
+        var journal = new GitWorktreeRemovalJournal(clone);
+        _ = journal.Stage(admin);
+        await Assert.That(Directory.Exists(admin)).IsFalse();
+        files.RecoverWorktreeRemoval(layout, "pricing");
+        await Assert.That(File.Exists(Path.Join(admin, "MERGE_MSG"))).IsTrue();
+        await Assert.That(files.WorktreeRemovalJournalPath(layout, "pricing")).IsNull();
+
+        string staged = journal.Stage(admin);
+        journal.Commit(staged);
+        files.RecoverWorktreeRemoval(layout, "pricing");
+        await Assert.That(Directory.Exists(admin)).IsFalse();
+        await Assert.That(files.WorktreeRemovalJournalPath(layout, "pricing")).IsNull();
+        await Assert.That(File.Exists(Path.Join(outside, "tracked.txt"))).IsTrue();
+    }
+
+    /// <summary>
     /// A linked destination and an external worktree cannot redirect writes outside the workspace layout.
     /// </summary>
     [Test]

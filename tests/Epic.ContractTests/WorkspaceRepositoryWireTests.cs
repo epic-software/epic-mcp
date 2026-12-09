@@ -120,6 +120,56 @@ public sealed class WorkspaceRepositoryWireTests
         CallToolResult stale = await wire.CallAsync("repository_commits_list", new(registered) { ["worktreeId"] = worktreeId }, cancellationToken);
         await Assert.That(WorkspaceWire.Text(stale)).Contains("Refresh the list.", StringComparison.Ordinal);
 
+        string checkout = layout.MainCheckoutPath("Api");
+        string outside = Path.Join(Path.GetDirectoryName(workspaceDisk.Path), "outside");
+        await origin.GitAsync(["-C", checkout, "worktree", "add", "--detach", outside], cancellationToken);
+        await origin.GitAsync(["-C", outside, .. s_identity, "commit", "--allow-empty", "-m", "Detached worktree commit"], cancellationToken);
+        string detachedCommit = await origin.GitAsync(["-C", outside, "rev-parse", "HEAD"], cancellationToken);
+        await origin.GitAsync(["-C", checkout, "tag", "keep-detached", detachedCommit], cancellationToken);
+        string admin = await origin.GitAsync(["-C", outside, "rev-parse", "--absolute-git-dir"], cancellationToken);
+        string marker = Path.Join(outside, ".git");
+        string savedMarker = Path.Join(outside, ".git.saved");
+        File.Move(marker, savedMarker);
+        var journal = new GitWorktreeRemovalJournal(checkout);
+        _ = journal.Stage(admin);
+        JsonElement recovered = await Capture("workspace_repositories_sync", scope, scenario: null);
+        await Assert.That(recovered.GetProperty("recoveredWorktreeRemovals")[0].GetString()).IsEqualTo("Api");
+        JsonElement listed = await Capture("repository_worktrees_list", registered, scenario: null);
+        JsonElement missing = listed.GetProperty("worktrees")[1];
+        await Assert.That(missing.GetProperty("placement").GetString()).IsEqualTo("outside");
+        await Assert.That(missing.GetProperty("missing").GetBoolean()).IsTrue();
+        await Assert.That(missing.GetProperty("canForget").GetBoolean()).IsTrue();
+        var forget = new Dictionary<string, object?>(registered) { ["worktreeId"] = missing.GetProperty("id").GetString(), ["forgetMissing"] = true };
+        JsonElement preview = await Capture("repository_worktree_remove", forget, scenario: null);
+        await Assert.That(preview.GetProperty("removed").GetBoolean()).IsFalse();
+        await Assert.That(preview.GetProperty("localWork").GetArrayLength()).IsEqualTo(1);
+        string protectedReceipt = preview.GetProperty("confirmation").GetString()!;
+        forget["confirmation"] = protectedReceipt;
+
+        await origin.GitAsync(["-C", checkout, "tag", "-d", "keep-detached"], cancellationToken);
+        JsonElement endangered = await Capture("repository_worktree_remove", forget, scenario: null);
+        await Assert.That(endangered.GetProperty("removed").GetBoolean()).IsFalse();
+        await Assert.That(endangered.GetProperty("localWork")[0].GetString()).Contains(detachedCommit, StringComparison.Ordinal);
+        string receipt = endangered.GetProperty("confirmation").GetString()!;
+        await Assert.That(receipt).IsNotEqualTo(protectedReceipt);
+        forget["confirmation"] = receipt;
+
+        File.Move(savedMarker, marker);
+        CallToolResult restored = await wire.CallAsync("repository_worktree_remove", forget, cancellationToken);
+        await Assert.That(restored.IsError).IsTrue();
+        File.Move(marker, savedMarker);
+        await File.WriteAllTextAsync(Path.Join(admin, "MERGE_MSG"), "New worktree metadata\r\n", cancellationToken);
+        JsonElement revised = await Capture("repository_worktree_remove", forget, scenario: null);
+        await Assert.That(revised.GetProperty("removed").GetBoolean()).IsFalse();
+        string revisedReceipt = revised.GetProperty("confirmation").GetString()!;
+        await Assert.That(revisedReceipt).IsNotEqualTo(receipt);
+        forget["confirmation"] = revisedReceipt;
+        JsonElement forgotten = await Capture("repository_worktree_remove", forget, scenario: null);
+        await Assert.That(forgotten.GetProperty("removed").GetBoolean()).IsTrue();
+        await Assert.That(File.Exists(Path.Join(outside, "application.txt"))).IsTrue();
+        JsonElement remaining = await Capture("repository_worktrees_list", registered, scenario: null);
+        await Assert.That(remaining.GetProperty("worktrees").GetArrayLength()).IsEqualTo(1);
+
         JsonElement started = await Capture("workspace_repository_link", new(scope) { ["name"] = "Library", ["url"] = HostedFixture.Address.AbsoluteUri });
         await Assert.That(started.GetProperty("sourceKey").GetString()).IsEqualTo(candidateKey);
         await WaitForOperationAsync(wire, cancellationToken);
@@ -135,6 +185,61 @@ public sealed class WorkspaceRepositoryWireTests
         await Capture("workspace_repository_delete", registered);
         await Assert.That(Directory.Exists(layout.MainCheckoutPath("Api"))).IsFalse();
         await Assert.That(checkedTools.Order()).IsEquivalentTo(WorkspaceRepositoryTools.Names.Order(), CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A reused registration name preserves both copies and holds deletion while other checkout writes proceed.
+    /// </summary>
+    [Test]
+    public async Task Sync_PendingWorktreeNameReused_ReportsTheJournalAndAllowsOtherCheckoutWrites(CancellationToken cancellationToken)
+    {
+        using var origin = new GitCheckoutFixture();
+        await origin.CommitAsync("application.txt", "initial\r\n", s_identity, cancellationToken);
+        using var workspaceDisk = new GitCheckoutFixture();
+        await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
+        var layout = WorkspaceLayout.Create(workspaceDisk.Path);
+        await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(WorkspaceWire.Workspace, layout, cancellationToken))
+            .IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        await new GitCheckoutWriter(new WorkspaceCheckoutFiles()).CloneAsync(layout, "Managed", new Uri(origin.Path), Guid.NewGuid(), cancellationToken);
+        var scope = new Dictionary<string, object?> { ["workspaceId"] = WorkspaceWire.Workspace };
+        await wire.CallAsync("workspace_repositories_sync", scope, cancellationToken);
+
+        Guid repositoryId = Assigned(wire, cancellationToken).Single(repository => repository.Assignment!.CheckoutName == "Managed").Id;
+        var registered = new Dictionary<string, object?>(scope) { ["repositoryId"] = repositoryId };
+        string checkout = layout.MainCheckoutPath("Managed");
+        string outside = Path.Join(Path.GetDirectoryName(workspaceDisk.Path), "outside");
+        await origin.GitAsync(["-C", checkout, "worktree", "add", "--detach", outside], cancellationToken);
+        string admin = await origin.GitAsync(["-C", outside, "rev-parse", "--absolute-git-dir"], cancellationToken);
+        Directory.Move(outside, outside + "-offline");
+        string pending = new GitWorktreeRemovalJournal(checkout).Stage(admin);
+        await origin.GitAsync(["-C", checkout, "worktree", "add", "--detach", outside], cancellationToken);
+        string replacement = await origin.GitAsync(["-C", outside, "rev-parse", "--absolute-git-dir"], cancellationToken);
+        await Assert.That(replacement).IsEqualTo(admin);
+
+        CallToolResult sync = await wire.CallAsync("workspace_repositories_sync", scope, cancellationToken);
+        JsonElement result = sync.StructuredContent!.Value;
+        await Assert.That(result.GetProperty("recoveredWorktreeRemovals").GetArrayLength()).IsEqualTo(0);
+        await Assert.That(result.GetProperty("skipped").EnumerateArray().Any(entry =>
+            entry.GetProperty("checkoutName").GetString() == "Managed"
+            && entry.GetProperty("message").GetString()!.Contains(".git/epic-worktree-removal", StringComparison.Ordinal))).IsTrue();
+
+        CallToolResult created = await wire.CallAsync("repository_worktree_create", new(registered)
+        {
+            ["newBranch"] = "during-recovery",
+            ["from"] = "HEAD"
+        }, cancellationToken);
+        await Assert.That(created.IsError == true).IsFalse().Because(WorkspaceWire.Text(created));
+        CallToolResult deletion = await wire.CallAsync("workspace_repository_delete", registered, cancellationToken);
+        await Assert.That(deletion.IsError).IsTrue();
+        await Assert.That(WorkspaceWire.Text(deletion)).Contains(".git/epic-worktree-removal", StringComparison.Ordinal);
+        await Assert.That(File.Exists(Path.Join(pending, "HEAD"))).IsTrue();
+        await Assert.That(File.Exists(Path.Join(admin, "HEAD"))).IsTrue();
+
+        await origin.GitAsync(["-C", checkout, "worktree", "remove", outside], cancellationToken);
+        CallToolResult recovered = await wire.CallAsync("workspace_repositories_sync", scope, cancellationToken);
+        await Assert.That(recovered.StructuredContent!.Value.GetProperty("recoveredWorktreeRemovals")[0].GetString()).IsEqualTo("Managed");
+        await Assert.That(Directory.Exists(pending)).IsFalse();
+        await Assert.That(File.Exists(Path.Join(admin, "HEAD"))).IsTrue();
     }
 
     [Test]
