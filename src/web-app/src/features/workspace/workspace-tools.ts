@@ -80,8 +80,8 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string, w
     checkAdoption: (repositoryId: string, signal?: AbortSignal) => scoped("workspace_repository_adoption_preview", { repositoryId }, signal),
     adoptRepository: (repositoryId: string) => scoped("workspace_repository_adopt", { repositoryId }),
     createWorktree: (repositoryId: string, start: WorktreeStart) => scoped("repository_worktree_create", { repositoryId, ...start }, undefined, undefined, checkoutWriteTimeout),
-    removeWorktree: (repositoryId: string, id: string, confirmation?: string) =>
-      scoped("repository_worktree_remove", { repositoryId, worktreeId: id, confirmation }, undefined, undefined, checkoutWriteTimeout),
+    removeWorktree: (repositoryId: string, id: string, confirmation?: string, forgetMissing?: boolean) =>
+      scoped("repository_worktree_remove", { repositoryId, worktreeId: id, confirmation, forgetMissing }, undefined, undefined, checkoutWriteTimeout),
     deleteRepository: (repositoryId: string, confirmation?: string) => scoped("workspace_repository_delete", { repositoryId, confirmation }, undefined, undefined, checkoutWriteTimeout),
   }
 }

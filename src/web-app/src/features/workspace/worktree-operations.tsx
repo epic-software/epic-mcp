@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react"
+import { Trash2 } from "lucide-react"
 import { errorMessage } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { Button } from "@epic/web-ui/components/button"
@@ -110,12 +111,13 @@ export function AdoptCheckout({ disabled, check, adopt, onAdopted }: {
 
 type Deletion = { receipt?: string; remainingWork?: readonly string[]; outsideWorktrees?: readonly string[]; cleanupError?: string | null }
 
-export function ConfirmCheckoutDelete({ title, description, remove, label, onRemoved }: {
+export function ConfirmCheckoutDelete({ title, description, remove, label, onRemoved, removeEntry = false }: {
   title: string
   description: string
   label: string
   remove: (receipt?: string) => Promise<Deletion>
   onRemoved: (result: Deletion) => void
+  removeEntry?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -123,6 +125,7 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
   const [confirmation, setConfirmation] = useState<Deletion>()
   const cancel = useRef<HTMLButtonElement>(null)
   const hasLocalWork = Boolean(confirmation?.remainingWork?.length)
+  const action = removeEntry ? "Remove entry" : "Delete"
   useEffect(() => {
     if (confirmation) cancel.current?.focus()
   }, [confirmation])
@@ -140,7 +143,7 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
         onRemoved(result)
       }
     } catch (failure) {
-      setError(errorMessage(failure, "Epic could not delete this checkout."))
+      setError(errorMessage(failure, removeEntry ? "Epic could not remove this worktree entry." : "Epic could not delete this checkout."))
     } finally {
       setBusy(false)
     }
@@ -152,15 +155,17 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
     setConfirmation(undefined)
     setError("")
   }}>
-    <DialogTrigger asChild><Button variant="ghost" type="button" size="sm" aria-label={label}>Delete</Button></DialogTrigger>
+    <DialogTrigger asChild><Button variant="ghost" type="button" size="icon-sm" aria-label={label} title={label}>
+      <Trash2 aria-hidden />
+    </Button></DialogTrigger>
     <DialogContent showCloseButton={!busy} onOpenAutoFocus={event => {
       if (cancel.current) {
         event.preventDefault()
         cancel.current.focus()
       }
     }}>
-      <DialogHeader><DialogTitle>{hasLocalWork ? "Discard local work?" : confirmation?.outsideWorktrees?.length ? "Delete with outside worktrees?" : title}</DialogTitle>
-        <DialogDescription>{hasLocalWork ? "Deleting this checkout will discard the local work listed below."
+      <DialogHeader><DialogTitle>{removeEntry ? title : hasLocalWork ? "Discard local work?" : confirmation?.outsideWorktrees?.length ? "Delete with outside worktrees?" : title}</DialogTitle>
+        <DialogDescription>{removeEntry ? description : hasLocalWork ? "Deleting this checkout will discard the local work listed below."
           : confirmation?.outsideWorktrees?.length ? "The listed outside worktrees keep their files and lose access to this repository's Git data."
             : confirmation ? "The checkout changed. Review the current state before continuing." : description}</DialogDescription>
       </DialogHeader>
@@ -178,7 +183,8 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
         <Button ref={cancel} variant="outline" type="button" disabled={busy}>Cancel</Button>
       </DialogClose>
         <Button variant="destructive" type="button" disabled={busy} onClick={() => void confirm()}>
-          {busy ? "Deleting..." : hasLocalWork ? "Discard and delete" : confirmation ? "Continue deletion" : "Delete"}
+          {removeEntry ? busy ? "Removing..." : confirmation ? "Confirm removal" : action
+            : busy ? "Deleting..." : hasLocalWork ? "Discard and delete" : confirmation ? "Continue deletion" : action}
         </Button>
       </DialogFooter>
     </DialogContent>

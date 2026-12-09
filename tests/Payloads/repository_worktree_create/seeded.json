@@ -10,5 +10,6 @@
   "uncommitted": null,
   "lastCommit": null,
   "author": null,
-  "statsError": null
+  "statsError": null,
+  "canForget": false
 }

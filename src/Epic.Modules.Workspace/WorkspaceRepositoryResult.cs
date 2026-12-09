@@ -159,13 +159,19 @@ internal sealed record RepositoryWorktreeResult(
     [property: Description("Reason some counts are unavailable; null when every count was read.")] string? StatsError)
 {
     /// <summary>
+    /// Indicates that the missing worktree's Git registration can be removed.
+    /// </summary>
+    public bool CanForget { get; init; }
+
+    /// <summary>
     /// Projects one worktree row.
     /// </summary>
     /// <param name="worktree">The row the use case composed.</param>
     /// <returns>The row as the Repositories page reads it.</returns>
     internal static RepositoryWorktreeResult From(OverviewWorktree worktree) =>
         new(worktree.Id, worktree.Branch, Wire(worktree.Placement), worktree.Missing, worktree.ChangedFiles, worktree.AddedLines,
-            worktree.DeletedLines, worktree.CommitsAhead, worktree.Uncommitted, worktree.LastCommit, worktree.Author, worktree.StatsError);
+            worktree.DeletedLines, worktree.CommitsAhead, worktree.Uncommitted, worktree.LastCommit, worktree.Author, worktree.StatsError)
+        { CanForget = worktree.CanForget };
 
     private static WorktreePlacementName Wire(WorktreePlacement placement) => placement switch
     {

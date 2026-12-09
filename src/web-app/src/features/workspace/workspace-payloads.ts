@@ -73,7 +73,7 @@ export const workspaceRepositories = shape<WorkspaceRepositoryOverview>({
 const count = optional(nullable(number))
 const worktreeText = optional(nullable(text))
 export const worktree = shape<RepositoryWorktree>({
-  id: text, branch: nullable(text), placement: oneOf("main", "managed", "outside"), missing: flag,
+  id: text, branch: nullable(text), placement: oneOf("main", "managed", "outside"), missing: flag, canForget: optional(flag),
   changedFiles: count, addedLines: count, deletedLines: count, commitsAhead: count, uncommitted: count,
   lastCommit: worktreeText, author: worktreeText, statsError: worktreeText,
 })
@@ -95,8 +95,8 @@ export const repositoryAdopted = shape<{ adopted: true }>({ adopted: oneOf(true)
 export const repositoryDeleted = shape<{ deleted: boolean; localWork: string[]; outsideWorktrees: string[]; cleanupError?: string | null; confirmation?: string | null }>({
   deleted: flag, localWork: list(text), outsideWorktrees: list(text), cleanupError: optional(nullable(text)), confirmation: optional(nullable(text)),
 })
-export const worktreeRemoved = shape<{ removed: boolean; localWork: string[]; confirmation?: string | null }>({
-  removed: flag, localWork: list(text), confirmation: optional(nullable(text)),
+export const worktreeRemoved = shape<{ removed: boolean; localWork: string[]; confirmation?: string | null; cleanupError?: string | null }>({
+  removed: flag, localWork: list(text), confirmation: optional(nullable(text)), cleanupError: optional(nullable(text)),
 })
 
 const settingsField = shape<SettingsFieldDefinition>({

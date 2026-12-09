@@ -18,23 +18,27 @@
     },
     "workspace-repositories-browser-overview": {
       "suite": "browser",
-      "description": "Repositories opens Overview. The section menu offers Pull requests when Reviews is enabled. Overview shows worktree statistics and requests outside worktree statistics only after expansion. Details opens Changes for the chosen checkout. A workspace without a folder offers Settings."
+      "description": "Repositories opens Overview. The shared sidebar offers Overview and adds Pull requests when Reviews is enabled. The breadcrumb toggle collapses the sidebar without leaving the page. The collapsed state carries over when Details opens Changes for the chosen checkout. Overview lists each worktree with its branch, status, changed files, lines, commits, last commit, author and available actions. The Details, Reviews and removal icons retain accessible names. Long branch names wrap at narrow widths. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
     },
     "workspace-repositories-browser-linking": {
       "suite": "browser",
-      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. A user can link by URL or provider listing, sees progress and a clone failure, can retry the same reserved checkout name, and can check whether a managed clone is eligible for adoption. A verified clone can be adopted. A mismatch shows its reason without offering confirmation. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
+      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. The unlinked repository list shows each name, provider and owner with the available link action, including at narrow widths. A user can link by URL or provider listing, sees progress and a clone failure, can retry the same reserved checkout name, and can check whether a managed clone is eligible for adoption. A verified clone can be adopted. A mismatch shows its reason without offering confirmation. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
     },
     "workspace-repositories-browser-worktree-management": {
       "suite": "browser",
-      "description": "A user can create a worktree and remove it. Worktree changes and repository-local work require a second confirmation, and changed work requires a fresh preview and approval. Repository deletion updates Overview and the Changes repository list and reports the outside worktrees left on disk."
+      "description": "A user can create a worktree and remove it. Overview can remove a stale linked worktree entry, including one outside the workspace, after preview and confirmation. Other worktrees stay listed. Worktree changes and repository-local work require a second confirmation, and changed work requires a fresh preview and approval. Repository deletion updates Overview and the Changes repository list and reports the outside worktrees left on disk."
     },
     "workspace-repositories-browser-pull-request-worktree": {
       "suite": "browser",
-      "description": "An authorized reviewer with a managed checkout and a provider with head resolution can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
+      "description": "A pull request detail has the shared Repositories sidebar and breadcrumb toggle. An authorized reviewer with a managed checkout and a provider with head resolution can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
     },
     "epic-shell-browser-recent-workspace": {
       "suite": "browser",
       "description": "A workspace opened through the shared picker is remembered for unlinked launches, including when the person opens it without linking. The remembered workspace opens across Epic views, with repositories loaded when switching to Workspace. Restoring it does not create chat or project links, and the picker marks it as last opened. The person can explicitly link the restored workspace through the chat confirmation without switching workspaces or discarding drafts. Create Index suggests the restored workspace as owner and allows another available owner to be chosen without linking the chat."
+    },
+    "epic-shell-browser-index-sidebar": {
+      "suite": "browser",
+      "description": "Index uses the same sidebar and breadcrumb toggle as Designer. Closing the sidebar widens the desktop content and stays in effect when opening a dossier. Sources puts its folders and documents in the sidebar. On narrow screens the toggle handles Enter and Space, keeps focus and leaves the workspace picker usable."
     },
     "epic-shell-browser-index-refresh": {
       "suite": "browser",

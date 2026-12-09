@@ -72,7 +72,8 @@ public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspace
         RepositoryWorktreeLocation location = statistics.Location;
         WorktreePlacement placement = Placement(files, layout, checkoutName, checkoutPath, location);
         return new(location.Id, location.Branch, placement, location.Missing, statistics.ChangedFiles, statistics.AddedLines,
-            statistics.DeletedLines, statistics.CommitsAhead, statistics.Uncommitted, statistics.LastCommit, statistics.Author, statistics.StatsError);
+            statistics.DeletedLines, statistics.CommitsAhead, statistics.Uncommitted, statistics.LastCommit, statistics.Author, statistics.StatsError)
+        { CanForget = placement != WorktreePlacement.Main && location.CanForget };
     }
 
     private static WorktreePlacement Placement(IWorkspaceCheckoutFiles files, WorkspaceLayout? layout,
@@ -166,7 +167,13 @@ public sealed record RepositoryOverviewWorktrees(string? BaseRef, bool Truncated
 /// <param name="StatsError">User-safe reason when some counts are unavailable.</param>
 public sealed record OverviewWorktree(string Id, string? Branch, WorktreePlacement Placement, bool Missing, int? ChangedFiles = null,
     int? AddedLines = null, int? DeletedLines = null, int? CommitsAhead = null, int? Uncommitted = null,
-    string? LastCommit = null, string? Author = null, string? StatsError = null);
+    string? LastCommit = null, string? Author = null, string? StatsError = null)
+{
+    /// <summary>
+    /// Indicates that an authorized operator can remove the stale Git registration.
+    /// </summary>
+    public bool CanForget { get; init; }
+}
 
 /// <summary>
 /// Tells what a worktree is to the repository's checkout in the workspace.

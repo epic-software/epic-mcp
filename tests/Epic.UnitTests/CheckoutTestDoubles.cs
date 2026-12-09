@@ -843,6 +843,20 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
         return result;
     }
 
+    /// <inheritdoc />
+    public async Task<string?> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName, string worktreeId,
+        Func<CheckoutDeletionInspection, bool> approve, CancellationToken cancellationToken)
+    {
+        string checkout = layout.MainCheckoutPath(checkoutName);
+        RepositoryWorktreeLocation location = (await reader.LocationsAsync(checkout, cancellationToken)).Single(item => item.Id == worktreeId);
+        if (approve(new CheckoutDeletionInspection("stale", ["Retained Git metadata"], [])))
+        {
+            reader.RemoveLocation(checkout, location.Path);
+        }
+
+        return null;
+    }
+
     private string AddWorktree(WorkspaceLayout layout, string checkoutName, string slug, string? branch,
         Func<string?, WorktreeCall> call)
     {

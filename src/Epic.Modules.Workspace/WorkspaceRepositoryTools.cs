@@ -179,20 +179,23 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
             new CreateWorktree(workspaceId, repositoryId, BranchSelection.Parse(branch, newBranch, from)), cancellationToken)));
 
     /// <summary>
-    /// Removes an extra managed worktree after any required approval.
+    /// Removes an extra managed worktree or forgets a stale registration after any required approval.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
     /// <param name="repositoryId">Repository ID from workspace_repositories_list.</param>
     /// <param name="worktreeId">Opaque ID from repository_worktrees_list.</param>
     /// <param name="confirmation">Receipt returned by the preview, sent only after the user approved it.</param>
+    /// <param name="forgetMissing">Selects metadata-only removal of a stale worktree registration.</param>
     /// <param name="cancellationToken">Stops the Git worktree operation.</param>
     [McpServerTool(Name = "repository_worktree_remove", Title = "Remove a repository worktree", ReadOnly = false, Destructive = true,
         Idempotent = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(WorktreeRemoval))]
-    [Description("Removes an extra managed worktree. Work that would be lost requires a separate confirmation.")]
+    [Description("Removes an extra managed worktree, or forgets a stale Git registration with forgetMissing. Work that would be lost requires a separate confirmation.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Remove(Guid workspaceId, Guid repositoryId, string worktreeId, CancellationToken cancellationToken,
-        string? confirmation = null) =>
-        RunAsync([WorkspaceActions.Checkout], true, () => worktrees.RemoveAsync(workspaceId, repositoryId, worktreeId, confirmation, cancellationToken));
+        string? confirmation = null, bool forgetMissing = false) =>
+        RunAsync([WorkspaceActions.Checkout], true, () => forgetMissing
+            ? worktrees.ForgetMissingAsync(workspaceId, repositoryId, worktreeId, confirmation, cancellationToken)
+            : worktrees.RemoveAsync(workspaceId, repositoryId, worktreeId, confirmation, cancellationToken));
 
     /// <summary>
     /// Removes managed checkout data and releases an assignment while retaining its repository history.

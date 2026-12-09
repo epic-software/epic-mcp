@@ -120,6 +120,39 @@ public sealed class WorkspaceRepositoryWireTests
         CallToolResult stale = await wire.CallAsync("repository_commits_list", new(registered) { ["worktreeId"] = worktreeId }, cancellationToken);
         await Assert.That(WorkspaceWire.Text(stale)).Contains("Refresh the list.", StringComparison.Ordinal);
 
+        string outside = Path.Join(Path.GetDirectoryName(workspaceDisk.Path), "outside");
+        await origin.GitAsync(["-C", layout.MainCheckoutPath("Api"), "worktree", "add", "--detach", outside], cancellationToken);
+        string admin = await origin.GitAsync(["-C", outside, "rev-parse", "--absolute-git-dir"], cancellationToken);
+        string marker = Path.Join(outside, ".git");
+        string savedMarker = Path.Join(outside, ".git.saved");
+        File.Move(marker, savedMarker);
+        JsonElement listed = await Capture("repository_worktrees_list", registered, scenario: null);
+        JsonElement missing = listed.GetProperty("worktrees")[1];
+        await Assert.That(missing.GetProperty("placement").GetString()).IsEqualTo("outside");
+        await Assert.That(missing.GetProperty("missing").GetBoolean()).IsTrue();
+        await Assert.That(missing.GetProperty("canForget").GetBoolean()).IsTrue();
+        var forget = new Dictionary<string, object?>(registered) { ["worktreeId"] = missing.GetProperty("id").GetString(), ["forgetMissing"] = true };
+        JsonElement preview = await Capture("repository_worktree_remove", forget, scenario: null);
+        await Assert.That(preview.GetProperty("removed").GetBoolean()).IsFalse();
+        string receipt = preview.GetProperty("confirmation").GetString()!;
+        forget["confirmation"] = receipt;
+
+        File.Move(savedMarker, marker);
+        CallToolResult restored = await wire.CallAsync("repository_worktree_remove", forget, cancellationToken);
+        await Assert.That(restored.IsError).IsTrue();
+        File.Move(marker, savedMarker);
+        await File.WriteAllTextAsync(Path.Join(admin, "MERGE_MSG"), "New worktree metadata\r\n", cancellationToken);
+        JsonElement revised = await Capture("repository_worktree_remove", forget, scenario: null);
+        await Assert.That(revised.GetProperty("removed").GetBoolean()).IsFalse();
+        string revisedReceipt = revised.GetProperty("confirmation").GetString()!;
+        await Assert.That(revisedReceipt).IsNotEqualTo(receipt);
+        forget["confirmation"] = revisedReceipt;
+        JsonElement forgotten = await Capture("repository_worktree_remove", forget, scenario: null);
+        await Assert.That(forgotten.GetProperty("removed").GetBoolean()).IsTrue();
+        await Assert.That(File.Exists(Path.Join(outside, "application.txt"))).IsTrue();
+        JsonElement remaining = await Capture("repository_worktrees_list", registered, scenario: null);
+        await Assert.That(remaining.GetProperty("worktrees").GetArrayLength()).IsEqualTo(1);
+
         JsonElement started = await Capture("workspace_repository_link", new(scope) { ["name"] = "Library", ["url"] = HostedFixture.Address.AbsoluteUri });
         await Assert.That(started.GetProperty("sourceKey").GetString()).IsEqualTo(candidateKey);
         await WaitForOperationAsync(wire, cancellationToken);

@@ -1,11 +1,11 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react"
-import { RefreshCw } from "lucide-react"
+import { GitBranch, GitCommitHorizontal, Info, RefreshCw } from "lucide-react"
 import type { CheckoutAction } from "@epic/web-ui/contracts"
 import { useToolRead } from "@epic/web-ui/tool-read"
 import { errorMessage } from "@epic/web-ui/tools"
 import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@epic/web-ui/components/item"
 import { RepositoryLinking } from "./repository-linking"
 import { AdoptCheckout, ConfirmCheckoutDelete, CreateWorktree } from "./worktree-operations"
 import { settingsHref, worktreeHref } from "./routes"
@@ -144,19 +144,23 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
 
   function deleteAction(worktree: RepositoryWorktree) {
     if (worktree.placement === "main") return deleteRepository
-    if (worktree.placement !== "managed" || worktree.missing || !managed || !canCheckout || writing) return
-    return <ConfirmCheckoutDelete title="Delete worktree?"
-      description={`Delete the worktree for ${worktree.branch ?? "this detached HEAD"}.`}
-      label={`Delete worktree ${worktree.branch ?? "Detached HEAD"}`} onRemoved={() => reads.reload()}
+    const forgetMissing = worktree.missing && worktree.canForget === true
+    if (!managed || !canCheckout || writing || (!forgetMissing && (worktree.placement !== "managed" || worktree.missing))) return
+    const branch = worktree.branch ?? "Detached HEAD"
+    return <ConfirmCheckoutDelete removeEntry={forgetMissing} title={forgetMissing ? "Remove missing worktree entry?" : "Delete worktree?"}
+      description={forgetMissing ? "Remove this Git registration. Any files at the former checkout path stay where they are."
+        : `Delete the worktree for ${worktree.branch ?? "this detached HEAD"}.`}
+      label={forgetMissing ? `Remove worktree entry ${branch}` : `Delete worktree ${branch}`}
+      onRemoved={({ cleanupError }) => { setError(cleanupError ?? ""); reads.reload() }}
       remove={async confirmation => {
-        const result = await gateway.removeWorktree(repository.id, worktree.id, confirmation)
-        if (result.removed) return {}
+        const result = await gateway.removeWorktree(repository.id, worktree.id, confirmation, forgetMissing || undefined)
+        if (result.removed) return { cleanupError: result.cleanupError }
         if (result.confirmation) return { receipt: result.confirmation, remainingWork: result.localWork }
-        throw new Error("Epic did not delete the worktree.")
+        throw new Error("Epic did not remove the worktree.")
       }} />
   }
 
-  return <section aria-labelledby={heading} className="space-y-3 rounded-lg border bg-card p-4">
+  return <section aria-labelledby={heading} className="space-y-3">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <h2 id={heading} className="wrap-anywhere text-lg font-semibold">{repository.name}</h2>
@@ -164,8 +168,8 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
         <Badge variant="secondary">{repository.placement === "managed" ? "Managed" : "External"}</Badge>
         {repository.state === "missing" && <Badge variant="destructive">Missing</Badge>}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {reads.data?.baseRef && <p className="text-sm text-muted-foreground">Default branch: <code>{reads.data.baseRef}</code></p>}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {reads.data?.baseRef && <p className="wrap-anywhere text-sm text-muted-foreground">Default branch: <code>{reads.data.baseRef}</code></p>}
         {workspaceFolder && canCheckout && managed && ready && !writing && <CreateWorktree create={async start => {
           await gateway.createWorktree(repository.id, start)
           reads.reload()
@@ -184,57 +188,65 @@ function RepositorySection({ repository, gateway, checkoutActions, revision, wor
     {error && <p role="alert" className="text-sm">{error}</p>}
     {reads.error && <p role="alert" className="text-sm">{reads.error.message}</p>}
     {!reads.data && !reads.error && repository.state === "ready" && <p role="status" className="text-sm text-muted-foreground">Reading worktrees...</p>}
-    {worktrees.length > 0 && <Table aria-label={repository.name + " worktrees"}
-      containerProps={{ tabIndex: 0, "aria-label": repository.name + " worktree table", role: "region", className: "rounded-md border focus-visible:ring-2 focus-visible:ring-ring" }}>
-      <TableHeader><TableRow>
-        {["Branch", "Changed files", "Lines", "Commits", "Last commit", "Author", "Actions"].map(label =>
-          <TableHead key={label} scope="col">{label}</TableHead>)}
-      </TableRow></TableHeader>
-      <TableBody>
-        {visible.map(worktree => <WorktreeRow key={worktree.id} worktree={worktree} repositoryId={repository.id}
-          checkoutActions={checkoutActions} deleteAction={deleteAction(worktree)} />)}
-        {outsideCount > 0 && <TableRow><TableCell colSpan={7}>
-          <Button type="button" variant="ghost" size="sm" aria-expanded={showOutside} onClick={() => setShowOutside(value => !value)}>
-            {showOutside ? "Hide outside worktrees" : `Show ${outsideCount} more`}
-          </Button>
-        </TableCell></TableRow>}
-      </TableBody>
-    </Table>}
+    {visible.length > 0 && <ItemGroup aria-label={repository.name + " worktrees"} className="divide-y rounded-xl border bg-card text-card-foreground">
+      {visible.map(worktree => <WorktreeItem key={worktree.id} worktree={worktree} repositoryId={repository.id}
+        checkoutActions={checkoutActions} deleteAction={deleteAction(worktree)} />)}
+    </ItemGroup>}
+    {outsideCount > 0 && <Button type="button" variant="ghost" size="sm" aria-expanded={showOutside} onClick={() => setShowOutside(value => !value)}>
+      {showOutside ? "Hide outside worktrees" : `Show ${outsideCount} more`}
+    </Button>}
     {reads.data?.truncated && <p className="text-sm text-muted-foreground">Showing the first 50 worktrees.</p>}
   </section>
 }
 
-function WorktreeRow({ worktree, repositoryId, checkoutActions, deleteAction }: {
+function WorktreeItem({ worktree, repositoryId, checkoutActions, deleteAction }: {
   worktree: RepositoryWorktree; repositoryId: string; checkoutActions: readonly CheckoutAction[]; deleteAction?: ReactNode
 }) {
   const lastCommit = worktree.lastCommit ? new Date(worktree.lastCommit) : null
-  return <TableRow>
-    <TableHead scope="row" className="max-w-72 whitespace-normal">
-      <code className="break-all">{worktree.branch ?? "Detached HEAD"}</code>
-      <div className="flex flex-wrap gap-1">
+  return <Item>
+    <ItemMedia className="text-muted-foreground" aria-hidden="true">
+      {worktree.branch === null ? <GitCommitHorizontal /> : <GitBranch />}
+    </ItemMedia>
+    <ItemContent>
+      <ItemTitle className="flex-wrap">
+        <code className="min-w-0 wrap-anywhere font-sans">{worktree.branch ?? "Detached HEAD"}</code>
         {worktree.placement === "main" && <Badge variant="outline">Main checkout</Badge>}
         {worktree.placement === "outside" && <Badge variant="outline">Outside workspace</Badge>}
         {worktree.missing && <Badge variant="destructive">Missing</Badge>}
         {(worktree.uncommitted ?? 0) > 0 && <Badge variant="secondary">{worktree.uncommitted} uncommitted</Badge>}
-      </div>
-      {worktree.statsError && <p className="max-w-64 text-xs text-muted-foreground">{worktree.statsError}</p>}
-    </TableHead>
-    <TableCell className="tabular-nums">{worktree.changedFiles ?? "Unavailable"}</TableCell>
-    <TableCell className="tabular-nums">{worktree.addedLines == null || worktree.deletedLines == null ? "Unavailable"
-      : <><span className="text-emerald-700 dark:text-emerald-300" aria-label={worktree.addedLines + " added"}>+{worktree.addedLines}</span>{" "}
-        <span className="text-rose-700 dark:text-rose-300" aria-label={worktree.deletedLines + " deleted"}>-{worktree.deletedLines}</span></>}</TableCell>
-    <TableCell className="tabular-nums">{worktree.commitsAhead ?? "Unavailable"}</TableCell>
-    <TableCell>{lastCommit && !Number.isNaN(lastCommit.getTime())
-      ? <time dateTime={lastCommit.toISOString()}>{lastCommit.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
-      : worktree.lastCommit ?? "Unavailable"}</TableCell>
-    <TableCell>{worktree.author ?? "Unavailable"}</TableCell>
-    <TableCell><div className="flex flex-wrap items-center gap-1">
-      {!worktree.missing && <Button asChild size="sm" variant="ghost"><a href={worktreeHref(repositoryId, worktree.id)}>Details</a></Button>}
+      </ItemTitle>
+      <dl className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
+        <WorktreeStat label="Changed files">{worktree.changedFiles ?? "Unavailable"}</WorktreeStat>
+        <WorktreeStat label="Lines">{worktree.addedLines == null || worktree.deletedLines == null ? "Unavailable"
+          : <><span className="text-emerald-700 dark:text-emerald-300" aria-label={worktree.addedLines + " added"}>+{worktree.addedLines}</span>{" "}
+            <span className="text-rose-700 dark:text-rose-300" aria-label={worktree.deletedLines + " deleted"}>-{worktree.deletedLines}</span></>}
+        </WorktreeStat>
+        <WorktreeStat label="Commits">{worktree.commitsAhead ?? "Unavailable"}</WorktreeStat>
+        <WorktreeStat label="Last commit">{lastCommit && !Number.isNaN(lastCommit.getTime())
+          ? <time dateTime={lastCommit.toISOString()}>{lastCommit.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
+          : worktree.lastCommit ?? "Unavailable"}</WorktreeStat>
+        <WorktreeStat label="Author">{worktree.author ?? "Unavailable"}</WorktreeStat>
+      </dl>
+      {worktree.statsError && <ItemDescription>{worktree.statsError}</ItemDescription>}
+    </ItemContent>
+    <ItemActions className="ml-auto w-full justify-end gap-1 empty:hidden sm:w-auto">
+      {!worktree.missing && <Button asChild size="icon-sm" variant="ghost">
+        <a href={worktreeHref(repositoryId, worktree.id)} aria-label="Details" title="Details"><Info aria-hidden /></a>
+      </Button>}
       {checkoutActions.map(action => {
         const destination = action.href({ repositoryId, branch: worktree.branch })
-        return destination && <Button asChild key={action.label} size="sm" variant="ghost"><a href={destination}>{action.label}</a></Button>
+        return destination && <Button asChild key={action.label} size={action.icon ? "icon-sm" : "sm"} variant="ghost">
+          <a href={destination} aria-label={action.label} title={action.label}>{action.icon ?? action.label}</a>
+        </Button>
       })}
       {deleteAction}
-    </div></TableCell>
-  </TableRow>
+    </ItemActions>
+  </Item>
+}
+
+function WorktreeStat({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+    <dt>{label}</dt>
+    <dd className="min-w-0 wrap-anywhere tabular-nums text-card-foreground">{children}</dd>
+  </div>
 }

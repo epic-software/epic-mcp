@@ -68,6 +68,7 @@ export interface RepositoryWorktree {
   branch: string | null
   placement: "main" | "managed" | "outside"
   missing: boolean
+  canForget?: boolean
   changedFiles?: number | null
   addedLines?: number | null
   deletedLines?: number | null

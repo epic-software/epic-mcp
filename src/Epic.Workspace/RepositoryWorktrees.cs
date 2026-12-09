@@ -75,6 +75,33 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
         }, cancellationToken);
 
     /// <summary>
+    /// Forgets a stale Git registration under the checkout lock without removing working files.
+    /// </summary>
+    public Task<WorktreeRemoval> ForgetMissingAsync(Guid workspaceId, Guid repositoryId, string worktreeId, string? confirmation,
+        CancellationToken cancellationToken) =>
+        WriteAsync(workspaceId, repositoryId, async (layout, checkoutName, checkoutPath, locations, token) =>
+        {
+            if (RepositoryWorktreeLocation.Resolve(locations, worktreeId) is not { CanForget: true } location
+                || RepositorySelection.NameEquals(location.Path, checkoutPath))
+            {
+                throw new WorkspaceWorktreeException("This worktree is no longer eligible for removal as a missing entry. Refresh the list.");
+            }
+
+            WorktreeRemoval? preview = null;
+            string? cleanupError = await writer.ForgetMissingAsync(layout, checkoutName, worktreeId, inspection =>
+            {
+                if (inspection.ConfirmationRequired(workspaceId, repositoryId, worktreeId, confirmation) is not { } receipt)
+                {
+                    return true;
+                }
+
+                preview = new(false, inspection.LocalWork, receipt);
+                return false;
+            }, token).ConfigureAwait(false);
+            return preview ?? new WorktreeRemoval(true, []) { CleanupError = cleanupError };
+        }, cancellationToken);
+
+    /// <summary>
     /// Checks that the managed checkout still has the verified origin, then creates the pinned review worktree.
     /// </summary>
     public async Task<WorkspaceReviewWorktree> OpenReviewAsync(Guid workspaceId, Guid repositoryId, WorkspaceReviewHead head,
@@ -219,4 +246,10 @@ public sealed record BranchSelection
 /// <param name="Removed">Whether Git removed the worktree.</param>
 /// <param name="LocalWork">Local work the caller must confirm discarding.</param>
 /// <param name="Confirmation">The receipt to resubmit after explicitly confirming this preview.</param>
-public sealed record WorktreeRemoval(bool Removed, string[] LocalWork, string? Confirmation = null);
+public sealed record WorktreeRemoval(bool Removed, string[] LocalWork, string? Confirmation = null)
+{
+    /// <summary>
+    /// Warns when the registration was removed but Git metadata could not be fully cleaned up.
+    /// </summary>
+    public string? CleanupError { get; init; }
+}

@@ -22,4 +22,10 @@ public interface IRepositoryCheckoutWriter
     /// </summary>
     Task<bool> RemoveAsync(WorkspaceLayout layout, string checkoutName, string worktree, bool discardChanges, CancellationToken cancellationToken,
         string? directoryIdentity = null, Func<Task<bool>>? stillApproved = null);
+
+    /// <summary>
+    /// Removes the selected stale registration from the managed checkout after approval. Returns a warning if metadata cleanup fails.
+    /// </summary>
+    Task<string?> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName, string worktreeId,
+        Func<CheckoutDeletionInspection, bool> approve, CancellationToken cancellationToken);
 }

@@ -113,9 +113,13 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
 
             string? branch = Branch(fields);
             string id = RepositoryWorktreeLocation.IdForPath(path);
-            bool missing = fields.Any(field => field.StartsWith("prunable", StringComparison.Ordinal))
-                || !Directory.Exists(path) || !File.Exists(Path.Join(path, ".git")) && !Directory.Exists(Path.Join(path, ".git"));
-            var location = new RepositoryWorktreeLocation(id, path, branch, missing);
+            bool prunable = fields.Any(field => field == "prunable" || field.StartsWith("prunable ", StringComparison.Ordinal));
+            string marker = Path.Join(path, ".git");
+            bool missingMarker = !File.Exists(marker) && !Directory.Exists(marker);
+            var location = new RepositoryWorktreeLocation(id, path, branch, prunable || missingMarker)
+            {
+                CanForget = prunable && missingMarker && !fields.Any(field => field == "locked" || field.StartsWith("locked ", StringComparison.Ordinal)),
+            };
             if (WorkspacePath.Comparer.Equals(path, mainPath))
             {
                 worktrees.Insert(0, location);
