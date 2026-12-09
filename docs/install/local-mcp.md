@@ -36,12 +36,20 @@ Skip this step if you used the installer. Only do this for a manual archive and 
 **Windows · PowerShell**
 
 ```powershell
-$database = Join-Path $env:LOCALAPPDATA 'Epic\epic.db'
-if (Test-Path -LiteralPath $database) { throw 'The database already exists. Follow the update guide.' }
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $database) | Out-Null
-& .\Epic.Database.Migrations.exe prepare $database
-if ($LASTEXITCODE -ne 0) { throw 'Epic could not prepare the database.' }
-$hostPath = (Resolve-Path .\Epic.Mcp.Host.exe).Path
+& {
+    $database = Join-Path $env:LOCALAPPDATA 'Epic\epic.db'
+    if (Test-Path -LiteralPath $database -ErrorAction Stop) {
+        throw 'The database already exists. Follow the update guide.'
+    }
+
+    $hostPath = (Resolve-Path -LiteralPath .\Epic.Mcp.Host.exe -ErrorAction Stop).Path
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $database) -ErrorAction Stop | Out-Null
+    & .\Epic.Database.Migrations.exe prepare $database
+    if ($LASTEXITCODE -ne 0) { throw 'Epic could not prepare the database.' }
+
+    "Server command: $hostPath"
+    "Database: $database"
+}
 ```
 
 **Linux or macOS · Bash**
