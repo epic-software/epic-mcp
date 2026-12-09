@@ -85,7 +85,7 @@ internal sealed partial class WorkspaceRepositoryTools(RepositoryOverview overvi
     [Description("Registers clones Epic finds in the workspace's managed repositories folder.")]
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Sync(Guid workspaceId, CancellationToken cancellationToken) =>
-        RunAsync([WorkspaceActions.Write], true, () => sync.SyncAsync(workspaceId, cancellationToken));
+        RunAsync([WorkspaceActions.Write], true, () => sync.SyncAsync(workspaceId, cancellationToken, authorization.Allows(WorkspaceActions.Checkout)));
 
     /// <summary>
     /// Starts a clone so the repository can become a tracked checkout.

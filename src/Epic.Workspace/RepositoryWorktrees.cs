@@ -87,18 +87,26 @@ public sealed class RepositoryWorktrees(IWorkspaceCheckoutStore store, IWorkspac
                 throw new WorkspaceWorktreeException("This worktree is no longer eligible for removal as a missing entry. Refresh the list.");
             }
 
-            WorktreeRemoval? preview = null;
-            string? cleanupError = await writer.ForgetMissingAsync(layout, checkoutName, worktreeId, inspection =>
+            CheckoutDeletionInspection inspection = await writer.InspectMissingAsync(layout, checkoutName, location, token).ConfigureAwait(false);
+            if (inspection.ConfirmationRequired(workspaceId, repositoryId, worktreeId, confirmation) is { } receipt)
             {
-                if (inspection.ConfirmationRequired(workspaceId, repositoryId, worktreeId, confirmation) is not { } receipt)
-                {
-                    return true;
-                }
+                return new WorktreeRemoval(false, inspection.LocalWork, receipt);
+            }
 
-                preview = new(false, inspection.LocalWork, receipt);
-                return false;
-            }, token).ConfigureAwait(false);
-            return preview ?? new WorktreeRemoval(true, []) { CleanupError = cleanupError };
+            MissingWorktreeRemovalStatus result = await writer.ForgetMissingAsync(layout, checkoutName, location, inspection.Fingerprint, token)
+                .ConfigureAwait(false);
+            if (result == MissingWorktreeRemovalStatus.Changed)
+            {
+                CheckoutDeletionInspection current = await writer.InspectMissingAsync(layout, checkoutName, location, token).ConfigureAwait(false);
+                return new WorktreeRemoval(false, current.LocalWork, current.Receipt(workspaceId, repositoryId, worktreeId));
+            }
+
+            return new WorktreeRemoval(true, [])
+            {
+                CleanupError = result == MissingWorktreeRemovalStatus.CleanupPending
+                    ? "The entry was removed. Epic will retry cleaning up its Git metadata on the next authorized refresh."
+                    : null,
+            };
         }, cancellationToken);
 
     /// <summary>

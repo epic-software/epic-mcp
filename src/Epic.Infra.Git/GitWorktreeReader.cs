@@ -114,11 +114,15 @@ public sealed partial class GitWorktreeReader : IRepositoryWorktreeReader
             string? branch = Branch(fields);
             string id = RepositoryWorktreeLocation.IdForPath(path);
             bool prunable = fields.Any(field => field == "prunable" || field.StartsWith("prunable ", StringComparison.Ordinal));
+            bool locked = fields.Any(field => field == "locked" || field.StartsWith("locked ", StringComparison.Ordinal));
             string marker = Path.Join(path, ".git");
             bool missingMarker = !File.Exists(marker) && !Directory.Exists(marker);
             var location = new RepositoryWorktreeLocation(id, path, branch, prunable || missingMarker)
             {
-                CanForget = prunable && missingMarker && !fields.Any(field => field == "locked" || field.StartsWith("locked ", StringComparison.Ordinal)),
+                CanForget = prunable && missingMarker && !locked,
+                ForgetBlockedReason = locked ? "Git has locked this worktree registration."
+                    : prunable && !missingMarker ? "A Git marker still exists at the worktree path."
+                    : missingMarker && !prunable ? "Git has not marked this registration as stale." : null,
             };
             if (WorkspacePath.Comparer.Equals(path, mainPath))
             {

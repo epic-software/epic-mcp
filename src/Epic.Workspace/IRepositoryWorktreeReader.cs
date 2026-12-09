@@ -41,6 +41,11 @@ public sealed record RepositoryWorktreeLocation(string Id, string Path, string? 
     public bool CanForget { get; init; }
 
     /// <summary>
+    /// Explains why a missing registration cannot be removed, when Git provided enough state to tell.
+    /// </summary>
+    public string? ForgetBlockedReason { get; init; }
+
+    /// <summary>
     /// Finds a unique registration. Ambiguous selections are treated as unavailable.
     /// </summary>
     public static RepositoryWorktreeLocation? Resolve(IEnumerable<RepositoryWorktreeLocation> locations, string worktreeId)

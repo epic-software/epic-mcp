@@ -380,6 +380,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
                 }
 
                 RecoverDeletions(reservation.Operation.WorkspaceId, retainedLayout, reservation.Operation.CheckoutNameKey, held.Token);
+                files.RecoverWorktreeRemoval(retainedLayout, reservation.Operation.CheckoutName);
             }
 
             return await work(held.Token).ConfigureAwait(false);

@@ -176,11 +176,19 @@ public sealed class GitCheckoutWriter(IWorkspaceCheckoutFiles files) : IReposito
     }
 
     /// <inheritdoc />
-    public async Task<string?> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName, string worktreeId,
-        Func<CheckoutDeletionInspection, bool> approve, CancellationToken cancellationToken)
+    public async Task<CheckoutDeletionInspection> InspectMissingAsync(WorkspaceLayout layout, string checkoutName,
+        RepositoryWorktreeLocation location, CancellationToken cancellationToken)
     {
         GitCheckout main = await OpenAsync(layout, checkoutName, cancellationToken).ConfigureAwait(false);
-        return await GitMissingWorktree.ForgetAsync(main, worktreeId, approve, cancellationToken).ConfigureAwait(false);
+        return await GitMissingWorktree.InspectAsync(main, location.Id, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<MissingWorktreeRemovalStatus> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName,
+        RepositoryWorktreeLocation location, string fingerprint, CancellationToken cancellationToken)
+    {
+        GitCheckout main = await OpenAsync(layout, checkoutName, cancellationToken).ConfigureAwait(false);
+        return await GitMissingWorktree.ForgetAsync(main, location.Id, fingerprint, cancellationToken).ConfigureAwait(false);
     }
 
     private static async Task CreateWorktreeAsync(GitCheckout main, string target, string? branch, string commit,

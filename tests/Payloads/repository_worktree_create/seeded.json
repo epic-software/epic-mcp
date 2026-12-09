@@ -11,5 +11,6 @@
   "lastCommit": null,
   "author": null,
   "statsError": null,
-  "canForget": false
+  "canForget": false,
+  "forgetBlockedReason": null
 }

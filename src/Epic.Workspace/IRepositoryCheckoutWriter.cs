@@ -24,8 +24,29 @@ public interface IRepositoryCheckoutWriter
         string? directoryIdentity = null, Func<Task<bool>>? stillApproved = null);
 
     /// <summary>
-    /// Removes the selected stale registration from the managed checkout after approval. Returns a warning if metadata cleanup fails.
+    /// Reads the Git metadata that would be discarded when a missing registration is removed.
     /// </summary>
-    Task<string?> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName, string worktreeId,
-        Func<CheckoutDeletionInspection, bool> approve, CancellationToken cancellationToken);
+    Task<CheckoutDeletionInspection> InspectMissingAsync(WorkspaceLayout layout, string checkoutName, RepositoryWorktreeLocation location,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Forgets the selected registration only if the staged metadata matches the approved fingerprint.
+    /// </summary>
+    Task<MissingWorktreeRemovalStatus> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName, RepositoryWorktreeLocation location,
+        string fingerprint, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Distinguishes a changed snapshot from a committed removal and its pending cleanup.
+/// </summary>
+public enum MissingWorktreeRemovalStatus
+{
+    /// <summary>The Git metadata changed and the registration was restored.</summary>
+    Changed,
+
+    /// <summary>The registration and its staged Git metadata were removed.</summary>
+    Removed,
+
+    /// <summary>The registration was removed and its staged metadata awaits cleanup.</summary>
+    CleanupPending
 }

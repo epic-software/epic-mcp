@@ -36,6 +36,16 @@ public interface IWorkspaceCheckoutFiles
     IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName);
 
     /// <summary>
+    /// Detects an interrupted registration removal without changing the checkout.
+    /// </summary>
+    bool HasWorktreeRemovalJournal(WorkspaceLayout layout, string checkoutName);
+
+    /// <summary>
+    /// Restores unapproved worktree registrations and finishes approved cleanup under the checkout mutation lock.
+    /// </summary>
+    void RecoverWorktreeRemoval(WorkspaceLayout layout, string checkoutName);
+
+    /// <summary>
     /// Seals a completed staged clone and records the directory identities before it is published.
     /// </summary>
     CheckoutCloneProof SealClone(WorkspaceLayout layout, Guid operationId);

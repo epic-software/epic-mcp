@@ -46,6 +46,10 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
 
     public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => new MemoryStream();
 
+    public bool HasWorktreeRemovalJournal(WorkspaceLayout layout, string checkoutName) => false;
+
+    public void RecoverWorktreeRemoval(WorkspaceLayout layout, string checkoutName) { }
+
     /// <summary>
     /// When set, <see cref="GitFolders"/> throws this exception.
     /// </summary>
@@ -844,17 +848,16 @@ internal sealed class FakeCheckoutWriter(FakeCheckoutDisk disk, FakeWorktreeRead
     }
 
     /// <inheritdoc />
-    public async Task<string?> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName, string worktreeId,
-        Func<CheckoutDeletionInspection, bool> approve, CancellationToken cancellationToken)
+    public Task<CheckoutDeletionInspection> InspectMissingAsync(WorkspaceLayout layout, string checkoutName, RepositoryWorktreeLocation location,
+        CancellationToken cancellationToken) => Task.FromResult(new CheckoutDeletionInspection("stale", ["Retained Git metadata"], []));
+
+    /// <inheritdoc />
+    public Task<MissingWorktreeRemovalStatus> ForgetMissingAsync(WorkspaceLayout layout, string checkoutName, RepositoryWorktreeLocation location,
+        string fingerprint, CancellationToken cancellationToken)
     {
         string checkout = layout.MainCheckoutPath(checkoutName);
-        RepositoryWorktreeLocation location = (await reader.LocationsAsync(checkout, cancellationToken)).Single(item => item.Id == worktreeId);
-        if (approve(new CheckoutDeletionInspection("stale", ["Retained Git metadata"], [])))
-        {
-            reader.RemoveLocation(checkout, location.Path);
-        }
-
-        return null;
+        reader.RemoveLocation(checkout, location.Path);
+        return Task.FromResult(MissingWorktreeRemovalStatus.Removed);
     }
 
     private string AddWorktree(WorkspaceLayout layout, string checkoutName, string slug, string? branch,

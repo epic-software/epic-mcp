@@ -797,6 +797,10 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     {
         public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => disk.AcquireMutation(layout, checkoutName);
 
+        public bool HasWorktreeRemovalJournal(WorkspaceLayout layout, string checkoutName) => disk.HasWorktreeRemovalJournal(layout, checkoutName);
+
+        public void RecoverWorktreeRemoval(WorkspaceLayout layout, string checkoutName) => disk.RecoverWorktreeRemoval(layout, checkoutName);
+
         /// <summary>
         /// Runs once after the next <see cref="IsManagedCheckout"/> call.
         /// </summary>

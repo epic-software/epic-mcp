@@ -73,7 +73,10 @@ public sealed class RepositoryOverview(IWorkspaceCheckoutStore store, IWorkspace
         WorktreePlacement placement = Placement(files, layout, checkoutName, checkoutPath, location);
         return new(location.Id, location.Branch, placement, location.Missing, statistics.ChangedFiles, statistics.AddedLines,
             statistics.DeletedLines, statistics.CommitsAhead, statistics.Uncommitted, statistics.LastCommit, statistics.Author, statistics.StatsError)
-        { CanForget = placement != WorktreePlacement.Main && location.CanForget };
+        {
+            CanForget = placement != WorktreePlacement.Main && location.CanForget,
+            ForgetBlockedReason = location.ForgetBlockedReason,
+        };
     }
 
     private static WorktreePlacement Placement(IWorkspaceCheckoutFiles files, WorkspaceLayout? layout,
@@ -173,6 +176,11 @@ public sealed record OverviewWorktree(string Id, string? Branch, WorktreePlaceme
     /// Indicates that an authorized operator can remove the stale Git registration.
     /// </summary>
     public bool CanForget { get; init; }
+
+    /// <summary>
+    /// Explains any Git restriction on removing a missing registration.
+    /// </summary>
+    public string? ForgetBlockedReason { get; init; }
 }
 
 /// <summary>

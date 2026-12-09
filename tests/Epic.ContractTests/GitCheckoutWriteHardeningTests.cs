@@ -80,6 +80,44 @@ public sealed class GitCheckoutWriteHardeningTests
         await Assert.That(File.Exists(Path.Join(clone, "tracked.txt"))).IsTrue();
     }
 
+    [Test]
+    public async Task MissingWorktree_ChangedStagedSnapshot_RestoresAndRecoversBothJournalPhases(CancellationToken cancellationToken)
+    {
+        using var fixture = new GitCheckoutFixture();
+        WorkspaceLayout layout = Layout(fixture);
+        var files = new WorkspaceCheckoutFiles();
+        var writer = new GitCheckoutWriter(files);
+        string clone = layout.MainCheckoutPath("pricing");
+        await writer.CloneAsync(layout, "pricing", await BareAsync(fixture, cancellationToken), Guid.NewGuid(), cancellationToken);
+        string outside = Path.Join(Path.GetDirectoryName(fixture.Path), "outside");
+        await fixture.GitAsync(["-C", clone, "worktree", "add", "--detach", outside], cancellationToken);
+        string admin = await fixture.GitAsync(["-C", outside, "rev-parse", "--absolute-git-dir"], cancellationToken);
+        File.Delete(Path.Join(outside, ".git"));
+
+        using IDisposable gate = files.AcquireMutation(layout, "pricing");
+        var reader = new GitWorktreeReader();
+        RepositoryWorktreeLocation location = (await reader.LocationsAsync(clone, cancellationToken)).Single(item => item.CanForget);
+        CheckoutDeletionInspection preview = await writer.InspectMissingAsync(layout, "pricing", location, cancellationToken);
+        await File.WriteAllTextAsync(Path.Join(admin, "MERGE_MSG"), "New metadata\r\n", cancellationToken);
+        MissingWorktreeRemovalStatus changed = await writer.ForgetMissingAsync(layout, "pricing", location, preview.Fingerprint, cancellationToken);
+        await Assert.That(changed).IsEqualTo(MissingWorktreeRemovalStatus.Changed);
+        await Assert.That(File.Exists(Path.Join(admin, "MERGE_MSG"))).IsTrue();
+
+        var journal = new GitWorktreeRemovalJournal(clone);
+        _ = journal.Stage(admin);
+        await Assert.That(Directory.Exists(admin)).IsFalse();
+        files.RecoverWorktreeRemoval(layout, "pricing");
+        await Assert.That(File.Exists(Path.Join(admin, "MERGE_MSG"))).IsTrue();
+        await Assert.That(files.HasWorktreeRemovalJournal(layout, "pricing")).IsFalse();
+
+        string staged = journal.Stage(admin);
+        journal.Commit(staged);
+        files.RecoverWorktreeRemoval(layout, "pricing");
+        await Assert.That(Directory.Exists(admin)).IsFalse();
+        await Assert.That(files.HasWorktreeRemovalJournal(layout, "pricing")).IsFalse();
+        await Assert.That(File.Exists(Path.Join(outside, "tracked.txt"))).IsTrue();
+    }
+
     /// <summary>
     /// A linked destination and an external worktree cannot redirect writes outside the workspace layout.
     /// </summary>

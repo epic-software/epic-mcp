@@ -164,6 +164,11 @@ internal sealed record RepositoryWorktreeResult(
     public bool CanForget { get; init; }
 
     /// <summary>
+    /// Explains a Git restriction on removing a missing registration.
+    /// </summary>
+    public string? ForgetBlockedReason { get; init; }
+
+    /// <summary>
     /// Projects one worktree row.
     /// </summary>
     /// <param name="worktree">The row the use case composed.</param>
@@ -171,7 +176,7 @@ internal sealed record RepositoryWorktreeResult(
     internal static RepositoryWorktreeResult From(OverviewWorktree worktree) =>
         new(worktree.Id, worktree.Branch, Wire(worktree.Placement), worktree.Missing, worktree.ChangedFiles, worktree.AddedLines,
             worktree.DeletedLines, worktree.CommitsAhead, worktree.Uncommitted, worktree.LastCommit, worktree.Author, worktree.StatsError)
-        { CanForget = worktree.CanForget };
+        { CanForget = worktree.CanForget, ForgetBlockedReason = worktree.ForgetBlockedReason };
 
     private static WorktreePlacementName Wire(WorktreePlacement placement) => placement switch
     {

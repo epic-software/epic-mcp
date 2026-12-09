@@ -126,6 +126,10 @@ public sealed class WorkspaceRepositoryWireTests
         string marker = Path.Join(outside, ".git");
         string savedMarker = Path.Join(outside, ".git.saved");
         File.Move(marker, savedMarker);
+        var journal = new GitWorktreeRemovalJournal(layout.MainCheckoutPath("Api"));
+        _ = journal.Stage(admin);
+        JsonElement recovered = await Capture("workspace_repositories_sync", scope, scenario: null);
+        await Assert.That(recovered.GetProperty("recoveredWorktreeRemovals")[0].GetString()).IsEqualTo("Api");
         JsonElement listed = await Capture("repository_worktrees_list", registered, scenario: null);
         JsonElement missing = listed.GetProperty("worktrees")[1];
         await Assert.That(missing.GetProperty("placement").GetString()).IsEqualTo("outside");
