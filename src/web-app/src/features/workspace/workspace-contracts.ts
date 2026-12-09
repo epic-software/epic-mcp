@@ -69,6 +69,7 @@ export interface RepositoryWorktree {
   placement: "main" | "managed" | "outside"
   missing: boolean
   canForget?: boolean
+  forgetBlockedReason?: string | null
   changedFiles?: number | null
   addedLines?: number | null
   deletedLines?: number | null
@@ -83,6 +84,13 @@ export interface RepositoryWorktrees {
   baseRef: string | null
   truncated: boolean
   worktrees: RepositoryWorktree[]
+}
+
+export interface WorktreeRemoval {
+  removed: boolean
+  localWork: string[]
+  confirmation?: string | null
+  cleanupError?: string | null
 }
 
 export interface RepositoryFolderListing {

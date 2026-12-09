@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react"
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react"
 import { Trash2 } from "lucide-react"
 import { errorMessage } from "@epic/web-ui/tools"
 import { useToolRead } from "@epic/web-ui/tool-read"
@@ -6,7 +6,8 @@ import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
-import type { WorktreeStart } from "./workspace-contracts"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@epic/web-ui/components/tooltip"
+import type { WorktreeRemoval, WorktreeStart } from "./workspace-contracts"
 
 export function CreateWorktree({ create }: { create: (start: WorktreeStart) => Promise<void> }) {
   const id = useId()
@@ -111,21 +112,22 @@ export function AdoptCheckout({ disabled, check, adopt, onAdopted }: {
 
 type Deletion = { receipt?: string; remainingWork?: readonly string[]; outsideWorktrees?: readonly string[]; cleanupError?: string | null }
 
-export function ConfirmCheckoutDelete({ title, description, remove, label, onRemoved, removeEntry = false }: {
+export function ConfirmCheckoutDelete({ title, description, remove, label, triggerText, onRemoved, focusAfterRemoval }: {
   title: string
   description: string
   label: string
+  triggerText?: string
   remove: (receipt?: string) => Promise<Deletion>
   onRemoved: (result: Deletion) => void
-  removeEntry?: boolean
+  focusAfterRemoval: RefObject<HTMLElement | null>
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [confirmation, setConfirmation] = useState<Deletion>()
   const cancel = useRef<HTMLButtonElement>(null)
+  const removed = useRef(false)
   const hasLocalWork = Boolean(confirmation?.remainingWork?.length)
-  const action = removeEntry ? "Remove entry" : "Delete"
   useEffect(() => {
     if (confirmation) cancel.current?.focus()
   }, [confirmation])
@@ -139,33 +141,41 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
       if (result.receipt) {
         setConfirmation(result)
       } else {
+        removed.current = true
         setOpen(false)
         onRemoved(result)
       }
     } catch (failure) {
-      setError(errorMessage(failure, removeEntry ? "Epic could not remove this worktree entry." : "Epic could not delete this checkout."))
+      setError(errorMessage(failure, "Epic could not delete this checkout."))
     } finally {
       setBusy(false)
     }
   }
 
+  const trigger = <DialogTrigger asChild><Button variant="ghost" type="button" size={triggerText ? "sm" : "icon-sm"} aria-label={label}>
+    <Trash2 aria-hidden />{triggerText}
+  </Button></DialogTrigger>
   return <Dialog open={open} onOpenChange={value => {
     if (busy) return
+    if (value) removed.current = false
     setOpen(value)
     setConfirmation(undefined)
     setError("")
   }}>
-    <DialogTrigger asChild><Button variant="ghost" type="button" size="icon-sm" aria-label={label} title={label}>
-      <Trash2 aria-hidden />
-    </Button></DialogTrigger>
+    {triggerText ? trigger : <Tooltip><TooltipTrigger asChild>{trigger}</TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>}
     <DialogContent showCloseButton={!busy} onOpenAutoFocus={event => {
       if (cancel.current) {
         event.preventDefault()
         cancel.current.focus()
       }
+    }} onCloseAutoFocus={event => {
+      if (removed.current && focusAfterRemoval.current) {
+        event.preventDefault()
+        focusAfterRemoval.current.focus({ preventScroll: true })
+      }
     }}>
-      <DialogHeader><DialogTitle>{removeEntry ? title : hasLocalWork ? "Discard local work?" : confirmation?.outsideWorktrees?.length ? "Delete with outside worktrees?" : title}</DialogTitle>
-        <DialogDescription>{removeEntry ? description : hasLocalWork ? "Deleting this checkout will discard the local work listed below."
+      <DialogHeader><DialogTitle>{hasLocalWork ? "Discard local work?" : confirmation?.outsideWorktrees?.length ? "Delete with outside worktrees?" : title}</DialogTitle>
+        <DialogDescription>{hasLocalWork ? "Deleting this checkout will discard the local work listed below."
           : confirmation?.outsideWorktrees?.length ? "The listed outside worktrees keep their files and lose access to this repository's Git data."
             : confirmation ? "The checkout changed. Review the current state before continuing." : description}</DialogDescription>
       </DialogHeader>
@@ -183,9 +193,102 @@ export function ConfirmCheckoutDelete({ title, description, remove, label, onRem
         <Button ref={cancel} variant="outline" type="button" disabled={busy}>Cancel</Button>
       </DialogClose>
         <Button variant="destructive" type="button" disabled={busy} onClick={() => void confirm()}>
-          {removeEntry ? busy ? "Removing..." : confirmation ? "Confirm removal" : action
-            : busy ? "Deleting..." : hasLocalWork ? "Discard and delete" : confirmation ? "Continue deletion" : action}
+          {busy ? "Deleting..." : hasLocalWork ? "Discard and delete" : confirmation ? "Continue deletion" : "Delete"}
         </Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>
+}
+
+export function RemoveMissingWorktree({ branch, review, remove, onRemoved, onReconcile, focusAfterRemoval }: {
+  branch: string
+  review: (signal: AbortSignal) => Promise<WorktreeRemoval>
+  remove: (receipt: string) => Promise<WorktreeRemoval>
+  onRemoved: (notice: { cleanupError?: string | null }) => void
+  onReconcile: () => void
+  focusAfterRemoval: RefObject<HTMLElement | null>
+}) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [changed, setChanged] = useState(false)
+  const [error, setError] = useState("")
+  const cancel = useRef<HTMLButtonElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const removed = useRef(false)
+  const preview = useToolRead(open ? [branch] : null, async signal => {
+    const result = await review(signal)
+    if (!result.confirmation) throw new Error("Epic could not prepare the worktree removal preview.")
+    return result
+  })
+  const label = `Remove worktree entry ${branch}`
+
+  async function confirm() {
+    const receipt = preview.data?.confirmation
+    if (!receipt || busy) return
+    setBusy(true)
+    setError("")
+    try {
+      const result = await remove(receipt)
+      if (result.removed) {
+        removed.current = true
+        setOpen(false)
+        onRemoved(result)
+      } else if (result.confirmation) {
+        preview.update(result)
+        setChanged(true)
+      } else {
+        throw new Error("Epic could not remove this worktree entry.")
+      }
+    } catch (failure) {
+      setError(errorMessage(failure, "Epic could not remove this worktree entry."))
+      onReconcile()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    if (changed && !busy) cancel.current?.focus()
+  }, [busy, changed])
+
+  return <Dialog open={open} onOpenChange={value => {
+    if (busy) return
+    if (value) removed.current = false
+    setOpen(value)
+    setChanged(false)
+    setError("")
+  }}>
+    <Tooltip><TooltipTrigger asChild>
+      <DialogTrigger asChild><Button ref={trigger} variant="ghost" type="button" size="icon-sm" aria-label={label}><Trash2 aria-hidden /></Button></DialogTrigger>
+    </TooltipTrigger><TooltipContent>{label}</TooltipContent></Tooltip>
+    <DialogContent showCloseButton={!busy} onOpenAutoFocus={event => {
+      if (cancel.current) {
+        event.preventDefault()
+        cancel.current.focus()
+      }
+    }} onCloseAutoFocus={event => {
+      if ((removed.current || !trigger.current?.isConnected) && focusAfterRemoval.current) {
+        event.preventDefault()
+        focusAfterRemoval.current.focus({ preventScroll: true })
+      }
+    }}>
+      <DialogHeader>
+        <DialogTitle>{changed ? "Review updated worktree entry" : "Remove missing worktree entry?"}</DialogTitle>
+        <DialogDescription>Remove the Git registration for {branch}. Any files at the former checkout path stay where they are.</DialogDescription>
+      </DialogHeader>
+      {preview.status === "idle" || preview.status === "loading" ? <p role="status" className="text-sm">Checking Git metadata...</p> : null}
+      {changed && <p role="alert" className="text-sm">Git metadata changed. Review the current entry and confirm again.</p>}
+      {preview.data?.localWork.length ? <ul className="list-disc space-y-1 ps-5 text-sm">
+        {preview.data.localWork.map(detail => <li key={detail}>{detail}</li>)}
+      </ul> : null}
+      {preview.error && <p role="alert" className="text-sm">{preview.error.message}</p>}
+      {error && <p role="alert" className="text-sm">{error}</p>}
+      <DialogFooter>
+        <DialogClose asChild><Button ref={cancel} variant="outline" type="button" disabled={busy}>Cancel</Button></DialogClose>
+        {preview.error || error ? <Button type="button" onClick={() => { setError(""); preview.reload() }}>Retry preview</Button>
+          : <Button variant="destructive" type="button" disabled={preview.status !== "ready" || !preview.data?.confirmation || busy} onClick={() => void confirm()}>
+            {busy ? "Removing..." : "Remove entry"}
+          </Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>

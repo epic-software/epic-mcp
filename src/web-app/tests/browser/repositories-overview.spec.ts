@@ -6,6 +6,7 @@ const section = "@requirement:workspace-repositories-browser-overview"
 const linking = "@requirement:workspace-repositories-browser-linking"
 
 test("Repositories opens Overview and Details keeps the chosen worktree", { tag: section }, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto(overview)
   const app = page.frameLocator("iframe[title=Epic]")
   await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Repositories" }).click()
@@ -18,9 +19,12 @@ test("Repositories opens Overview and Details keeps the chosen worktree", { tag:
   const worktrees = repository.getByRole("list", { name: "Repository worktrees" })
   const main = worktrees.getByRole("listitem").filter({ hasText: "Main checkout" })
   await expect(main.getByText("main", { exact: true })).toBeVisible()
-  for (const detail of ["2 uncommitted", "Changed files", "3", "Lines", "+5", "-2", "Commits", "1", "Last commit", "Author", "Example author"]) {
+  for (const detail of ["Uncommitted", "Changed files", "3", "Lines", "+5", "-2", "Commits", "1", "2"]) {
     await expect(main.getByText(detail, { exact: true })).toBeVisible()
   }
+  await expect(main).toContainText("Example author")
+  await expect(main.getByRole("button", { name: /Delete repository/ })).toHaveCount(0)
+  await expect(repository.getByRole("button", { name: "Delete repository Repository" })).toBeVisible()
   await expect(main.locator("time")).toHaveAttribute("datetime", "2026-12-07T10:00:00.000Z")
   await expect(worktrees.getByText("feature/outside")).toHaveCount(0)
   await expect(page.locator("html")).toHaveAttribute("data-include-outside", "false")
@@ -33,6 +37,9 @@ test("Repositories opens Overview and Details keeps the chosen worktree", { tag:
   await expect(reviews.locator("svg")).toHaveAttribute("aria-hidden", "true")
   await expect(reviews).toHaveAttribute("href", "#/workspace/review/checkout/repository/feature%2Foutside")
   await expect(details.locator("svg")).toHaveAttribute("aria-hidden", "true")
+  const mainDetails = await main.getByRole("link", { name: "Details" }).boundingBox()
+  const outsideDetails = await details.boundingBox()
+  expect(mainDetails?.x).toBe(outsideDetails?.x)
   await breadcrumb.getByRole("button", { name: "Collapse sidebar" }).click()
   await expect(menu).toBeHidden()
   await details.click()
@@ -48,9 +55,9 @@ test("Overview stays available without Reviews, a folder or write permission", {
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Repositories" }).click()
   await expect(app.getByRole("list", { name: "Repository worktrees" })).toBeVisible()
-  await expect(app.getByRole("navigation", { name: "Repositories", exact: true }).getByRole("link")).toHaveText(["Overview"])
+  await expect(app.getByRole("navigation", { name: "Repositories", exact: true })).toHaveCount(0)
   await expect(app.getByRole("navigation", { name: "breadcrumb", exact: true })
-    .getByRole("button", { name: "Collapse sidebar" })).toBeVisible()
+    .getByRole("button", { name: /sidebar/ })).toHaveCount(0)
   await expect(app.getByRole("link", { name: "Workspace settings" })).toBeVisible()
   await expect(app.getByRole("button", { name: /Link by URL|Delete repository|New worktree/ })).toHaveCount(0)
   await expect(page.locator("html")).not.toHaveAttribute("data-synchronized")
@@ -69,6 +76,19 @@ test("Overview lists keep long names and actions within a narrow screen", { tag:
   for (const list of [worktrees, candidates]) {
     await expect.poll(() => list.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
   }
+})
+
+test("Overview lays out each row for the pane beside the expanded sidebar", { tag: section }, async ({ page }) => {
+  await page.setViewportSize({ width: 656, height: 900 })
+  await page.goto(overview + "&page=%23%2Fworkspace%2Frepositories")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByRole("button", { name: "Collapse sidebar" })).toBeVisible()
+  const main = app.getByRole("list", { name: "Repository worktrees" }).getByRole("listitem").first()
+  const metrics = await main.locator("dl").boundingBox()
+  const actions = await main.getByRole("group", { name: "Worktree actions" }).boundingBox()
+  if (!metrics || !actions) throw new Error("The worktree metrics and actions must be visible.")
+  expect(actions.y).toBeGreaterThanOrEqual(metrics.y + metrics.height)
+  expect((await main.boundingBox())!.height).toBeLessThan(160)
 })
 
 test("Overview reports untracked clones without calling sync on a read-only host", { tag: linking }, async ({ page }) => {
@@ -173,21 +193,32 @@ test("A changed deletion preview needs a fresh confirmation", {
 test("Overview can remove a missing outside worktree entry after confirmation", {
   tag: "@requirement:workspace-repositories-browser-worktree-management",
 }, async ({ page }) => {
-  await page.goto(overview + "&missingOutsideWorktree&page=%23%2Fworkspace%2Frepositories")
+  await page.goto(overview + "&missingOutsideWorktree&lockedMissingWorktree&changedMissingPreview&page=%23%2Fworkspace%2Frepositories")
   const app = page.frameLocator("iframe[title=Epic]")
-  await app.getByRole("button", { name: "Show 2 more" }).click()
+  await app.getByRole("button", { name: "Show 3 more" }).click()
   const worktrees = app.getByRole("list", { name: "Repository worktrees" })
   const stale = worktrees.getByRole("listitem").filter({ hasText: "Detached HEAD" })
+  const locked = worktrees.getByRole("listitem").filter({ hasText: "feature/locked" })
+  await expect(locked.getByText("Git has locked this worktree registration.")).toBeVisible()
+  await expect(locked.getByRole("button", { name: /Remove/ })).toHaveCount(0)
   await expect(stale.getByText("Missing", { exact: true })).toBeVisible()
+  await expect(stale.getByText("Worktree statistics are unavailable.")).toHaveCount(1)
   const remove = stale.getByRole("button", { name: "Remove worktree entry Detached HEAD" })
   await expect(remove.locator("svg")).toHaveAttribute("aria-hidden", "true")
-  await remove.click()
-  const dialog = app.getByRole("dialog", { name: "Remove missing worktree entry?" })
-  await dialog.getByRole("button", { name: "Remove entry", exact: true }).click()
+  await remove.focus()
+  await expect(app.getByRole("tooltip", { name: "Remove worktree entry Detached HEAD" })).toBeVisible()
+  await remove.press("Enter")
+  const dialog = app.getByRole("dialog")
   await expect(dialog.getByText("The Git registration can still hold staged changes or local commit history.")).toBeVisible()
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused()
-  await dialog.getByRole("button", { name: "Confirm removal" }).click()
+  await dialog.getByRole("button", { name: "Remove entry", exact: true }).press("Enter")
+  await expect(dialog.getByRole("heading", { name: "Review updated worktree entry" })).toBeVisible()
+  await expect(dialog.getByRole("alert")).toContainText("Git metadata changed")
+  await expect(app.getByRole("heading", { name: "Detached HEAD", exact: true, includeHidden: true })).toBeVisible()
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused()
+  await dialog.getByRole("button", { name: "Remove entry", exact: true }).press("Enter")
   await expect(stale).toHaveCount(0)
+  await expect(app.getByRole("heading", { name: "Repository", exact: true })).toBeFocused()
   await expect(worktrees.getByText("feature/outside", { exact: true })).toBeVisible()
 })
 
@@ -237,9 +268,9 @@ test("Pull request detail opens Changes at the created worktree", {
 }, async ({ page }) => {
   await page.goto(overview + "&pullRequestWorktree")
   const app = page.frameLocator("iframe")
-  await app.getByRole("navigation", { name: "breadcrumb", exact: true })
-    .getByRole("button", { name: "Collapse sidebar" }).click()
-  await expect(app.getByRole("navigation", { name: "Repositories", exact: true })).toBeHidden()
+  await expect(app.getByRole("navigation", { name: "breadcrumb", exact: true })
+    .getByRole("button", { name: /sidebar/ })).toHaveCount(0)
+  await expect(app.getByRole("navigation", { name: "Repositories", exact: true })).toHaveCount(0)
   await app.getByRole("button", { name: "Open in worktree" }).click()
   await expect(page.locator("html")).toHaveAttribute("data-pull-request-checkout", /"reference":"number:42"/)
   await expect(page.locator("html")).toHaveAttribute("data-changes-checkout", /"worktreeId":"worktree-pr-42"/)

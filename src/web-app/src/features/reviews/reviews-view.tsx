@@ -115,7 +115,7 @@ function ReviewContent({ hash, gateway, worktrees, setWorkspaceDestination, stat
     case "pull-request": {
       const reference = location.identity.reference.replace(/^number:/, "#").replace(/^external:/, "")
       const title = "Pull request " + reference
-      return <Page title={title} crumbs={[{ title: "Pull requests", href: pullRequestsHref }, { title }]} section={section}>
+      return <Page title={title} crumbs={[{ title: "Pull requests", href: pullRequestsHref }, { title }]}>
         <PullRequestDetailPage key={hash} gateway={gateway} worktrees={worktrees} repositoryId={location.repositoryId}
           identity={location.identity} selection={selectedPullRequest}
           checkoutDetails={checkoutDetails} holdWorkspaceSelection={holdWorkspaceSelection} />

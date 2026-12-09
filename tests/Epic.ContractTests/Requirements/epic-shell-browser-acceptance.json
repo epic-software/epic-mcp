@@ -18,7 +18,7 @@
     },
     "workspace-repositories-browser-overview": {
       "suite": "browser",
-      "description": "Repositories opens Overview. The shared sidebar offers Overview and adds Pull requests when Reviews is enabled. The breadcrumb toggle collapses the sidebar without leaving the page. The collapsed state carries over when Details opens Changes for the chosen checkout. Overview lists each worktree with its branch, status, changed files, lines, commits, last commit, author and available actions. The Details, Reviews and removal icons retain accessible names. Long branch names wrap at narrow widths. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
+      "description": "Repositories opens Overview. A sidebar offers Overview and Pull requests when Reviews is enabled. Overview skips that sidebar when its menu would list only the current page. The breadcrumb toggle preserves its collapsed state when Details opens Changes for the chosen checkout. Worktrees show the branch, status and commit metadata together and group their Git metrics. Labeled row actions stay aligned on desktop and move below the metadata when the pane is narrow. Long branch names wrap. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
     },
     "workspace-repositories-browser-linking": {
       "suite": "browser",
@@ -26,11 +26,11 @@
     },
     "workspace-repositories-browser-worktree-management": {
       "suite": "browser",
-      "description": "A user can create a worktree and remove it. Overview can remove a stale linked worktree entry, including one outside the workspace, after preview and confirmation. Other worktrees stay listed. Worktree changes and repository-local work require a second confirmation, and changed work requires a fresh preview and approval. Repository deletion updates Overview and the Changes repository list and reports the outside worktrees left on disk."
+      "description": "A user can create a worktree and remove it. Overview explains why a locked missing entry cannot be removed and summarizes unavailable statistics for a missing entry. The remove-entry dialog loads a preview, signals changed metadata before requesting fresh approval, and returns keyboard focus to the repository heading after removal. Other worktrees stay listed. Worktree changes and repository-local work require a second confirmation. Repository deletion appears at the repository level, updates Overview and Changes, and reports the outside worktrees left on disk."
     },
     "workspace-repositories-browser-pull-request-worktree": {
       "suite": "browser",
-      "description": "A pull request detail has the shared Repositories sidebar and breadcrumb toggle. An authorized reviewer with a managed checkout and a provider with head resolution can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
+      "description": "Pull request detail uses the full reading pane. An authorized reviewer with a managed checkout and a provider with head resolution can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
     },
     "epic-shell-browser-recent-workspace": {
       "suite": "browser",

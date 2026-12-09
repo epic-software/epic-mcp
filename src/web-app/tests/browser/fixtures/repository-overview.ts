@@ -28,6 +28,10 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   if (params.has("missingOutsideWorktree")) worktrees.get("repository")?.push({
     id: "missing-outside", branch: null, placement: "outside", missing: true, canForget: true,
   })
+  if (params.has("lockedMissingWorktree")) worktrees.get("repository")?.push({
+    id: "locked-outside", branch: "feature/locked", placement: "outside", missing: true,
+    forgetBlockedReason: "Git has locked this worktree registration.",
+  })
   const linkedCandidates = new Set<string>()
   let dropped = params.has("repositoryLifecycle")
   let operation: CheckoutOperation | undefined
@@ -87,7 +91,8 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
       mark("includeOutside", args?.includeOutside)
       return reply({ ...sections, worktrees: (worktrees.get(String(args?.repositoryId)) ?? []).map(tree =>
         tree.placement === "outside" && args?.includeOutside === false
-          ? { id: tree.id, branch: tree.branch, placement: tree.placement, missing: tree.missing, canForget: tree.canForget } : tree) })
+          ? { id: tree.id, branch: tree.branch, placement: tree.placement, missing: tree.missing, canForget: tree.canForget,
+              forgetBlockedReason: tree.forgetBlockedReason } : tree) })
     },
     repository_changes_list: args => {
       checkScope(args)
@@ -146,7 +151,9 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
       if (missing !== (args?.forgetMissing === true)) throw new Error("Worktree removal requested the wrong operation.")
       const confirmation = missing ? "missing-preview" : "worktree-preview"
       const detail = missing ? "The Git registration can still hold staged changes or local commit history." : "This worktree has uncommitted changes."
-      if (args?.confirmation !== confirmation) return reply({ removed: false, localWork: [detail], confirmation })
+      const revised = missing && params.has("changedMissingPreview")
+      if (revised && args?.confirmation === confirmation) return reply({ removed: false, localWork: [detail], confirmation: "updated-missing-preview" })
+      if (args?.confirmation !== (revised ? "updated-missing-preview" : confirmation)) return reply({ removed: false, localWork: [detail], confirmation })
       const key = String(args?.repositoryId)
       worktrees.set(key, (worktrees.get(key) ?? []).filter(tree => tree.id !== args.worktreeId))
       return reply({ removed: true, localWork: [] })

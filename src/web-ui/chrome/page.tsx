@@ -29,7 +29,7 @@ export function Page({ title, crumbs = [{ title }], sidebar: customSidebar, sect
   const sharedSidebar = useContext(PageSidebar)
   const [expanded, setExpanded] = useState(true)
   const inert = locked || pageControlsInert
-  const sidebar = customSidebar ?? (section?.items.length ? <SectionMenu section={section} /> : undefined)
+  const sidebar = customSidebar ?? (section?.items.some(item => !item.active) ? <SectionMenu section={section} /> : undefined)
   const sidebarId = useId()
   const visible = Boolean(sidebar) && (sharedSidebar?.expanded ?? expanded)
   const toggleSidebar = sharedSidebar?.toggle ?? (() => setExpanded(current => !current))

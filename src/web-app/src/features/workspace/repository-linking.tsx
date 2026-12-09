@@ -5,7 +5,7 @@ import { errorMessage } from "@epic/web-ui/tools"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Label } from "@epic/web-ui/components/label"
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@epic/web-ui/components/item"
+import { Card } from "@epic/web-ui/components/card"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
 import type { CheckoutOperation, RepositoryCandidates, RepositoryLinkRequest } from "./workspace-contracts"
 import type { createWorkspaceTools } from "./workspace-tools"
@@ -32,22 +32,23 @@ export function RepositoryLinking({ gateway, operations, repositoryIds, revision
     {candidates.error && <p role="alert" className="text-sm">{candidates.error.message}</p>}
     {!candidates.data && !candidates.error && <p role="status" className="text-sm">Reading provider repositories...</p>}
     {candidates.data?.errors.map(failure => <p role="alert" className="text-sm" key={failure.connectionId}>{failure.message}</p>)}
-    {repositories.length > 0 && <ItemGroup aria-label="Remote repositories" className="divide-y rounded-xl border bg-card text-card-foreground">
-      {repositories.map(candidate => {
-        const operation = operations.find(item => item.sourceKey === candidate.sourceKey)
-        return <Item key={JSON.stringify([candidate.connectionId, candidate.locator])}>
-          <ItemMedia className="text-muted-foreground" aria-hidden="true"><FolderGit2 /></ItemMedia>
-          <ItemContent>
-            <ItemTitle className="block wrap-anywhere">{candidate.name}</ItemTitle>
-            <ItemDescription>{candidate.provider} / {candidate.owner}</ItemDescription>
-          </ItemContent>
-          <ItemActions className="empty:hidden">
-            {operation?.state === "linking" ? <span role="status">Linking...</span>
+    {repositories.length > 0 && <Card className="gap-0 rounded-xl py-0 shadow-none">
+      <ul aria-label="Remote repositories" className="divide-y">
+        {repositories.map(candidate => {
+          const operation = operations.find(item => item.sourceKey === candidate.sourceKey)
+          return <li key={JSON.stringify([candidate.connectionId, candidate.locator])}
+            className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3">
+            <FolderGit2 className="mt-0.5 size-4 self-start text-primary" aria-hidden />
+            <div className="min-w-0 space-y-0.5 wrap-anywhere">
+              <h3 className="text-base leading-snug font-semibold">{candidate.name}</h3>
+              <p className="text-sm text-muted-foreground">{candidate.provider} / {candidate.owner}</p>
+            </div>
+            {operation?.state === "linking" ? <span role="status" className="text-sm text-muted-foreground">Linking...</span>
               : canLink && <LinkDialog candidate={candidate} retry={operation?.state === "failed" ? operation.checkoutName : undefined} gateway={gateway} onStart={onStart} />}
-          </ItemActions>
-        </Item>
-      })}
-    </ItemGroup>}
+          </li>
+        })}
+      </ul>
+    </Card>}
     {candidates.data && repositories.length === 0 && <p className="text-sm text-muted-foreground">No unlinked provider repositories.</p>}
     {operations.map(operation => <p key={operation.checkoutName}
       role={operation.state === "failed" ? "alert" : "status"} className="break-words text-sm">
