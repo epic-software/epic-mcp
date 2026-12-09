@@ -8,6 +8,8 @@ Installers use the latest stable release by default. To try the latest public be
 
 **Windows x64 · PowerShell**
 
+If your PowerShell policy blocks script files, use a [verified archive](#install-from-an-archive) instead. Don't change the policy just for this install.
+
 ```powershell
 $installer = Join-Path ([IO.Path]::GetTempPath()) ('epic-install-' + [Guid]::NewGuid().ToString('N') + '.ps1')
 try {
@@ -24,7 +26,9 @@ try {
 installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh) && bash -c "$installer" -- --beta
 ```
 
-For a scripted install without agent setup, pass `-Client skip` on Windows or `--client skip` on Linux. The interactive menu needs a terminal. See [client tutorials](docs/install/README.md#connect-your-agent) for manual registration.
+For a scripted install without agent setup, pass `-Client skip` on Windows or `--client skip` on Linux. The interactive menu needs a terminal. See [client tutorials](docs/install/README.md#connect-your-agent) for manual registration or the [beta tool reference](docs/mcp-tool-reference.md) if you're integrating with Epic directly.
+
+To inspect a versioned installer, use the `install.ps1` or `install.sh` asset from its [release](https://github.com/epic-software/epic-mcp/releases), when available. [Verify its build provenance](docs/release-maintenance.md#verify-build-provenance-manually) before running it.
 
 ## Install from an archive
 

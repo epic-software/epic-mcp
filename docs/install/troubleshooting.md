@@ -17,5 +17,6 @@ Connecting Epic doesn't connect GitHub or Azure DevOps. Follow [Provider access]
 ## The install or update didn't finish
 
 - Check that you picked the package for your operating system and CPU. On Apple Silicon, use the [manual macOS guide](../macos-package.md). Don't bypass OS or signature warnings.
+- On macOS, a matching archive checksum does not mean Apple notarized the executable. If Gatekeeper blocks it, don't bypass the warning. Note the release tag and the exact message when asking for help.
 - If the message says your database was prepared by a newer release, use that release or [restore its matching backup](manage.md). Don't delete the database to get past the error.
 - If you still need help, [open an issue](https://github.com/epic-software/epic-mcp/issues). Include the Epic release tag, OS and CPU, agent name and version, what you ran, and the exact error with private paths and secrets removed.

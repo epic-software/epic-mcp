@@ -26,12 +26,12 @@ installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/
 
 ### 2. Connect your agent
 
-Choose **Codex**, **Claude Code**, or **Junie** in the installer, or **Skip** to set it up later. The installer doesn't install the agent itself. Your agent may ask you to sign in.
+Choose **Codex**, **Claude Code**, or **Junie** in the installer, or **Skip** to set it up later. The installer doesn't install the agent itself. If it prints setup instructions instead of connecting your agent, follow the matching tutorial below.
 
 [Codex](docs/install/codex.md) · [Claude Code](docs/install/claude-code.md) · [Junie via ACP](docs/install/junie.md) · [Copilot and other clients](docs/install/README.md#connect-your-agent)
 
 ### 3. Check it works
 
-Start a new agent session and ask: **“Use Epic to list my workspaces.”** An empty list is normal on a fresh install. If your client can show Epic's interface, ask **“Open Epic”** next.
+Start a new agent session and ask: **“Use Epic to list my workspaces.”** An empty list is normal on a fresh install. If your client can show Epic's interface, ask **“Open Epic”** next. [Open your first workspace](docs/client-setup.md#open-a-workspace).
 
 [Update or uninstall](docs/install/manage.md) · [Get help](docs/install/troubleshooting.md) · [Verify a download](docs/install/verify.md) · [Contribute](CONTRIBUTING.md)

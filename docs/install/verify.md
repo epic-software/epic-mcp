@@ -5,11 +5,16 @@ Download the archive and its matching `.sha256` file from the **same** [GitHub r
 **Windows x64 · PowerShell**
 
 ```powershell
-$archive = 'epic-win-x64.zip'
-$expected = ((Get-Content -LiteralPath "$archive.sha256" -Raw).Trim() -split '\s+')[0]
-$actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
-if ($actual -ne $expected) { throw 'The Epic archive checksum does not match.' }
-'Checksum matches.'
+& {
+    $archive = 'epic-win-x64.zip'
+    $sidecar = Get-Content -LiteralPath "$archive.sha256" -Raw -ErrorAction Stop
+    $expected = ([string]$sidecar).Trim() -split '\s+' | Select-Object -First 1
+    if ($expected -notmatch '^[0-9a-f]{64}$') { throw 'The Epic checksum file is invalid.' }
+
+    $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256 -ErrorAction Stop).Hash
+    if ($actual -ne $expected) { throw 'The Epic archive checksum does not match.' }
+    'Checksum matches.'
+}
 ```
 
 **Linux or Apple Silicon · Bash**

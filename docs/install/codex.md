@@ -5,7 +5,7 @@
 
 ## Register Epic manually
 
-Use this if you skipped the picker or installed from an archive. If `codex mcp get epic` already shows an entry, check its paths before changing it. The commands below use the installer defaults. For a manual archive or a custom database, substitute the [paths you prepared](local-mcp.md#find-epics-paths).
+Use this if you skipped the picker, it printed setup instructions, or you installed from an archive. In Codex desktop, open **Settings → MCP servers**. In the CLI, use `/mcp` to check the current session. If `codex mcp get epic` already shows an entry, check its paths before changing it. The commands below use the installer defaults. For a manual archive or a custom database, substitute the [paths you prepared](local-mcp.md#find-epics-paths).
 
 **Windows · PowerShell**
 

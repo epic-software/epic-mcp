@@ -15,4 +15,6 @@ Epic gives your coding agent local project context. Use it to review changes, ke
 - [Update, recover, or uninstall Epic](https://github.com/epic-software/epic-mcp/blob/main/docs/install/manage.md).
 - [Troubleshoot setup](https://github.com/epic-software/epic-mcp/blob/main/docs/install/troubleshooting.md).
 - [Verify a download](https://github.com/epic-software/epic-mcp/blob/main/docs/install/verify.md).
+- **Workspace** manages projects and Git checkouts. **Reviews** tracks review observations and findings. **Index** keeps project knowledge and sources. **Designer**, when enabled, captures scenarios and requirements.
+- [Release and deployment safeguards](https://github.com/epic-software/epic-mcp/blob/main/docs/release-maintenance.md) · [Report a vulnerability privately](https://github.com/epic-software/epic-mcp/blob/main/SECURITY.md#report-a-vulnerability).
 - [Build or contribute](https://github.com/epic-software/epic-mcp/blob/main/CONTRIBUTING.md) · [Report a bug](https://github.com/epic-software/epic-mcp/issues).

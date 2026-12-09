@@ -1,9 +1,12 @@
 # MCP tool reference
 
+This reference describes tools in the current beta. The default stable install (`v0.0.1`) still uses older names and may not expose every tool here. Run `tools/list` against your installed version.
+
 ## Update tool callers
 
 - Discover the current module-prefixed names with `tools/list`. Use each tool's declared output schema for successful `structuredContent`. An error carries its message in the text content.
 - Treat `_meta["epic/writeOutcome"]` as the write outcome. `Rejected` means the current attempt was refused. `NotCommitted` means this exact write was ruled out. `Unknown` means to retain the original identifiers and inputs and reconcile the same attempt.
+- If the response is lost or the write outcome is missing, don't assume the write failed. Keep the original identifiers and inputs and check the outcome before attempting a different write.
 - Workspace write errors may include `_meta["epic/reference"]` with the identifiers needed to check the original registration or context link.
 
 ```json
@@ -38,7 +41,7 @@ Use the workspace ID and index short key from `index_catalog` to call `index_sou
 ```
 
 ```json
-{"structuredContent":{"folders":[{"id":"10000000-0000-0000-0000-000000000026","workspaceId":"10000000-0000-0000-0000-000000000010","indexKey":"wire","name":"Sources"}],"documents":[{"id":"doc-0001","folderId":"10000000-0000-0000-0000-000000000026","title":"Evidence","description":"","size":10,"originalFileName":"evidence.md"}]}}
+{"structuredContent":{"folders":[{"id":"10000000-0000-0000-0000-000000000026","workspaceId":"10000000-0000-0000-0000-000000000010","indexKey":"wire","name":"Sources"}],"documents":[{"id":"d0c00001","folderId":"10000000-0000-0000-0000-000000000026","title":"Evidence","description":"","size":10,"originalFileName":"evidence.md"}]}}
 ```
 
 In the Epic app, read suggestions from `repository_commits_list` under `structuredContent.commits`. The app passes a selected entry's full `sha` as `commit` with the `againstCommit` comparison.
