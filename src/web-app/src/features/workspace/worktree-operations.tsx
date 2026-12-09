@@ -274,11 +274,14 @@ export function RemoveMissingWorktree({ branch, review, remove, onRemoved, onRec
     }}>
       <DialogHeader>
         <DialogTitle>{changed ? "Review updated worktree entry" : "Remove missing worktree entry?"}</DialogTitle>
-        <DialogDescription>Remove the Git registration for {branch}. Any files at the former checkout path stay where they are.</DialogDescription>
+        <DialogDescription>
+          Remove the Git registration for {branch}. Files at the former checkout path stay where they are.
+          Removing the entry discards staged changes. If the folder comes back, it will no longer open as a Git worktree.
+        </DialogDescription>
       </DialogHeader>
       {preview.status === "idle" || preview.status === "loading" ? <p role="status" className="text-sm">Checking Git metadata...</p> : null}
       {changed && <p role="alert" className="text-sm">Git metadata changed. Review the current entry and confirm again.</p>}
-      {preview.data?.localWork.length ? <ul className="list-disc space-y-1 ps-5 text-sm">
+      {preview.data?.localWork.length ? <ul className="list-disc space-y-1 ps-5 text-sm wrap-anywhere">
         {preview.data.localWork.map(detail => <li key={detail}>{detail}</li>)}
       </ul> : null}
       {preview.error && <p role="alert" className="text-sm">{preview.error.message}</p>}

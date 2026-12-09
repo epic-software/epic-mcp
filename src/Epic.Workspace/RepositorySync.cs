@@ -57,11 +57,19 @@ public sealed class RepositorySync(IWorkspaceCheckoutStore store, IWorkspaceChec
             {
                 if (existing is not null && !pendingNames.Contains(CheckoutOperation.NameKey(name)))
                 {
-                    if (recoverWorktrees && files.HasWorktreeRemovalJournal(layout, name))
+                    if (recoverWorktrees && files.WorktreeRemovalJournalPath(layout, name) is not null)
                     {
-                        // Admission recovers the journal under the same reservation and file lock as a checkout write.
-                        await operations.RunReservedAsync(workspaceId, name, (_, _) => Task.FromResult(true), cancellationToken, layout);
-                        recovered.Add(name);
+                        // Admission reconciles the journal under the same lock as other checkout writes.
+                        string? pendingJournal = await operations.RunReservedAsync(workspaceId, name,
+                            (_, _) => Task.FromResult(files.WorktreeRemovalJournalPath(layout, name)), cancellationToken, layout);
+                        if (pendingJournal is null)
+                        {
+                            recovered.Add(name);
+                        }
+                        else
+                        {
+                            skipped.Add(new(name, $"Git reused a worktree registration name. The earlier registration is still in {pendingJournal}."));
+                        }
                     }
 
                     continue;

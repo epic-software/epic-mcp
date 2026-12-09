@@ -11,6 +11,7 @@ namespace Epic.Infra.Git;
 internal static class GitMissingWorktree
 {
     private const string Unavailable = "This worktree is no longer eligible for removal as a missing entry. Refresh the list.";
+    private const string LocalMetadata = "The Git registration can still hold staged changes or local commit history.";
 
     /// <summary>
     /// Builds the preview from the current registration while it still belongs to the checkout.
@@ -21,8 +22,7 @@ internal static class GitMissingWorktree
         try
         {
             Registration current = await FindRegistrationAsync(checkout, worktreeId, cancellationToken).ConfigureAwait(false);
-            string fingerprint = await FingerprintAsync(current.Admin, current.Identity, cancellationToken).ConfigureAwait(false);
-            return new(fingerprint, ["The Git registration can still hold staged changes or local commit history."], []);
+            return await InspectRegistrationAsync(checkout, current.Admin, current.Identity, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
@@ -44,8 +44,9 @@ internal static class GitMissingWorktree
             string staged = journal.Stage(current.Admin);
             try
             {
-                string stagedFingerprint = await FingerprintAsync(staged, DirectoryIdentity.Read(staged), cancellationToken).ConfigureAwait(false);
-                if (!string.Equals(stagedFingerprint, fingerprint, StringComparison.Ordinal))
+                CheckoutDeletionInspection inspection = await InspectRegistrationAsync(checkout, staged, DirectoryIdentity.Read(staged),
+                    cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(inspection.Fingerprint, fingerprint, StringComparison.Ordinal))
                 {
                     return MissingWorktreeRemovalStatus.Changed;
                 }
@@ -134,10 +135,14 @@ internal static class GitMissingWorktree
         }
     }
 
-    private static async Task<string> FingerprintAsync(string admin, DirectoryIdentity identity, CancellationToken cancellationToken)
+    private static async Task<CheckoutDeletionInspection> InspectRegistrationAsync(GitCheckout checkout, string admin, DirectoryIdentity identity,
+        CancellationToken cancellationToken)
     {
+        string? endangeredHead = await UnreferencedHeadAsync(checkout, admin, cancellationToken).ConfigureAwait(false);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         hash.AppendData(Encoding.UTF8.GetBytes(identity.ToString()));
+        // The reachability warning can change even when no registration file changes.
+        hash.AppendData([endangeredHead is null ? (byte)0 : (byte)1]);
         var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
         foreach (string file in Directory.EnumerateFiles(admin, "*", options).Order(StringComparer.Ordinal))
         {
@@ -154,7 +159,31 @@ internal static class GitMissingWorktree
             hash.AppendData(await SHA256.HashDataAsync(stream, cancellationToken).ConfigureAwait(false));
         }
 
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
+        string[] localWork = endangeredHead is null ? [LocalMetadata]
+            : [$"Detached commit {endangeredHead} has no surviving branch, remote-tracking branch or tag. Removing this entry may make it unreachable.", LocalMetadata];
+        return new(Convert.ToHexStringLower(hash.GetHashAndReset()), localWork, []);
+    }
+
+    private static async Task<string?> UnreferencedHeadAsync(GitCheckout checkout, string admin, CancellationToken cancellationToken)
+    {
+        string path = Path.Join(admin, "HEAD");
+        if (!WorkspacePath.IsSafeDescendant(admin, path))
+        {
+            throw new WorkspaceWorktreeException(Unavailable);
+        }
+
+        using StreamReader reader = File.OpenText(path);
+        var buffer = new char[128];
+        int length = await reader.ReadBlockAsync(buffer, cancellationToken).ConfigureAwait(false);
+        string head = new string(buffer, 0, length).TrimEnd('\r', '\n');
+        if (length == buffer.Length || !GitObjectId.TryParse(head, out GitObjectId? objectId))
+        {
+            return null;
+        }
+
+        string? commit = await GitRevision.CommitAsync(checkout, objectId.Value, cancellationToken).ConfigureAwait(false);
+        return commit is not null && !await GitWorktreeReader.HasSurvivingRefAsync(checkout, commit, cancellationToken).ConfigureAwait(false)
+            ? commit : null;
     }
 
     private sealed record Registration(string Admin, string Marker, DirectoryIdentity Identity);

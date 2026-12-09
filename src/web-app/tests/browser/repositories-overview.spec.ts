@@ -210,6 +210,7 @@ test("Overview can remove a missing outside worktree entry after confirmation", 
   await remove.press("Enter")
   const dialog = app.getByRole("dialog")
   await expect(dialog.getByText("The Git registration can still hold staged changes or local commit history.")).toBeVisible()
+  await expect(dialog).toHaveAccessibleDescription(/Removing the entry discards staged changes\. If the folder comes back, it will no longer open as a Git worktree\./)
   await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused()
   await dialog.getByRole("button", { name: "Remove entry", exact: true }).press("Enter")
   await expect(dialog.getByRole("heading", { name: "Review updated worktree entry" })).toBeVisible()

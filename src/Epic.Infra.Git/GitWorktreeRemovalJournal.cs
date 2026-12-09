@@ -7,11 +7,14 @@ namespace Epic.Infra.Git;
 /// </summary>
 internal sealed class GitWorktreeRemovalJournal(string checkout)
 {
-    private const string JournalName = "epic-worktree-removal";
+    /// <summary>
+    /// Names the journal relative to the managed checkout so recovery can be located without exposing machine paths.
+    /// </summary>
+    internal const string RelativePath = ".git/epic-worktree-removal";
     private const string Pending = "pending";
     private const string Committed = "committed";
 
-    private string Root => Path.Join(checkout, ".git", JournalName);
+    private string Root => Path.Join(checkout, RelativePath);
 
     /// <summary>
     /// Reports whether a managed write needs to reconcile a previous removal.
@@ -33,9 +36,24 @@ internal sealed class GitWorktreeRemovalJournal(string checkout)
     /// </summary>
     internal void Restore(string staged)
     {
-        if (WorkspacePath.Attributes(staged) is not null)
+        if (WorkspacePath.Attributes(staged) is null)
         {
-            Move(staged, Path.Join(checkout, ".git", "worktrees"));
+            return;
+        }
+
+        string worktrees = Path.Join(checkout, ".git", "worktrees");
+        RequireSafe(worktrees);
+        string destination = Path.Join(worktrees, Path.GetFileName(staged));
+        try
+        {
+            if (WorkspacePath.Attributes(destination) is null)
+            {
+                Move(staged, worktrees);
+            }
+        }
+        catch (IOException) when (WorkspacePath.Attributes(destination) is not null && WorkspacePath.Attributes(staged) is not null)
+        {
+            // Git can reclaim the name between the check and the move. Keep the unapproved copy pending.
         }
     }
 
@@ -51,23 +69,26 @@ internal sealed class GitWorktreeRemovalJournal(string checkout)
                 return;
             }
 
-            Reconcile(Pending, Restore);
-            Reconcile(Committed, WorkspaceCheckoutFiles.RemoveTree);
-            Directory.Delete(Root);
+            bool restored = Reconcile(Pending, Restore);
+            bool cleaned = Reconcile(Committed, WorkspaceCheckoutFiles.RemoveTree);
+            if (restored && cleaned)
+            {
+                Directory.Delete(Root);
+            }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            throw new WorkspaceWorktreeException("Epic could not recover the worktree removal. Refresh after checking the managed checkout's Git metadata.", error);
+            throw new WorkspaceWorktreeException($"Epic could not recover the worktree removal. Check {RelativePath} in the managed checkout and refresh.", error);
         }
     }
 
-    private void Reconcile(string phase, Action<string> reconcile)
+    private bool Reconcile(string phase, Action<string> reconcile)
     {
         string directory = Path.Join(Root, phase);
         RequireSafe(directory);
         if (!Directory.Exists(directory))
         {
-            return;
+            return true;
         }
 
         foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
@@ -81,7 +102,13 @@ internal sealed class GitWorktreeRemovalJournal(string checkout)
             reconcile(entry);
         }
 
+        if (Directory.EnumerateFileSystemEntries(directory).Any())
+        {
+            return false;
+        }
+
         Directory.Delete(directory);
+        return true;
     }
 
     private string Move(string source, string destinationDirectory)

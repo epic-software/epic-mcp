@@ -36,12 +36,12 @@ public interface IWorkspaceCheckoutFiles
     IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName);
 
     /// <summary>
-    /// Detects an interrupted registration removal without changing the checkout.
+    /// Locates an interrupted registration removal without changing the checkout.
     /// </summary>
-    bool HasWorktreeRemovalJournal(WorkspaceLayout layout, string checkoutName);
+    string? WorktreeRemovalJournalPath(WorkspaceLayout layout, string checkoutName);
 
     /// <summary>
-    /// Restores unapproved worktree registrations and finishes approved cleanup under the checkout mutation lock.
+    /// Restores unapproved worktree registrations whose names are free and finishes approved cleanup under the checkout mutation lock.
     /// </summary>
     void RecoverWorktreeRemoval(WorkspaceLayout layout, string checkoutName);
 

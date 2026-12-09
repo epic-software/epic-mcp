@@ -91,10 +91,11 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
     }
 
     /// <inheritdoc />
-    public bool HasWorktreeRemovalJournal(WorkspaceLayout layout, string checkoutName)
+    public string? WorktreeRemovalJournalPath(WorkspaceLayout layout, string checkoutName)
     {
         string checkout = layout.MainCheckoutPath(checkoutName);
-        return IsManagedCheckout(layout, checkout) && new GitWorktreeRemovalJournal(checkout).Exists;
+        return IsManagedCheckout(layout, checkout) && new GitWorktreeRemovalJournal(checkout).Exists
+            ? GitWorktreeRemovalJournal.RelativePath : null;
     }
 
     /// <inheritdoc />

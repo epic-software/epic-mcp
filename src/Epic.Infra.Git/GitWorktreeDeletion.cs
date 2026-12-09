@@ -54,14 +54,9 @@ public sealed partial class GitWorktreeReader
             {
                 heads.Add(head);
                 Add(head);
-                if (!removingRepository)
+                if (!removingRepository && !await HasSurvivingRefAsync(main, head, cancellationToken).ConfigureAwait(false))
                 {
-                    string surviving = await ReadAsync(main, ["for-each-ref", "--count=1", "--contains", head,
-                        "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"], cancellationToken).ConfigureAwait(false);
-                    if (surviving.Length == 0)
-                    {
-                        localWork.Add("The detached worktree has commits without a surviving branch or tag.");
-                    }
+                    localWork.Add("The detached worktree has commits without a surviving branch or tag.");
                 }
             }
 
@@ -150,6 +145,13 @@ public sealed partial class GitWorktreeReader
 
         return new(Convert.ToHexStringLower(fingerprint.GetHashAndReset()), localWork.ToArray(), outside.ToArray()) { Directories = directories };
     }
+
+    /// <summary>
+    /// Checks whether a branch, remote-tracking branch or tag keeps a commit reachable independently of the worktree.
+    /// </summary>
+    internal static async Task<bool> HasSurvivingRefAsync(GitCheckout checkout, string commit, CancellationToken cancellationToken) =>
+        (await ReadAsync(checkout, ["for-each-ref", "--count=1", "--contains", commit,
+            "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags"], cancellationToken).ConfigureAwait(false)).Length > 0;
 
     private static void ReviewPrivateRefs(string refs, string label, List<string> localWork)
     {
