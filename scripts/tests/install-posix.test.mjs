@@ -34,7 +34,7 @@ if (process.argv[2] === "--curl") {
     }
     if (asset === "epic-release.json") {
       const manifest = JSON.stringify({ schema: state.manifestSchema ?? 1, version: state.manifestVersion ?? tag,
-        commit: "a".repeat(40), assets: { "epic-linux-x64.tar.gz": state.manifestHash ?? state.hash } })
+        commit: "a".repeat(40), assets: { "epic-linux-x64.tar.gz": state.manifestHash ?? state.hash, "epic-osx-arm64.tar.gz": state.manifestHash ?? state.hash } })
       writeText(output, manifest)
       const signature = sign("sha256", Buffer.from(manifest), state.signingKey)
       writeFileSync(join(process.env.EPIC_FIXTURE_ROOT, "signature"), state.truncateSignature ? signature.subarray(0, 100) : signature)
@@ -65,7 +65,8 @@ const [oldKey, releaseKey, foreignKey] = [generateKey(), generateKey(), generate
 const fixtureKey = key => key.privateKey.export({ type: "pkcs8", format: "pem" })
 const state = { version: "v0.0.1", bundle, hash: "", signingKey: fixtureKey(releaseKey) }
 const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
-  CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root) }
+  CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root),
+  OS_NAME: process.platform === "darwin" ? "Darwin" : "Linux", OS_ARCH: process.arch === "arm64" ? "arm64" : "x86_64" }
 const rolloutInstaller = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
 const pins = [oldKey, releaseKey].map(key => key.publicKey.export({ type: "spki", format: "pem" })).join("")
 const installer = rolloutInstaller.replace(/^manifest_policy=(rollout|required)$/m, "manifest_policy=required")
@@ -78,7 +79,7 @@ function run(extra = {}, expected, args = [], source = installer) {
   const command = `
     ${process.env.EPIC_TEST_PYTHON ? `python3() { ${quote(posix(process.env.EPIC_TEST_PYTHON))} "$@"; }` : ""}
     curl() { ${quote(posix(process.execPath))} ${quote(posix(import.meta.filename))} --curl "$@"; }
-    uname() { if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi; }
+    uname() { if [ "$1" = -s ]; then echo "\${OS_NAME:-Linux}"; else echo "\${OS_ARCH:-x86_64}"; fi; }
     codex() { echo 'Unexpected Codex invocation' >&2; exit 1; }
     claude() { echo 'Unexpected Claude Code invocation' >&2; exit 1; }
     junie() { echo 'Unexpected Junie invocation' >&2; exit 1; }
@@ -282,6 +283,7 @@ try {
   // Start from a permissive umask so the private modes below come from the installer.
   if (checksModes) process.umask(0o022)
   run({ EPIC_DATABASE: posix(join(current, "epic.db")) }, /outside the epic-mcp installation directory/)
+  run({ OS_NAME: "Darwin", OS_ARCH: "x86_64" }, /Supported release platforms/)
   state.manifestVersion = "v0.0.1-beta.3"
   assert.match(run(), /Verified release manifest: v0\.0\.1/)
   delete state.manifestVersion
@@ -330,7 +332,7 @@ try {
   cpSync(bundle, state.bundle)
   appendFileSync(state.bundle, Buffer.from([0]))
   state.hash = hash(state.bundle)
-  manifestRefusal(/differs from the signed manifest/, previousHash, state.version, [...pair, "epic-linux-x64.tar.gz"])
+  manifestRefusal(/differs from the signed manifest/, previousHash, state.version, [...pair, `epic-${process.platform === "darwin" ? "osx-arm64" : "linux-x64"}.tar.gz`])
   delete state.manifestHash
   state.bundle = bundle
   const module = join(fixture, "Epic.Modules.Reviews.dll")

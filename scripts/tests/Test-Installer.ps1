@@ -17,7 +17,7 @@ $foreignRsa = $null
 try {
   if (-not $PackageRoot) {
     $PackageRoot = Join-Path $root 'package'
-    $runtime = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
+    $runtime = if ($IsWindows) { 'win-x64' } elseif ($IsLinux) { 'linux-x64' } else { 'osx-arm64' }
     & (Join-Path $repository 'scripts/build/Publish-Epic.ps1') -Output ([IO.Path]::GetRelativePath($repository, $PackageRoot)) -Runtime $runtime -SelfContained
   }
   $PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
