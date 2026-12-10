@@ -2,7 +2,9 @@ import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/
 
 const frame = document.querySelector("iframe")
 const status = document.querySelector("#status")
-const { bridgeToken: token, viewUrl } = document.documentElement.dataset
+const { bridgeToken, viewUrl } = document.documentElement.dataset
+// The installed launcher puts its session key in the fragment so it never reaches HTTP logs.
+const token = bridgeToken ?? new URLSearchParams(location.hash.slice(1)).get("key")
 const dark = matchMedia("(prefers-color-scheme: dark)")
 const hostInfo = { name: document.title + " browser host", version: "1.0.0" }
 const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources: {}, openLinks: {} }, {
@@ -42,5 +44,10 @@ bridge.oninitialized = async () => {
   }
 }
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
-await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
-frame.src = viewUrl
+if (token) {
+  await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
+  frame.src = viewUrl
+} else {
+  clearTimeout(timeout)
+  status.textContent = "Open the dashboard link printed by Epic."
+}

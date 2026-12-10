@@ -22,6 +22,8 @@ installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/
 
 The installer asks where to register Epic: **Codex**, **Claude Code**, or **JetBrains Junie**. It uses an existing supported CLI when detected, or shows manual setup. Choose **Skip** (or press Enter) to install only Epic MCP; the installer never installs an agent. After registering, restart your client and ask it to **Open Epic**.
 
+To use Epic directly, open a new terminal and run `epic dashboard`. Epic opens its local dashboard in your browser and uses the database selected during installation. The dashboard restores the last workspace selected for this installation when available. Keep the terminal open while you use Epic, and press Ctrl+C to stop it. Keep the printed dashboard link private.
+
 These commands run the installer from this repository. [Manual setup](docs/client-setup.md#prepare-a-fresh-database) is also available.
 
 To check a download before you run it, use a tagged release asset and follow the [provenance verification steps](docs/release-maintenance.md#verify-build-provenance-manually).
