@@ -6,7 +6,45 @@ on:
 permissions:
   contents: read
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check commit titles in this push
+        id: plan
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ "$EVENT" == workflow_dispatch ]]; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "$BEFORE" == 0000000000000000000000000000000000000000 ]]; then
+            subjects=$(git show --no-patch --format=%s "$SHA")
+          else
+            # A force push can leave the old tip outside the fetched history.
+            git cat-file -e "$BEFORE^{commit}" 2>/dev/null || git fetch --no-tags origin "$BEFORE"
+            subjects=$(git log --first-parent --format=%s "$BEFORE..$SHA")
+          fi
+
+          build=$(node scripts/release/conventional-bump.mjs --has-release-commits <<< "$subjects")
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          if [[ "$build" == false ]]; then
+            echo 'Skipping beta: this push contains no fix, feat, or perf commits.'
+          fi
   verify:
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     uses: ./.github/workflows/ci.yml
   package:
     needs: verify

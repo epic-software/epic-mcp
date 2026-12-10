@@ -1,8 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isConventionalHeader, nextVersion } from './conventional-bump.mjs';
+import { hasReleaseCommits, isConventionalHeader, nextVersion } from './conventional-bump.mjs';
 
 const log = (...commits) => commits.map(([subject, body = '']) => subject + '\0' + body + '\0').join('');
+
+test('only conventional fix, feat, and perf subjects trigger a beta', () => {
+  for (const subject of ['fix: close stream', 'Feat(ui)!: change the menu', 'perf: reduce startup work']) {
+    assert.equal(hasReleaseCommits('docs: update guide\n' + subject + '\nchore: tidy'), true, subject);
+  }
+  assert.equal(hasReleaseCommits('docs: describe perf: improvements\nchore: update tooling\nrefactor!: move code\nfix:'), false);
+  assert.equal(hasReleaseCommits(''), false);
+});
 
 test('no commits, ordinary fixes, and chore-only commits use a patch', () => {
   assert.equal(nextVersion('1.0.4', ''), '1.0.5');

@@ -82,6 +82,10 @@
 
 - A named source update verifies the app views and tools selected by the registration. A Designer-only registration can update with its existing module selection.
 
+## Automatic beta builds
+
+Automatic betas only build when a push to main includes a Conventional Commit of type `fix`, `feat`, or `perf`. Docs, chores, and other changes are included in the next eligible release. Manual builds still produce test artifacts without publishing.
+
 ## Sources
 
 - [Command entry point](../epic.ps1)
