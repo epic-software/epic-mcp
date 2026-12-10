@@ -12,6 +12,8 @@ $env:EPIC_ADO_PAT = '<your-pat>'
 
 In Bash or Zsh, use `export EPIC_ADO_PAT='<your-pat>'`.
 
+To keep the PAT out of plain-text files, store it in your operating system's credential store and read it from a launcher script. See [Store provider tokens securely](secure-pat.md) for macOS, Linux and Windows.
+
 Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items.
 
 ## GitHub connector
