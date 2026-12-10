@@ -228,6 +228,14 @@ try {
       $choice = '2'
       $claude = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
       if ($claude -notmatch 'Registered Epic with Claude Code') { throw 'Claude Code did not use the first application on PATH.' }
+      $choice = '2, 1,1,3'
+      $multiple = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+      if ([regex]::Matches($multiple, 'Codex already has an epic entry').Count -ne 1 -or
+          [regex]::Matches($multiple, 'Registered Epic with Claude Code').Count -ne 1 -or
+          $multiple -notmatch 'Manual standalone IDE setup') {
+        throw 'Multiple client setup did not continue after a client succeeded, or repeated a selection.'
+      }
+      $choice = '2'
       Set-Content -LiteralPath (Join-Path $first 'claude.cmd') -Value '@exit /b 87' -Encoding ascii
       $fallback = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
       if ($fallback -notmatch '(?m)^claude mcp add ') { throw 'Claude Code did not print manual setup after the first application failed.' }
