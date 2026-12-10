@@ -8,7 +8,30 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.diff.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for changes outside docs
+        id: diff
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=$(git diff --name-only --no-renames "$BASE_SHA...$HEAD_SHA" -- . ':(exclude)docs/**')
+          if [[ -z "$changed" ]]; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+          fi
   dotnet:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -56,6 +79,8 @@ jobs:
             artifacts/test-results/
             artifacts/requirements/
   integration:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     # Integration prepares its own packages; release packaging still waits for all CI jobs.
     timeout-minutes: 25
     strategy:
@@ -123,6 +148,8 @@ jobs:
           if-no-files-found: ignore
           path: artifacts/integration/*/work/
   node:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     strategy:
       fail-fast: false
       matrix:
