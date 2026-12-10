@@ -297,6 +297,13 @@ try {
   writeText(join(current, "marker"), "previous\n")
   const previousHash = hash(database)
   state.version = "v0.0.2"
+  if (process.platform === "linux" && existsSync(join(fixture, "ASP.NET-CORE-RUNTIME"))) {
+    const unavailableRuntime = join(root, "unavailable-runtime")
+    mkdirSync(unavailableRuntime)
+    run({ CI: "1", DOTNET_ROOT: unavailableRuntime, DOTNET_ROOT_X64: unavailableRuntime },
+      /Install the x64 ASP.NET Core Runtime 11/)
+    preserved(previousHash)
+  }
   if (/^manifest_policy=rollout$/m.test(rolloutInstaller)) {
     const validHash = state.hash
     state.hash = "0".repeat(64)

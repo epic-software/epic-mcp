@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      bundle_runtime:
+        description: Include the ASP.NET Core runtime in the test package (no release is published).
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -28,7 +33,11 @@ jobs:
           node-version: 24
       - name: Publish
         shell: pwsh
-        run: ./epic.ps1 publish -Runtime '${{ matrix.rid }}' -SelfContained -Output 'artifacts/package'
+        env:
+          BUNDLE_RUNTIME: ${{ github.event_name == 'workflow_dispatch' && inputs.bundle_runtime }}
+        run: |
+          $bundleRuntime = $env:BUNDLE_RUNTIME -eq 'true'
+          ./epic.ps1 publish -Runtime '${{ matrix.rid }}' -SelfContained:$bundleRuntime -Output 'artifacts/package'
       - name: Smoke test package
         shell: pwsh
         run: |

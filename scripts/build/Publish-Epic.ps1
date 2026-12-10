@@ -26,4 +26,13 @@ foreach ($project in 'Epic.Mcp.Host', 'Epic.Database.Migrations') {
   & $Dotnet publish (Join-Path $repository "src/$project/$project.csproj") @common -o $destination
   if ($LASTEXITCODE) { throw "$project publish failed." }
 }
+if ($Runtime -and -not $SelfContained) {
+  # Only RID-specific shared-runtime packages are installed by the public bootstrap.
+  $config = Get-Content -LiteralPath (Join-Path $destination 'Epic.Mcp.Host.runtimeconfig.json') -Raw | ConvertFrom-Json
+  $framework = $config.runtimeOptions.frameworks | Where-Object name -eq 'Microsoft.AspNetCore.App'
+  if (-not $framework -or $framework.version -notmatch '^([0-9]+[.][0-9]+)[.][0-9]+$') {
+    throw 'The packaged host must declare an ASP.NET Core runtime version.'
+  }
+  [IO.File]::WriteAllText((Join-Path $destination 'ASP.NET-CORE-RUNTIME'), $Matches[1] + "`n")
+}
 Write-Output ('Published Epic to ' + $destination)
