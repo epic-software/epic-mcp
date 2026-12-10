@@ -67,6 +67,7 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
     'doctor' {
       $required = (Get-Content (Join-Path $repository 'global.json') -Raw | ConvertFrom-Json).sdk.version
       $installed = & dotnet --version
+      if ($LASTEXITCODE) { throw "Install .NET SDK $required or a later feature band in the same major.minor version. 'dotnet --version' failed with exit code $LASTEXITCODE." }
       $requiredParts = $required.Split('.')
       $installedParts = $installed.Trim().Split('.')
       $sameMinor = $requiredParts.Length -ge 2 -and $installedParts.Length -ge 2 -and
