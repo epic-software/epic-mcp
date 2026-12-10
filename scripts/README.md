@@ -35,9 +35,9 @@
 ## Release installation
 
 - Public bootstrap URLs remain `scripts/install.ps1` and `scripts/install.sh`. Both are standalone files because a first install has no checkout.
-- Windows needs x64 PowerShell. Linux x64 needs `curl`, `tar` and Python 3. Both installers use self-contained packages. For macOS ARM64, [install the release archive manually](../docs/macos-package.md).
+- Windows needs x64 PowerShell. `install.sh` supports Linux x64 and macOS Apple Silicon (arm64), using self-contained packages. Both need `curl`, `tar` and Python 3; signed-manifest verification also needs OpenSSL. Intel macOS and other architectures are not supported.
 - Run the same installer again to update. An unchanged version and the same recorded database skip the download.
-- Beta numbering starts at `.1` for each `major.minor.patch` series and increments the highest published beta in that series. Before the first stable release the default series is `0.0.1`. After that, the largest Conventional Commit change since the latest stable tag chooses the series: `fix:` is patch, `feat:` is minor, and a breaking `!` header or `BREAKING CHANGE:` footer is major. If no commit indicates a bump, use the next patch. Set the GitHub Actions repository variable `EPIC_BETA_BASE` (for example `2.0.0`) to start a new minor or major series. Clear it or choose a newer series after promoting that version to stable.
+- Beta numbering starts at `.1` for each `major.minor.patch` series and increments the highest published beta in that series. Before the first stable release the default series is `0.0.1`. After that, the largest Conventional Commit change since the latest stable tag chooses the series: `fix:` is patch, `feat:` is minor, and a breaking `!` header or `BREAKING CHANGE:` footer is minor while the latest stable version is `0.x`, and major from `1.0.0` onward. If no commit indicates a bump, use the next patch. Set the GitHub Actions repository variable `EPIC_BETA_BASE` (for example `2.0.0`) to start a new minor or major series. Clear it or choose a newer series after promoting that version to stable.
 - The default is the latest stable release. For beta, run the downloaded script with `-Beta` (Windows) or `--beta` (Linux). To pin a release, use `-Version v0.0.1-beta.1` or `--version v0.0.1-beta.1` instead. Explicit historical `main-N-N` tags still work. You can set the database path with `-Database` or `--database`.
 - Keep the beta opt-in when updating a beta installation. Moving to a version that predates your database may require restoring the matching database backup.
 - The default database is the host's existing per-user `Epic/epic.db`. `EPIC_DATABASE` overrides it. The printed registration command includes its absolute path.
@@ -81,6 +81,10 @@
 - Older release bundles without the database executable fail bundle validation. The new installers require a release produced by the updated publisher.
 
 - A named source update verifies the app views and tools selected by the registration. A Designer-only registration can update with its existing module selection.
+
+## Automatic beta builds
+
+Automatic betas only build when a push to main includes a Conventional Commit of type `fix`, `feat`, or `perf`. Docs, chores, and other changes are included in the next eligible release. Manual builds still produce test artifacts without publishing.
 
 ## Sources
 
