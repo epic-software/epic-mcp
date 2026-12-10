@@ -28,4 +28,21 @@ public sealed class DashboardTests
         // Assert
         await Assert.That(result).IsEqualTo(allowed);
     }
+
+    [Test]
+    [Arguments("{}", false)]
+    [Arguments("""{"workspaceId":"selected-workspace"}""", false)]
+    [Arguments("""{"context":null}""", true)]
+    [Arguments("""{"Context":null}""", true)]
+    public async Task HasHostContext_DetectsReservedHostContextArgument(string arguments, bool hasHostContext)
+    {
+        // Arrange
+        Dictionary<string, JsonElement>? toolArguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(arguments);
+
+        // Act
+        bool result = Dashboard.HasHostContext(toolArguments);
+
+        // Assert
+        await Assert.That(result).IsEqualTo(hasHostContext);
+    }
 }

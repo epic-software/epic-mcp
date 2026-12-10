@@ -1,4 +1,30 @@
-import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
+import { parseJSONRPCMessage } from "@modelcontextprotocol/client"
+import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge"
+
+function appViewTransport(view, origin) {
+  const transport = {
+    async start() { window.addEventListener("message", receive) },
+    async send(message) { view.postMessage(message, origin) },
+    async close() {
+      window.removeEventListener("message", receive)
+      transport.onclose?.()
+    },
+  }
+
+  function receive(event) {
+    if (event.source !== view || event.origin !== origin || event.data?.jsonrpc !== "2.0") return
+    let message
+    try {
+      message = parseJSONRPCMessage(event.data)
+    } catch (error) {
+      transport.onerror?.(error)
+      return
+    }
+    transport.onmessage?.(message)
+  }
+
+  return transport
+}
 
 const frame = document.querySelector("iframe")
 const status = document.querySelector("#status")
@@ -45,7 +71,8 @@ bridge.oninitialized = async () => {
 }
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
 if (token) {
-  await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
+  const viewOrigin = new URL(viewUrl, location.href).origin
+  await bridge.connect(appViewTransport(frame.contentWindow, viewOrigin))
   frame.src = viewUrl
 } else {
   clearTimeout(timeout)

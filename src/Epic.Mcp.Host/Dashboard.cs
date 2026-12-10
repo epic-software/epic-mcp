@@ -135,6 +135,11 @@ internal sealed class Dashboard : IAsyncDisposable
 
     private async Task<IResult> CallToolAsync(string name, Dictionary<string, JsonElement>? arguments, CancellationToken cancellationToken)
     {
+        // This host has installation scope. A view cannot select another host account or thread.
+        if (HasHostContext(arguments))
+        {
+            return Results.BadRequest();
+        }
         if (_client is not { } client || _view is null)
         {
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -142,6 +147,9 @@ internal sealed class Dashboard : IAsyncDisposable
         var request = new CallToolRequestParams { Name = name, Arguments = arguments };
         return Results.Json(await client.CallToolAsync(request, cancellationToken), McpJsonUtilities.DefaultOptions);
     }
+
+    internal static bool HasHostContext(Dictionary<string, JsonElement>? arguments) =>
+        arguments?.Keys.Any(name => string.Equals(name, "context", StringComparison.OrdinalIgnoreCase)) == true;
 
     internal static bool IsAppTool(Tool tool, string appUri)
     {
