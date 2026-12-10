@@ -145,12 +145,6 @@ macOS stores the token in the Keychain. The `security` tool is built in.
 
 4. Set `~/.epic/launch-mcp` (as an absolute path) as the `command` in your MCP client.
 
-To start the Workspace UI with the same PAT, use a second script that exports the variable in the same way and ends with:
-
-```sh
-exec pwsh -NoProfile -File "/absolute/path/to/epic-mcp/epic.ps1" workspace -Database "$HOME/.epic/data/epic.db" "$@"
-```
-
 Keychain can ask for approval the first time a program reads the item. Choose **Always Allow** only for `security`.
 
 ## Check the result
