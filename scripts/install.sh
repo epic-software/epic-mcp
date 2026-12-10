@@ -87,8 +87,9 @@ while [ "$#" -gt 0 ]; do
 done
 case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) rid=linux-x64 ;;
-  *) echo 'Supported release platform: Linux x64. Windows uses install.ps1.' >&2; exit 1 ;;
+  Linux-x86_64) rid=linux-x64; native_library=libe_sqlite3.so ;;
+  Darwin-arm64) rid=osx-arm64; native_library=libe_sqlite3.dylib ;;
+  *) echo 'Supported release platforms: Linux x64 and macOS Apple Silicon. Windows uses install.ps1.' >&2; exit 1 ;;
 esac
 tools='curl tar python3'
 if [ "$manifest_policy" = required ]; then tools="$tools openssl"; fi
@@ -181,7 +182,7 @@ else
   tar -xzf "$stage/$asset" -C "$contents"
   # Run as root, tar gives the directory the mode stored in the archive and ignores the umask.
   chmod go-rwx "$contents"
-  for file in Epic.Mcp.Host Epic.Database.Migrations Epic.Workspace.Contracts.dll Epic.Reviews.Contracts.dll libe_sqlite3.so; do
+  for file in Epic.Mcp.Host Epic.Database.Migrations Epic.Workspace.Contracts.dll Epic.Reviews.Contracts.dll "$native_library"; do
     [ -f "$contents/$file" ] || { echo "Invalid release bundle: missing $file." >&2; exit 1; }
   done
   for module in Workspace Index WorkspaceCatalog Reviews; do
