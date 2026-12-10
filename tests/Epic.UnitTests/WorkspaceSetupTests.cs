@@ -19,7 +19,9 @@ public sealed class WorkspaceSetupTests
         WorkspaceRepositoryInput[] inputs = [new("/repos/API", "Upper", "UPPER"), new("/repos/api", "Lower", "LOWER")];
 
         // Act
-        Sut.Launch(Guid.NewGuid(), "Workspace", inputs, cancellationToken);
+        WorkspaceRegistration registration = Sut;
+        Guid draft = registration.Entry(create: true, cancellationToken).DraftId!.Value;
+        registration.Launch(draft, "Workspace", inputs, cancellationToken);
 
         // Assert
         await Assert.That(_store.Paths).IsEquivalentTo(["/repos/API", "/repos/api"], CollectionOrdering.Matching);

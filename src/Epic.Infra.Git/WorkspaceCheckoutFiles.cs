@@ -61,6 +61,28 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         && WorkspacePath.IsSafeDescendant(layout.Folder, Path.Join(path, ".git"))
         && Directory.Exists(Path.Join(path, ".git"));
 
+    /// <inheritdoc/>
+    public bool HasCheckoutEntry(WorkspaceLayout layout, string checkoutName)
+    {
+        string path = layout.MainCheckoutPath(checkoutName);
+        if (!WorkspacePath.IsSafeDescendant(layout.Folder, path))
+        {
+            throw new WorkspaceWorktreeException("Epic could not verify the checkout path.");
+        }
+        if (WorkspacePath.Attributes(path) is not null)
+        {
+            return true;
+        }
+
+        string worktrees = Path.Join(layout.WorktreesPath(), checkoutName);
+        if (!WorkspacePath.IsSafeDescendant(layout.Folder, worktrees)
+            || (Directory.Exists(worktrees) && Directory.EnumerateFileSystemEntries(worktrees).Any()))
+        {
+            throw new WorkspaceWorktreeException($"Restore the main checkout {checkoutName} so Epic can verify its worktrees.");
+        }
+        return false;
+    }
+
     /// <summary>
     /// Requires a direct worktree directory within this checkout's allocated subtree, excluding links.
     /// </summary>

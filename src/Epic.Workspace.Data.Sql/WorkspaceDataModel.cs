@@ -34,6 +34,7 @@ public static class WorkspaceDataModel
         model.ApplyConfiguration(new WorkspaceRepositoryConfiguration());
         model.ApplyConfiguration(new WorkspaceCheckoutOperationConfiguration());
         model.ApplyConfiguration(new WorkspaceCheckoutDeletionConfiguration());
+        model.ApplyConfiguration(new WorkspaceDeletionOperationConfiguration());
         model.ApplyConfiguration(new WorkspaceCheckoutLinkConfiguration());
         model.ApplyConfiguration(new ProviderConnectionConfiguration());
         model.ApplyConfiguration(new WorkspaceProviderConnectionConfiguration());

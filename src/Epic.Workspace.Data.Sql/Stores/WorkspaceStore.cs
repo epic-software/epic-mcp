@@ -34,7 +34,8 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     /// <returns>The folders as stored, in workspace identity order. They are not judged here.</returns>
     internal string[] OtherFolders(Guid workspaceId, CancellationToken cancellationToken) =>
         CancellableRows.Read(db.Workspaces.Where(row => row.WorkspaceId != workspaceId && row.Folder != null)
-            .OrderBy(row => row.WorkspaceId).Select(row => row.Folder!), cancellationToken).ToArray();
+            .OrderBy(row => row.WorkspaceId).Select(row => row.Folder!).Concat(db.WorkspaceDeletionOperations
+                .Where(row => row.WorkspaceId != workspaceId && row.Folder != null).Select(row => row.Folder!)), cancellationToken).ToArray();
 
     /// <summary>
     /// Tells whether a checkout of the workspace has no path of its own, so its path derives from the workspace folder.
@@ -50,6 +51,11 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     internal WorkspaceFolderSaveOutcome AdmitFolder(Guid workspaceId, WorkspaceRow? current, WorkspaceLayout? requested,
         IWorkspaceFolderFiles? files, TimeProvider clock, CancellationToken cancellationToken)
     {
+        if (db.WorkspaceDeletionOperations.Any(operation => operation.WorkspaceId == workspaceId))
+        {
+            return WorkspaceFolderSaveOutcome.CheckoutWorkPending;
+        }
+
         DateTimeOffset cutoff = clock.GetUtcNow() - CheckoutOperation.Lease;
         bool hasCheckoutWork = current is not null && (db.WorkspaceCheckoutLinks.Any(link => link.WorkspaceId == workspaceId)
             || db.WorkspaceCheckoutDeletions.Any(deletion => deletion.WorkspaceId == workspaceId)

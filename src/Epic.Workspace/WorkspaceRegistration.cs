@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
@@ -7,8 +8,12 @@ namespace Epic.Workspace;
 /// <summary>
 /// Turns a setup draft and existing checkout folders into a local workspace.
 /// </summary>
-public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService store, IRepositoryFolders folders)
+public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService store, IRepositoryFolders folders, TimeProvider? clock = null)
 {
+    private static readonly TimeSpan s_draftLifetime = TimeSpan.FromMinutes(30);
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _drafts = new();
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
     /// <summary>
     /// Scopes setup and repository reviews to the same installation catalog.
     /// </summary>
@@ -34,7 +39,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
         var firstWorkspace = workspaces.Length == 0;
         RegisteredWorkspace? workspace = create ? WorkspaceCatalogScope.ImplicitWorkspace(workspaces) : null;
         return canCreate && (create || firstWorkspace)
-            ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
+            ? new("setup", firstWorkspace, IssueDraft(), workspace, workspaces)
             : new("workspace", false, null, workspace, workspaces);
     }
 
@@ -124,9 +129,9 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             retained = true;
         }
 
-        if (!retained && !store.TryRegister(workspace, checkouts, cancellationToken))
+        if (!retained)
         {
-            throw new WorkspaceSetupException("This setup was already used to launch a workspace. Open a new setup to create another one.");
+            AdmitLaunch(workspace, checkouts, cancellationToken);
         }
         // A successful retry may have built new in-memory IDs. Only the catalog owns the persisted IDs.
         try
@@ -140,6 +145,50 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             throw new WorkspaceStorageException(outcomeUnknown: true, error);
         }
     }
+
+    private Guid IssueDraft()
+    {
+        DateTimeOffset now = _clock.GetUtcNow();
+        foreach (KeyValuePair<Guid, DateTimeOffset> expired in _drafts.Where(item => item.Value <= now))
+        {
+            _drafts.TryRemove(expired);
+        }
+
+        var id = Guid.NewGuid();
+        _drafts[id] = now + s_draftLifetime;
+        return id;
+    }
+
+    private void AdmitLaunch(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!_drafts.TryRemove(workspace.Id, out DateTimeOffset expiry) || expiry <= _clock.GetUtcNow())
+        {
+            // A replay can read an existing registration. It can never create one after a deletion.
+            if (!store.MatchesRegistration(workspace, checkouts, cancellationToken))
+            {
+                throw NewSetupRequired();
+            }
+            return;
+        }
+
+        try
+        {
+            if (!store.TryRegister(workspace, checkouts, cancellationToken))
+            {
+                throw NewSetupRequired();
+            }
+        }
+        catch (Exception error) when (error is WorkspaceStorageException { OutcomeUnknown: false } or OperationCanceledException)
+        {
+            _drafts.TryAdd(workspace.Id, expiry);
+            throw;
+        }
+    }
+
+    private static WorkspaceSetupException NewSetupRequired() =>
+        new("This setup expired or was already used. Open a new setup to create a workspace.");
 }
 
 /// <summary>

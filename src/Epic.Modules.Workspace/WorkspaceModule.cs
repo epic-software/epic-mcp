@@ -1,4 +1,5 @@
 using Epic.Configuration;
+using Epic.Database.Maintenance;
 using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
@@ -79,7 +80,11 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(_appModules);
-        services.AddWorkspacePersistence(EpicDatabase.ResolvePath(), WorkspaceAccess.FromEnvironment());
+        string database = EpicDatabase.ResolvePath();
+        var access = WorkspaceAccess.FromEnvironment();
+        services.AddWorkspacePersistence(database, access);
+        services.AddWorkspaceDeletion(database, access);
+        services.AddSingleton<DeleteWorkspace>();
         services.AddServerInstructions(ToolSelectionInstructions);
         services.AddSingleton<ConfigurationCatalog>();
         services.AddSingleton<WorkItemReports>();
@@ -146,6 +151,13 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         IWorkspaceCatalogQueryService catalog = services.GetRequiredService<IWorkspaceCatalogQueryService>();
         CheckoutOperations operations = services.GetRequiredService<CheckoutOperations>();
         ILogger<WorkspaceModule>? logger = services.GetService<ILogger<WorkspaceModule>>();
+        services.GetRequiredService<DeleteWorkspace>().Recover(error =>
+        {
+            if (logger is not null)
+            {
+                LogWorkspaceDeletionRecovery(logger, error);
+            }
+        });
         foreach (WorkspaceSummary workspace in catalog.ListWorkspaces(cancellationToken: cancellationToken))
         {
             operations.RecoverWorkspace(workspace.Id, error =>
@@ -160,4 +172,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "An interrupted checkout deletion still needs recovery in workspace {WorkspaceId}.")]
     private static partial void LogRecoveryFailure(ILogger logger, Guid workspaceId, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "An interrupted workspace deletion still needs recovery.")]
+    private static partial void LogWorkspaceDeletionRecovery(ILogger logger, Exception error);
 }

@@ -37,6 +37,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceCheckoutDeletionRow> WorkspaceCheckoutDeletions => Set<WorkspaceCheckoutDeletionRow>();
 
     /// <summary>
+    /// Operations whose folder claims survive the catalog purge.
+    /// </summary>
+    internal DbSet<WorkspaceDeletionOperationRow> WorkspaceDeletionOperations => Set<WorkspaceDeletionOperationRow>();
+
+    /// <summary>
     /// The verified links whose catalog assignment still needs to commit.
     /// </summary>
     internal DbSet<WorkspaceCheckoutLinkRow> WorkspaceCheckoutLinks => Set<WorkspaceCheckoutLinkRow>();

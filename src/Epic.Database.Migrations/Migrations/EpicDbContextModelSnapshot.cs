@@ -1914,6 +1914,46 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceDeletionOperationRow", b =>
+            {
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LayoutIdentity")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Moves")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OperationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Phase")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("RequiresCheckout")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId");
+
+                b.HasIndex("OperationId")
+                    .IsUnique();
+
+                b.ToTable("WorkspaceDeletionOperations", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceDeletionOperations_Phase", "Phase IN (0, 1, 2)");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceProviderConnectionRow", b =>
             {
                 b.Property<string>("WorkspaceId")

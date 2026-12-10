@@ -26,6 +26,11 @@ public interface IWorkspaceCheckoutFiles
     bool IsManagedCheckout(WorkspaceLayout layout, string path);
 
     /// <summary>
+    /// Distinguishes an absent checkout from an existing path or unresolved worktree data.
+    /// </summary>
+    bool HasCheckoutEntry(WorkspaceLayout layout, string checkoutName);
+
+    /// <summary>
     /// Checks whether an extra worktree is a safe direct child of this checkout's managed worktrees directory.
     /// </summary>
     bool IsManagedWorktree(WorkspaceLayout layout, string checkoutName, string path);

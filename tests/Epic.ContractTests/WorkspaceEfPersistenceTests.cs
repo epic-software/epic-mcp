@@ -80,7 +80,7 @@ public sealed class WorkspaceEfPersistenceTests : IDisposable
         var registration = new WorkspaceRegistration(provider.GetRequiredService<IWorkspaceRegistrationStorageService>(), new RepositoryFolderBrowser());
         string checkout = Directory.CreateDirectory(Path.Combine(_directory.Path, "checkout")).FullName;
         var input = new WorkspaceRepositoryInput(checkout, "Repository", "REPO");
-        var draft = Guid.NewGuid();
+        Guid draft = registration.Entry(create: true, cancellationToken).DraftId!.Value;
         RegisteredWorkspace first = registration.Launch(draft, "Retained workspace", [input], cancellationToken);
         Directory.Move(checkout, Path.Combine(_directory.Path, "moved-checkout"));
 
