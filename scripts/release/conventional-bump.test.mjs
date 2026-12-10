@@ -21,6 +21,15 @@ test('a breaking header or footer wins over features and resets minor and patch'
   assert.equal(nextVersion('1.3.4', log(['fix: wording', 'A prose paragraph.\nBREAKING CHANGE: quoted in an example.'])), '1.3.5');
 });
 
+test('pre-1.0 breaking changes use a minor bump and reset the patch', () => {
+  assert.equal(nextVersion('0.3.4', log(['refactor(api)!: remove fallback'])), '0.4.0');
+  assert.equal(nextVersion('0.0.1', log(['fix: change default', 'BREAKING CHANGE: clients must opt in.'])), '0.1.0');
+});
+
+test('a breaking change at 1.0.0 still uses a major bump', () => {
+  assert.equal(nextVersion('1.0.0', log(['fix!: change default'])), '2.0.0');
+});
+
 test('PR titles use the same conventional header format as release versioning', () => {
   for (const title of ['fix: close stream', 'Feat(cli): add a beta option', 'refactor(api)!: remove fallback']) {
     assert.equal(isConventionalHeader(title), true, title);
