@@ -42,7 +42,7 @@
     },
     "epic-shell-browser-index-diagram-bounds": {
       "suite": "browser",
-      "description": "Index fits visible Mermaid strokes, markers and shadows into the viewport in narrow and desktop panes and when the host transforms the pane. It keeps existing padding when sufficient and refits when text metrics change. A measurement failure exposes the source and an error. Theme changes retain the source disclosure and its keyboard focus. A full-size preview supports keyboard scrolling."
+      "description": "Index fits visible Mermaid strokes, markers and shadows into the viewport in narrow and desktop panes and when the host transforms the pane. Class and Sankey drawings retain a readable scale, and an off-range Gantt today marker leaves the task scale unchanged. The fitter keeps existing padding when sufficient, refits when text metrics change, stops self-triggered refits and disconnects observers when removed. A failure exposes the source and an error, and a successful retry restores the preview. Theme changes retain the source disclosure and its keyboard focus. Drawings wider than the pane offer a full-size toggle with a visible pressed state and keyboard scrolling."
     },
     "epic-shell-browser-index-refresh": {
       "suite": "browser",

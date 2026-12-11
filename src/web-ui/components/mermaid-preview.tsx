@@ -13,6 +13,8 @@ export function useMermaidPreview(render: ReturnType<typeof createMermaidRendere
   const preview = useRef<HTMLDivElement>(null)
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
 
+  const [overflows, setOverflows] = useState(false)
+
   useEffect(() => {
     const host = preview.current
     if (!host || !render) return
@@ -34,8 +36,9 @@ export function useMermaidPreview(render: ReturnType<typeof createMermaidRendere
       svg.style.maxWidth = ""
       svg.style.opacity = "0"
       shadow.replaceChildren(style, svg)
-      stop = observeSvgDiagram(svg, () => {
+      stop = observeSvgDiagram(svg, host, tooWide => {
         svg.style.removeProperty("opacity")
+        setOverflows(tooWide)
         setStatus("ready")
       }, fail)
     }).catch(fail)
@@ -46,5 +49,5 @@ export function useMermaidPreview(render: ReturnType<typeof createMermaidRendere
     }
   }, [render, source, theme, label])
 
-  return { preview, status }
+  return { preview, status, overflows }
 }

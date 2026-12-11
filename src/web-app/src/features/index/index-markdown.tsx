@@ -12,7 +12,7 @@ export const IndexLinkOpener = createContext<((url: string) => Promise<void>) | 
 function IndexMermaidDiagram({ source }: { source: string }) {
   const render = useContext(IndexDiagramRenderer)
   const { theme } = useTheme()
-  const { preview, status } = useMermaidPreview(render, source, theme, "Mermaid diagram")
+  const { preview, status, overflows } = useMermaidPreview(render, source, theme, "Mermaid diagram")
   const [sourceOpen, setSourceOpen] = useState(false)
   const [fullSize, setFullSize] = useState(false)
 
@@ -23,7 +23,7 @@ function IndexMermaidDiagram({ source }: { source: string }) {
   return <figure className="index-mermaid min-w-0 space-y-2">
     {status === "error" && <p role="alert" className="text-sm text-muted-foreground">Mermaid preview unavailable.</p>}
     <div hidden={status === "error"}>
-      {(status === "ready" || fullSize) && <Button type="button" className="mb-2" size="sm" variant="outline"
+      {(status === "ready" && (overflows || fullSize)) && <Button type="button" className="mb-2" size="sm" variant={fullSize ? "secondary" : "outline"}
         aria-pressed={fullSize} onClick={() => setFullSize(value => !value)}>Full size</Button>}
       <section className={fullSize ? "max-h-[60dvh] overflow-auto rounded-md border focus-visible:ring-2 focus-visible:ring-ring" : undefined}
         aria-label={fullSize ? "Full-size Mermaid diagram" : "Mermaid diagram preview"} tabIndex={fullSize ? 0 : undefined}>

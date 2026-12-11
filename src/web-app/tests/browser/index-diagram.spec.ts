@@ -9,7 +9,15 @@ test.describe("Index Mermaid preview", {
 
   async function openFixture(page: Page, shape?: string) {
     await page.goto("/?mode=index-diagram" + (shape ? "&shape=" + shape : ""))
-    await expect(page.getByRole("button", { name: "Full size" })).toBeVisible()
+    await expect(diagram(page)).toHaveCSS("opacity", "1")
+  }
+
+  function dimensions(page: Page) {
+    return diagram(page).evaluate((svg: SVGSVGElement) => {
+      const { width, height } = svg.viewBox.baseVal
+      const [, , stagedWidth, stagedHeight] = (document.body.dataset.stagingViewBox ?? "").split(/\s+/).map(Number)
+      return { width, height, stagedWidth, stagedHeight }
+    })
   }
 
   for (const width of [420, 1120]) {
@@ -59,6 +67,52 @@ test.describe("Index Mermaid preview", {
     await expect(diagram(page)).toHaveAttribute("viewBox", "-20 -20 140 140")
   })
 
+  for (const shape of ["class", "sankey"]) {
+    test("keeps the " + shape + " drawing readable in a narrow pane", async ({ page }) => {
+      await page.setViewportSize({ width: 420, height: 820 })
+      await openFixture(page, shape)
+      const { width, height, stagedWidth, stagedHeight } = await dimensions(page)
+      expect(width).toBeLessThanOrEqual(stagedWidth * 1.12)
+      expect(height).toBeLessThanOrEqual(stagedHeight * 1.12)
+    })
+  }
+
+  test("keeps an off-range today marker from shrinking Gantt tasks", async ({ page }) => {
+    await page.setViewportSize({ width: 420, height: 820 })
+    const gantt = () => diagram(page).evaluate((svg: SVGSVGElement) => {
+      const task = svg.querySelector("rect.task")
+      const today = svg.querySelector<SVGLineElement>("g.today line")
+      if (!task || !today) throw new Error("Missing Gantt task or today marker.")
+      const { x, width } = svg.viewBox.baseVal
+      return { taskWidth: task.getBoundingClientRect().width, todayInside: today.x1.baseVal.value >= x && today.x1.baseVal.value <= x + width }
+    })
+    await page.clock.setFixedTime(new Date("2026-12-11T12:00:00Z"))
+    await openFixture(page, "gantt")
+    const outside = await gantt()
+    expect(outside.todayInside).toBe(false)
+    await page.clock.setFixedTime(new Date("2025-03-15T12:00:00Z"))
+    await openFixture(page, "gantt")
+    const inside = await gantt()
+    expect(inside.todayInside).toBe(true)
+    expect(outside.taskWidth).toBeCloseTo(inside.taskWidth, 0)
+  })
+
+  test("keeps a thick flowchart link's user-space marker at its own scale", async ({ page }) => {
+    await openFixture(page, "userMarker")
+    const { height, stagedHeight } = await dimensions(page)
+    expect(height).toBeLessThanOrEqual(stagedHeight + 4)
+  })
+
+  test("fits a stroke-width marker scaled by its link stroke", async ({ page }) => {
+    await openFixture(page, "strokeMarker")
+    const right = await diagram(page).evaluate((svg: SVGSVGElement) => {
+      const { x, width } = svg.viewBox.baseVal
+      return x + width
+    })
+    expect(right).toBeGreaterThanOrEqual(198)
+    expect(right).toBeLessThanOrEqual(208)
+  })
+
   test("fits a horizontal stroke, its marker and its shadow inside a transformed pane", async ({ page }) => {
     await openFixture(page, "line")
     const box = () => diagram(page).evaluate((svg: SVGSVGElement) => {
@@ -68,6 +122,7 @@ test.describe("Index Mermaid preview", {
     const initial = await box()
     expect(initial.right).toBeGreaterThanOrEqual(174)
     expect(initial.bottom).toBeGreaterThanOrEqual(114)
+    expect(initial.bottom).toBeLessThanOrEqual(142)
     await page.locator(".index-mermaid").evaluate(element => { element.style.transform = "rotate(45deg)" })
     await diagram(page).locator("line").evaluate(line => line.setAttribute("x2", "180"))
     await expect.poll(async () => (await box()).right).toBeGreaterThanOrEqual(204)
@@ -84,6 +139,32 @@ test.describe("Index Mermaid preview", {
       const box = svg.viewBox.baseVal
       return box.x + box.width - label.x - label.width
     })).toBeGreaterThanOrEqual(0)
+  })
+
+  test("stops refitting a percentage-sized node that grows with the viewBox", async ({ page }) => {
+    await page.setViewportSize({ width: 420, height: 820 })
+    await page.addInitScript(() => {
+      const setAttribute = Element.prototype.setAttribute
+      Element.prototype.setAttribute = function (name, value) {
+        if (name === "viewBox" && this instanceof SVGSVGElement && this.getRootNode() instanceof ShadowRoot) {
+          document.body.dataset.viewBoxWrites = String(Number(document.body.dataset.viewBoxWrites ?? 0) + 1)
+        }
+        return setAttribute.call(this, name, value)
+      }
+    })
+    await openFixture(page, "percentage")
+    const afterFrames = () => page.evaluate(() => new Promise<number>(resolve => {
+      let remaining = 20
+      function next() {
+        if (--remaining > 0) requestAnimationFrame(next)
+        else resolve(Number(document.body.dataset.viewBoxWrites))
+      }
+      requestAnimationFrame(next)
+    }))
+    const writes = await afterFrames()
+    expect(writes).toBeGreaterThan(0)
+    expect(writes).toBeLessThanOrEqual(5)
+    expect(await afterFrames()).toBe(writes)
   })
 
   test("preserves the source disclosure and keyboard focus when the theme changes", async ({ page }) => {
@@ -114,13 +195,77 @@ test.describe("Index Mermaid preview", {
     await expect(diagram(page)).toHaveCount(0)
   })
 
+  test("recovers the preview after the first renderer call fails", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "light" })
+    await page.goto("/?mode=index-diagram&failOnce")
+    await expect(page.getByRole("alert")).toBeVisible()
+    await expect(page.locator(".index-mermaid pre")).toBeVisible()
+    await page.emulateMedia({ colorScheme: "dark" })
+    await expect(diagram(page)).toHaveCSS("opacity", "1")
+    await expect(page.getByRole("alert")).toHaveCount(0)
+  })
+
+  test("disconnects the mounted diagram observers on unmount", async ({ page }) => {
+    await page.addInitScript(() => {
+      const active = new Set<ResizeObserver | MutationObserver>()
+      function watch(observer: ResizeObserver | MutationObserver, target: Node) {
+        if (!(target instanceof SVGSVGElement) || !(target.getRootNode() instanceof ShadowRoot)) return
+        active.add(observer)
+        document.body.dataset.diagramObservers = String(active.size)
+      }
+      function unwatch(observer: ResizeObserver | MutationObserver) {
+        if (active.delete(observer)) document.body.dataset.diagramObservers = String(active.size)
+      }
+      window.ResizeObserver = class extends window.ResizeObserver {
+        observe(target: Element, options?: ResizeObserverOptions) {
+          watch(this, target)
+          super.observe(target, options)
+        }
+        disconnect() {
+          unwatch(this)
+          super.disconnect()
+        }
+      }
+      window.MutationObserver = class extends window.MutationObserver {
+        observe(target: Node, options?: MutationObserverInit) {
+          watch(this, target)
+          super.observe(target, options)
+        }
+        disconnect() {
+          unwatch(this)
+          super.disconnect()
+        }
+      }
+    })
+    await page.goto("/?mode=index-diagram&unmount")
+    await expect(diagram(page)).toHaveCSS("opacity", "1")
+    await expect(page.locator("body")).toHaveAttribute("data-diagram-observers", "2")
+    await page.getByRole("button", { name: "Unmount diagram" }).click()
+    await expect(page.locator("body")).toHaveAttribute("data-diagram-observers", "0")
+    await expect(diagram(page)).toHaveCount(0)
+  })
+
+  test("offers full size only when the drawing outgrows the pane", async ({ page }) => {
+    await page.setViewportSize({ width: 420, height: 820 })
+    await openFixture(page, "padded")
+    const toggle = page.getByRole("button", { name: "Full size" })
+    await expect(toggle).toHaveCount(0)
+    await page.setViewportSize({ width: 120, height: 820 })
+    await expect(toggle).toBeVisible()
+    await page.setViewportSize({ width: 420, height: 820 })
+    await expect(toggle).toHaveCount(0)
+  })
+
   test("offers full-size viewing and native keyboard scrolling in a narrow pane", async ({ page }) => {
     await page.setViewportSize({ width: 420, height: 820 })
     await openFixture(page)
     const standardWidth = await diagram(page).evaluate(svg => svg.getBoundingClientRect().width)
     const toggle = page.getByRole("button", { name: "Full size" })
+    await expect(toggle).toBeVisible()
+    const background = await toggle.evaluate(button => getComputedStyle(button).backgroundColor)
     await toggle.press("Enter")
     await expect(toggle).toHaveAttribute("aria-pressed", "true")
+    await expect(toggle).not.toHaveCSS("background-color", background)
     const viewer = page.getByRole("region", { name: "Full-size Mermaid diagram" })
     await page.keyboard.press("Tab")
     await expect(viewer).toBeFocused()

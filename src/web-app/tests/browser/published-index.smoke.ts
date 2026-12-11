@@ -55,8 +55,7 @@ test("the published Index opens through the real host and renders its packaged d
     const diagram = app.locator(".index-mermaid").locator("svg")
     await expect(diagram).toBeVisible()
     await expect(diagram).toContainText("Finish")
-    const toggle = app.getByRole("button", { name: "Full size" })
-    await expect(toggle).toBeVisible()
+    await expect(diagram).toHaveCSS("opacity", "1")
     const painted = await diagram.evaluate((svg: SVGSVGElement) => {
       const first = svg.querySelector<SVGRectElement>("g.node rect")
       const toScreen = first?.getScreenCTM()
@@ -69,6 +68,8 @@ test("the published Index opens through the real host and renders its packaged d
     expect(painted.margin).toBeGreaterThanOrEqual(-0.02)
 
     await page.setViewportSize({ width: 420, height: 820 })
+    const toggle = app.getByRole("button", { name: "Full size" })
+    await expect(toggle).toBeVisible()
     await toggle.press("Enter")
     const viewer = app.getByRole("region", { name: "Full-size Mermaid diagram" })
     await page.keyboard.press("Tab")
