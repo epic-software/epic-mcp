@@ -182,6 +182,8 @@ for (const width of [320, 390, 1440]) {
     await expect(accept).toBeInViewport({ ratio: 1 })
     await expect(next).toBeInViewport({ ratio: 1 })
     expect(await page.locator("html").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+    const breadcrumb = await page.getByRole("navigation", { name: "breadcrumb" }).boundingBox()
+    expect(breadcrumb?.width).toBeGreaterThanOrEqual(144)
 
     const before = await next.boundingBox()
     await accept.click()
