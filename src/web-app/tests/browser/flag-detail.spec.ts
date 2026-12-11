@@ -20,8 +20,9 @@ for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
     await expect(detail.getByText("Retry constructs an empty replacement.")).toBeVisible()
     await expect(detail.getByText("Retry a job with stored input.")).toBeVisible()
     await expect(detail.getByRole("heading", { name: "Queue documentation" })).toBeVisible()
-    await expect(detail.getByRole("button", { name: "Accept", exact: true })).toBeEnabled()
-    await expect(detail.getByRole("button", { name: "Dismiss", exact: true })).toBeEnabled()
+    const decision = page.getByRole("group", { name: "Flag decision" })
+    await expect(decision.getByRole("button", { name: "Accept", exact: true })).toBeEnabled()
+    await expect(decision.getByRole("button", { name: "Dismiss", exact: true })).toBeEnabled()
     await expect(page.getByRole("dialog")).toHaveCount(0)
     await expect(page.getByRole("button", { name: "Post to PR", exact: true })).toHaveCount(0)
     const surface = await page.locator("#page-content").evaluate(node => {
@@ -143,6 +144,54 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
   await expect(page.getByRole("link", { name: "Archive", exact: true })).toBeVisible()
 })
 
+
+test("Dismiss names the Flag and asks before it records the verdict", async ({ page }) => {
+  await page.goto("/?mode=flag-detail" + flagRoute)
+  const dismiss = page.getByRole("button", { name: "Dismiss", exact: true })
+  const dialog = page.getByRole("dialog", { name: "Dismiss FLG-1?" })
+  const requests = page.getByLabel("Decision requests")
+  for (const key of ["Enter", "Escape"]) {
+    await dismiss.click()
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeFocused()
+    await page.keyboard.press(key)
+    await expect(dialog).toHaveCount(0)
+    await expect(dismiss).toBeFocused()
+    expect(await requests.textContent()).toBe("[]")
+  }
+  await dismiss.click()
+  await dialog.getByRole("button", { name: "Dismiss Flag", exact: true }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByText(/Dismissed by Reviewer/)).toBeVisible()
+  await expect(dismiss).toHaveCount(0)
+  expect(JSON.parse(await requests.textContent() ?? "")).toEqual([
+    { id: "flag/retry", verdict: "Dismissed", expectedRevisionId: "flag-revision" },
+  ])
+})
+
+for (const width of [320, 390, 1440]) {
+  test(`the Flag decision stays beside the navigation while the page scrolls at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 500 })
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto("/?mode=flag-detail&longEvidence#/workspace/review/flags")
+    await page.getByRole("link", { name: "Details FLG-1", exact: true }).click()
+    const accept = page.getByRole("button", { name: "Accept", exact: true })
+    const next = page.getByRole("button", { name: "Next flag", exact: true })
+    await expect(accept).toBeEnabled()
+    await page.getByRole("heading", { name: "Sources", exact: true }).scrollIntoViewIfNeeded()
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    await expect(accept).toBeInViewport({ ratio: 1 })
+    await expect(next).toBeInViewport({ ratio: 1 })
+    expect(await page.locator("html").evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+
+    const before = await next.boundingBox()
+    await accept.click()
+    await expect(accept).toHaveCount(0)
+    if (width === 1440) expect(await next.boundingBox()).toEqual(before)
+    await next.click()
+    await expect(page.getByRole("heading", { name: "Legacy Flag", exact: true })).toBeVisible()
+    await expect(accept).toBeEnabled()
+  })
+}
 
 test("Flag navigation stays in the filtered list", async ({ page }) => {
   await page.goto("/?mode=flag-detail#/workspace/review/flags")

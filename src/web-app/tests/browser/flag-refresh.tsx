@@ -3,6 +3,7 @@ import { useMemo, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import type { CommentAttempt } from "../../src/features/reviews/comment-attempt"
+import { FlagDecision } from "../../src/features/reviews/flag-decision"
 import { ReviewPage } from "../../src/features/reviews/review-page"
 import { useReviewFindings } from "../../src/features/reviews/use-review-findings"
 import { emptyReviewFilters, flagDetail } from "../../src/features/reviews/finding-navigation"
@@ -105,6 +106,8 @@ function FlagRefresh() {
     <button type="button" onClick={fixture.omit}>Move Flag to a later page</button>
     <button type="button" onClick={fixture.deliver}>Deliver evidence</button>
     <button type="button" onClick={fixture.fail}>Fail evidence</button>
+    {flag && <FlagDecision key={flag.id} flag={flag} detailStatus={feed.detailStatus}
+      attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} />}
     <ReviewPage route={route} commentState={commentState} collection="flags" feed={feed}
       listView={{ filters, setFilters, grouping, setGrouping }} flag={flag} openLink={async () => {}} />
     <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>

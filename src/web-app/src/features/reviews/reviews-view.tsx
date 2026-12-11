@@ -11,6 +11,7 @@ import { RepositoryReviews } from "./repository-reviews.tsx"
 import { PullRequestDetailPage } from "./pull-request-detail.tsx"
 import { pullRequestHref, pullRequestKey } from "./pull-request-detail"
 import type { PullRequestSelection } from "./pull-request-loading"
+import { FlagDecision } from "./flag-decision"
 import { ReviewDetailNavigation, ReviewPage } from "./review-page"
 import { useReviewFindings } from "./use-review-findings"
 import { collectionHref, emptyReviewFilters, findingDetail, flagDetail, listedRecordIds, reviewRepositoryName, reviewRows } from "./finding-navigation"
@@ -143,8 +144,12 @@ function ReviewContent({ hash, gateway, worktrees, setWorkspaceDestination, stat
     { title: collectionTitle, href: recordLabel ? collectionHref(reviewCollection) : undefined },
     ...(recordLabel ? [{ title: recordLabel }] : []),
   ]
+  const decision = flag && <FlagDecision key={flag.id} flag={flag} detailStatus={review.detailStatus}
+    attempt={review.decisionAttempts[flag.id]} onDecide={review.decideFlag} />
+  const navigation = record && recordIds.length > 0
+    && <ReviewDetailNavigation {...record} ids={recordIds} fromArchive={reviewCollection === "archive"} />
   return <Page title={title} crumbs={crumbs}
-    actions={record && recordIds.length > 0 && <ReviewDetailNavigation {...record} ids={recordIds} fromArchive={reviewCollection === "archive"} />}>
+    actions={(decision || navigation) && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">{decision}{navigation}</div>}>
     <ReviewPage commentState={commentState} route={location} collection={reviewCollection} feed={review}
       listView={{ filters: reviewFilters, setFilters: setReviewFilters, grouping: reviewGrouping, setGrouping: setReviewGrouping }}
       finding={detail} flag={flag} openLink={gateway.openExternalLink} />

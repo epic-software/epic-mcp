@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import { CalendarDays, GitBranch, GitCommitHorizontal } from "lucide-react"
 
 import { ConcernSummary } from "./finding-detail-page"
@@ -9,9 +9,8 @@ import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Card, CardContent, CardHeader } from "@epic/web-ui/components/card"
 import { Separator } from "@epic/web-ui/components/separator"
-import { canDecideFlag, findingHref, formatReviewTimestamp } from "./finding-navigation"
-import type { FlagDecisionAttempt, FlagDecisionReceipt, FlagReviewSource, FlagVerdict } from "./review-contracts"
-import { ReviewDecisionConflict } from "./review-feed"
+import { findingHref, formatReviewTimestamp } from "./finding-navigation"
+import type { FlagReviewSource } from "./review-contracts"
 import type { ReadStatus } from "./review-state"
 import type { ReviewRowViewModel } from "./findings"
 
@@ -39,34 +38,15 @@ function FlagCommit({ source, openLink }: {
   )
 }
 
-export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink, fromArchive = false }: {
+export function FlagDetailPage({ flag, detailStatus, openLink, fromArchive = false }: {
   flag: ReviewRowViewModel
   detailStatus: ReadStatus
-  attempt?: Readonly<FlagDecisionAttempt>
-  onDecide: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>
   openLink: (url: string) => Promise<void>
   fromArchive?: boolean
 }) {
-  const [saving, setSaving] = useState(false)
-  const [decisionError, setDecisionError] = useState("")
   const { content, owner, source, decision } = flag
   const evidenceReady = detailStatus === "ready" && content.evidenceLoaded === true
-  const canDecide = canDecideFlag(flag, evidenceReady)
   const date = formatReviewTimestamp(flag.date)
-
-  async function decide(verdict: FlagVerdict) {
-    if (flag.flagState !== "Raised" || saving || (attempt ? attempt.verdict !== verdict : !canDecide)) return
-    setSaving(true)
-    setDecisionError("")
-    try {
-      await onDecide(flag.id, verdict, attempt?.expectedRevisionId ?? content.id)
-    } catch (error) {
-      setDecisionError(error instanceof ReviewDecisionConflict ? "This Flag already has a saved or pending decision. Refresh reviews."
-        : error instanceof Error ? error.message : "Could not save the Flag decision.")
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <article aria-labelledby="flag-title" className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 gap-8 px-4 py-6 sm:px-6 sm:py-10">
@@ -128,19 +108,6 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
           <CitationDetails content={content} openLink={openLink} />
         </section>
       </>}
-
-      {flag.flagState === "Raised" && <section aria-labelledby="flag-decision" className="space-y-3 border-t pt-6">
-        <h2 id="flag-decision" className="text-lg font-semibold">Decision</h2>
-        {decisionError && <p role="alert" className="text-sm text-destructive">{decisionError}</p>}
-        {attempt && <p role="status" className="text-sm">Decision unconfirmed. Check its status before choosing another verdict.</p>}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Dismissed")}>Dismiss</Button>
-          <Button disabled={Boolean(attempt) || saving || !canDecide} onClick={() => void decide("Accepted")}>Accept</Button>
-          {attempt && <Button variant="outline" disabled={saving} onClick={() => void decide(attempt.verdict)}>
-            {saving ? "Checking..." : "Check decision status"}
-          </Button>}
-        </div>
-      </section>}
     </article>
   )
 }
