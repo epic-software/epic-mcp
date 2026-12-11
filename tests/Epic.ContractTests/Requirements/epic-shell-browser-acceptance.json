@@ -40,6 +40,10 @@
       "suite": "browser",
       "description": "Index uses the same sidebar and breadcrumb toggle as Designer. Closing the sidebar widens the desktop content and stays in effect when opening a dossier. Sources puts its folders and documents in the sidebar. On narrow screens the toggle handles Enter and Space, keeps focus and leaves the workspace picker usable."
     },
+    "epic-shell-browser-index-diagram-bounds": {
+      "suite": "browser",
+      "description": "Index fits visible Mermaid strokes, markers and shadows into the viewport in narrow and desktop panes and when the host transforms the pane. It keeps existing padding when sufficient and refits when text metrics change. A measurement failure exposes the source and an error. Theme changes retain the source disclosure and its keyboard focus. A full-size preview supports keyboard scrolling."
+    },
     "epic-shell-browser-index-refresh": {
       "suite": "browser",
       "description": "Refresh Index in the breadcrumb header retries an unavailable catalog, refreshes the dashboard and index dossier lists in place, and reloads the open Sources view and its selected document. The button keeps keyboard focus through catalog recovery and reports that it is busy until every scheduled read has settled. A recoverable catalog failure keeps the error visible and refreshes the dossier lists for the retained view. Catalog recovery reads each visible list once. Selecting a document in an already loaded Sources view reuses the loaded Sources list."
