@@ -47,12 +47,35 @@ test("the published Index opens through the real host and renders its packaged d
     await app.getByRole("button", { name: "Upload", exact: true }).click()
     await dialog.getByLabel("Markdown file", { exact: true }).setInputFiles({
       name: "Diagram.md", mimeType: "text/markdown",
-      buffer: Buffer.from(["# Published diagram", "", "```mermaid", "flowchart LR", "  A[Start] --> B[Finish]", "```"].join("\r\n")),
+      buffer: Buffer.from(["# Published diagram", "", "```mermaid", "flowchart LR",
+        "  A[Start with the complete request] --> B[Load branch details] --> C[Calculate the approved result] --> D[Finish with the signed record]",
+        "  style A stroke:#f00,stroke-width:40px", "  style D stroke:#f00,stroke-width:40px", "```"].join("\r\n")),
     })
     await dialog.getByRole("button", { name: "Upload Markdown", exact: true }).click()
     const diagram = app.locator(".index-mermaid").locator("svg")
     await expect(diagram).toBeVisible()
     await expect(diagram).toContainText("Finish")
+    await expect(diagram).toHaveCSS("opacity", "1")
+    const painted = await diagram.evaluate((svg: SVGSVGElement) => {
+      const first = svg.querySelector<SVGRectElement>("g.node rect")
+      const toScreen = first?.getScreenCTM()
+      if (!first || !toScreen) throw new Error("Missing the first diagram node.")
+      const bounds = first.getBoundingClientRect()
+      const stroke = Number.parseFloat(getComputedStyle(first).strokeWidth)
+      return { stroke, margin: bounds.left - svg.getBoundingClientRect().left - stroke * Math.abs(toScreen.a) / 2 }
+    })
+    expect(painted.stroke).toBe(40)
+    expect(painted.margin).toBeGreaterThanOrEqual(-0.02)
+
+    await page.setViewportSize({ width: 420, height: 820 })
+    const toggle = app.getByRole("button", { name: "Full size" })
+    await expect(toggle).toBeVisible()
+    await toggle.press("Enter")
+    const viewer = app.getByRole("region", { name: "Full-size Mermaid diagram" })
+    await page.keyboard.press("Tab")
+    await expect(viewer).toBeFocused()
+    await viewer.press("ArrowRight")
+    await expect.poll(() => viewer.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
   } finally {
     await launch.stop()
   }
