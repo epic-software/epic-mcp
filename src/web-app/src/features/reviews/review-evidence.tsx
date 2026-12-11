@@ -84,7 +84,7 @@ function CitationTitle({ citation, openLink }: { citation: Citation; openLink: (
   const url = citation.url ? externalHttpUrl(citation.url) : null
   return <>
     <h3 className="text-sm font-semibold">
-      {url ? <Button type="button" variant="link" className="h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal underline"
+      {url ? <Button type="button" variant="link" className="h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal underline hover:decoration-2"
         onClick={() => link.open(url)}>
         <span className="min-w-0 wrap-anywhere">{citation.title}</span>
       </Button> : citation.title}

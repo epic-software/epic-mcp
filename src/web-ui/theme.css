@@ -194,7 +194,7 @@ body[data-scroll-locked]:not(:has(> :is([data-slot="dialog-overlay"], [data-slot
   .markdown-content ul { @apply list-disc pl-6; }
   .markdown-content ol { @apply list-decimal pl-6; }
   .markdown-content li + li { @apply mt-1; }
-  .markdown-content a { @apply text-primary underline underline-offset-4; }
+  .markdown-content a { @apply text-primary underline underline-offset-4 hover:decoration-2; }
   .markdown-content blockquote { @apply border-l-4 pl-4 text-muted-foreground; }
   .markdown-content pre { @apply overflow-x-auto rounded-lg bg-muted p-4 text-sm; }
   .markdown-content :not(pre) > code { @apply rounded bg-muted px-1.5 py-0.5 text-sm; }
