@@ -507,7 +507,9 @@ if (params.has("app")) {
         : { repositories: repositoryRetry ? await retriedRepositories() : [] } }
     },
     reviews_list: () => {
-      if (workspaceRoute) return { content: [], structuredContent: { reviews: [] } }
+      if (params.has("reviewStatusError")) return { isError: true, content: [{ type: "text", text: "The review status could not be read." }] }
+      if (workspaceRoute) return { content: [], structuredContent: { reviews: params.has("savedPull")
+        ? reviewCatalog.repositories.flatMap(({ repositoryId, pullRequests }) => pullRequests.map(({ identity }) => ({ repositoryId, identity }))) : [] } }
     },
     reviews_pull_request_review: (args) => {
       if (params.has("repositoryPull")) {

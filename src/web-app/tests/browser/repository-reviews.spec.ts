@@ -24,6 +24,28 @@ test("Review retains the selected remote pull request before opening its detail"
   await expect(app.getByText("Retained pull request").first()).toBeVisible()
 })
 
+for (const saved of [false, true]) test(`a ${saved ? "saved" : "new"} pull request opens from its title by keyboard`, async ({ page }) => {
+  const route = encodeURIComponent("#/workspace/repositories/pull-requests")
+  await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull" + (saved ? "&savedPull" : "") + "&page=" + route)
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("button", { name: saved ? "Open review" : "Review", exact: true })).toBeEnabled()
+  await app.getByRole("heading", { name: "Review", exact: true }).getByRole("link").press("Enter")
+  await expect(app.getByText("Retained pull request").first()).toBeVisible()
+  const reviewed = await page.locator("html").getAttribute("data-reviewed-pull")
+  if (saved) expect(reviewed).toBeNull()
+  else expect(reviewed).toContain("external:reviews/42")
+})
+
+test("a pull request title is plain text while its review status is unavailable", async ({ page }) => {
+  const route = encodeURIComponent("#/workspace/repositories/pull-requests")
+  await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&reviewStatusError&page=" + route)
+  const app = page.frameLocator("iframe")
+  await expect(app.getByRole("button", { name: "Review", exact: true })).toBeDisabled()
+  const title = app.getByRole("heading", { name: "Review", exact: true })
+  await expect(title).toBeVisible()
+  await expect(title.getByRole("link")).toHaveCount(0)
+})
+
 test("a disabled Reviews feature opens its gate without calling Reviews tools", async ({ page }) => {
   await page.addInitScript(() => {
     if (window !== window.top) return

@@ -16,12 +16,13 @@ import {
 } from "@epic/web-ui/components/dropdown-menu"
 import { Input } from "@epic/web-ui/components/input"
 import { useExternalLink } from "@epic/web-ui/components/use-external-link"
+import { followPage } from "@epic/web-ui/chrome/leave-guard"
 import { formatReviewDate } from "./finding-navigation"
 import type { RepositoryReviewCatalog } from "./review-contracts"
 import type { WorkspaceReviewGateway } from "./review-gateway"
 import type { PullRequestSelection } from "./pull-request-loading"
 import { filterRepositoryReviews, type RepositoryReviewFilter } from "./repository-reviews"
-import { pullRequestKey } from "./pull-request-detail"
+import { pullRequestHref, pullRequestKey } from "./pull-request-detail"
 
 const filters: { value: RepositoryReviewFilter; label: string }[] = [
   { value: "all", label: "All repositories" },
@@ -30,8 +31,9 @@ const filters: { value: RepositoryReviewFilter; label: string }[] = [
 
 type PullRequest = RepositoryReviewCatalog["pullRequests"][number]
 
-function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
+function PullRequestReviewCard({ pull, href, onReview, openLink, reviewsAvailable }: {
   pull: PullRequest
+  href: string
   reviewsAvailable: boolean
   onReview: (pull: PullRequest) => void
   openLink: WorkspaceReviewGateway["openExternalLink"]
@@ -49,7 +51,11 @@ function PullRequestReviewCard({ pull, onReview, openLink, reviewsAvailable }: {
         <GitPullRequest aria-hidden="true" className="size-5" />
       </div>
       <div className="min-w-0 flex-1">
-        <h3 className="line-clamp-2 break-words font-semibold" title={title}>{title}</h3>
+        <h3 className="font-semibold wrap-anywhere" title={title}>
+          {reviewsAvailable ? <Button asChild variant="link" className="h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal text-foreground">
+            <a href={href} onClick={followPage(() => onReview(pull), href)}><span className="line-clamp-2">{title}</span></a>
+          </Button> : <span className="line-clamp-2">{title}</span>}
+        </h3>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {(reference || author) && <span className="min-w-0 wrap-anywhere">
             {reference && <span className="font-mono">{reference}</span>}
@@ -125,7 +131,7 @@ function RepositoryReviewGroup({ repository, onReview, onRetry, retrying, openLi
       : repository.pullRequests.length === 0 ? <p className="rounded-xl border border-dashed px-5 py-8 text-sm text-muted-foreground">No active pull requests.</p>
       : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {repository.pullRequests.map(pull => <PullRequestReviewCard
-          key={pullRequestKey(pull.identity)} pull={pull} onReview={onReview} openLink={openLink} reviewsAvailable={!repository.reviewError} />)}
+          key={pullRequestKey(pull.identity)} pull={pull} href={pullRequestHref(repository.repositoryId, pull.identity)} onReview={onReview} openLink={openLink} reviewsAvailable={!repository.reviewError} />)}
       </div>}
   </section>
 }
