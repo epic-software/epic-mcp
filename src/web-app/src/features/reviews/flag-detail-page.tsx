@@ -69,7 +69,7 @@ export function FlagDetailPage({ flag, detailStatus, attempt, onDecide, openLink
   }
 
   return (
-    <article aria-labelledby="flag-title" className="mx-auto grid w-full min-w-0 max-w-5xl gap-8 px-4 py-6 sm:px-6 sm:py-10">
+    <article aria-labelledby="flag-title" className="mx-auto grid w-full min-w-0 max-w-5xl grid-cols-1 gap-8 px-4 py-6 sm:px-6 sm:py-10">
       <header className="space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <span className="wrap-anywhere font-mono text-sm text-muted-foreground">{flag.displayId ?? flag.id}</span>

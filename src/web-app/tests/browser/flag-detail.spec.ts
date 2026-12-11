@@ -68,6 +68,23 @@ for (const [theme, width] of [["light", 320], ["dark", 639], ["light", 1440]] as
   })
 }
 
+for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
+  test(`${theme} Flag evidence with long lines scrolls in its own box at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
+    await page.goto("/?mode=flag-detail&longEvidence" + flagRoute)
+    const code = page.getByRole("region", { name: "Scrollable code: docs/retry.md" })
+    const output = page.getByRole("article").locator("pre").last()
+    await expect(output).toHaveText(/^The retry handler/)
+
+    const scrolls = (node: Element) => node.scrollWidth > node.clientWidth
+    expect(await page.locator("#page-content").evaluate(scrolls)).toBe(false)
+    expect(await page.locator("html").evaluate(scrolls)).toBe(false)
+    expect(await code.evaluate(scrolls)).toBe(true)
+    expect(await output.evaluate(scrolls)).toBe(true)
+  })
+}
+
 test("a blocked Flag commit link offers the retained URL for copying", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 900 })
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
