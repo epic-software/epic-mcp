@@ -70,7 +70,7 @@ for (const [theme, width] of [["light", 320], ["dark", 639], ["light", 1440]] as
 }
 
 for (const [theme, width] of [["dark", 390], ["light", 1440]] as const) {
-  test(`${theme} Flag evidence with long lines scrolls in its own box at ${width}px`, async ({ page }) => {
+  test(`${theme} Flag evidence with long lines and URLs stays inside the page at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" })
     await page.goto("/?mode=flag-detail&longEvidence" + flagRoute)

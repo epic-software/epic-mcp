@@ -22,7 +22,7 @@ export interface FlagDetailOptions {
   hostedCommit: boolean
   /** The host refuses to open external links. */
   blockedLink: boolean
-  /** The evidence holds a code excerpt and a run output that are each one long line. */
+  /** The evidence holds a code excerpt and a run output that are each one long line, and a reproduction plan with a long URL. */
   longEvidence: boolean
 }
 
@@ -44,12 +44,13 @@ const details = {
   citations: [{ reference: "Queue documentation", description: null, captures: null }],
 }
 const longLine = "The retry handler keeps the stored input of every job. ".repeat(12).trim()
+const longUrl = `https://example.invalid/?${Array.from({ length: 12 }, (_, index) => `retryOption${index}`).join("&")}`
 const longDetails = {
   ...details,
   codeExcerpts: [{ id: "excerpt", repositoryKey: "REPO", path: "docs/retry.md", sourceLines: "1", startLine: 1, text: longLine,
     commit: localFlagSource.commit, highlightedRanges: [] }],
   chainOfEvents: [{ description: "Retry constructs an empty replacement.", codeExcerptId: "excerpt" }],
-  reproduction: { plan: "Retry a job with stored input.", runs: [{ outcome: "Reproduced" as const, suppliedBy: "Reviewer", output: longLine }], verification: null },
+  reproduction: { plan: `Open ${longUrl} and retry a job.`, runs: [{ outcome: "Reproduced" as const, suppliedBy: "Reviewer", output: longLine }], verification: null },
 }
 
 export function FlagDetails({ options }: { options: FlagDetailOptions }) {
