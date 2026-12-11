@@ -29,6 +29,8 @@ interface Driver {
   view: string
   /** Another view, where a view switch goes. */
   away: string
+  /** The page a view switch comes back on when no draft is open. Left out when that is the page of the draft. */
+  withoutDraft?: string
   /** Goes to the page of the draft and opens its editor. The page gets a history entry of its own, so Back has a page to go to. */
   open(app: FrameLocator): Promise<void>
   fill(app: FrameLocator): Promise<void>
@@ -104,6 +106,11 @@ const pageLink = (app: FrameLocator, name: string) => app.getByRole("navigation"
 const settingsLink = (app: FrameLocator) => app.getByRole("banner").getByRole("link", { name: "Settings", exact: true })
 const settingsPage = (app: FrameLocator) => app.getByRole("combobox", { name: "Settings page" })
 const saveSettings = (app: FrameLocator) => app.getByRole("button", { name: "Save settings", exact: true })
+/** On Settings the link is the way back, so it is followed from another page only. */
+async function returnToSettings(app: FrameLocator) {
+  if (await hash(app) !== "#/workspace/settings") await settingsLink(app).click()
+  await expect.poll(() => hash(app)).toBe("#/workspace/settings")
+}
 const settings: Driver = {
   kind: "Settings",
   draft: "settings",
@@ -111,6 +118,7 @@ const settings: Driver = {
   url: "/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&initial=zulu",
   view: "workspace",
   away: "index",
+  withoutDraft: "#/workspace/changes",
   async open(app) {
     await settingsLink(app).click()
     await expect(askBeforeLinking(app)).toBeVisible()
@@ -126,10 +134,7 @@ const settings: Driver = {
   // Settings has no Cancel. A value set back to what Epic saved is no draft.
   discard: app => askBeforeLinking(app).uncheck(),
   followLink: app => pageLink(app, "Changes").click(),
-  async returnByLink(app) {
-    await settingsLink(app).click()
-    await expect.poll(() => hash(app)).toBe("#/workspace/settings")
-  },
+  returnByLink: returnToSettings,
   asks: { "a page link": "Leaving this page discards the open draft in Workspace linking." },
 }
 
@@ -148,6 +153,7 @@ const workspaceSettings: Driver = {
   url: "/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&initial=zulu&allSettings",
   view: "workspace",
   away: "index",
+  withoutDraft: "#/workspace/changes",
   async open(app) {
     await settingsLink(app).click()
     await showWorkspaceFolder(app)
@@ -164,10 +170,7 @@ const workspaceSettings: Driver = {
   // Settings has no Cancel. A value set back to what Epic saved is no draft.
   discard: app => workspaceFolder(app).fill(""),
   followLink: app => pageLink(app, "Changes").click(),
-  async returnByLink(app) {
-    await settingsLink(app).click()
-    await expect.poll(() => hash(app)).toBe("#/workspace/settings")
-  },
+  returnByLink: returnToSettings,
   asks: {
     "a page link": "Leaving this page discards the open draft in Workspace folder.",
     "a workspace switch": "Switching workspaces discards the open draft in Workspace folder.",
@@ -256,10 +259,12 @@ async function takeExit(app: FrameLocator, driver: Driver, exit: Exit, { open, a
     await views(app).selectOption(driver.away)
     await expect.poll(() => hash(app)).not.toBe(shown)
     await views(app).selectOption(driver.view)
-    // A view comes back on the page it showed. A held page comes back with its editor, which hides the chrome again:
-    // the draft on screen is then the sign that the view is back.
-    if (!held) await expect.poll(() => hash(app)).toBe(shown)
+    // A view comes back on the page it showed, and Settings without a draft gives way to the page before it.
+    // A held page comes back with its editor, which hides the chrome again: the draft on screen is then the sign that the view is back.
+    const passed = open ? undefined : driver.withoutDraft
+    if (!held) await expect.poll(() => hash(app)).toBe(passed ?? shown)
     await prompt()
+    if (passed !== undefined) await driver.returnByLink(app)
   } else if (exit === "a page link") {
     await driver.followLink?.(app)
     await prompt()

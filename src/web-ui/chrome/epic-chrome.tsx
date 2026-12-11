@@ -5,7 +5,10 @@ import { EpicWordmark } from "../components/epic-wordmark.tsx"
 import { ThemeSwitch } from "../components/theme-switch.tsx"
 import { Button } from "../components/button.tsx"
 
-/** A plain click on a home or page link calls `onNavigate` instead of changing the hash, so the shell can protect drafts first. */
+/**
+ * A plain click on a home or page link calls `onNavigate` instead of changing the hash, so the shell can protect drafts first.
+ * On Settings, the Settings link is the way back: the shell then opens the page before it.
+ */
 export function EpicChrome({ home, navigation, appSelector, settings, onNavigate, children }: {
   home: string
   navigation: { href: string; label: string; active: boolean }[]
@@ -34,7 +37,7 @@ export function EpicChrome({ home, navigation, appSelector, settings, onNavigate
         {appSelector}
         {settings && <Button asChild variant="ghost" size="icon-sm" className="aria-[current=page]:bg-top-navigation-accent">
           <a href={settings.href} onClick={followPage(onNavigate, settings.href)}
-            aria-label="Settings" title="Settings" aria-current={settings.active ? "page" : undefined}>
+            aria-label="Settings" title={settings.active ? "Leave Settings" : "Settings"} aria-current={settings.active ? "page" : undefined}>
             <Settings aria-hidden="true" />
           </a>
         </Button>}
