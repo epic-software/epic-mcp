@@ -52,7 +52,7 @@ function PullRequestReviewCard({ pull, href, onReview, openLink, reviewsAvailabl
       </div>
       <div className="min-w-0 flex-1">
         <h3 className="font-semibold wrap-anywhere" title={title}>
-          {reviewsAvailable ? <Button asChild variant="link" className="h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal text-foreground">
+          {reviewsAvailable ? <Button asChild variant="link" className="h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal text-foreground underline-offset-2">
             <a href={href} onClick={followPage(() => onReview(pull), href)}><span className="line-clamp-2">{title}</span></a>
           </Button> : <span className="line-clamp-2">{title}</span>}
         </h3>

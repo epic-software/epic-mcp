@@ -36,6 +36,24 @@ for (const saved of [false, true]) test(`a ${saved ? "saved" : "new"} pull reque
   else expect(reviewed).toContain("external:reviews/42")
 })
 
+test("the hover underline of a pull request title fits in the box that clips the title", async ({ page }) => {
+  const route = encodeURIComponent("#/workspace/repositories/pull-requests")
+  await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&page=" + route)
+  const link = page.frameLocator("iframe").getByRole("heading", { name: "Review", exact: true }).getByRole("link")
+  await link.hover()
+  await expect(link).toHaveCSS("text-decoration-line", "underline")
+  // An empty inline block sits on the baseline of the text.
+  const roomUnderBaseline = await link.locator("span").evaluate(title => {
+    const baseline = document.createElement("i")
+    baseline.style.display = "inline-block"
+    title.append(baseline)
+    return title.getBoundingClientRect().bottom - baseline.getBoundingClientRect().bottom
+  })
+  const offset = await link.evaluate(node => parseFloat(getComputedStyle(node).textUnderlineOffset))
+  // One pixel for the line itself, and one because display scaling can put the baseline a pixel lower.
+  expect(offset + 2).toBeLessThanOrEqual(roomUnderBaseline)
+})
+
 test("a pull request title is plain text while its review status is unavailable", async ({ page }) => {
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&reviewStatusError&page=" + route)
