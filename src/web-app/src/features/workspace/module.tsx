@@ -41,7 +41,7 @@ function WorkspacePage({ context, showSettings, overview, worktree }: {
       onOpenWithoutLinking={context.openWithoutLinking} />
   </Page>
   // Settings show without a workspace too. A page that belongs to a workspace then says why it has no form.
-  if (showSettings) return <Page title="Settings"><SettingsPage scopes={context.scopes} workspace={workspace}
+  if (showSettings) return <Page title="Settings"><SettingsPage scopes={context.scopes} workspace={workspace} onBack={context.leaveSettings}
     withoutWorkspace={workspaceError ?? (workspacePending ? "Opening Epic workspace..."
       : workspaces?.length ? "Select a workspace to see these settings. They belong to one workspace." : "No workspace is available to this Epic host.")}
     href={settingsHref} gateway={settings} browseFolders={gateway.browseFolders} /></Page>
