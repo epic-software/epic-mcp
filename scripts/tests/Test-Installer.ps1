@@ -44,6 +44,21 @@ try {
   $env:CLAUDE_CONFIG_DIR = $root
   $env:JUNIE_HOME = Join-Path $root '.junie'
   $installed = Join-Path $env:LOCALAPPDATA 'EpicMcp/current'
+  $fixtureState.UserPath = '%USERPROFILE%\other'
+  $fixtureRegistry = [pscustomobject]@{ State = $fixtureState }
+  $fixtureRegistry | Add-Member ScriptMethod GetValue { $this.State.UserPath }
+  $fixtureRegistry | Add-Member ScriptMethod GetValueKind { 'ExpandString' }
+  function Get-Item {
+    [CmdletBinding()]
+    param($LiteralPath, [switch]$Force)
+    if ($LiteralPath -eq 'HKCU:\Environment') { return $fixtureRegistry }
+    Microsoft.PowerShell.Management\Get-Item @PSBoundParameters
+  }
+  function Set-ItemProperty {
+    param($LiteralPath, $Name, $Value, $Type)
+    if ($LiteralPath -ne 'HKCU:\Environment' -or $Name -ne 'Path' -or $Type -ne 'ExpandString') { throw 'Unexpected registry write.' }
+    $fixtureState.UserPath = $Value
+  }
   $releaseRsa = [Security.Cryptography.RSA]::Create(3072)
   $foreignRsa = [Security.Cryptography.RSA]::Create(3072)
   $oldRsa = [Security.Cryptography.RSA]::Create(3072)
@@ -252,6 +267,11 @@ try {
   $fixtureState.ManifestVersion = ''
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne $fixtureState.Version) { throw 'Selected the wrong release.' }
   if (-not (Test-Path -LiteralPath $env:EPIC_DATABASE -PathType Leaf)) { throw 'Fresh install did not prepare its database.' }
+  $bin = Join-Path $env:LOCALAPPDATA 'EpicMcp/bin'
+  $expectedPath = '%USERPROFILE%\other;' + $bin
+  if ($fixtureState.UserPath -cne $expectedPath -or -not (Test-Path -LiteralPath (Join-Path $bin 'epic.cmd') -PathType Leaf)) {
+    throw 'Fresh install did not expose the Epic command through its user PATH.'
+  }
   $signingTargets = @(& (Join-Path $repository 'scripts/release/Get-EpicPackageFiles.ps1') -PackageRoot $PackageRoot |
     Where-Object IsSigningTarget | Select-Object -ExpandProperty RelativePath)
   if (-not $signingTargets.Count -or (($fixtureState.Verified | Sort-Object) -join "`n") -cne (($signingTargets | Sort-Object) -join "`n")) {
@@ -259,6 +279,7 @@ try {
   }
   $beforeNoOp = $fixtureState.Downloads
   Assert-ClientSetup
+  if ($fixtureState.UserPath -cne $expectedPath) { throw 'Repeat installation changed the user PATH.' }
   Assert-ClientPathPrecedence
   if ($fixtureState.Downloads -ne $beforeNoOp) { throw 'An unchanged version was downloaded again.' }
   $alternate = Join-Path $root 'alternate.db'

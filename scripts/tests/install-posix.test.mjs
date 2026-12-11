@@ -299,6 +299,22 @@ try {
   assert(existsSync(database))
   privateToUser(base, current, dirname(database), database)
   if (checksModes) assert.equal(statSync(join(current, "Epic.Mcp.Host")).mode & 0o100, 0o100, "The host is not executable.")
+  if (process.platform === "linux") {
+    const binCommand = join(base, "bin", "epic")
+    const profile = join(root, ".profile")
+    const original = readFileSync(profile, "utf8")
+    const login = spawnSync(shell, ["-c", '. "$HOME/.profile"; command -v epic; epic'], { cwd: root, env, encoding: "utf8" })
+    assert.equal(login.status, 0, login.stderr)
+    assert.deepEqual(login.stdout.trim().split("\n"), [binCommand, "Usage: epic dashboard"])
+    run({}, undefined, ["--client", "skip"])
+    assert.equal(readFileSync(profile, "utf8"), original)
+
+    const launcher = readFileSync(binCommand)
+    writeFileSync(binCommand, "# unrelated command\n")
+    assert.match(run({}, undefined, ["--client", "skip"]), /An existing command is already at/)
+    assert.equal(readFileSync(binCommand, "utf8"), "# unrelated command\n")
+    writeFileSync(binCommand, launcher)
+  }
   checkClientSetup()
   if (process.platform === "linux") checkClientMenu()
   const alternate = join(root, "alternate.db")

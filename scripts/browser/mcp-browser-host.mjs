@@ -1,8 +1,36 @@
-import { AppBridge, PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
+import { parseJSONRPCMessage } from "@modelcontextprotocol/client"
+import { AppBridge } from "@modelcontextprotocol/ext-apps/app-bridge"
+
+function appViewTransport(view, origin) {
+  const transport = {
+    async start() { window.addEventListener("message", receive) },
+    async send(message) { view.postMessage(message, origin) },
+    async close() {
+      window.removeEventListener("message", receive)
+      transport.onclose?.()
+    },
+  }
+
+  function receive(event) {
+    if (event.source !== view || event.origin !== origin || event.data?.jsonrpc !== "2.0") return
+    let message
+    try {
+      message = parseJSONRPCMessage(event.data)
+    } catch (error) {
+      transport.onerror?.(error)
+      return
+    }
+    transport.onmessage?.(message)
+  }
+
+  return transport
+}
 
 const frame = document.querySelector("iframe")
 const status = document.querySelector("#status")
-const { bridgeToken: token, viewUrl } = document.documentElement.dataset
+const { bridgeToken, viewUrl } = document.documentElement.dataset
+// The installed launcher puts its session key in the fragment so it never reaches HTTP logs.
+const token = bridgeToken ?? new URLSearchParams(location.hash.slice(1)).get("key")
 const dark = matchMedia("(prefers-color-scheme: dark)")
 const hostInfo = { name: document.title + " browser host", version: "1.0.0" }
 const bridge = new AppBridge(null, hostInfo, { serverTools: {}, serverResources: {}, openLinks: {} }, {
@@ -42,5 +70,11 @@ bridge.oninitialized = async () => {
   }
 }
 dark.addEventListener("change", () => bridge.sendHostContextChange({ theme: dark.matches ? "dark" : "light" }))
-await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow))
-frame.src = viewUrl
+if (token) {
+  const viewOrigin = new URL(viewUrl, location.href).origin
+  await bridge.connect(appViewTransport(frame.contentWindow, viewOrigin))
+  frame.src = viewUrl
+} else {
+  clearTimeout(timeout)
+  status.textContent = "Open the dashboard link printed by Epic."
+}
