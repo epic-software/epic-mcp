@@ -178,6 +178,13 @@
 .epic-source-code :is(.hljs-title, .hljs-built_in, .hljs-type, .hljs-variable, .hljs-attr, .hljs-name) { color: var(--syntax-name); }
 .epic-source-code :is(.hljs-comment, .hljs-quote) { color: var(--muted-foreground); }
 
+/* Radix locks page scrolling under an open Select or menu, which hides the scrollbar and can shift the page.
+   Only dialogs and sheets keep that lock. The extra selectors outrank the rule Radix injects. */
+body[data-scroll-locked]:not(:has(> :is([data-slot="dialog-overlay"], [data-slot="sheet-overlay"]))) {
+    margin-right: 0 !important;
+    overflow: visible !important;
+}
+
 @layer components {
   .markdown-content { @apply min-w-0 space-y-4 wrap-break-word leading-7; }
   .markdown-content :is(h1, h2, h3, h4, h5, h6) { @apply mt-8 font-semibold tracking-tight first:mt-0; }
