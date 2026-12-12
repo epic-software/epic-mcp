@@ -1,6 +1,7 @@
 using Epic.Database.Maintenance;
 using Epic.Database.Migrations;
 using Epic.Infra.Git;
+using Epic.Infra.Sqlite;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -378,7 +379,10 @@ public sealed class WorkspaceDeletionTests
         var workspaceId = Guid.Parse(workspace);
         string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
         string repository = Guid.NewGuid().ToString("D");
-        await using EpicDbContext db = EpicDbContextFactory.Create(database);
+        // The protected database lives inside the Git fixture, which removes its checkout before the general database fixture is disposed.
+        var connection = new SqliteConnectionStringBuilder(EpicDatabase.ConnectionString(database)) { Pooling = false };
+        DbContextOptions<EpicDbContext> options = new DbContextOptionsBuilder<EpicDbContext>().UseSqlite(connection.ToString()).Options;
+        await using var db = new EpicDbContext(options);
         db.InsertWorkspace(workspace, organization, "target", "Target");
         await db.Database.ExecuteSqlAsync($"UPDATE Workspaces SET Folder = {layout.Folder} WHERE WorkspaceId = {workspace};", cancellationToken);
         db.InsertRepository(repository, organization, workspace, "Local");
