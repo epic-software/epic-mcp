@@ -231,8 +231,8 @@ Settled in CP2. A host that offers connected mode implements these paths under i
 | Validation | 400 | `IndexRuleException` |
 | Missing or invalid token | 401 | Sign-in required (new) |
 | Not allowed | 403 | Not authorized, through the existing envelope |
-| Not found | 404 | `IndexNotFoundException`, or `UploadDestinationNotFoundException` for OP-C05 |
-| Conflict | 409 | `IndexConflictException`, or `UploadConflictException` for OP-C05 |
+| Not found | 404 | `IndexNotFoundException`, or `UploadDestinationNotFoundException` for OP-C05 when the answer states that nothing was stored |
+| Conflict | 409 | `IndexConflictException`, or `UploadConflictException` for OP-C05 when the answer states that nothing was stored |
 | Outcome unknown at the host's store | 500 with outcome unknown | `IndexCommitUnknownException` |
 | Storage unavailable | 503 | `IndexStorageException` |
 | Request too large | 413 | `IndexRuleException` |
@@ -244,6 +244,10 @@ Settled in CP2. A host that offers connected mode implements these paths under i
 | No answer to a read, or an answer to a read that fails REQ-C15 | None | `IndexStorageException` |
 
 The rows after 503 were added in CP2, when the adapter was built against the fixtures.
+
+A refused upload has two outcomes at the baseline: rejected before the upload began (a workspace that does not exist) and not committed (an index or a folder that does not exist, another upload with the same ID). The host states which one in `writeOutcome`, and local Epic passes that on. Until the review of the host of 2026-12-12 the adapter derived it from the status alone and reported every 404 and 409 of an upload as not committed, also where the host said rejected.
+
+**Size of a list.** OP-C01 and OP-C02 answer with a whole list, and local Epic reads at most `IndexApi.MaximumAnswerBytes` of an answer (REQ-C15). So what one entry adds to a list has a bound: a new index has a title of at most 200 and a description of at most 2,000 characters (`KnowledgeIndex.Create`), and a longer one is refused as a validation failure in both modes. An index that was stored earlier is still restored. Limits of this slice: the number of indexes in a workspace and the number of documents in an index have no bound, so a large enough catalog still exceeds the limit and is then reported as unavailable. Paging both lists in the contract is what removes that, and it is not in this slice.
 
 Because the same exceptions come back, the classification and the tool results stay as they are. One exception is new: `IndexAccessDeniedException` in `Epic.Index` carries a refusal by the host and the sign-in requirement, and is classified as Forbidden. The classification moved from `IndexToolEnvelope` to the public `IndexFailures.Classify`, so that a host can answer over HTTP with the same failure records.
 
@@ -287,6 +291,7 @@ Built in CP2.
 * The classes outside the slice, `IndexSummaries` and `IndexDossiers`, keep their constructors. In connected mode their store ports get implementations that refuse every call with the message of SC-C05 (DEC-C06).
 * The SQLite-backed operations stay synchronous inside and return completed tasks.
 * No tool is added, removed or renamed. No tool changes its visibility.
+* `Epic.Mcp` and `Epic.Mcp.Hosting`: `WithToolBoundary` and `AddEpicServer` have a second form for a host that serves several people. The message of a failure is written for the caller and may repeat what the caller sent, and so may the text of its cause. With the second form the log line of a failed tool call (event 3102) holds the code and the kind of the failure and what the host's own function makes of the cause, and neither the message nor the exception. Local Epic keeps the first form and event 3101, where the person who reads the log is the person who sent the text.
 
 ## 5. State and failure
 

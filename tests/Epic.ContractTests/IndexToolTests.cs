@@ -250,6 +250,34 @@ public sealed class IndexToolTests : IDisposable
     }
 
     /// <summary>
+    /// A list of indexes is one answer, so what a new index adds to it is bounded: a longer title or description is
+    /// refused before anything is stored.
+    /// </summary>
+    /// <param name="titleLength">The length of the title sent.</param>
+    /// <param name="descriptionLength">The length of the description sent.</param>
+    /// <param name="message">What the caller reads.</param>
+    [Test]
+    [Arguments(KnowledgeIndex.MaximumTitleLength + 1, 0, "Use a title of up to 200 characters.")]
+    [Arguments(5, KnowledgeIndex.MaximumDescriptionLength + 1, "Use a description of up to 2000 characters.")]
+    public async Task Create_TitleOrDescriptionOverItsBound_IsRejectedAndStoresNoIndex(int titleLength, int descriptionLength, string message)
+    {
+        // Arrange
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        var title = new string('t', titleLength);
+        var description = new string('d', descriptionLength);
+
+        // Act
+        CallToolResult actual = tools.Call("index_create", new { workspaceId = s_workspace, shortKey = "other", title, description });
+
+        // Assert
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["message"]?.GetValue<string>()).IsEqualTo(message);
+        await Assert.That(ToolResults.WriteOutcomeOf(actual)).IsEqualTo(WriteOutcome.Rejected);
+        await Assert.That((await tools.Application.Catalogs.CatalogAsync(CancellationToken.None)).Indexes.Select(index => index.ShortKey))
+            .IsEquivalentTo([Index]);
+    }
+
+    /// <summary>
     /// Rejects null document identifiers before they can become internal exceptions or uncertain writes.
     /// </summary>
     [Test]

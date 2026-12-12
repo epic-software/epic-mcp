@@ -55,6 +55,35 @@ public sealed class ToolBoundaryLogTests
         await Assert.That(sdk.Scope["RequestId"]).IsNotNull();
     }
 
+    /// <summary>
+    /// A host that serves several people asks for a log without what a client sent: the message of a failure and the
+    /// text of its cause stay out, and the code, the kind and the described cause stay in.
+    /// </summary>
+    [Test]
+    public async Task CallTools_BoundaryThatDescribesCauses_LogsTheCodeAndTheDescriptionWithoutTheTextOfTheFailure(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var capture = new FailureLogCapture();
+        var input = new Pipe();
+        var output = new Pipe();
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Logging.ClearProviders().AddProvider(capture);
+        builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
+            .WithTools<Probe>().WithToolBoundary(static cause => $"described {cause.GetType().Name}");
+        using IHost host = builder.Build();
+        await host.StartAsync(cancellationToken);
+        await using McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
+            cancellationToken: cancellationToken);
+
+        // Act
+        await client.CallToolAsync("probe_classified", new Dictionary<string, object?> { ["unknown"] = true }, cancellationToken: cancellationToken);
+
+        // Assert
+        FailureLogCapture.Entry failure = await Assert.That(capture.Entries.Where(entry => entry.Category == "Epic.Tools")).HasSingleItem();
+        await Assert.That((failure.Level, failure.Cause, failure.Message))
+            .IsEqualTo((LogLevel.Error, (Exception?)null, "Tool call failed: Unknown. MOD102 OutcomeUnknown. Cause: described InvalidOperationException"));
+    }
+
     [McpServerToolType]
     private sealed class Probe
     {

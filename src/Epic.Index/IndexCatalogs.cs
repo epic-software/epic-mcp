@@ -33,7 +33,7 @@ public sealed class IndexCatalogs(IIndexCatalogStore store) : IIndexCatalogs
     /// </summary>
     public IndexEntry CreateIndex(Guid workspaceId, string shortKey, string title, string description, CancellationToken cancellationToken)
     {
-        var index = new KnowledgeIndex(workspaceId, shortKey, title, description);
+        var index = KnowledgeIndex.Create(workspaceId, shortKey, title, description);
         store.CreateIndex(index, cancellationToken);
         return new(workspaceId, index.ShortKey, index.Title, index.Description);
     }

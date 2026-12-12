@@ -23,4 +23,22 @@ public static class EpicServer
             .WithAppResourceBoundary()
             .WithFixedPrimitiveLists();
     }
+
+    /// <summary>
+    /// Adds the Epic server for a host whose log must hold no text that a client sent.
+    /// </summary>
+    /// <param name="services">The services of the host.</param>
+    /// <param name="serverInfo">The name and version the server reports.</param>
+    /// <param name="describeCause">Describes the cause of a failed tool call without any text a client sent.</param>
+    /// <returns>The server, for the host to add its transport to.</returns>
+    public static IMcpServerBuilder AddEpicServer(this IServiceCollection services, Implementation serverInfo, Func<Exception, string> describeCause)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(serverInfo);
+        ArgumentNullException.ThrowIfNull(describeCause);
+        return services.AddMcpServer(options => options.ServerInfo = serverInfo)
+            .WithToolBoundary(describeCause)
+            .WithAppResourceBoundary()
+            .WithFixedPrimitiveLists();
+    }
 }

@@ -162,9 +162,13 @@ internal sealed class IndexApi(HostConnection connection)
             413 => new IndexRuleException("The host refused this request as too large.", null, cause),
             403 => new IndexAccessDeniedException(
                 said is null ? "The host refused this operation for the signed-in person." : $"The host refused this operation: {said}", cause),
-            404 when upload => new UploadDestinationNotFoundException(said ?? "The host does not have this index or folder."),
+            // An upload that the host refused says itself whether anything of it was stored. Local Epic passes that on and
+            // does not derive it from the status.
+            404 when upload && stated?.WriteOutcome == "NotCommitted" =>
+                new UploadDestinationNotFoundException(said ?? "The host does not have this index or folder."),
             404 => new IndexNotFoundException(said ?? "The host does not have what this operation names."),
-            409 when upload => new UploadConflictException(said ?? "The host already has another upload with this ID or file name."),
+            409 when upload && stated?.WriteOutcome == "NotCommitted" =>
+                new UploadConflictException(said ?? "The host already has another upload with this ID or file name."),
             409 => new IndexConflictException(said ?? "The host already has an entry with this key or name."),
             // A success status other than the one the contract names: the host did something, and local Epic cannot tell what.
             >= 200 and < 300 when call != IndexApiCall.Read => new IndexCommitUnknownException(

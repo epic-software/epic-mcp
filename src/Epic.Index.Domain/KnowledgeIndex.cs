@@ -9,6 +9,16 @@ namespace Epic.Index.Domain;
 /// </remarks>
 public sealed class KnowledgeIndex
 {
+    /// <summary>
+    /// The longest title a new index may have, in characters.
+    /// </summary>
+    public const int MaximumTitleLength = 200;
+
+    /// <summary>
+    /// The longest description a new index may have, in characters.
+    /// </summary>
+    public const int MaximumDescriptionLength = 2000;
+
     private readonly Dictionary<Guid, Folder> _folders = new();
     private readonly List<Guid> _dossierIds = [];
     private readonly HashSet<DocumentId> _documentIds = [];
@@ -74,6 +84,32 @@ public sealed class KnowledgeIndex
         Title = title;
         Description = description;
         DossierIds = _dossierIds.AsReadOnly();
+    }
+
+    /// <summary>
+    /// Creates a new index. A title and a description are bounded here, so that a list of indexes stays within what a
+    /// client reads in one answer. An index that was stored before the bounds existed is still restored.
+    /// </summary>
+    /// <param name="workspaceId">The workspace of the index.</param>
+    /// <param name="shortKey">The key of the index in its workspace.</param>
+    /// <param name="title">The title, up to <see cref="MaximumTitleLength"/> characters.</param>
+    /// <param name="description">The description, up to <see cref="MaximumDescriptionLength"/> characters.</param>
+    /// <returns>The new index.</returns>
+    /// <exception cref="IndexRuleException">A value breaks a rule of an index.</exception>
+    public static KnowledgeIndex Create(Guid workspaceId, string shortKey, string title, string description)
+    {
+        var index = new KnowledgeIndex(workspaceId, shortKey, title, description);
+        if (title.Length > MaximumTitleLength)
+        {
+            throw new IndexRuleException($"Use a title of up to {MaximumTitleLength} characters.", nameof(title));
+        }
+
+        if (description.Length > MaximumDescriptionLength)
+        {
+            throw new IndexRuleException($"Use a description of up to {MaximumDescriptionLength} characters.", nameof(description));
+        }
+
+        return index;
     }
 
     /// <summary>

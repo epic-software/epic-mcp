@@ -30,6 +30,29 @@ public static partial class ToolBoundary
     public static IMcpServerBuilder WithToolBoundary(this IMcpServerBuilder server)
     {
         ArgumentNullException.ThrowIfNull(server);
+        return WithBoundary(server, describeCause: null);
+    }
+
+    /// <summary>
+    /// Adds the tool boundary for a host whose log must hold no text that a client sent.
+    /// </summary>
+    /// <remarks>
+    /// The message of a failure is written for the client and may repeat what the client sent, and so may the text of
+    /// its cause. With this overload the log line of a failed call holds the code and the kind of the failure and what
+    /// <paramref name="describeCause"/> makes of the cause. Neither the message nor the exception is logged.
+    /// </remarks>
+    /// <param name="server">The server to add the boundary to.</param>
+    /// <param name="describeCause">Describes the cause of a failure without any text a client sent.</param>
+    /// <returns>The server.</returns>
+    public static IMcpServerBuilder WithToolBoundary(this IMcpServerBuilder server, Func<Exception, string> describeCause)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        ArgumentNullException.ThrowIfNull(describeCause);
+        return WithBoundary(server, describeCause);
+    }
+
+    private static IMcpServerBuilder WithBoundary(IMcpServerBuilder server, Func<Exception, string>? describeCause)
+    {
         // The SDK handles exceptions outside its call filter. Scope the enclosing message so its log shares the call ID.
         server.WithMessageFilters(filters => filters.AddIncomingFilter(next => async (context, cancellationToken) =>
         {
@@ -66,7 +89,7 @@ public static partial class ToolBoundary
                 {
                     if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
                     {
-                        LogFailure(logger, failure);
+                        LogFailure(logger, failure, describeCause);
                     }
                 }
 
@@ -78,18 +101,29 @@ public static partial class ToolBoundary
     private static ILogger? ToolLogger(IServiceProvider? services) =>
         services?.GetService<ILoggerFactory>()?.CreateLogger("Epic.Tools");
 
-    private static void LogFailure(ILogger logger, ToolFailureRecord failure)
+    private static void LogFailure(ILogger logger, ToolFailureRecord failure, Func<Exception, string>? describeCause)
     {
         WriteOutcome? outcome = failure.Failure.WriteOutcome;
         string message = failure.Failure.Message;
         LogLevel level = outcome == WriteOutcome.Unknown ? LogLevel.Error
             : failure.Cause is not null ? LogLevel.Warning
             : LogLevel.Information;
-        ToolFailed(logger, level, outcome, message[..Math.Min(message.Length, 512)], failure.Cause);
+        if (describeCause is null)
+        {
+            ToolFailed(logger, level, outcome, message[..Math.Min(message.Length, 512)], failure.Cause);
+            return;
+        }
+
+        string cause = failure.Cause is null ? "none" : describeCause(failure.Cause);
+        ToolFailedWithoutText(logger, level, outcome, failure.Failure.Code, failure.Failure.Failure, cause);
     }
 
     [LoggerMessage(EventId = 3101, Message = "Tool call failed: {Outcome}. {Message}")]
     private static partial void ToolFailed(ILogger logger, LogLevel level, WriteOutcome? outcome, string message, Exception? cause);
+
+    [LoggerMessage(EventId = 3102, Message = "Tool call failed: {Outcome}. {Code} {Failure}. Cause: {Cause}")]
+    private static partial void ToolFailedWithoutText(ILogger logger, LogLevel level, WriteOutcome? outcome, string code, ModuleFailure failure,
+        string cause);
 
     private static Tool? FindTool(RequestContext<CallToolRequestParams> context)
     {
