@@ -291,7 +291,7 @@ Built in CP2.
 * The classes outside the slice, `IndexSummaries` and `IndexDossiers`, keep their constructors. In connected mode their store ports get implementations that refuse every call with the message of SC-C05 (DEC-C06).
 * The SQLite-backed operations stay synchronous inside and return completed tasks.
 * No tool is added, removed or renamed. No tool changes its visibility.
-* `Epic.Mcp` and `Epic.Mcp.Hosting`: `WithToolBoundary` and `AddEpicServer` have a second form for a host that serves several people. The message of a failure is written for the caller and may repeat what the caller sent, and so may the text of its cause. With the second form the log line of a failed tool call (event 3102) holds the code and the kind of the failure and what the host's own function makes of the cause, and neither the message nor the exception. Local Epic keeps the first form and event 3101, where the person who reads the log is the person who sent the text.
+* `Epic.Mcp` and `Epic.Mcp.Hosting`: `WithToolBoundary` and `AddEpicServer` have a second form for a host that serves several people. The message of a failure is written for the caller and may repeat what the caller sent, and so may the text of its cause. With the second form the log line of a failed tool call (event 3102) holds the code and the kind of the failure and what the host's own function makes of the cause, and neither the message nor the exception. A failure that no tool classified is replaced by one that holds only that description before the SDK logs it; the client gets the fixed text of the SDK as before. Local Epic keeps the first form and event 3101, where the person who reads the log is the person who sent the text.
 
 ## 5. State and failure
 

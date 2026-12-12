@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -84,7 +85,7 @@ public static partial class ToolBoundary
             {
                 Tool? tool = FindTool(context);
                 CallToolResult? refusal = Refuse(context, tool);
-                CallToolResult result = refusal ?? await next(context, cancellationToken).ConfigureAwait(false);
+                CallToolResult result = refusal ?? await CallAsync(next, context, describeCause, cancellationToken).ConfigureAwait(false);
                 if (result.IsError == true && ToolResults.FailureOf(result) is { } failure)
                 {
                     if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
@@ -96,6 +97,27 @@ public static partial class ToolBoundary
                 return result;
             });
         });
+    }
+
+    // A failure that no tool classified leaves the filter, and the SDK logs it as it is and answers the client with a
+    // fixed text. Where the log must hold no text of a client, the failure is replaced by one that holds only its
+    // description. The failures of the protocol stay: the SDK gives their message to the client, who sent the request.
+    private static async ValueTask<CallToolResult> CallAsync(McpRequestHandler<CallToolRequestParams, CallToolResult> next,
+        RequestContext<CallToolRequestParams> context, Func<Exception, string>? describeCause, CancellationToken cancellationToken)
+    {
+        if (describeCause is null)
+        {
+            return await next(context, cancellationToken).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await next(context, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException and not McpException)
+        {
+            throw new InvalidOperationException(describeCause(failure));
+        }
     }
 
     private static ILogger? ToolLogger(IServiceProvider? services) =>

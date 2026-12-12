@@ -60,7 +60,7 @@ public sealed class ToolBoundaryLogTests
     /// text of its cause stay out, and the code, the kind and the described cause stay in.
     /// </summary>
     [Test]
-    public async Task CallTools_BoundaryThatDescribesCauses_LogsTheCodeAndTheDescriptionWithoutTheTextOfTheFailure(CancellationToken cancellationToken)
+    public async Task CallTools_BoundaryThatDescribesCauses_LogsTheCodeAndTheDescriptionWithoutTheTextOfAnyFailure(CancellationToken cancellationToken)
     {
         // Arrange
         using var capture = new FailureLogCapture();
@@ -77,8 +77,12 @@ public sealed class ToolBoundaryLogTests
 
         // Act
         await client.CallToolAsync("probe_classified", new Dictionary<string, object?> { ["unknown"] = true }, cancellationToken: cancellationToken);
+        CallToolResult unclassified = await client.CallToolAsync("probe_throws", cancellationToken: cancellationToken);
 
         // Assert
+        FailureLogCapture.Entry sdk = await Assert.That(capture.Entries.Where(entry => entry.Event.Name == "ToolCallError")).HasSingleItem();
+        await Assert.That((unclassified.IsError, sdk.Cause?.GetType(), sdk.Cause?.Message, sdk.Cause?.InnerException))
+            .IsEqualTo((true, typeof(InvalidOperationException), "described InvalidOperationException", null));
         FailureLogCapture.Entry failure = await Assert.That(capture.Entries.Where(entry => entry.Category == "Epic.Tools")).HasSingleItem();
         await Assert.That((failure.Level, failure.Cause, failure.Message))
             .IsEqualTo((LogLevel.Error, (Exception?)null, "Tool call failed: Unknown. MOD102 OutcomeUnknown. Cause: described InvalidOperationException"));
