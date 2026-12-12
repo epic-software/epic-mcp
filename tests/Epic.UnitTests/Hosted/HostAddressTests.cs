@@ -84,6 +84,50 @@ public sealed class HostAddressTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task Resolve_PathWithQueryValues_EscapesEveryNameAndValue()
+    {
+        // Arrange
+        HostAddress address = Address();
+        KeyValuePair<string, string>[] query = [new("maxBytes", "4194304"), new("after", "d.a b&c=d/é?#"), new("x&y", "//other.test")];
+
+        // Act
+        Uri target = address.Resolve("/api/index/catalog", query);
+
+        // Assert
+        await Assert.That(target.AbsoluteUri).IsEqualTo(
+            "https://epic.test/api/index/catalog?maxBytes=4194304&after=d.a%20b%26c%3Dd%2F%C3%A9%3F%23&x%26y=%2F%2Fother.test");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task Resolve_PathWithoutQueryValues_IsThePathAlone()
+    {
+        // Arrange
+        HostAddress address = Address();
+
+        // Act
+        Uri target = address.Resolve("/api/index/catalog", []);
+
+        // Assert
+        await Assert.That(target.AbsoluteUri).IsEqualTo("https://epic.test/api/index/catalog");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task Resolve_PathThatCarriesAQueryItselfBesideQueryValues_IsRefused()
+    {
+        // Arrange
+        HostAddress address = Address();
+
+        // Act
+        Action act = () => address.Resolve("/api/index/catalog?as=someone", [new("maxBytes", "1")]);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
     [EpicRequirement("REQ-C10")]
     [Arguments("https://epic.test/any/path", true)]
     [Arguments("https://EPIC.TEST:443/", true)]

@@ -7,6 +7,7 @@ using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Paging;
 
 namespace Epic.ContractTests.ConnectedMode;
 
@@ -62,10 +63,16 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
         string[] path = [.. request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString)];
         return (request.Method.Method, path) switch
         {
-            ("GET", ["api", "index", "catalog"]) =>
-                await RecordAsync(writes: false, () => catalogs.CatalogAsync(cancellationToken)),
-            ("GET", ["api", "index", var workspace, var key, "sources"]) =>
-                await RecordAsync(writes: false, () => catalogs.SourcesAsync(Id(workspace), key, cancellationToken)),
+            ("GET", ["api", "index", "catalog"]) => await RecordAsync(writes: false, async () =>
+            {
+                IndexPageRequest page = Page(request.RequestUri);
+                return IndexListPages.Cut(await catalogs.CatalogAsync(cancellationToken), page);
+            }),
+            ("GET", ["api", "index", var workspace, var key, "sources"]) => await RecordAsync(writes: false, async () =>
+            {
+                IndexPageRequest page = Page(request.RequestUri);
+                return IndexListPages.Cut(await catalogs.SourcesAsync(Id(workspace), key, cancellationToken), page);
+            }),
             ("POST", ["api", "index", var workspace]) => await RecordAsync(writes: true, () =>
             {
                 CreateIndexValues values = Values<CreateIndexValues>(body);
@@ -115,6 +122,13 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
         var response = new HttpResponseMessage(status) { Content = new ByteArrayContent(Encoding.UTF8.GetBytes(text)) };
         response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
         return response;
+    }
+
+    // The size and the start of the page that a request for a list asks for, read before the list is.
+    private static IndexPageRequest Page(Uri address)
+    {
+        ILookup<string, string?> query = IndexApiExchange.Query(address);
+        return IndexPageRequest.Read([.. query[IndexPageRequest.MaxBytesName]], [.. query[IndexPageRequest.AfterName]]);
     }
 
     private static Guid Id(string value) => Guid.TryParseExact(value, "D", out Guid id)

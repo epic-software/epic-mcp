@@ -38,7 +38,8 @@ public sealed class IndexApiContractTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     /// <summary>
-    /// The whole workflow of the first slice, with its refusals, exchanges exactly what the numbered fixtures record.
+    /// The whole workflow of the first slice, with its refusals and its lists in pages, exchanges exactly what the
+    /// numbered fixtures record.
     /// </summary>
     /// <param name="cancellationToken">Cancels the workflow when the test run stops.</param>
     [Test]
@@ -51,6 +52,9 @@ public sealed class IndexApiContractTests : IDisposable
         var local = new IndexTestApplication(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
         var host = new ReferenceIndexHost(local.Catalogs, local.Documents, ConnectedIndex.Token);
         await using var index = new ConnectedIndex(host);
+        // A page of one byte holds one entry, so a list of two entries arrives in two pages.
+        await using var inSmallPages = new ConnectedIndex(host, pageBytes: 1);
+        using var caller = new HttpMessageInvoker(host, disposeHandler: false);
         var observed = new JsonObject();
         var generated = new Dictionary<string, string>(StringComparer.Ordinal);
         async Task<JsonObject> StepAsync<T>(string name, bool writes, Func<Task<T>> call)
@@ -59,6 +63,37 @@ public sealed class IndexApiContractTests : IDisposable
             IndexApiExchange exchange = host.Exchanges[^1];
             observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer, ["connector"] = outcome };
             return outcome;
+        }
+
+        // A list that arrives in pages is one call of local Epic and one exchange a page. Each page is a fixture; what
+        // local Epic makes of the list stands with the last one. The cursor a page names is chosen by the host.
+        async Task PagesAsync<T>(string[] names, string cursor, Func<Task<T>> call)
+        {
+            int before = host.Exchanges.Count;
+            JsonObject outcome = await OutcomeAsync(false, call);
+            IndexApiExchange[] pages = [.. host.Exchanges.Skip(before)];
+            if (pages.Length != names.Length)
+            {
+                throw new InvalidOperationException($"The list arrived in {pages.Length} pages where {names.Length} fixtures are named.");
+            }
+
+            foreach ((string name, IndexApiExchange page) in names.Zip(pages))
+            {
+                observed[name] = new JsonObject { ["request"] = page.Request, ["answer"] = page.Answer };
+            }
+
+            observed[names[^1]]!["connector"] = outcome;
+            generated.Add(pages[0].Answer["body"]!["next"]!.GetValue<string>(), cursor);
+        }
+
+        // A request that local Epic does not send: what a host answers to another caller.
+        async Task OtherCallerAsync(string name, string address)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new("https://epic.test"), address));
+            request.Headers.Authorization = new("Bearer", ConnectedIndex.Token);
+            using HttpResponseMessage response = await caller.SendAsync(request, cancellationToken);
+            IndexApiExchange exchange = host.Exchanges[^1];
+            observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer };
         }
 
         UploadCommand Upload(Guid uploadId, Guid folderId, string text) =>
@@ -96,9 +131,16 @@ public sealed class IndexApiContractTests : IDisposable
         await StepAsync("14-sources-of-missing-index", false,
             () => index.Catalogs.SourcesAsync(CatalogSeed.Workspace, "absent", cancellationToken));
         await StepAsync("15-catalog", false, () => index.Catalogs.CatalogAsync(cancellationToken));
+        await PagesAsync(["16-sources-first-page", "17-sources-last-page"], "{{sourcesCursor}}",
+            () => inSmallPages.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken));
+        await PagesAsync(["18-catalog-first-page", "19-catalog-last-page"], "{{catalogCursor}}",
+            () => inSmallPages.Catalogs.CatalogAsync(cancellationToken));
+        await OtherCallerAsync("20-catalog-without-page-size", "/api/index/catalog");
+        await OtherCallerAsync("21-sources-after-unknown-place", $"/api/index/{CatalogSeed.Workspace:D}/{Key}/sources?maxBytes=1&after=nowhere");
 
         // Assert
-        JsonObject actual = JsonNode.Parse(generated.Aggregate(observed.ToJsonString(),
+        // A cursor may hold an ID, so the longer value gets its placeholder first.
+        JsonObject actual = JsonNode.Parse(generated.OrderByDescending(static pair => pair.Key.Length).Aggregate(observed.ToJsonString(),
             (text, pair) => text.Replace(pair.Key, pair.Value, StringComparison.Ordinal)))!.AsObject();
         if (Environment.GetEnvironmentVariable("EPIC_REGENERATE_INDEX_API_FIXTURES") == "1")
         {
@@ -151,6 +193,11 @@ public sealed class IndexApiContractTests : IDisposable
         // Assert
         ReceivedRequest sent = host.Requests[0];
         var request = new JsonObject { ["method"] = sent.Method, ["path"] = sent.Address.AbsolutePath };
+        if (IndexApiExchange.Query(sent.Address).ToArray() is { Length: > 0 } query)
+        {
+            request["query"] = new JsonObject(query.Select(static value => KeyValuePair.Create(value.Key, (JsonNode?)value.Single())));
+        }
+
         if (sent.Body is not null)
         {
             request["body"] = JsonNode.Parse(sent.Body);

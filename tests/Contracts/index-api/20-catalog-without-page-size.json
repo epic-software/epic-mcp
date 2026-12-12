@@ -1,0 +1,16 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/catalog"
+  },
+  "answer": {
+    "status": 400,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD103",
+      "failure": "Validation",
+      "message": "This host answers a list in pages and needs the parameter maxBytes. A local Epic that does not send it is too old for this host: update it.",
+      "writeOutcome": null
+    }
+  }
+}

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,11 +15,28 @@ namespace Epic.Index.Data.Remote.Api;
 /// An answer of the host is untrusted input. It is read up to a size limit, must have the expected media type and
 /// form, and a message it carries is shortened and stripped of control characters before a person or a model sees it.
 /// </remarks>
-internal sealed class IndexApi(HostConnection connection)
+internal sealed class IndexApi(HostConnection connection, int pageBytes)
 {
-    // The largest document plus room for a byte order mark; lists of metadata stay far below it.
+    // The largest document plus room for a byte order mark. A list arrives in pages, each asked for below this.
     private const int MaximumAnswerBytes = (int)MarkdownDocument.MaximumSize + 1024;
     private const int MaximumMessageLength = 300;
+
+    /// <summary>
+    /// The largest page of a list that local Epic asks a host for, in bytes: less than half of what it reads of one
+    /// answer, so a page that is larger by one entry of the longest size is still read.
+    /// </summary>
+    internal const int PageBytes = 4 * Mebibyte;
+
+    /// <summary>
+    /// The most that local Epic reads of the pages of one list together, in bytes.
+    /// </summary>
+    internal const long MaximumListBytes = 100L * Mebibyte;
+
+    private const int Mebibyte = 1024 * 1024;
+    private const int MaximumCursorLength = 256;
+    private const string MaxBytesParameter = "maxBytes";
+    private const string AfterParameter = "after";
+
     private const int Ok = 200;
     private const string Json = "application/json";
     private const string Markdown = "text/markdown";
@@ -40,14 +58,54 @@ internal sealed class IndexApi(HostConnection connection)
 
     private static readonly JsonSerializerOptions s_failures = new(JsonSerializerDefaults.Web);
 
+    private readonly string _pageBytes = pageBytes.ToString(CultureInfo.InvariantCulture);
+
     /// <summary>
-    /// Reads one record.
+    /// Reads a whole list, page after page, until a page names no next one.
     /// </summary>
-    internal async Task<T> ReadAsync<T>(string path, Func<T, bool> isComplete, CancellationToken cancellationToken) where T : class
+    /// <remarks>
+    /// Every page is one answer of the host and is untrusted like any other. A host that does not end its list is
+    /// not read without end: a page must hold an entry to name a next page, its cursor must be one that local Epic
+    /// sends back, and the pages together stay within <see cref="MaximumListBytes"/>.
+    /// </remarks>
+    /// <param name="path">The path of the list.</param>
+    /// <param name="isComplete">Tells whether a page holds every value its record needs.</param>
+    /// <param name="describe">Gives the number of entries of a page and the cursor it names.</param>
+    /// <param name="cancellationToken">Cancels the read between and during the pages.</param>
+    /// <returns>The pages, in the order the host gave them.</returns>
+    internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, IndexApiPage> describe,
+        CancellationToken cancellationToken) where TPage : class
     {
-        HostAnswer answer = await SendAsync(IndexApiCall.Read, () => connection.ReadAsync(path, Json, MaximumAnswerBytes, cancellationToken))
-            .ConfigureAwait(false);
-        return Record(answer, IndexApiCall.Read, isComplete);
+        List<TPage> pages = [];
+        long read = 0;
+        string? after = null;
+        do
+        {
+            KeyValuePair<string, string>[] query = after is null
+                ? [new(MaxBytesParameter, _pageBytes)]
+                : [new(MaxBytesParameter, _pageBytes), new(AfterParameter, after)];
+            HostAnswer answer = await SendAsync(IndexApiCall.Read,
+                () => connection.ReadAsync(path, query, Json, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
+            read += answer.Body.Length;
+            if (read > MaximumListBytes)
+            {
+                throw new IndexStorageException(
+                    $"The host holds a list that is larger than local Epic reads: its pages are above {MaximumListBytes / Mebibyte} MiB together.",
+                    new HostAnswerException("The pages of one list are above the limit of local Epic."));
+            }
+
+            TPage page = Record(answer, IndexApiCall.Read, isComplete);
+            (int entries, after) = describe(page);
+            if (after is not null && (entries == 0 || after.Length is 0 or > MaximumCursorLength))
+            {
+                throw Unusable(IndexApiCall.Read, "a page that can be followed");
+            }
+
+            pages.Add(page);
+        }
+        while (after is not null);
+
+        return pages;
     }
 
     /// <summary>

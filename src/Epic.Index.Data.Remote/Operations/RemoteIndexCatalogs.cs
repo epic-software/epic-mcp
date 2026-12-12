@@ -8,17 +8,21 @@ namespace Epic.Index.Data.Remote.Operations;
 /// <remarks>The host applies every rule and decides what the signed-in person may do.</remarks>
 internal sealed class RemoteIndexCatalogs(IndexApi api) : IIndexCatalogs
 {
-    public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) =>
-        api.ReadAsync<IndexCatalog>(IndexApiPaths.Catalog,
-            static catalog => catalog.Workspaces.All(static workspace => workspace is not null)
-                && catalog.Indexes.All(static index => index is not null),
-            cancellationToken);
+    public async Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<IndexCatalogPage> pages = await api.ReadListAsync<IndexCatalogPage>(IndexApiPaths.Catalog,
+            static page => page.Workspaces.All(static workspace => workspace is not null) && page.Indexes.All(static index => index is not null),
+            static page => new(page.Workspaces.Count + page.Indexes.Count, page.Next), cancellationToken).ConfigureAwait(false);
+        return new([.. pages.SelectMany(static page => page.Workspaces)], [.. pages.SelectMany(static page => page.Indexes)]);
+    }
 
-    public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
-        api.ReadAsync<IndexSources>(IndexApiPaths.Sources(workspaceId, shortKey),
-            static sources => sources.Folders.All(static folder => folder is not null)
-                && sources.Documents.All(static document => document is not null),
-            cancellationToken);
+    public async Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<IndexSourcesPage> pages = await api.ReadListAsync<IndexSourcesPage>(IndexApiPaths.Sources(workspaceId, shortKey),
+            static page => page.Folders.All(static folder => folder is not null) && page.Documents.All(static document => document is not null),
+            static page => new(page.Folders.Count + page.Documents.Count, page.Next), cancellationToken).ConfigureAwait(false);
+        return new([.. pages.SelectMany(static page => page.Folders)], [.. pages.SelectMany(static page => page.Documents)]);
+    }
 
     public Task<IndexEntry> CreateIndexAsync(Guid workspaceId, string shortKey, string title, string description,
         CancellationToken cancellationToken) =>

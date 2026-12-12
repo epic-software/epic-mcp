@@ -9,7 +9,7 @@ namespace Epic.Infra.Hosted.Http;
 /// </summary>
 /// <remarks>
 /// <para>The access token goes to the configured host and nowhere else: every address comes from
-/// <see cref="HostAddress.Resolve"/>, and no redirect is followed. The token appears in no exception of this class.</para>
+/// <see cref="HostAddress.Resolve(string)"/>, and no redirect is followed. The token appears in no exception of this class.</para>
 /// <para>A read is sent once more after a failure that an immediate repeat can cure. A write is never repeated by
 /// itself, with one exception: the host carried nothing out for a request that it answered with 401, so after a
 /// renewed token that request is sent once more, whether it reads or writes.</para>
@@ -33,6 +33,21 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
     /// <exception cref="HostUnavailableException">There is no usable answer.</exception>
     public Task<HostAnswer> ReadAsync(string path, string accept, int maximumAnswerBytes, CancellationToken cancellationToken) =>
         SendAsync(new(HttpMethod.Get, settings.Address.Resolve(path), accept, null, maximumAnswerBytes), cancellationToken);
+
+    /// <summary>
+    /// Reads a resource of the host with query values.
+    /// </summary>
+    /// <param name="path">The absolute path, with escaped segments.</param>
+    /// <param name="query">The names and values of the query, as they are. They are escaped before they are sent.</param>
+    /// <param name="accept">The media type to ask for.</param>
+    /// <param name="maximumAnswerBytes">The largest body to accept.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The answer, whatever its status.</returns>
+    /// <exception cref="HostSignInRequiredException">There is no sign-in that the host accepts.</exception>
+    /// <exception cref="HostUnavailableException">There is no usable answer.</exception>
+    public Task<HostAnswer> ReadAsync(string path, IReadOnlyList<KeyValuePair<string, string>> query, string accept, int maximumAnswerBytes,
+        CancellationToken cancellationToken) =>
+        SendAsync(new(HttpMethod.Get, settings.Address.Resolve(path, query), accept, null, maximumAnswerBytes), cancellationToken);
 
     /// <summary>
     /// Sends a write to the host as one JSON object and expects JSON back.

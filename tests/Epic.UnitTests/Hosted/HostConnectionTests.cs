@@ -39,6 +39,23 @@ public sealed class HostConnectionTests
 
     [Test]
     [EpicRequirement("REQ-C08")]
+    public async Task ReadAsync_WithQueryValues_SendsThemEscapedInTheAddress(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, """{"ok":true}""");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        await connection.ReadAsync(Path, [new("maxBytes", "512"), new("after", "i.one two")], Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(host.Requests).IsEquivalentTo([new ReceivedRequest("GET",
+            new Uri("https://epic.test/api/index/catalog?maxBytes=512&after=i.one%20two"), "Bearer", Token, null, null, Json)]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
     public async Task WriteAsync_SignedIn_SendsTheJsonOnce(CancellationToken cancellationToken)
     {
         // Arrange

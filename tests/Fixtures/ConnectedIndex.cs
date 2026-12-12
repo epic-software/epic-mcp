@@ -25,13 +25,27 @@ internal sealed class ConnectedIndex : IAsyncDisposable
     private readonly HostTransport _transport;
     private readonly ServiceProvider _services;
 
-    internal ConnectedIndex(HttpMessageHandler host, IHostAccessTokens? tokens = null)
+    /// <summary>
+    /// Connects the Index operations to a host.
+    /// </summary>
+    /// <param name="host">The host.</param>
+    /// <param name="tokens">The token source. Without one, a fixed token is used.</param>
+    /// <param name="pageBytes">The size of a page to ask the host for. Without one, the size local Epic asks for by itself.</param>
+    internal ConnectedIndex(HttpMessageHandler host, IHostAccessTokens? tokens = null, int? pageBytes = null)
     {
         _transport = new(host, TimeSpan.FromSeconds(30));
         var services = new ServiceCollection();
         Register(services, _transport, tokens ?? new FixedHostTokens(Token));
         services.AddHostConnection(Settings);
-        services.AddIndexDataRemote();
+        if (pageBytes is { } bytes)
+        {
+            services.AddIndexDataRemote(bytes);
+        }
+        else
+        {
+            services.AddIndexDataRemote();
+        }
+
         _services = services.BuildServiceProvider();
     }
 

@@ -1,7 +1,10 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/index/catalog"
+    "path": "/api/index/catalog",
+    "query": {
+      "maxBytes": "4194304"
+    }
   },
   "answer": {
     "status": 200,
@@ -21,7 +24,8 @@
           "title": "Wire contracts",
           "description": "Frontend examples"
         }
-      ]
+      ],
+      "next": null
     }
   },
   "connector": {

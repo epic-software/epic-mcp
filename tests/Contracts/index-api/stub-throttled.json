@@ -2,7 +2,10 @@
   "operation": "sources",
   "request": {
     "method": "GET",
-    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/sources"
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/sources",
+    "query": {
+      "maxBytes": "4194304"
+    }
   },
   "answer": {
     "status": 429

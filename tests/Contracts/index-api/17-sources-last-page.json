@@ -1,0 +1,48 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/sources",
+    "query": {
+      "maxBytes": "1",
+      "after": "{{sourcesCursor}}"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "folders": [
+        {
+          "id": "{{folderId}}",
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "indexKey": "wire",
+          "name": "Sources"
+        }
+      ],
+      "documents": [],
+      "next": null
+    }
+  },
+  "connector": {
+    "result": {
+      "folders": [
+        {
+          "id": "{{folderId}}",
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "indexKey": "wire",
+          "name": "Sources"
+        }
+      ],
+      "documents": [
+        {
+          "id": "{{documentId}}",
+          "folderId": "{{folderId}}",
+          "title": "Evidence",
+          "description": "",
+          "size": 10,
+          "originalFileName": "evidence.md"
+        }
+      ]
+    }
+  }
+}

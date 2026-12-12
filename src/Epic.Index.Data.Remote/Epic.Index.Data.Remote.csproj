@@ -8,5 +8,8 @@
     <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
     <ProjectReference Include="../Epic.Index.Domain/Epic.Index.Domain.csproj" />
     <ProjectReference Include="../Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
+    <!-- The tests ask for small pages, so that a list of two entries arrives in two. -->
+    <InternalsVisibleTo Include="Epic.UnitTests" />
+    <InternalsVisibleTo Include="Epic.ContractTests" />
   </ItemGroup>
 </Project>

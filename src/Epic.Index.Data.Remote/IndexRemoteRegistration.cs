@@ -1,6 +1,7 @@
 using Epic.Index.Data.Remote.Api;
 using Epic.Index.Data.Remote.Operations;
 using Epic.Index.Data.Remote.Refusals;
+using Epic.Infra.Hosted.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -20,11 +21,19 @@ public static class IndexRemoteRegistration
     /// Nothing registered here opens the local database, so a connected installation neither reads nor writes its
     /// local Index tables.
     /// </remarks>
-    public static void AddIndexDataRemote(this IServiceCollection services)
+    public static void AddIndexDataRemote(this IServiceCollection services) => services.AddIndexDataRemote(IndexApi.PageBytes);
+
+    /// <summary>
+    /// Adds the operations of connected mode with another size of a page than local Epic asks for by itself.
+    /// </summary>
+    /// <param name="services">The services of the local host.</param>
+    /// <param name="pageBytes">The largest page of a list to ask the host for, in bytes.</param>
+    internal static void AddIndexDataRemote(this IServiceCollection services, int pageBytes)
     {
         ArgumentNullException.ThrowIfNull(services);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageBytes);
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton<IndexApi>();
+        services.AddSingleton(provider => new IndexApi(provider.GetRequiredService<HostConnection>(), pageBytes));
         services.AddSingleton<IIndexCatalogs, RemoteIndexCatalogs>();
         services.AddSingleton<IIndexDocuments, RemoteIndexDocuments>();
         services.AddSingleton<IIndexDocumentStore, RefusingDocumentStore>();

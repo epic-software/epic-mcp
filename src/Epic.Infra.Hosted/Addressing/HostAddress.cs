@@ -7,7 +7,7 @@ namespace Epic.Infra.Hosted.Addressing;
 /// </summary>
 /// <remarks>
 /// It is an HTTPS origin: a scheme, a host name and a port, and nothing else. Every request to the host gets its
-/// address from <see cref="Resolve"/>, so no caller can direct a request, and with it the access token, to another
+/// address from <see cref="Resolve(string)"/>, so no caller can direct a request, and with it the access token, to another
 /// origin.
 /// </remarks>
 public sealed class HostAddress
@@ -84,6 +84,23 @@ public sealed class HostAddress
         }
 
         return target;
+    }
+
+    /// <summary>
+    /// Gives the address of a path on this host with query values.
+    /// </summary>
+    /// <param name="path">An absolute path whose segments are already escaped, such as <c>/api/index/catalog</c>.</param>
+    /// <param name="query">The names and values of the query, as they are. Each is escaped here, so a value cannot add a parameter.</param>
+    /// <returns>The address of the path, with the query when there is a value.</returns>
+    /// <exception cref="ArgumentException">The path is one that <see cref="Resolve(string)"/> refuses.</exception>
+    public Uri Resolve(string path, IReadOnlyList<KeyValuePair<string, string>> query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        Uri target = Resolve(path);
+        return query.Count == 0
+            ? target
+            : new(target.AbsoluteUri + "?" + string.Join('&',
+                query.Select(static pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}")));
     }
 
     /// <summary>

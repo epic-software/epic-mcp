@@ -21,7 +21,7 @@ public sealed class RemoteIndexRequestTests
 
     [Test]
     [EpicRequirement("REQ-C01")]
-    public async Task CatalogAsync_SendsAGetForTheCatalog(CancellationToken cancellationToken)
+    public async Task CatalogAsync_SendsAGetForTheFirstPageOfTheCatalog(CancellationToken cancellationToken)
     {
         // Arrange
         ScriptedHost host = new ScriptedHost().Answer(200, CatalogAnswer);
@@ -31,12 +31,12 @@ public sealed class RemoteIndexRequestTests
         await index.Catalogs.CatalogAsync(cancellationToken);
 
         // Assert
-        await Assert.That(host.Requests).IsEquivalentTo([Get("https://epic.test/api/index/catalog", Json)]);
+        await Assert.That(host.Requests).IsEquivalentTo([Get("https://epic.test/api/index/catalog?maxBytes=4194304", Json)]);
     }
 
     [Test]
     [EpicRequirement("REQ-C01")]
-    public async Task SourcesAsync_SendsAGetForTheIndex(CancellationToken cancellationToken)
+    public async Task SourcesAsync_SendsAGetForTheFirstPageOfTheIndex(CancellationToken cancellationToken)
     {
         // Arrange
         ScriptedHost host = new ScriptedHost().Answer(200, SourcesAnswer);
@@ -47,7 +47,7 @@ public sealed class RemoteIndexRequestTests
 
         // Assert
         await Assert.That(host.Requests).IsEquivalentTo(
-            [Get("https://epic.test/api/index/40000000-0000-0000-0000-0000000000a1/research/sources", Json)]);
+            [Get("https://epic.test/api/index/40000000-0000-0000-0000-0000000000a1/research/sources?maxBytes=4194304", Json)]);
     }
 
     [Test]
@@ -152,7 +152,7 @@ public sealed class RemoteIndexRequestTests
 
         // Assert
         await Assert.That(host.Requests.Select(request => request.Address.AbsoluteUri)).IsEquivalentTo(
-            [$"https://epic.test/api/index/40000000-0000-0000-0000-0000000000a1/{segment}/sources"]);
+            [$"https://epic.test/api/index/40000000-0000-0000-0000-0000000000a1/{segment}/sources?maxBytes=4194304"]);
     }
 
     [Test]

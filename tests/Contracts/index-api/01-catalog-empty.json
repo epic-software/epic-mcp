@@ -1,7 +1,10 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/index/catalog"
+    "path": "/api/index/catalog",
+    "query": {
+      "maxBytes": "4194304"
+    }
   },
   "answer": {
     "status": 200,
@@ -14,7 +17,8 @@
           "name": "Fixture workspace"
         }
       ],
-      "indexes": []
+      "indexes": [],
+      "next": null
     }
   },
   "connector": {

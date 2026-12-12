@@ -4,8 +4,8 @@
 | --- | --- |
 | Document | Technical design of connected mode: local Epic keeps its Index data on a host and reaches it over HTTPS. |
 | Feature | Connected mode, first module: Index |
-| Status | CP1, CP2 and CP3 are built and checked inside the tests: against a stub host, a reference host and a test authorization server. CP4 is proposed. Nothing is checked against a real host or a real authorization server. |
-| Date | 2026-12-12 16:13 (UTC+01:00) |
+| Status | CP1, CP2, CP3 and CP5 are built and checked inside the tests: against a stub host, a reference host and a test authorization server. CP4 is proposed. Nothing is checked against a real host or a real authorization server. |
+| Date | 2026-12-13 00:43 (UTC+01:00) |
 | Scope | Included: six Index operations against a host, the HTTP contract a host must offer, sign-in from a PC, the settings, the changes to existing projects. Excluded: the host itself, dossiers and summaries, the Workspace, Reviews and Designer modules, a local copy with sync. |
 | Code | `src/Epic.Index`, `src/Epic.Index.Data.Remote`, `src/Epic.Infra.Hosted`, `src/Epic.Modules.Index`, `src/Epic.Mcp.Host`, `tests/Contracts/index-api`, `tests/Epic.ContractTests/ConnectedMode`, `tests/Epic.UnitTests/Hosted`, `tests/Epic.UnitTests/IndexRemote`, `tests/Epic.Architecture.Tests`, `tests/Payloads` |
 | Baseline | `main` at `c068629` (2026-12-11). .NET SDK 11.0.100, target `net11.0`, `ModelContextProtocol` 2.4.1. |
@@ -40,7 +40,7 @@ The most important failure boundary is the token on the PC. It is the first secr
   * **The slice**: the six Index operations in 4.1.
   * **Application operations**: the public methods of `IndexCatalogs` and `IndexDocuments`.
   * **Sign-in command**: a command the person runs once on the PC to sign in at the host's authorization server: `Epic.Mcp.Host sign-in`.
-* Design status: CP1, CP2 and CP3 are built (7.1). CP4 is proposed. Statements about existing code were read at the baseline and carry a file reference.
+* Design status: CP1, CP2, CP3 and CP5 are built (7.1). CP4 is proposed. Statements about existing code were read at the baseline and carry a file reference.
 * Contract authority: this document owns the requirements, the HTTP contract and the decisions of connected mode. The tool contracts are owned by the code in `src/Epic.Modules.Index`.
 * Evidence qualification: **Built** exists at the baseline. **Proposed** is asked for here. **Unknown** has a gate that names when it must be settled.
 
@@ -65,6 +65,7 @@ The most important failure boundary is the token on the PC. It is the first secr
 | REQ-C13 | Architecture | The remote project references no SQLite or EF Core package. `Epic.Index` gains no HTTP dependency. Architecture tests guard both. |
 | REQ-C14 | Security | The connector sends no value that the host must own: the acting person, the upload fingerprint, a document ID, a timestamp. |
 | REQ-C15 | Security | An answer from the host is treated as untrusted input: it has a size limit, it is validated against the expected shape, and document text from it stays marked as third-party text. |
+| REQ-C16 | Functional | In connected mode a list is read whole however many entries it has: the host answers it in pages, and no page is larger than local Epic asked for, unless one entry alone is. |
 
 ### 2.2 Scenario inventory
 
@@ -79,6 +80,7 @@ The most important failure boundary is the token on the PC. It is the first secr
 | SC-C07 | The person runs the sign-in command | The browser opens at the authorization server from the host's metadata; the token cache is written | The metadata names a resource on another origin than the configured address: sign-in stops before the browser opens | REQ-C09, REQ-C10 |
 | SC-C08 | The host answers a request with a redirect to another origin | The request fails as unavailable; the token is not sent again | The host answers 401 to a cached token: one silent refresh, then sign-in required | REQ-C08, REQ-C11 |
 | SC-C09 | The host answers with a body above the limit or of the wrong shape | Unavailable, with a logged reason that contains no body text | None | REQ-C15 |
+| SC-C10 | An index holds more documents of the longest size than fit in one answer, and a person lists its sources | Every document and folder is listed | The host keeps naming a next page: unavailable once the pages together pass the bound | REQ-C15, REQ-C16 |
 
 ## 3. System at a glance
 
@@ -212,8 +214,8 @@ Settled in CP2. A host that offers connected mode implements these paths under i
 
 | Operation | Method and path | Permission |
 | --- | --- | --- |
-| OP-C01 | `GET /api/index/catalog` | `index.read` |
-| OP-C02 | `GET /api/index/{workspaceId}/{shortKey}/sources` | `index.read` |
+| OP-C01 | `GET /api/index/catalog?maxBytes=…` | `index.read` |
+| OP-C02 | `GET /api/index/{workspaceId}/{shortKey}/sources?maxBytes=…` | `index.read` |
 | OP-C03 | `POST /api/index/{workspaceId}` | `index.write` |
 | OP-C04 | `POST /api/index/{workspaceId}/{shortKey}/folders` | `index.write` |
 | OP-C05 | `PUT /api/index/{workspaceId}/{shortKey}/uploads/{uploadId}` | `index.write` |
@@ -247,7 +249,7 @@ The rows after 503 were added in CP2, when the adapter was built against the fix
 
 A refused upload has two outcomes at the baseline: rejected before the upload began (a workspace that does not exist) and not committed (an index or a folder that does not exist, another upload with the same ID). The host states which one in `writeOutcome`, and local Epic passes that on. Until the review of the host of 2026-12-12 the adapter derived it from the status alone and reported every 404 and 409 of an upload as not committed, also where the host said rejected.
 
-**Size of a list.** OP-C01 and OP-C02 answer with a whole list, and local Epic reads at most `IndexApi.MaximumAnswerBytes` of an answer (REQ-C15). So what one new entry adds to a list has a bound, wherever the application layer `Epic.Index` creates the entry:
+**Size of an entry of a list.** Local Epic reads at most `IndexApi.MaximumAnswerBytes` of an answer (REQ-C15), and a page of a list holds at least one entry (see "Paging of a list" below). So what one new entry adds to a list has a bound, wherever the application layer `Epic.Index` creates the entry:
 
 * A new index: a title of at most 200 and a description of at most 2,000 characters (`KnowledgeIndex.Create`).
 * A new folder: a name of at most 255 (`Folder`).
@@ -257,9 +259,42 @@ A longer value is refused as a validation failure. The lengths count UTF-16 code
 
 Limits of this slice:
 
-* The number of entries has no bound: indexes over all workspaces in OP-C01, and documents and folders of an index in OP-C02. With entries of the longest size, about 700 documents or about 790 indexes fill an answer when their text is outside ASCII, and about 4,000 and 4,500 when it is ASCII. A list above the limit is reported as unavailable. Paging both lists in the contract is what removes that, and it is not in this slice.
+* The number of entries has no bound: indexes over all workspaces in OP-C01, and documents and folders of an index in OP-C02. With entries of the longest size, about 700 documents or about 790 indexes fill an answer when their text is outside ASCII, and about 4,000 and 4,500 when it is ASCII. That is why both lists are answered in pages, as described below. Against a host that does not page, a list above the limit is reported as unavailable.
 * An upload that was stored before the bounds with a longer value, and whose answer was lost, is refused when it is repeated, where it used to get its receipt.
 * The descriptions of the tools do not state the bounds; a caller learns them from the refusal.
+
+**Paging of a list.** Built as CP5 (DEC-C13, REQ-C16). OP-C01 and OP-C02 answer with one page of their list, and local Epic asks for page after page until the list ends.
+
+* Request. Both paths take two query parameters:
+
+| Parameter | Meaning | Rule |
+| --- | --- | --- |
+| `maxBytes` | The largest body that local Epic wants for this page | Required, once. A whole number from 1 to 2147483647, in at most ten digits and nothing else |
+| `after` | The cursor that the page before named in `next` | Left out for the first page, and given at most once. 1 to 256 characters |
+
+* Answer. The members of the list, which hold the entries of this page, and one more: `next`, the cursor of the page that follows. `next` is null or left out when no entry follows. The records are `IndexCatalogPage` and `IndexSourcesPage` in `Epic.Index`. A value of a parameter that breaks its rule is refused as a validation failure (`IndexPageRequest.Read` in `Epic.Modules.Index`).
+
+```json
+{ "folders": [], "documents": [ { "id": "4t9k2m7x" } ], "next": "d.4t9k2m7x" }
+```
+
+* What a page holds. The host fills a page in the order of the list for as long as the body stays within `maxBytes`. While entries remain, a page holds at least one, also when that entry alone is larger. A host may give less than was asked for and never gives more: the function of this repository gives at most 4 MiB (`IndexListPages.MaximumPageBytes`). Local Epic asks for 4 MiB (`IndexApi.PageBytes`), less than half of `IndexApi.MaximumAnswerBytes`. With entries of an ordinary size, about 200 bytes, that is about 20,000 entries in a page, so nearly every list is one request. With entries of the longest size it is about 280.
+* Order. Inside one list the order is the host's. Of the two lists of an answer, the host sends the one whose entries refer to the other first: indexes before workspaces, documents before folders. The pages are not one snapshot. An entry that is created while local Epic reads may be missing from the list. No entry is listed twice, and none that was there at the start is missing. Because the list that is referred to is read last and nothing is deleted, every listed index has its workspace in the list and every listed document its folder.
+* Cursor. Local Epic does not interpret a cursor: it sends back what it got, escaped as a query value. A host refuses a cursor that it cannot place with a validation failure whose message says to read the list again.
+* Assembly. `RemoteIndexCatalogs` asks for the first page and then for the page after each `next` (`IndexApi.ReadListAsync`), and joins the entries in the order they arrive. `IIndexCatalogs` and the tools do not change: a tool still returns the whole list. Each page is one answer under REQ-C15, and it is read once more after a transient failure, as every read is (DEC-C07).
+* A host that does not end its list. Local Epic stops and reports unavailable in three cases: a page that names a `next` and holds no entry, a cursor that is empty or longer than 256 characters, and pages of one list that together are larger than 100 MiB (`IndexApi.MaximumListBytes`).
+* A host without paging. It ignores the two parameters and answers with the whole list and no `next`. Local Epic takes that as the only page, so such a host works for every list that fits in one answer.
+* A local Epic without paging. It sends no `maxBytes`. A host with paging refuses that request with a validation failure whose message says that this host answers a list in pages and that local Epic must be updated. It does not answer with the first page, which such a local Epic would show as the whole list. Connected mode is not released, so neither older side is in use anywhere, and the contract still has no version marker (DEC-C08).
+* What this repository offers a host. `IndexListPages.Cut` in `Epic.Modules.Index` is a public function that cuts one page out of a whole list: it measures each entry in the JSON form of the contract, and its cursor names the list and the identity of the last entry it sent, for example `d.4t9k2m7x` for a document. `IndexPageRequest.Read` reads the two parameters. The reference host of the tests uses both, and a host over the open application layer can use them as it uses `IndexFailures.Classify`.
+* Fixtures. Every request for a list states `maxBytes` in its `query`, and every list in an answer has `next`. `16` to `19` show each list in two pages. They are asked for with `maxBytes=1`, so every page holds exactly one entry whatever the host's JSON looks like, and a host can replay them. A cursor is a placeholder, as the two IDs are. The `connector` of the file with the last page is the whole list. `20` and `21` are requests that local Epic does not send, and have no `connector`: a list asked for without `maxBytes`, and a page asked for after a cursor that the host cannot place.
+
+Limits of the paging:
+
+* A host that uses the function of this repository reads the whole list from its store for every page. A store that reads one page is a later change behind the same contract, because the cursor is opaque.
+* A host that limits the requests of a person counts every page.
+* A host that lets a title change puts its lists in the order of titles, so a title that changes while local Epic reads can make one entry appear twice or not at all. No operation of the slice changes a title.
+* The result of a tool is still the whole list, in connected mode as in standalone mode. Paging the tools is not part of this.
+* A list above 100 MiB in total is reported as unavailable. That is about 7,000 documents of the longest size, or about 500,000 of an ordinary size.
 
 Because the same exceptions come back, the classification and the tool results stay as they are. One exception is new: `IndexAccessDeniedException` in `Epic.Index` carries a refusal by the host and the sign-in requirement, and is classified as Forbidden. The classification moved from `IndexToolEnvelope` to the public `IndexFailures.Classify`, so that a host can answer over HTTP with the same failure records.
 
@@ -351,6 +386,7 @@ Built in CP2.
 | DEC-C10 | Which redirect address the sign-in uses | Decided in CP3: `http://127.0.0.1:{port}/callback` | Confirm in CP4 |
 | DEC-C11 | Whether the sign-in names the resource to the authorization server (RFC 8707) | Decided in CP3: it does not | Confirm in CP4 |
 | DEC-C12 | Who asks for a sign-in that can be renewed | Decided after CP3: local Epic, when the authorization server offers it | Confirm in CP4 |
+| DEC-C13 | How the two lists of the contract are paged | Decided by the owner on 2026-12-13, as proposed: pages of a size in bytes that local Epic asks for, continued with a cursor | Resolved |
 
 Rationale and consequences:
 
@@ -366,6 +402,12 @@ Rationale and consequences:
 * **DEC-C10.** RFC 8252 recommends the loopback IP literal over the name `localhost`, which can resolve to something else. The listener binds 127.0.0.1 only, on a port that is free at that moment. Consequence: the operator registers `http://127.0.0.1/callback`, and the authorization server must ignore the port of a loopback redirect, as RFC 8252 asks. Whether the first authorization server does is seen in CP4.
 * **DEC-C11.** RFC 8707 lets a client name the resource a token is for. Metadata has no way to say whether an authorization server accepts the parameter, and at least one widely used server refuses a request that carries it. A sign-in that works with one server and fails with another for a parameter that the person cannot change is worse than leaving it out. Consequence: the scopes in the host's metadata decide the audience, and a host that names scopes of another API would receive a token for that API. The person chooses the host and sees the consent page of the authorization server; the host is trusted to that extent. Revisit when the first host's authorization server is known. *Opinion.*
 * **DEC-C12.** A sign-in is renewed without the person only with a refresh token, and an authorization server that follows OpenID Connect issues one only when the request holds the scope `offline_access`. Found by running the sign-in against a host: a host names the scopes of its own API, so a request with only those scopes is answered without a refresh token, and the person would sign in again each time the access token ends. Two parties could add the scope. The host could list it in its metadata, but then every client that reads that metadata asks for it, and the scope says nothing about the resource. Local Epic adds it instead, and only when the metadata of the authorization server lists it in `scopes_supported`, compared exactly: a server that does not offer the scope may refuse a request that holds it. It is added once, after the scopes of the host, and never alone: a host that names no scope leaves the scope to the authorization server. Consequence: the consent page of the authorization server may show one more permission, to keep access without the person present. A server that issues refresh tokens without the scope, or lists no scopes, is unaffected. *Opinion.*
+* **DEC-C13.** Five questions, each with the proposal and the alternative that was weighed. The owner accepted the five proposals on 2026-12-13.
+  1. *The size of a page.* Proposed: bytes, asked for by local Epic in every request (`maxBytes`, 4 MiB). The limit that must hold is in bytes, `IndexApi.MaximumAnswerBytes`, and local Epic is the side that knows it, so no number is shared between the two sides. An ordinary list stays one request. Alternative: a number of entries (`limit`). It is the simpler cut for a host, but it is safe only together with the length bounds of an entry, which makes three numbers in two components that must fit. At a number that is safe for the longest entries, about 500, an index of 3,000 ordinary documents takes six requests where it takes one today.
+  2. *Cursor or offset.* Proposed: a cursor that names the last entry sent. An entry that is created while local Epic reads cannot shift the pages. Alternative: an offset. It is simpler, and every creation before the offset makes one entry appear twice.
+  3. *How local Epic assembles a list.* Proposed: below the application interface, in `RemoteIndexCatalogs`, so the tools and their results do not change (REQ-C02). Alternative: pages up to the tools. That changes two tool contracts in both modes and is a change of its own.
+  4. *An older side.* Proposed: `maxBytes` is required, and a request without it is refused with a message. Alternative: answer such a request with the whole list, as today. That keeps an older local Epic working, and it keeps the answer without a bound on the host for anyone who leaves the parameter out. Not weighed further: answering it with the first page, because an older local Epic would show a shortened list and not say so.
+  5. *The end of a list.* Proposed: a bound of 100 MiB on the pages of one list together, and the two checks of a cursor. Without the bound, a host that keeps naming a `next` keeps local Epic reading until the call is cancelled, against REQ-C15. Alternative: no bound on the total, as standalone mode has none.
 
 ## 7. Implementation boundaries and acceptance
 
@@ -377,6 +419,7 @@ Rationale and consequences:
 | CP2 | The HTTP contract and its fixtures; `Epic.Index.Data.Remote` against a stub; refusing store ports; the setting and the composition switch; `Epic.Infra.Hosted` with a token source that tests replace | No | Built |
 | CP3 | The OAuth client, the token cache and the sign-in command, against a test authorization server | No | Built |
 | CP4 | The scenarios against a real host | Yes | Proposed |
+| CP5 | Paging of the two lists: the answer records, the function that cuts a page, the remote operations that join the pages, the fixtures. It does not wait for CP4. | No | Built |
 
 CP4 starts from here: a host that serves the contract of chapter 4, a client registration at its authorization server, and the scenarios by hand. The points that only a real authorization server settles are DEC-C10, DEC-C11 and DEC-C12: whether it issues a refresh token for the request that local Epic makes.
 
@@ -401,6 +444,7 @@ CP1 can merge on its own. It is checked by the tests that exist.
 | REQ-C13 | `tests/Epic.Architecture.Tests` | CP2 | CHK-C13, local: new architecture tests for the two proposed projects |
 | REQ-C14 | `Epic.Index.Data.Remote` | CP2 | CHK-C14, local: the requests a stub records are searched for the forbidden fields |
 | REQ-C15 | `Epic.Index.Data.Remote` | CP2 | CHK-C15, local: SC-C09 |
+| REQ-C16 | `Epic.Index.Data.Remote`, `Epic.Modules.Index` | CP5 | CHK-C16, local: SC-C10 against the reference host, with 800 indexes and 720 documents of the longest size, each list larger than one answer (`IndexApiLargeListTests`); the fixtures with two pages; the page function at every size a caller can ask for (`IndexListPagesTests`); a host that does not end its list (`RemoteIndexPagingTests`) |
 
 * A check marked local proves behaviour against a stub or a test server. It proves nothing about a real host or a real authorization server. Only CP4 does.
 * Nothing is merged that changes the default suite's result without the setting.

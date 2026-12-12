@@ -8,7 +8,7 @@ namespace Epic.ContractTests.ConnectedMode;
 /// <summary>
 /// One request to the Index API and its answer, in the form the fixtures under <c>tests/Contracts/index-api</c> store.
 /// </summary>
-/// <param name="Request">Method, path and, for a write, the JSON body.</param>
+/// <param name="Request">Method, path, the values of the query when the address has one and, for a write, the JSON body.</param>
 /// <param name="Answer">Status, content type and the body: <c>body</c> for JSON, <c>text</c> for anything else.</param>
 internal sealed record IndexApiExchange(JsonObject Request, JsonObject Answer)
 {
@@ -23,6 +23,11 @@ internal sealed record IndexApiExchange(JsonObject Request, JsonObject Answer)
         CancellationToken cancellationToken)
     {
         var sent = new JsonObject { ["method"] = request.Method.Method, ["path"] = request.RequestUri!.AbsolutePath };
+        if (Query(request.RequestUri).ToArray() is { Length: > 0 } query)
+        {
+            sent["query"] = new JsonObject(query.Select(static value => KeyValuePair.Create(value.Key, (JsonNode?)value.Single())));
+        }
+
         if (body is not null)
         {
             sent["body"] = JsonNode.Parse(body);
@@ -41,6 +46,15 @@ internal sealed record IndexApiExchange(JsonObject Request, JsonObject Answer)
 
         return new(sent, answered);
     }
+
+    /// <summary>
+    /// Reads the values of the query of an address: every name with each value it is given, unescaped.
+    /// </summary>
+    internal static ILookup<string, string?> Query(Uri address) => address.Query.TrimStart('?')
+        .Split('&', StringSplitOptions.RemoveEmptyEntries)
+        .Select(static pair => pair.Split('=', 2))
+        .ToLookup(static pair => Uri.UnescapeDataString(pair[0]), static pair => pair.Length == 2 ? Uri.UnescapeDataString(pair[1]) : null,
+            StringComparer.Ordinal);
 
     /// <summary>
     /// Reads a stored fixture.
