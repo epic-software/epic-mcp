@@ -6,13 +6,7 @@ Local workspace and Git operations do not need a provider token. For hosted revi
 
 Create an organization-scoped PAT under **User settings > Personal access tokens > New Token**. Grant **Work Items (Read)** for work item reports and **Code (Read)** for pull requests. Comment writes need **Code (Read & write)**. See [Microsoft's PAT setup](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate?view=azure-devops).
 
-```powershell
-$env:EPIC_ADO_PAT = '<your-pat>'
-```
-
-In Bash or Zsh, use `export EPIC_ADO_PAT='<your-pat>'`.
-
-To keep the PAT out of plain-text files, store it in your operating system's credential store and read it from a launcher script. See [Store provider tokens securely](secure-pat.md) for macOS, Linux and Windows.
+Supply the PAT as `EPIC_ADO_PAT` in your trusted launching environment or through your client's credential store, if available. On macOS, you can use a [Keychain launcher](secure-pat.md).
 
 Set your organization URL, `https://dev.azure.com/<organization>`, under **Settings > Azure DevOps** in Workspace before fetching work items.
 
@@ -20,13 +14,7 @@ Set your organization URL, `https://dev.azure.com/<organization>`, under **Setti
 
 Create a [GitHub token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) with access to the repositories you want to review. It needs read access to pull requests, contents, commit statuses and checks. Comment writes need pull request write access. Opening an issue from a Finding needs issue write access.
 
-```powershell
-$env:EPIC_GITHUB_TOKEN = '<your-token>'
-```
-
-In Bash or Zsh, use `export EPIC_GITHUB_TOKEN='<your-token>'`.
-
-Many MCP clients store environment values in plain text. Prefer a trusted launching environment or your client’s credential store where available.
+Supply the token as `EPIC_GITHUB_TOKEN`. Many MCP clients store environment values in plain text. Prefer a trusted launching environment, your client’s credential store, or the optional [macOS Keychain launcher](secure-pat.md).
 
 Reviews selects the provider from each repository's Git origin. The connector supports `github.com`. It does not support GitHub Enterprise Server endpoints.
 

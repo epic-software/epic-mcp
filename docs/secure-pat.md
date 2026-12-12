@@ -1,154 +1,66 @@
-# Store provider tokens securely
+# Store provider tokens in macOS Keychain
 
-Epic reads provider tokens from the environment of the host process. Do not put a token in a shell profile, a client configuration file, a repository file or a command line. Those places keep the value in plain text or in shell history.
+Epic reads provider tokens from the host process environment. On macOS, you can use a launcher to read a token from Keychain and pass it to Epic. This keeps that token out of the launcher file and client configuration. For Windows and Linux, see [provider setup](provider-access.md) for using a trusted launching environment or a client credential store.
 
-Use this pattern on every platform:
+Start with an existing Epic stdio registration. This example uses an Azure DevOps PAT. For GitHub, use `EPIC_GITHUB_TOKEN` in the launcher and `epic-github-token` as the Keychain item name in each command. See [provider access](provider-access.md) for token scopes.
 
-1. Store the token in your operating system's credential store. Let the tool prompt for the value.
-2. Write a small launcher script. It reads the token from the store, sets it for that process only, and starts the Epic host.
-3. Point your MCP client at the launcher. Do not add the token to the client's `env` settings.
+## Store the token and create the launcher
 
-The examples use `EPIC_ADO_PAT` for an Azure DevOps personal access token (PAT). For a GitHub token, use `EPIC_GITHUB_TOKEN` and a separate item name, such as `epic-github-token`. See [provider access](provider-access.md) for the scopes each token needs.
-
-## Rules for all platforms
-
-- The launcher holds no secret. Do not commit it to a repository.
-- Create the PAT with the shortest expiry and the fewest scopes that you need.
-- To rotate a PAT, replace the stored value. The launcher needs no change. Restart your client afterward.
-- If you suspect exposure, revoke the PAT under **User settings > Personal access tokens** in Azure DevOps.
-- Confirm that the launcher fails when the item is missing. A launcher that starts the host with an empty token gives unclear errors.
-
-## Windows
-
-Windows has no built-in command that both stores a secret and reads it back for a script. Use the `Microsoft.PowerShell.SecretManagement` module with the `Microsoft.PowerShell.SecretStore` vault. It works in PowerShell 7 and later. The vault encrypts secrets for your user account.
-
-1. Install the modules and register a vault. Run this once.
-
-   ```powershell
-   Install-Module Microsoft.PowerShell.SecretManagement, Microsoft.PowerShell.SecretStore -Scope CurrentUser
-   Register-SecretVault -Name EpicVault -ModuleName Microsoft.PowerShell.SecretStore
-   ```
-
-   By default the vault asks for a password. A launcher started by an MCP client cannot answer that prompt. To avoid the prompt, run `Set-SecretStoreConfiguration -Authentication None -Interaction None`. The vault is then protected by your Windows account only, so any process running as you can read it.
-
-2. Add the PAT. The command prompts for the value.
-
-   ```powershell
-   Set-Secret -Name epic-ado-pat -Vault EpicVault
-   ```
-
-   To rotate the PAT, run the same command again.
-
-3. Create `$HOME\.epic\launch-mcp.ps1`.
-
-   ```powershell
-   $ErrorActionPreference = 'Stop'
-
-   $pat = Get-Secret -Name epic-ado-pat -Vault EpicVault -AsPlainText
-   if ([string]::IsNullOrEmpty($pat)) { throw 'epic: no PAT found in the vault' }
-   $env:EPIC_ADO_PAT = $pat
-
-   & 'C:\absolute\path\to\Epic.Mcp.Host.exe' @args
-   exit $LASTEXITCODE
-   ```
-
-4. In your MCP client, set the command to `pwsh` and the arguments to `-NoProfile`, `-File` and the absolute path of the script.
-
-Keep the script in a folder that only your account can write to. Another user who can edit the script can read the PAT.
-
-## Linux
-
-Linux desktops provide the freedesktop Secret Service. GNOME Keyring, KDE Wallet and KeePassXC all implement it. The `secret-tool` command is the client.
-
-1. Install `secret-tool`.
-
-   - Debian or Ubuntu: `sudo apt install libsecret-tools`
-   - Arch: `sudo pacman -S libsecret`. Also install a keyring daemon, such as `gnome-keyring`, if you have none.
-
-2. Add the PAT. The tool prompts for the value.
+1. Store the token. Keep `-w` last so Keychain prompts for the value.
 
    ```sh
-   secret-tool store --label='Epic Azure DevOps PAT' service epic-ado-pat account "$USER"
+   security add-generic-password -a "$(id -un)" -s epic-ado-pat -w
    ```
 
-   To rotate the PAT, run the same command again. It replaces the existing item.
-
-3. Create `~/.epic/launch-mcp`.
+2. Open your client's existing Epic registration and note its command and arguments. Create `~/.epic/launch-mcp` in a directory only your account can write to. Replace `/absolute/path/to/original-command` with the registered command. For a packaged install, this is the path to `Epic.Mcp.Host`. For a source setup, use the existing Node executable and keep its arguments in the registration.
 
    ```sh
    #!/bin/sh
+   set +x
    set -eu
 
-   EPIC_ADO_PAT="$(secret-tool lookup service epic-ado-pat account "$USER")"
-   if [ -z "$EPIC_ADO_PAT" ]; then
-       echo "epic: no PAT found in the keyring" >&2
+   account=$(/usr/bin/id -un)
+   if ! EPIC_ADO_PAT=$(/usr/bin/security find-generic-password -a "$account" -s epic-ado-pat -w) ||
+       [ -z "$EPIC_ADO_PAT" ]; then
+       printf '%s\n' 'Epic could not read a nonempty Azure DevOps token from Keychain.' >&2
        exit 1
    fi
    export EPIC_ADO_PAT
 
-   exec "/absolute/path/to/Epic.Mcp.Host" "$@"
+   exec '/absolute/path/to/original-command' "$@"
    ```
 
-4. Restrict the script, then set it as the `command` in your MCP client.
+3. Make the launcher executable.
 
    ```sh
    chmod 700 ~/.epic/launch-mcp
    ```
 
-`secret-tool` needs a running D-Bus session and an unlocked keyring. A desktop login normally provides both. Over plain SSH or on a headless server the lookup fails.
+4. In the same registration, replace the command with the absolute path to the launcher. Keep the server name, original arguments, and non-secret settings such as `EPIC_DATABASE`, `MCP_MODULES`, and `EPIC_PROVIDER_CREDENTIAL_SCOPES`. Remove only the stored token setting supplied by this launcher.
 
-### Headless hosts: `pass`
+If Keychain asks for access, check that the request is for the intended item and grant access for that lookup only. A persistent grant to `security` applies to the command-line tool and can also be used by other callers of that tool. [Apple's Keychain access guide](https://support.apple.com/en-euro/guide/keychain-access/kyca1243/mac)
 
-On a host with no Secret Service, use [`pass`](https://www.passwordstore.org/). It stores GPG-encrypted files. Install it with `sudo apt install pass` or `sudo pacman -S pass`, and create a GPG key first.
+## Verify the setup
 
-```sh
-pass insert epic/ado-pat
-```
-
-In the launcher, replace the lookup line with:
+Check that Keychain returns a nonempty value. This command reports whether the lookup worked and keeps the token out of terminal output.
 
 ```sh
-EPIC_ADO_PAT="$(pass show epic/ado-pat)"
+(
+    set +x
+    if token=$(/usr/bin/security find-generic-password -a "$(id -un)" -s epic-ado-pat -w) &&
+        [ -n "$token" ]; then
+        printf '%s\n' 'Keychain token found.'
+    else
+        printf '%s\n' 'Could not read a nonempty Keychain token.' >&2
+        exit 1
+    fi
+)
 ```
 
-`gpg-agent` asks for your passphrase on the first read, and then caches it for a while. A launch with no terminal or pinentry program available fails.
+Restart your client. If your registration enables `workspace_catalog`, call it on that server to verify that the host opens the expected workspace catalog. To verify provider authentication, use the same server to make a read-only request for a known private resource on the provider you configured, such as a work item or pull request report.
 
-## macOS
+If you replace the stored token, update the same item with `-U` before the trailing `-w`, then restart your client.
 
-macOS stores the token in the Keychain. The `security` tool is built in.
-
-1. Add the PAT. Leave the value off the command. The tool prompts for it and does not echo it.
-
-   ```sh
-   security add-generic-password -a "$USER" -s epic-ado-pat -w
-   ```
-
-   To rotate the PAT, add `-U` to update the existing item.
-
-2. Create `~/.epic/launch-mcp`.
-
-   ```sh
-   #!/bin/sh
-   set -eu
-
-   EPIC_ADO_PAT="$(security find-generic-password -a "$USER" -s epic-ado-pat -w)"
-   export EPIC_ADO_PAT
-
-   exec "/absolute/path/to/Epic.Mcp.Host" "$@"
-   ```
-
-3. Restrict the script to your user.
-
-   ```sh
-   chmod 700 ~/.epic/launch-mcp
-   ```
-
-4. Set `~/.epic/launch-mcp` (as an absolute path) as the `command` in your MCP client.
-
-Keychain can ask for approval the first time a program reads the item. Choose **Always Allow** only for `security`.
-
-## Check the result
-
-After you restart your client, call `workspace_catalog` and fetch a work item or pull request report. If the call fails with an authentication error, run the lookup command from the launcher in a terminal. Check that it prints a value, and that the PAT has not expired. Do not paste the PAT into an issue report. Epic logs name the variable but never its value.
-
-These steps use the standard tools of each platform. They have not been tested on every distribution.
+```sh
+security add-generic-password -a "$(id -un)" -s epic-ado-pat -U -w
+```
