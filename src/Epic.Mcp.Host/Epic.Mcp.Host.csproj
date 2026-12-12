@@ -16,6 +16,7 @@
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
+    <ProjectReference Include="../Epic.Mcp.Hosting/Epic.Mcp.Hosting.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />

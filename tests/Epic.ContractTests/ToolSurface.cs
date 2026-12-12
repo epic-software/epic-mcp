@@ -2,6 +2,7 @@ using System.IO.Pipelines;
 using System.Text.Json;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;

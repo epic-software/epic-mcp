@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 

@@ -1,5 +1,6 @@
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 
 namespace Epic.UnitTests;
 

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Epic.Mcp;
+using Epic.Mcp.Hosting;
 
 namespace Epic.Mcp.Host;
 

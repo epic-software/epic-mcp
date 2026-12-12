@@ -1,6 +1,7 @@
 using System.Net;
 using Epic.Configuration;
 using Epic.Mcp;
+using Epic.Mcp.Hosting;
 using Microsoft.Extensions.Logging.Console;
 
 namespace Epic.Mcp.Host;
@@ -56,17 +57,7 @@ public static class ModuleHost
             // Traces leave only when the standard OTEL_* variables name an exporter; logs stay on standard error.
             bool tracing = HostTelemetry.AddIfRequested(builder.Services, Environment.GetEnvironmentVariable, ServerIdentity.Create().Version);
             IMcpServerBuilder mcp = builder.Services.AddEpicServer().WithStdioServerTransport();
-            foreach (IMcpModule item in modules)
-            {
-                try
-                {
-                    var before = builder.Services.Count;
-                    item.ConfigureServices(builder.Services);
-                    registry.ServiceRegistrationCounts.Add(item.Id, builder.Services.Count - before);
-                    item.ConfigureMcp(mcp);
-                }
-                catch (Exception error) when (error is not OperationCanceledException) { throw new ModuleException("MOD020", $"Registration failed for '{item.Id}'.", error); }
-            }
+            ModuleLifecycle.Register(modules, builder.Services, mcp, registry);
 
             using IHost host = builder is WebApplicationBuilder application ? application.Build() : ((HostApplicationBuilder)builder).Build();
             IEnumerable<string> moduleActions = modules.SelectMany(module => module.Capabilities.Select(capability => capability.Action)
@@ -84,21 +75,8 @@ public static class ModuleHost
                 logger.LogInformation("Tracing: exporting over OTLP as configured by the OTEL_* environment variables");
             }
 
-            foreach (IMcpModule item in modules)
-            {
-                try
-                {
-                    await item.InitializeAsync(host.Services, host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
-                    registry.Initialized(item.Id);
-                    logger.LogInformation("Initialized module {ModuleId}", item.Id);
-                }
-                catch (Exception error) when (error is not OperationCanceledException)
-                {
-                    var code = error is FileNotFoundException or FileLoadException or BadImageFormatException ? "MOD020" : "MOD030";
-                    throw new ModuleException(code, $"Initialization failed for '{item.Id}'.", error);
-                }
-            }
-            registry.MarkReady();
+            await ModuleLifecycle.InitializeAsync(modules, host.Services, registry, logger,
+                host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping);
             if (host is WebApplication app && uiEndpoint is not null)
             {
                 UiEndpoints.Map(app, modules, registry, uiToken!, uiEndpoint.Address);

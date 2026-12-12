@@ -1,6 +1,4 @@
-using Epic.Mcp;
-
-namespace Epic.Mcp.Host;
+namespace Epic.Mcp.Hosting;
 
 /// <summary>
 /// Rejects incomplete selections and descriptor collisions before service registration.

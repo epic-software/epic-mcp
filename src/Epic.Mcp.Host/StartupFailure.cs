@@ -1,3 +1,5 @@
+using Epic.Mcp.Hosting;
+
 namespace Epic.Mcp.Host;
 
 /// <summary>

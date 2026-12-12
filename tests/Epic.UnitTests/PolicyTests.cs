@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 

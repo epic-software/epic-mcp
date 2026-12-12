@@ -44,6 +44,7 @@
   </Folder>
   <Folder Name="/src/mcp/">
     <Project Path="src/Epic.Mcp/Epic.Mcp.csproj" />
+    <Project Path="src/Epic.Mcp.Hosting/Epic.Mcp.Hosting.csproj" />
     <Project Path="src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />
   </Folder>
   <Folder Name="/tests/"><Project Path="tests/Epic.Reviews.Tests/Epic.Reviews.Tests.csproj" /><Project Path="tests/Epic.Domain.Tests/Epic.Domain.Tests.csproj" /><Project Path="tests/Epic.ContractTests/Epic.ContractTests.csproj" /><Project Path="tests/Epic.UnitTests/Epic.UnitTests.csproj" /><Project Path="tests/Epic.Connectors.Tests/Epic.Connectors.Tests.csproj" /><Project Path="tests/Epic.Architecture.Tests/Epic.Architecture.Tests.csproj" /></Folder>

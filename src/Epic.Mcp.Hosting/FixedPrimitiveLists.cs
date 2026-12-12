@@ -1,7 +1,8 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 
-namespace Epic.Mcp.Host;
+namespace Epic.Mcp.Hosting;
 
 /// <summary>
 /// Tells clients that the tools, resources and prompts of this host do not change while it runs.

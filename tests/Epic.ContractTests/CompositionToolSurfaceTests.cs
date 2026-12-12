@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;

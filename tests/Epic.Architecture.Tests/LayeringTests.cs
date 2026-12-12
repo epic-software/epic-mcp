@@ -128,8 +128,43 @@ public sealed class LayeringTests
         {
             await Assert.That(dependency.StartsWith("Epic.Modules.", StringComparison.Ordinal)
                 || dependency.EndsWith(".Contracts", StringComparison.Ordinal)
-                || dependency is "Epic.Mcp" or "Epic.Configuration").IsTrue().Because($"The host references adapter {dependency} instead of composing its module.");
+                || dependency is "Epic.Mcp" or "Epic.Mcp.Hosting" or "Epic.Configuration").IsTrue().Because($"The host references adapter {dependency} instead of composing its module.");
         }
+    }
+
+    /// <summary>
+    /// Keeps the composition code that hosts share free of modules, adapters and settings, so any host can take it.
+    /// </summary>
+    [Test]
+    [EpicRequirement("project-boundaries")]
+    public async Task HostingLibrary_DependsOnlyOnTheMcpContracts()
+    {
+        // Arrange
+
+        // Act
+        IEnumerable<string> dependencies = ProjectDependencies("Epic.Mcp.Hosting");
+
+        // Assert
+        await Assert.That(dependencies).IsEquivalentTo(["Epic.Mcp"]);
+    }
+
+    /// <summary>
+    /// Keeps composition a concern of hosts: a module is composed and never composes.
+    /// </summary>
+    [Test]
+    [EpicRequirement("project-boundaries")]
+    public async Task OnlyHosts_DependOnTheHostingLibrary()
+    {
+        // Arrange
+
+        // Act
+        string[] consumers = SourceProjects()
+            .Where(project => ProjectDependencies(project).Contains("Epic.Mcp.Hosting"))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        // Assert
+        await Assert.That(consumers).IsEquivalentTo(["Epic.Mcp.Host"]);
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using System.Reflection;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 
 namespace Epic.Architecture.Tests;
 

@@ -1,4 +1,5 @@
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 
 return await ModuleHost.RunAsync(args, () =>
 {
