@@ -77,6 +77,67 @@ public sealed class IndexDocumentUploadTests
         await Assert.That(second.Document.Id).IsNotEqualTo(first.Document.Id);
     }
 
+    /// <summary>
+    /// A list of sources is one answer, so what a new upload adds to it is bounded before anything is stored.
+    /// </summary>
+    [Test]
+    [Arguments(MarkdownDocument.MaximumFileNameLength + 1, 0, 0, "Use a filename of up to 255 characters.")]
+    [Arguments(11, MarkdownDocument.MaximumTitleLength + 1, 0, "Use a title of up to 200 characters.")]
+    [Arguments(11, 5, MarkdownDocument.MaximumDescriptionLength + 1, "Use a description of up to 2000 characters.")]
+    public async Task Admission_FileNameTitleOrDescriptionOverItsBound_IsRefusedWithTheBound(int fileNameLength, int titleLength,
+        int descriptionLength, string message)
+    {
+        // Arrange
+        UploadCommand command = Command() with
+        {
+            FileName = new string('f', fileNameLength - 3) + ".md",
+            Title = titleLength == 0 ? null : new string('t', titleLength),
+            Description = new string('d', descriptionLength)
+        };
+
+        // Act
+        Func<AdmittedUpload> act = () => AdmittedUpload.Create(command, DocumentId.New());
+
+        // Assert
+        IndexRuleException refusal = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(refusal.Message).IsEqualTo(message);
+    }
+
+    [Test]
+    public async Task Admission_FileNameTitleAndDescriptionOfTheLongestLength_IsAdmittedWithThem()
+    {
+        // Arrange
+        UploadCommand command = Command() with
+        {
+            FileName = new string('f', MarkdownDocument.MaximumFileNameLength - 3) + ".md",
+            Title = new string('t', MarkdownDocument.MaximumTitleLength),
+            Description = new string('d', MarkdownDocument.MaximumDescriptionLength)
+        };
+
+        // Act
+        var admitted = AdmittedUpload.Create(command, DocumentId.New());
+
+        // Assert
+        await Assert.That((admitted.Document.OriginalFileName, admitted.Document.Title, admitted.Document.Description))
+            .IsEqualTo((command.FileName, command.Title, command.Description));
+    }
+
+    /// <summary>
+    /// A document that was stored before the bounds existed is still read from the storage.
+    /// </summary>
+    [Test]
+    public async Task Create_DescriptionLongerThanTheBoundOfANewUpload_KeepsIt()
+    {
+        // Arrange
+        var description = new string('d', MarkdownDocument.MaximumDescriptionLength + 1);
+
+        // Act
+        var document = MarkdownDocument.Create(DocumentId.New(), "Evidence.md", 1, null, description);
+
+        // Assert
+        await Assert.That(document.Description).IsEqualTo(description);
+    }
+
     private static UploadCommand Command() => new(Guid.NewGuid(), new(Guid.NewGuid(), "research"), Guid.NewGuid(),
         "Evidence.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("Exact\r\nbytes.\n")), null, null);
 

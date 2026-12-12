@@ -79,7 +79,7 @@ public sealed record AdmittedUpload
         }
         IndexRuleException.RequireText(command.Destination.ShortKey, nameof(command.Destination.ShortKey));
         byte[] bytes = MarkdownContent.DecodeUpload(command.ContentBase64, command.ContentText);
-        var document = MarkdownDocument.Create(candidateId, command.FileName, bytes.Length, command.Title, command.Description);
+        var document = MarkdownDocument.Admit(candidateId, command.FileName, bytes.Length, command.Title, command.Description);
         var digest = IndexRequestFingerprint.Digest(bytes);
         // Explicit field order keeps equality independent of JSON object member order.
         string[] identity = ["index-upload-v1", command.Destination.WorkspaceId.ToString("D"), command.Destination.ShortKey,

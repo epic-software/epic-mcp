@@ -45,6 +45,51 @@ public sealed class KnowledgeIndexTests
         await Assert.That((refusal.Member, refusal.Message)).IsEqualTo((member, message));
     }
 
+    [Test]
+    public async Task CreateFolder_NameOfTheLongestLength_CreatesTheFolder()
+    {
+        // Arrange
+        var index = KnowledgeIndex.Create(s_workspace, "research", "Research", "");
+        var name = new string('n', Folder.MaximumNameLength);
+
+        // Act
+        Folder folder = index.CreateFolder(name);
+
+        // Assert
+        await Assert.That(folder.Name).IsEqualTo(name);
+    }
+
+    [Test]
+    public async Task CreateFolder_NameOverTheBound_IsRefusedWithTheBoundAndAddsNoFolder()
+    {
+        // Arrange
+        var index = KnowledgeIndex.Create(s_workspace, "research", "Research", "");
+
+        // Act
+        Func<Folder> act = () => index.CreateFolder(new string('n', Folder.MaximumNameLength + 1));
+
+        // Assert
+        IndexRuleException refusal = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That((refusal.Member, refusal.Message, index.Folders.Count)).IsEqualTo(("name", "Use a folder name of up to 255 characters.", 0));
+    }
+
+    /// <summary>
+    /// A folder that was stored before the bound existed stays readable.
+    /// </summary>
+    [Test]
+    public async Task Restore_FolderNameLongerThanTheBoundOfANewFolder_KeepsIt()
+    {
+        // Arrange
+        var name = new string('n', Folder.MaximumNameLength + 1);
+        var stored = Folder.Restore(Guid.NewGuid(), name, []);
+
+        // Act
+        var index = KnowledgeIndex.Restore(s_workspace, "research", "Research", "", [stored], []);
+
+        // Assert
+        await Assert.That(index.Folders.Single().Name).IsEqualTo(name);
+    }
+
     /// <summary>
     /// An index that was stored before the bounds existed stays readable and usable.
     /// </summary>

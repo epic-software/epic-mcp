@@ -11,6 +11,21 @@ public sealed class MarkdownDocument
     public const long MaximumSize = 10 * 1024 * 1024;
 
     /// <summary>
+    /// The longest filename a new upload may have, in characters.
+    /// </summary>
+    public const int MaximumFileNameLength = 255;
+
+    /// <summary>
+    /// The longest title a new upload may have, in characters.
+    /// </summary>
+    public const int MaximumTitleLength = 200;
+
+    /// <summary>
+    /// The longest description a new upload may have, in characters.
+    /// </summary>
+    public const int MaximumDescriptionLength = 2000;
+
+    /// <summary>
     /// Keeps the storage identity stable independently of the display metadata.
     /// </summary>
     public DocumentId Id { get; }
@@ -43,6 +58,34 @@ public sealed class MarkdownDocument
     /// <exception cref="ArgumentOutOfRangeException">The size is outside the permitted byte range.</exception>
     public static MarkdownDocument Create(DocumentId id, string originalFileName, long size,
         string? title = null, string? description = null) => new(id, originalFileName, size, title, description);
+
+    /// <summary>
+    /// Admits the metadata of a new upload. A list of sources is one answer, so what one document adds to it has
+    /// bounds. A document that was stored before the bounds existed is still created with <see cref="Create"/>.
+    /// </summary>
+    /// <exception cref="ArgumentNullException">The identity is null.</exception>
+    /// <exception cref="IndexRuleException">The filename, title or description is invalid or longer than its bound.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The size is outside the permitted byte range.</exception>
+    public static MarkdownDocument Admit(DocumentId id, string originalFileName, long size, string? title = null, string? description = null)
+    {
+        var document = new MarkdownDocument(id, originalFileName, size, title, description);
+        if (document.OriginalFileName.Length > MaximumFileNameLength)
+        {
+            throw new IndexRuleException($"Use a filename of up to {MaximumFileNameLength} characters.", nameof(originalFileName));
+        }
+
+        if (document.Title.Length > MaximumTitleLength)
+        {
+            throw new IndexRuleException($"Use a title of up to {MaximumTitleLength} characters.", nameof(title));
+        }
+
+        if (document.Description.Length > MaximumDescriptionLength)
+        {
+            throw new IndexRuleException($"Use a description of up to {MaximumDescriptionLength} characters.", nameof(description));
+        }
+
+        return document;
+    }
 
     /// <summary>
     /// Records upload metadata after the caller has validated the bytes.

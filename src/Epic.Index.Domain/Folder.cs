@@ -13,6 +13,12 @@ public sealed class Folder
     public Guid Id { get; }
 
     /// <summary>
+    /// The longest name a new folder may have, in characters. A list of sources is one answer, so what one entry adds
+    /// to it has a bound.
+    /// </summary>
+    public const int MaximumNameLength = 255;
+
+    /// <summary>
     /// Gives documents a readable grouping in the index catalog.
     /// </summary>
     public string Name { get; }
@@ -26,8 +32,14 @@ public sealed class Folder
     /// <summary>
     /// Keeps folder labels subject to the same naming rules as uploads.
     /// </summary>
+    /// <exception cref="IndexRuleException">The name breaks a naming rule or is longer than <see cref="MaximumNameLength"/>.</exception>
     internal Folder(string name) : this(Guid.NewGuid(), name)
     {
+        // Only a new folder is bounded. A folder that was stored before the bound existed is still restored.
+        if (name.Length > MaximumNameLength)
+        {
+            throw new IndexRuleException($"Use a folder name of up to {MaximumNameLength} characters.", nameof(name));
+        }
     }
 
     private Folder(Guid id, string name)
