@@ -3,11 +3,16 @@ using Epic.Workspace.Contracts;
 namespace Epic.Database.Maintenance;
 
 /// <summary>
-/// Keeps activity locks outside checkout layouts and releases them when their host exits.
+/// Keeps activity locks beside the installation catalog and releases them when their host exits.
 /// </summary>
 internal sealed class FileWorkspaceActivity(string databasePath) : IWorkspaceActivity
 {
-    private readonly string _directory = databasePath + ".workspace-activity";
+    private readonly string _directory = DirectoryPath(databasePath);
+
+    /// <summary>
+    /// Locates the locks beside the installation database.
+    /// </summary>
+    internal static string DirectoryPath(string databasePath) => databasePath + ".workspace-activity";
 
     /// <inheritdoc />
     public IDisposable Acquire(Guid workspaceId, bool exclusive = false)

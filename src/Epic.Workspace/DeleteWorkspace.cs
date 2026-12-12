@@ -7,11 +7,12 @@ namespace Epic.Workspace;
 /// <summary>
 /// Coordinates approval, checkout quarantine, and the workspace purge without depending on the UI transport.
 /// </summary>
-public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceCheckoutFiles files, IRepositoryWorktreeReader reader,
-    TimeProvider clock)
+public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceCheckoutFiles files, IWorkspaceDeletionFiles deletionFiles,
+    IRepositoryWorktreeReader reader, TimeProvider clock) : IWorkspaceDeletionManagement
 {
     private const int MaximumApprovals = 1024;
     private static readonly TimeSpan s_approvalLifetime = TimeSpan.FromMinutes(5);
+    private static readonly StringComparer s_pathComparer = StringComparer.FromComparison(WorkspaceLayout.NameComparison);
     private readonly ConcurrentDictionary<Guid, Approval> _approvals = new();
 
     /// <summary>
@@ -193,14 +194,14 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
         {
             cancellationToken.ThrowIfCancellationRequested();
             using IDisposable gate = files.AcquireMutation(layout, checkout.Name);
-            ICheckoutQuarantine? quarantine = await files.QuarantineAsync(layout, checkout.Name,
+            ICheckoutQuarantine? quarantine = await deletionFiles.StageAsync(layout, checkout.Name,
                 checkout.Paths[1..], async planned =>
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     Checkout? latest = await InspectCheckoutAsync(layout, checkout.Name, allowCheckout: true, cancellationToken).ConfigureAwait(false);
                     if (latest is null || latest.Report.OutsideWorktrees.Length != 0
                         || !string.Equals(latest.Report.Fingerprint, checkout.Report.Fingerprint, StringComparison.Ordinal)
-                        || !latest.Paths.SequenceEqual(checkout.Paths) || planned.Length != checkout.Paths.Length)
+                        || !latest.Paths.SequenceEqual(checkout.Paths, s_pathComparer) || planned.Length != checkout.Paths.Length)
                     {
                         return false;
                     }
@@ -208,11 +209,43 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
                     moves.Add(new(journal.OperationId, journal.WorkspaceId, checkout.Name, layout.Folder, planned));
                     store.RetainMoves(journal with { Moves = moves.ToArray() });
                     return true;
-                }, checkout.Report.Directories).ConfigureAwait(false);
+                }, checkout.Report.Directories, move => VerifyMoveAsync(checkout, move, cancellationToken)).ConfigureAwait(false);
             if (quarantine is null)
             {
                 throw Conflict("A checkout changed after the preview. Preview the workspace again.");
             }
+        }
+    }
+
+    private async Task VerifyMoveAsync(Checkout checkout, CheckoutDirectoryMove move, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        RequireUnprotected(move.Original);
+        string main = checkout.Paths[0];
+        RepositoryWorktreeLocation[] current = await reader.LocationsAsync(main, cancellationToken).ConfigureAwait(false);
+        var approvedPaths = checkout.Targets.Select(item => item.Path).ToHashSet(s_pathComparer);
+        if (current.Length != approvedPaths.Count || !approvedPaths.SetEquals(current.Select(item => item.Path))
+            || current.FirstOrDefault(item => s_pathComparer.Equals(item.Path, move.Original)) is not { Missing: false } target
+            || checkout.Targets.Where(item => item.Missing).Any(item => !deletionFiles.IsAbsent(item.Path)))
+        {
+            throw Conflict("Git worktree registrations changed after the preview.");
+        }
+
+        CheckoutDeletionInspection verified = await reader.InspectDeletionAsync(main, [target], removingRepository: false,
+            cancellationToken).ConfigureAwait(false);
+        if (!verified.PathFingerprints.TryGetValue(move.Original, out string? fingerprint)
+            || !checkout.Report.PathFingerprints.TryGetValue(move.Original, out string? expected)
+            || !string.Equals(fingerprint, expected, StringComparison.Ordinal))
+        {
+            throw Conflict("A checkout changed after the preview. Preview the workspace again.");
+        }
+    }
+
+    private void RequireUnprotected(string path)
+    {
+        if (store.ProtectsPath(path))
+        {
+            throw Conflict("The managed checkout contains Epic installation storage. Move the installation database before deleting this workspace.");
         }
     }
 
@@ -254,7 +287,19 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
 
     private async Task<Checkout?> InspectCheckoutAsync(WorkspaceLayout layout, string name, bool allowCheckout, CancellationToken cancellationToken)
     {
-        if (!files.HasCheckoutEntry(layout, name))
+        try
+        {
+            return await ReadCheckoutAsync(layout, name, allowCheckout, cancellationToken).ConfigureAwait(false);
+        }
+        catch (RepositoryChangesException error)
+        {
+            throw new WorkspaceDeletionException(WorkspaceDeletionFailure.Conflict, error.Message, error);
+        }
+    }
+
+    private async Task<Checkout?> ReadCheckoutAsync(WorkspaceLayout layout, string name, bool allowCheckout, CancellationToken cancellationToken)
+    {
+        if (!deletionFiles.HasCheckoutEntry(layout, name))
         {
             return null;
         }
@@ -278,9 +323,18 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
             throw Conflict($"Epic could not verify Git's main checkout for {name}.");
         }
 
+        foreach (RepositoryWorktreeLocation target in targets)
+        {
+            RequireUnprotected(target.Path);
+            if (target.Missing && !deletionFiles.IsAbsent(target.Path))
+            {
+                throw Conflict($"Epic could not verify an occupied worktree for {name}. Restore or resolve its Git registration before deleting the workspace.");
+            }
+        }
+
         CheckoutDeletionInspection report = await reader.InspectDeletionAsync(path, targets, removingRepository: true,
             cancellationToken).ConfigureAwait(false);
-        return new(name, targets.Where(item => !item.Missing).Select(item => item.Path).ToArray(), report);
+        return new(name, targets.Where(item => !item.Missing).Select(item => item.Path).ToArray(), targets, report);
     }
 
     private WorkspaceDeletionStatus Resume(WorkspaceDeletionJournal journal)
@@ -364,9 +418,9 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
         new(WorkspaceDeletionFailure.Unavailable, "This deletion operation is unavailable on this Epic host.");
 
     private static bool IsRecoveryFailure(Exception error) => error is WorkspaceDeletionException or WorkspaceWorktreeException
-        or WorkspaceStorageException or IOException or UnauthorizedAccessException;
+        or RepositoryChangesException or WorkspaceStorageException or IOException or UnauthorizedAccessException;
 
-    private sealed record Checkout(string Name, string[] Paths, CheckoutDeletionInspection Report);
+    private sealed record Checkout(string Name, string[] Paths, RepositoryWorktreeLocation[] Targets, CheckoutDeletionInspection Report);
 
     private sealed record Plan(string? LayoutIdentity, Checkout[] Checkouts, string? Blocker)
     {
@@ -374,62 +428,8 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
             && Checkouts.Length == other.Checkouts.Length
             && Checkouts.Zip(other.Checkouts).All(pair => string.Equals(pair.First.Name, pair.Second.Name, StringComparison.Ordinal)
                 && string.Equals(pair.First.Report.Fingerprint, pair.Second.Report.Fingerprint, StringComparison.Ordinal)
-                && pair.First.Paths.SequenceEqual(pair.Second.Paths));
+                && pair.First.Paths.SequenceEqual(pair.Second.Paths, s_pathComparer));
     }
 
     private sealed record Approval(Guid WorkspaceId, DateTimeOffset Expires, long Revision, Plan Plan);
-}
-
-/// <summary>
-/// Provides the user-visible scope of an approval without exposing filesystem recovery identities.
-/// </summary>
-public sealed record WorkspaceDeletionPreview(string Name, IReadOnlyDictionary<string, long> Counts, string[] ManagedPaths,
-    string[] LocalWork, string? Blocker, Guid? Receipt, bool HasUncertainPublications = false);
-
-/// <summary>
-/// Tells the UI whether to remove a workspace from the list or offer recovery.
-/// </summary>
-public sealed record WorkspaceDeletionStatus(Guid WorkspaceId, Guid OperationId, bool Committed, bool CleanupPending = false,
-    string? CleanupError = null, bool RecoveryPending = false);
-
-/// <summary>
-/// Describes a refused deletion so the UI can respond without parsing its message.
-/// </summary>
-public enum WorkspaceDeletionFailure
-{
-    /// <summary>
-    /// The workspace is missing or outside the host scope.
-    /// </summary>
-    Unavailable,
-    /// <summary>
-    /// The caller cannot approve filesystem deletion.
-    /// </summary>
-    CheckoutForbidden,
-    /// <summary>
-    /// The approved plan cannot be applied to the retained state.
-    /// </summary>
-    Conflict,
-    /// <summary>
-    /// Authorizing the deletion requires a fresh preview.
-    /// </summary>
-    StaleApproval,
-    /// <summary>
-    /// A checkout, publication, or recovery still holds the workspace.
-    /// </summary>
-    Busy,
-    /// <summary>
-    /// The precommit recovery settled and the deletion did not commit.
-    /// </summary>
-    Restored
-}
-
-/// <summary>
-/// Reports a stable refusal with a user-facing explanation.
-/// </summary>
-public sealed class WorkspaceDeletionException(WorkspaceDeletionFailure failure, string message, Exception? cause = null) : Exception(message, cause)
-{
-    /// <summary>
-    /// The boundary that refused the operation.
-    /// </summary>
-    public WorkspaceDeletionFailure Failure { get; } = failure;
 }

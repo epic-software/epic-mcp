@@ -62,8 +62,9 @@ public sealed class FindingCommentService(IFindingPublicationTargetReader target
 
         ConcernContentRevision revision = target.SelectRevision(command.RevisionId);
         RequirePlacementInsideCapturedCode(command.Placement, revision);
-        using IDisposable? scope = PublicationActivity.Acquire(activity, command.WorkspaceId);
-        FindingCommentClaim claim = await publications.ClaimAsync(command, identity, cancellationToken, observed);
+        Guid owner = target.OwnerWorkspaceId ?? command.WorkspaceId;
+        using IDisposable? scope = PublicationActivity.Acquire(activity, owner);
+        FindingCommentClaim claim = await publications.ClaimAsync(command, identity, cancellationToken, observed, owner);
         if (!claim.Dispatch)
         {
             return claim.Receipt;

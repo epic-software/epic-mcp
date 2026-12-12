@@ -22,6 +22,11 @@ internal sealed class WorkspaceDbContext(DbContextOptions<WorkspaceDbContext> op
     internal DbSet<WorkspaceRow> Workspaces => Set<WorkspaceRow>();
 
     /// <summary>
+    /// The unconsumed setup drafts shared by hosts using this catalog.
+    /// </summary>
+    internal DbSet<WorkspaceSetupDraftRow> WorkspaceSetupDrafts => Set<WorkspaceSetupDraftRow>();
+
+    /// <summary>
     /// The checkouts of repositories in workspaces.
     /// </summary>
     internal DbSet<WorkspaceRepositoryRow> WorkspaceRepositories => Set<WorkspaceRepositoryRow>();

@@ -11,6 +11,11 @@ public interface IWorkspaceDeletionStore
     IDisposable Acquire(Guid workspaceId);
 
     /// <summary>
+    /// Identifies a checkout path that contains installation storage required for recovery.
+    /// </summary>
+    bool ProtectsPath(string path);
+
+    /// <summary>
     /// Reads the scoped workspace and the revision that a confirmation must still match.
     /// </summary>
     WorkspaceDeletionSnapshot? Snapshot(Guid workspaceId, bool includeImpact, CancellationToken cancellationToken);

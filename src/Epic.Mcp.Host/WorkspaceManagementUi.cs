@@ -61,6 +61,7 @@ internal static class WorkspaceManagementUi
         const workspaceNames = new Map();
         let workspaceHeaders;
         let workspaceCatalog;
+        let catalogRequest = 0;
         let selection;
         let deleting = false;
 
@@ -81,6 +82,7 @@ internal static class WorkspaceManagementUi
 
         function resetWorkspaceManagement() {
           workspaceHeaders = undefined;
+          ++catalogRequest;
           workspaceCatalog = undefined;
           selection = undefined;
           deleting = false;
@@ -96,13 +98,14 @@ internal static class WorkspaceManagementUi
 
         async function loadWorkspaceManagement(headers) {
           workspaceHeaders = headers;
+          const request = ++catalogRequest;
           try {
             const catalog = await workspaceRequest('');
-            if (workspaceHeaders !== headers) return;
+            if (workspaceHeaders !== headers || catalogRequest !== request) return;
             renderWorkspaceList(catalog);
             workspacePanel.hidden = false;
           } catch (error) {
-            if (workspaceHeaders !== headers) return;
+            if (workspaceHeaders !== headers || catalogRequest !== request) return;
             workspacePanel.hidden = true;
             if (![401, 403, 404].includes(error.status)) {
               document.querySelector('#status').textContent = error.message;
@@ -208,14 +211,14 @@ internal static class WorkspaceManagementUi
           confirmDelete.textContent = 'Deleting...';
           try {
             const outcome = await workspaceRequest(path, { receipt });
-            if (workspaceHeaders === session) await showWorkspaceOutcome(workspace, outcome);
+            if (workspaceHeaders === session) await showWorkspaceOutcome(workspace, outcome, request);
           } catch (error) {
             if (workspaceHeaders !== session) return;
             if (error.writeOutcome !== 'Rejected' && error.writeOutcome !== 'NotCommitted') {
               const outcome = await workspaceRequest(path + '/' + receipt).catch(() => undefined);
               if (workspaceHeaders !== session) return;
               if (outcome) {
-                await showWorkspaceOutcome(workspace, outcome);
+                await showWorkspaceOutcome(workspace, outcome, request);
                 return;
               }
             }
@@ -234,9 +237,12 @@ internal static class WorkspaceManagementUi
           }
         });
 
-        async function showWorkspaceOutcome(workspace, outcome) {
+        async function showWorkspaceOutcome(workspace, outcome, origin) {
           const session = workspaceHeaders;
-          if (workspaceDialog.open) workspaceDialog.close();
+          const ownsDialog = origin !== undefined && selection === origin && workspaceDialog.open;
+          if (ownsDialog) workspaceDialog.close();
+          // Any catalog read started before this outcome can still contain the deleted workspace.
+          ++catalogRequest;
           if (workspaceCatalog && (outcome.committed || outcome.recoveryPending)) {
             const pending = workspaceCatalog.pending.filter(item => item.workspaceId !== workspace.id);
             if (outcome.cleanupPending || outcome.recoveryPending) pending.push(outcome);
@@ -253,21 +259,26 @@ internal static class WorkspaceManagementUi
               ? 'Workspace recovery is pending.'
               : 'Epic restored the workspace. Preview it again before deleting it.';
           workspaceStatus.textContent = message;
-          const catalog = await refreshWorkspaceList(true);
+          const refreshed = await refreshWorkspaceList(true);
           if (workspaceHeaders !== session) return;
-          if (!catalog) workspaceStatus.textContent = message + ' Refresh workspaces to reload the list.';
-          focusWorkspaceList();
+          if (refreshed === false && workspaceStatus.textContent === message) {
+            workspaceStatus.textContent = message + ' Refresh workspaces to reload the list.';
+          }
+          if (ownsDialog && !workspaceDialog.open) focusWorkspaceList();
         }
 
         async function refreshWorkspaceList(preserveStatus = false) {
           const session = workspaceHeaders;
+          const request = ++catalogRequest;
           try {
             const catalog = await workspaceRequest('');
-            if (workspaceHeaders !== session) return;
+            if (workspaceHeaders !== session || catalogRequest !== request) return;
             renderWorkspaceList(catalog);
-            return catalog;
+            return true;
           } catch (error) {
-            if (workspaceHeaders === session && !preserveStatus) workspaceStatus.textContent = error.message;
+            if (workspaceHeaders !== session || catalogRequest !== request) return;
+            if (!preserveStatus) workspaceStatus.textContent = error.message;
+            return false;
           }
         }
 
@@ -283,7 +294,6 @@ internal static class WorkspaceManagementUi
             if (workspaceHeaders !== session) return;
             workspaceStatus.textContent = error.message;
             await refreshWorkspaceList(true);
-            if (workspaceHeaders === session) focusWorkspaceList();
           }
         }
 

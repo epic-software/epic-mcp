@@ -45,7 +45,7 @@ public sealed class WorkspaceToolCancellationTests
 
         CallToolResult recovered = await Launch();
         await Assert.That(recovered.StructuredContent!.Value.GetProperty("id").GetGuid()).IsEqualTo(draftId);
-        await Assert.That(storage.Drafts).IsEquivalentTo(new[] { draftId }, CollectionOrdering.Matching);
+        await Assert.That(storage.Drafts).IsEquivalentTo(new[] { draftId, draftId }, CollectionOrdering.Matching);
         await Assert.That(storage.Commits).IsEqualTo(1);
     }
 
@@ -150,8 +150,12 @@ public sealed class WorkspaceToolCancellationTests
 
         public bool CanCreateWorkspace => true;
 
-        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-            CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Guid CreateSetupDraft(TimeSpan lifetime, CancellationToken cancellationToken) => Guid.NewGuid();
+
+        public WorkspaceSetupRegistrationOutcome RegisterSetup(WorkspaceAggregate workspace,
+            IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool foldersAvailable, CancellationToken cancellationToken) =>
+            TryRegister(workspace, checkouts, cancellationToken)
+                ? WorkspaceSetupRegistrationOutcome.Saved : WorkspaceSetupRegistrationOutcome.DifferentRegistration;
 
         public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
             CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -165,8 +169,12 @@ public sealed class WorkspaceToolCancellationTests
         internal int Commits { get; private set; }
         public bool CanCreateWorkspace => true;
 
-        public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-            CancellationToken cancellationToken) => _registered?.Id == workspace.Id;
+        public Guid CreateSetupDraft(TimeSpan lifetime, CancellationToken cancellationToken) => Guid.NewGuid();
+
+        public WorkspaceSetupRegistrationOutcome RegisterSetup(WorkspaceAggregate workspace,
+            IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool foldersAvailable, CancellationToken cancellationToken) =>
+            TryRegister(workspace, checkouts, cancellationToken)
+                ? WorkspaceSetupRegistrationOutcome.Saved : WorkspaceSetupRegistrationOutcome.DifferentRegistration;
 
         public RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default)
         {

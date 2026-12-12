@@ -797,7 +797,6 @@ public sealed class RepositoryLinkingTests : IAsyncDisposable
     {
         public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => disk.AcquireMutation(layout, checkoutName);
 
-        public bool HasCheckoutEntry(WorkspaceLayout layout, string checkoutName) => disk.HasCheckoutEntry(layout, checkoutName);
 
         public string? WorktreeRemovalJournalPath(WorkspaceLayout layout, string checkoutName) => disk.WorktreeRemovalJournalPath(layout, checkoutName);
 

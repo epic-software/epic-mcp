@@ -1,3 +1,4 @@
+using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Epic.Database.Maintenance;
@@ -8,7 +9,7 @@ namespace Epic.Database.Maintenance;
 public static partial class WorkspaceDeletionSchema
 {
     internal const string Table = "WorkspaceDeletionOperations";
-    internal const string GuardMessage = "The workspace is being deleted.";
+    internal const string GuardMessage = SqliteFailures.WorkspaceDeletionGuardMessage;
     internal const int Staging = 0;
     internal const int Committed = 1;
     internal const int Purging = 2;

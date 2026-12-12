@@ -9,7 +9,7 @@ namespace Epic.Infra.Git;
 /// <summary>
 /// Locates managed checkout directories and quarantines a repository before its assignment is released.
 /// </summary>
-public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
+public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles, IWorkspaceDeletionFiles
 {
     /// <summary>
     /// Lists non-temporary direct children that contain a Git marker and traverse no filesystem links.
@@ -82,6 +82,9 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         }
         return false;
     }
+
+    /// <inheritdoc />
+    public bool IsAbsent(string path) => WorkspacePath.Attributes(path) is null;
 
     /// <summary>
     /// Requires a direct worktree directory within this checkout's allocated subtree, excluding links.
@@ -206,8 +209,19 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
     /// <summary>
     /// Moves each admitted target on the same volume before publishing the assignment release.
     /// </summary>
-    public async Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
-        Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected = null)
+    public Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+        Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected = null) =>
+        QuarantineAsync(layout, checkoutName, worktrees, retainAndRecheck, inspected, beforeMove: null);
+
+    /// <inheritdoc />
+    public Task<ICheckoutQuarantine?> StageAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+        Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string> inspected,
+        Func<CheckoutDirectoryMove, Task> beforeMove) =>
+        QuarantineAsync(layout, checkoutName, worktrees, retainAndRecheck, inspected, beforeMove);
+
+    private async Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+        Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected,
+        Func<CheckoutDirectoryMove, Task>? beforeMove)
     {
         string clone = layout.MainCheckoutPath(checkoutName);
         if (worktrees.Any(path => !IsManagedWorktree(layout, checkoutName, path)))
@@ -257,6 +271,11 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
         {
             foreach (CheckoutDirectoryMove move in planned)
             {
+                if (beforeMove is not null)
+                {
+                    await beforeMove(move).ConfigureAwait(false);
+                }
+
                 RequireMove(layout, checkoutName, move);
                 RequireIdentity(move.Original, move.Identity);
                 Directory.Move(move.Original, move.Aside);
@@ -264,9 +283,15 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
 
             return quarantine;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceWorktreeException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or WorkspaceWorktreeException
+            or RepositoryChangesException or OperationCanceledException or WorkspaceDeletionException)
         {
             quarantine.Restore();
+            if (error is OperationCanceledException)
+            {
+                throw;
+            }
+
             throw new WorkspaceWorktreeException("Epic could not move the checkout folders. Close tools using them and try again.", error);
         }
     }
@@ -406,7 +431,8 @@ public sealed class WorkspaceCheckoutFiles : IWorkspaceCheckoutFiles
                     RequireMove(layout, checkoutName, move);
                     if (WorkspacePath.Attributes(move.Aside) is null)
                     {
-                        // This move never happened or was already restored.
+                        // A missing quarantine only proves recovery when the original identity is present.
+                        RequireIdentity(move.Original, move.Identity);
                         continue;
                     }
 

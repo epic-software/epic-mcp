@@ -21,7 +21,7 @@ public interface IFlagRegistrationStorageService
     /// Serializes competing writers and loads the Flag already retained under an identity.
     /// </summary>
     /// <param name="flagId">The caller-owned Flag identity.</param>
-    /// <param name="workspaceId">The workspace that must still own the repository at admission.</param>
+    /// <param name="workspaceId">The workspace whose default catalog assignment storage can recheck at admission.</param>
     /// <param name="cancellationToken">
     /// Cancels before writer acquisition starts, and cancels the read. An adapter may be unable to cancel
     /// the wait for the writer itself.

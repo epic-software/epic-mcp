@@ -49,6 +49,11 @@ internal sealed class DesignerUnitOfWork(IDbContextFactory<DesignerDbContext> fa
             return new DesignerStorageException("The Designer commit could not be confirmed. Read the stored state before retrying.", true, error);
         }
 
+        if (SqliteFailures.IsWorkspaceDeletionConflict(error))
+        {
+            return new DesignerConflictException(SqliteFailures.WorkspaceDeletionGuardMessage, error);
+        }
+
         if (SqliteFailures.IsConcurrencyConflict(error))
         {
             return new DesignerConflictException("The model changed. Reload it before editing.", error);

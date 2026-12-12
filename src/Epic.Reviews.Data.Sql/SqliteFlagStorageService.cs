@@ -3,6 +3,7 @@ using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
+using Epic.Workspace.Contracts;
 using RegistrationLease = Epic.Infra.Sqlite.SqliteUnitOfWork<Epic.Reviews.Data.Sql.ReviewsDbContext>.WriteLease;
 
 namespace Epic.Reviews.Data.Sql;
@@ -12,7 +13,9 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 /// <remarks>Writers are serialized by the SQLite writer lock before they read, so a replay works across host processes.</remarks>
 /// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
-public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFlagRegistrationStorageService
+/// <param name="assignments">Supplies the configured review assignment authority.</param>
+public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments? assignments = null)
+    : IFlagRegistrationStorageService
 {
     private const string UncertainRegistration = "Flag registration outcome is uncertain. Retry with the same Flag ID.";
     private const string UncertainRevision = "Flag revision outcome is uncertain. Retry the same Flag and revision identity.";
@@ -36,7 +39,8 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     public Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken, Guid? workspaceId = null)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        return ReviewsUnitOfWork.CompleteAsync<IFlagWriteTransaction>(() => Begin(flagId, workspaceId, cancellationToken));
+        Guid? catalogWorkspace = ReviewWriteScope.RequiresCatalogAssignment(assignments) ? workspaceId : null;
+        return ReviewsUnitOfWork.CompleteAsync<IFlagWriteTransaction>(() => Begin(flagId, catalogWorkspace, cancellationToken));
     }
 
     private WriteTransaction Begin(FlagId flagId, Guid? workspaceId, CancellationToken cancellationToken)

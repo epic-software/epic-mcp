@@ -20,14 +20,15 @@ public interface IWorkspaceRegistrationStorageService
     RegisteredWorkspace[] List(Guid organizationId, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Checks the draft identity and normalized request against a retained registration without creating one.
+    /// Issues a draft that another host can reconcile until it expires.
     /// </summary>
-    /// <param name="workspace">The candidate workspace and repository assignments.</param>
-    /// <param name="checkouts">Paths and labels keyed by candidate repository identity.</param>
-    /// <param name="cancellationToken">Cancels the retained registration read.</param>
-    /// <returns>True when the retained registration matches the candidate.</returns>
-    bool MatchesRegistration(Epic.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-        CancellationToken cancellationToken);
+    Guid CreateSetupDraft(TimeSpan lifetime, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Checks for a matching replay or consumes an unexpired draft with its registration in one write.
+    /// </summary>
+    WorkspaceSetupRegistrationOutcome RegisterSetup(Epic.Workspace.Domain.Workspace workspace,
+        IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool foldersAvailable, CancellationToken cancellationToken);
 
     /// <summary>
     /// Commits the aggregate and checkout paths together and reconciles an identical retry.
@@ -38,6 +39,29 @@ public interface IWorkspaceRegistrationStorageService
     /// atomically. Reconcile a replay against retained registration data rather than newly generated candidate IDs.
     /// </remarks>
     bool TryRegister(Epic.Workspace.Domain.Workspace workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Reports the result of the serialized setup admission.
+/// </summary>
+public enum WorkspaceSetupRegistrationOutcome
+{
+    /// <summary>
+    /// The registration committed or exactly matched the retained workspace.
+    /// </summary>
+    Saved,
+    /// <summary>
+    /// No workspace exists and the draft no longer permits registration.
+    /// </summary>
+    DraftUnavailable,
+    /// <summary>
+    /// An existing workspace retains a different request for this identity.
+    /// </summary>
+    DifferentRegistration,
+    /// <summary>
+    /// The draft still exists, but the caller could not verify the checkout folders for a new registration.
+    /// </summary>
+    FoldersUnavailable
 }
 
 /// <summary>

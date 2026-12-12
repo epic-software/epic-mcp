@@ -1,6 +1,7 @@
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Data.Sql.Configurations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Epic.Workspace.Data.Sql;
 
@@ -34,6 +35,9 @@ public static class WorkspaceDataModel
     {
         ArgumentNullException.ThrowIfNull(model);
         model.ApplyConfiguration(new WorkspaceConfiguration());
+        EntityTypeBuilder<Rows.WorkspaceSetupDraftRow> setupDraft = model.Entity<Rows.WorkspaceSetupDraftRow>();
+        setupDraft.ToTable("WorkspaceSetupDrafts").HasKey(row => row.DraftId);
+        setupDraft.HasIndex(row => row.ExpiresUtcTicks);
         model.ApplyConfiguration(new WorkspaceContextBindingConfiguration());
         model.ApplyConfiguration(new WorkspaceRecentSelectionConfiguration());
         model.ApplyConfiguration(new WorkspaceRepositoryConfiguration());

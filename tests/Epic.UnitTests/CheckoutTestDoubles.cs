@@ -46,8 +46,6 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
 
     public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => new MemoryStream();
 
-    public bool HasCheckoutEntry(WorkspaceLayout layout, string checkoutName) => IsCheckout(layout.MainCheckoutPath(checkoutName));
-
     public string? WorktreeRemovalJournalPath(WorkspaceLayout layout, string checkoutName) => null;
 
     public void RecoverWorktreeRemoval(WorkspaceLayout layout, string checkoutName) { }

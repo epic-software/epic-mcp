@@ -17,6 +17,11 @@ public sealed record CheckoutDeletionInspection(string Fingerprint, string[] Loc
     /// </summary>
     public IReadOnlyDictionary<string, string> Directories { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>
+    /// Identifies each path's approved content and Git state independently of other worktrees.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> PathFingerprints { get; init; } = new Dictionary<string, string>();
+
     internal string? ConfirmationRequired(Guid workspaceId, Guid repositoryId, string? worktreeId, string? confirmation)
     {
         if (LocalWork is [] && OutsideWorktrees is [] && confirmation is null)

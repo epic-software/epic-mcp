@@ -8,8 +8,19 @@ namespace Epic.Database.Migrations.Migrations;
 /// <inheritdoc />
 public partial class HardenWorkspaceDeletion : Migration
 {
+    /// <summary>
+    /// Identifies the rebuild whose guards and history commit with the new schema.
+    /// </summary>
+    internal const string Id = "20261212014815_HardenWorkspaceDeletion";
+
     /// <inheritdoc />
-    protected override void Up(MigrationBuilder migrationBuilder)
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        throw new NotSupportedException("Run the Epic database preparer to upgrade workspace deletion.");
+
+    /// <summary>
+    /// Changes the journal and ownership tables while the preparer holds the schema writer.
+    /// </summary>
+    internal static void BuildAtomicUpgrade(MigrationBuilder migrationBuilder)
     {
         VerifyOwnership(migrationBuilder);
         WorkspaceDeletionSchema.DropGuards(migrationBuilder);

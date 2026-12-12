@@ -2,6 +2,7 @@ using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.PullRequests;
 using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Reviews.Data.Sql;
 
@@ -14,7 +15,9 @@ namespace Epic.Reviews.Data.Sql;
 /// completion of the same operation key never decide on stale state.
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
-public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork unitOfWork) : IFindingCommentPublicationStorage
+/// <param name="assignments">Supplies the configured review assignment authority.</param>
+public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments? assignments = null)
+    : IFindingCommentPublicationStorage
 {
     private const string ClaimedMessage = "Posting may still be in progress or may have completed. Check the pull request before posting another comment.";
     private const string UncertainClaim = "The comment claim outcome is uncertain. Check the pull request before posting again with the same operation key.";
@@ -41,7 +44,7 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
 
     /// <inheritdoc />
     public Task<FindingCommentClaim> ClaimAsync(PostFindingComment command, PullRequestLocatorDto target, CancellationToken cancellationToken,
-        PullRequestLocatorDto? observedTarget = null)
+        PullRequestLocatorDto? observedTarget = null, Guid? expectedOwner = null)
     {
         ArgumentNullException.ThrowIfNull(command);
         byte[] fingerprint = RegistrationFingerprint.ForComment(command, target);
@@ -58,7 +61,8 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
                 }
             }
 
-            ReviewWriteScope.RequireFinding(db, command.WorkspaceId, command.FindingId, command.RevisionId, cancellationToken);
+            Guid? catalogWorkspace = ReviewWriteScope.RequiresCatalogAssignment(assignments) ? command.WorkspaceId : null;
+            ReviewWriteScope.RequireFinding(db, catalogWorkspace, command.FindingId, command.RevisionId, cancellationToken, expectedOwner);
             var receipt = new FindingCommentReceipt(
                 command.OperationKey,
                 command.FindingId,

@@ -1,3 +1,4 @@
+using Epic.Infra.Sqlite;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,8 +15,10 @@ public static class WorkspaceDeletionPersistence
     /// </summary>
     public static void AddWorkspaceDeletion(this IServiceCollection services, string path, WorkspaceAccess access)
     {
-        services.AddSingleton<IWorkspaceActivity>(new FileWorkspaceActivity(path));
-        services.AddSingleton<IWorkspaceDeletionStore>(provider => new SqliteWorkspaceDeletionStore(path, access,
+        string configured = EpicDatabase.ConfiguredPath(path);
+        string database = EpicDatabase.ResolvePath(configured);
+        services.AddSingleton<IWorkspaceActivity>(new FileWorkspaceActivity(database));
+        services.AddSingleton<IWorkspaceDeletionStore>(provider => new SqliteWorkspaceDeletionStore(database, configured, access,
             provider.GetService<TimeProvider>() ?? TimeProvider.System, provider.GetRequiredService<IWorkspaceActivity>()));
     }
 }

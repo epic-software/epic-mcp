@@ -342,7 +342,8 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         {
             // The host stops. The operation ends without a failure, so the checkout is what it was before.
         }
-        catch (Exception error) when (error is WorkspaceWorktreeException or WorkspaceSetupException or WorkspaceStorageException)
+        catch (Exception error) when (error is WorkspaceWorktreeException or WorkspaceSetupException or WorkspaceStorageException
+            or WorkspaceActivityBusyException or WorkspaceActivityUnavailableException or WorkspaceDeletionException)
         {
             failure = error.Message;
         }
@@ -437,13 +438,9 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         {
             return activity?.Acquire(workspaceId);
         }
-        catch (WorkspaceActivityBusyException error)
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException and not WorkspaceActivityBusyException)
         {
-            throw new WorkspaceWorktreeException("Workspace deletion or recovery is running. Try again when it finishes.", error);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            throw new WorkspaceWorktreeException("Epic could not access the workspace activity lock.", error);
+            throw new WorkspaceActivityUnavailableException(error);
         }
     }
 

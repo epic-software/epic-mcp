@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Domain;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
@@ -8,11 +7,9 @@ namespace Epic.Workspace;
 /// <summary>
 /// Turns a setup draft and existing checkout folders into a local workspace.
 /// </summary>
-public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService store, IRepositoryFolders folders, TimeProvider? clock = null)
+public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService store, IRepositoryFolders folders)
 {
     private static readonly TimeSpan s_draftLifetime = TimeSpan.FromMinutes(30);
-    private readonly ConcurrentDictionary<Guid, DateTimeOffset> _drafts = new();
-    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
     /// <summary>
     /// Scopes setup and repository reviews to the same installation catalog.
@@ -39,7 +36,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
         var firstWorkspace = workspaces.Length == 0;
         RegisteredWorkspace? workspace = create ? WorkspaceCatalogScope.ImplicitWorkspace(workspaces) : null;
         return canCreate && (create || firstWorkspace)
-            ? new("setup", firstWorkspace, IssueDraft(), workspace, workspaces)
+            ? new("setup", firstWorkspace, store.CreateSetupDraft(s_draftLifetime, cancellationToken), workspace, workspaces)
             : new("workspace", false, null, workspace, workspaces);
     }
 
@@ -109,7 +106,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             throw new WorkspaceSetupException(error.Message);
         }
 
-        bool retained = false;
+        string? folderProblem = null;
         try
         {
             foreach (string path in checkouts.Values.Select(checkout => checkout.Path))
@@ -118,20 +115,21 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
                 folders.NormalizeExistingFolder(path);
             }
         }
-        catch (WorkspaceSetupException)
+        catch (WorkspaceSetupException error)
         {
-            // A missing checkout can prevent a new launch while an exact prior registration remains recoverable.
-            if (!store.MatchesRegistration(workspace, checkouts, cancellationToken))
-            {
-                throw;
-            }
-
-            retained = true;
+            // An unverified folder can prevent a new launch while a prior registration remains recoverable.
+            folderProblem = error.Message;
         }
 
-        if (!retained)
+        WorkspaceSetupRegistrationOutcome outcome = store.RegisterSetup(workspace, checkouts, folderProblem is null, cancellationToken);
+        switch (outcome)
         {
-            AdmitLaunch(workspace, checkouts, cancellationToken);
+            case WorkspaceSetupRegistrationOutcome.DraftUnavailable:
+                throw new WorkspaceSetupException("This setup expired. Open a new setup to create a workspace.", WorkspaceSetupFailure.DraftUnavailable);
+            case WorkspaceSetupRegistrationOutcome.DifferentRegistration:
+                throw new WorkspaceSetupException("This setup was already used to register a workspace with different values.", WorkspaceSetupFailure.DraftUsed);
+            case WorkspaceSetupRegistrationOutcome.FoldersUnavailable:
+                throw new WorkspaceSetupException(folderProblem ?? "Epic could not verify the selected repository folders.");
         }
         // A successful retry may have built new in-memory IDs. Only the catalog owns the persisted IDs.
         try
@@ -145,50 +143,6 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
             throw new WorkspaceStorageException(outcomeUnknown: true, error);
         }
     }
-
-    private Guid IssueDraft()
-    {
-        DateTimeOffset now = _clock.GetUtcNow();
-        foreach (KeyValuePair<Guid, DateTimeOffset> expired in _drafts.Where(item => item.Value <= now))
-        {
-            _drafts.TryRemove(expired);
-        }
-
-        var id = Guid.NewGuid();
-        _drafts[id] = now + s_draftLifetime;
-        return id;
-    }
-
-    private void AdmitLaunch(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!_drafts.TryRemove(workspace.Id, out DateTimeOffset expiry) || expiry <= _clock.GetUtcNow())
-        {
-            // A replay can read an existing registration. It can never create one after a deletion.
-            if (!store.MatchesRegistration(workspace, checkouts, cancellationToken))
-            {
-                throw NewSetupRequired();
-            }
-            return;
-        }
-
-        try
-        {
-            if (!store.TryRegister(workspace, checkouts, cancellationToken))
-            {
-                throw NewSetupRequired();
-            }
-        }
-        catch (Exception error) when (error is WorkspaceStorageException { OutcomeUnknown: false } or OperationCanceledException)
-        {
-            _drafts.TryAdd(workspace.Id, expiry);
-            throw;
-        }
-    }
-
-    private static WorkspaceSetupException NewSetupRequired() =>
-        new("This setup expired or was already used. Open a new setup to create a workspace.", draftUnavailable: true);
 }
 
 /// <summary>

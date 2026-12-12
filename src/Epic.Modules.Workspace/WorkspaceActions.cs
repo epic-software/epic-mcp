@@ -29,6 +29,10 @@ internal static class WorkspaceToolEnvelope
     /// <returns>The typed failure with its caller-readable message, or null when the failure must not reach the caller.</returns>
     internal static ModuleOperationFailure? Classify(Exception error) => error switch
     {
+        WorkspaceDeletionException { Failure: WorkspaceDeletionFailure.Busy } or WorkspaceActivityBusyException =>
+            new(ModuleFailure.Conflict, error.Message, WriteOutcome: WriteOutcome.Rejected),
+        WorkspaceActivityUnavailableException =>
+            new(ModuleFailure.Unavailable, error.Message, error, WriteOutcome.Rejected),
         WorkspaceStorageException storage => new(StorageFailure(storage), error.Message, error),
         WorkspaceProviderException { Failure: WorkspaceProviderFailure.InvalidRequest } => new(ModuleFailure.Validation, error.Message),
         WorkspaceProviderException { Failure: WorkspaceProviderFailure.NotFound } => new(ModuleFailure.NotFound, error.Message),
@@ -36,7 +40,10 @@ internal static class WorkspaceToolEnvelope
         WorkItemReportAccessException => new(ModuleFailure.Unavailable, error.Message),
         WorkspaceWorktreeException { OutcomeUnknown: true } =>
             new(ModuleFailure.OutcomeUnknown, ModuleErrorCodes.OutcomeUnknown + ": " + error.Message, error),
-        WorkspaceSetupException { DraftUnavailable: true } => new(ModuleFailure.NotFound, error.Message, WriteOutcome: WriteOutcome.Rejected),
+        WorkspaceSetupException { Failure: WorkspaceSetupFailure.DraftUnavailable } =>
+            new(ModuleFailure.NotFound, error.Message, WriteOutcome: WriteOutcome.NotCommitted),
+        WorkspaceSetupException { Failure: WorkspaceSetupFailure.DraftUsed } =>
+            new(ModuleFailure.NotFound, error.Message, WriteOutcome: WriteOutcome.Rejected),
         WorkspaceSetupException or RepositoryChangesException or ConfigurationRequestException or WorkspaceRuleException or WorkspaceWorktreeException =>
             new(ModuleFailure.Validation, error.Message),
         _ => null

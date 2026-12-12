@@ -438,6 +438,17 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             }
         }
 
+        Guid draft = Guid.Empty;
+        if (launch)
+        {
+            var preparation = new ServiceCollection();
+            preparation.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+            await using ServiceProvider issuer = preparation.BuildServiceProvider();
+            var setup = new WorkspaceRegistration(issuer.GetRequiredService<IWorkspaceRegistrationStorageService>(),
+                new Epic.Infra.Git.RepositoryFolderBrowser());
+            draft = setup.Entry(create: true).DraftId!.Value;
+        }
+
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
         if (phase == "commit")
@@ -460,7 +471,6 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         var module = new WorkspaceModule();
         var registration = new WorkspaceRegistration(faulted.GetRequiredService<IWorkspaceRegistrationStorageService>(),
             new Epic.Infra.Git.RepositoryFolderBrowser());
-        Guid draft = launch ? registration.Entry(create: true).DraftId!.Value : Guid.Empty;
         object arguments = launch
             ? new { draftId = draft, name = "Draft", repositories = Array.Empty<WorkspaceRepositoryInput>() }
             : unlink ? new { context, scope = "thread" }

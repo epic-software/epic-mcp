@@ -2,15 +2,15 @@
   "requirements": {
     "workspace-deletion-storage": {
       "suite": "contract",
-      "description": "Workspace deletion purges Epic-owned Workspace, Reviews, Index, and Designer records in one transaction. A failure during any module purge leaves every module's data intact. Released repositories are included. Shared providers and records of other workspaces survive, even when those workspaces reuse local keys. A consumed setup draft can replay an existing registration and cannot recreate a deleted workspace."
+      "description": "Workspace deletion purges Epic-owned Workspace, Reviews, Index, and Designer records in one transaction. A failure during any module purge leaves every module's data intact. Released repositories are included. Shared providers and records of other workspaces survive, even when those workspaces reuse local keys. Setup drafts survive host changes and serialize replay with registration. A definitively expired draft cannot register, and a consumed draft cannot recreate a deleted workspace. Failed schema preparation leaves the previous schema and guards intact for retry."
     },
     "workspace-deletion-concurrency": {
       "suite": "contract",
-      "description": "A confirmation covers the selected workspace and the reviewed data. A change to that data requires a new preview. The retained operation fences scoped writes, including writes reached by a child key. Read-only previews can coexist and remain available during external activity. Confirmation waits for live external activity to finish."
+      "description": "A confirmation covers the selected workspace and the reviewed data. A change to that data requires a new preview. The retained operation fences scoped writes, including writes reached by a child key. Read-only previews can coexist and remain available during external activity. Confirmation waits for live external activity to finish. Alternate paths to the same database share its activity locks."
     },
     "workspace-deletion-recovery": {
       "suite": "contract",
-      "description": "Only verified managed checkouts and worktrees are removed, and an outside worktree dependent on Git metadata blocks deletion. After a rollback or interruption before commit, Epic restores staged checkouts. After commit, Epic finishes removing the staged directories and keeps the folder reserved until recovery succeeds. A replacement path is preserved."
+      "description": "Only verified managed checkouts and worktrees are removed, and an outside worktree dependent on Git metadata blocks deletion. After a rollback or interruption before commit, Epic restores staged checkouts. After commit, Epic finishes removing the staged directories and keeps the folder reserved until recovery succeeds. A replacement path is preserved. Installation storage and occupied paths with ambiguous Git registration block deletion. Preview includes detached commits retained only by an absent managed worktree. Recovery retains an unresolved manifest until the original identity is proved."
     },
     "workspace-deletion-http": {
       "suite": "process",

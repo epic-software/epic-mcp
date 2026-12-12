@@ -95,11 +95,12 @@ public sealed class WorkspaceDeletionHttpTests
     }
 
     [Test]
-    [Arguments(false, false)]
-    [Arguments(true, false)]
-    [Arguments(true, true)]
+    [Arguments(false, false, false)]
+    [Arguments(true, false, false)]
+    [Arguments(true, true, false)]
+    [Arguments(true, true, true)]
     [EpicRequirement("workspace-deletion-http")]
-    public async Task PublishedHost_ReconcilesTheRetainedMoveOnStartup(bool staged, bool committed, CancellationToken cancellationToken)
+    public async Task PublishedHost_ReconcilesTheRetainedMoveOnStartup(bool staged, bool committed, bool retry, CancellationToken cancellationToken)
     {
         string database = Path.Combine(PreparedPackages.WorkRoot, $"deletion-restart-{Guid.NewGuid():N}.db");
         var environment = new Dictionary<string, string?> { ["EPIC_DATABASE"] = database };
@@ -142,9 +143,32 @@ public sealed class WorkspaceDeletionHttpTests
         }
 
         await Assert.That(Directory.Exists(quarantine)).IsEqualTo(staged);
+        string? held = null;
+        if (retry)
+        {
+            held = quarantine + "-held";
+            Directory.Move(quarantine!, held);
+            Directory.CreateDirectory(quarantine!);
+        }
+
         await using ServerProcess server = await ServerProcess.StartAsync("workspace", extra: environment);
-        using HttpResponseMessage response = await server.Http.GetAsync(
-            $"/api/workspaces/{operation.WorkspaceId}/deletion/{operation.OperationId}", cancellationToken);
+        string path = $"/api/workspaces/{operation.WorkspaceId}/deletion";
+        if (held is not null)
+        {
+            using HttpResponseMessage pending = await HttpClientJsonExtensions.PostAsJsonAsync(server.Http, path,
+                new { operationId = operation.OperationId }, cancellationToken);
+            await Assert.That(pending.StatusCode).IsEqualTo(HttpStatusCode.Accepted);
+            JsonElement pendingStatus = await pending.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
+            await Assert.That(pendingStatus.GetProperty("cleanupPending").GetBoolean()).IsTrue();
+
+            Directory.Move(quarantine!, quarantine + "-replacement");
+            Directory.Move(held, quarantine!);
+            using HttpResponseMessage completed = await HttpClientJsonExtensions.PostAsJsonAsync(server.Http, path,
+                new { operationId = operation.OperationId }, cancellationToken);
+            await Assert.That(completed.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        }
+
+        using HttpResponseMessage response = await server.Http.GetAsync(path + "/" + operation.OperationId, cancellationToken);
         response.EnsureSuccessStatusCode();
         JsonElement status = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         await Assert.That(status.GetProperty("committed").GetBoolean()).IsEqualTo(committed);

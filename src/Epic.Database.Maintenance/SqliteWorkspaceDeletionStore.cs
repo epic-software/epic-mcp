@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Epic.Designer.Contracts;
 using Epic.Designer.Data.Sql;
 using Epic.Index.Data.Sql;
 using Epic.Infra.Sqlite;
@@ -13,13 +14,16 @@ namespace Epic.Database.Maintenance;
 /// <summary>
 /// Uses a shared SQLite writer for the complete purge, including data owned by disabled module surfaces.
 /// </summary>
-internal sealed class SqliteWorkspaceDeletionStore(string databasePath, WorkspaceAccess access, TimeProvider clock, IWorkspaceActivity activity)
+internal sealed class SqliteWorkspaceDeletionStore(string databasePath, string configuredPath, WorkspaceAccess access, TimeProvider clock, IWorkspaceActivity activity)
     : IWorkspaceDeletionStore
 {
     private const int Restored = 3;
     private const int Complete = 4;
     private static readonly TimeSpan s_terminalRetention = TimeSpan.FromMinutes(30);
-    private static readonly IReadOnlyList<WorkspaceOwnedTable> s_tables =
+    /// <summary>
+    /// Lists the tables in the actual purge order for schema coverage verification.
+    /// </summary>
+    internal static IReadOnlyList<WorkspaceOwnedTable> PurgeTables { get; } =
         [.. ReviewsWorkspaceRows.Tables, .. IndexDataModel.WorkspaceOwnedTables, .. DesignerWorkspaceRows.Tables, .. WorkspaceCatalogRows.Tables];
 
     /// <inheritdoc />
@@ -35,6 +39,18 @@ internal sealed class SqliteWorkspaceDeletionStore(string databasePath, Workspac
             throw new WorkspaceDeletionException(WorkspaceDeletionFailure.Busy,
                 "Checkout or review publication work is still in progress. Try again when it finishes.");
         }
+    }
+
+    /// <inheritdoc />
+    public bool ProtectsPath(string path) =>
+        IsWithin(configuredPath, path) || IsWithin(databasePath, path) || IsWithin(FileWorkspaceActivity.DirectoryPath(databasePath), path)
+        || IsWithin(EpicDatabase.ResolvePath(FileWorkspaceActivity.DirectoryPath(databasePath)), path);
+
+    private static bool IsWithin(string child, string parent)
+    {
+        string relative = Path.GetRelativePath(parent, child);
+        return !Path.IsPathRooted(relative) && relative != ".."
+            && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     /// <inheritdoc />
@@ -136,10 +152,7 @@ internal sealed class SqliteWorkspaceDeletionStore(string databasePath, Workspac
             RequireOne(admit);
         }
 
-        DeleteRows(transaction, ReviewsWorkspaceRows.Tables, journal.WorkspaceId, cancellationToken);
-        DeleteRows(transaction, IndexDataModel.WorkspaceOwnedTables, journal.WorkspaceId, cancellationToken);
-        DeleteRows(transaction, DesignerWorkspaceRows.Tables, journal.WorkspaceId, cancellationToken);
-        DeleteRows(transaction, WorkspaceCatalogRows.Tables, journal.WorkspaceId, cancellationToken);
+        DeleteRows(transaction, journal.WorkspaceId, cancellationToken);
 
         using SqliteCommand commit = JournalCommand(transaction, journal, """
             UPDATE WorkspaceDeletionOperations SET Phase = $committed
@@ -275,7 +288,7 @@ internal sealed class SqliteWorkspaceDeletionStore(string databasePath, Workspac
     private static Dictionary<string, long> CountRows(SqliteTransaction transaction, Guid workspaceId, CancellationToken cancellationToken)
     {
         var counts = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach (WorkspaceOwnedTable table in s_tables)
+        foreach (WorkspaceOwnedTable table in PurgeTables)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using SqliteCommand command = Command(transaction,
@@ -288,47 +301,34 @@ internal sealed class SqliteWorkspaceDeletionStore(string databasePath, Workspac
         return counts;
     }
 
-    private static void DeleteRows(SqliteTransaction transaction, IReadOnlyList<WorkspaceOwnedTable> tables, Guid workspaceId,
-        CancellationToken cancellationToken)
+    private static void DeleteRows(SqliteTransaction transaction, Guid workspaceId, CancellationToken cancellationToken)
     {
-        foreach (WorkspaceOwnedTable table in tables)
+        foreach (WorkspaceOwnedTable table in PurgeTables)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (table.Name == "DesignerProcessFlows")
+            int deleted;
+            if (table.DeleteGraph is { } deleteGraph)
             {
-                DeleteFlowTree(transaction, workspaceId, cancellationToken);
-                continue;
+                try
+                {
+                    deleted = deleteGraph(transaction, workspaceId, cancellationToken);
+                }
+                catch (DesignerConflictException error)
+                {
+                    throw new WorkspaceDeletionException(WorkspaceDeletionFailure.Conflict, error.Message, error);
+                }
+            }
+            else
+            {
+                using SqliteCommand command = Command(transaction,
+                    $"""DELETE FROM "{table.Name}" AS owned WHERE {table.Owner("owned")} = $workspace;""", workspaceId);
+                deleted = command.ExecuteNonQuery();
             }
 
-            using SqliteCommand command = Command(transaction,
-                $"""DELETE FROM "{table.Name}" AS owned WHERE {table.Owner("owned")} = $workspace;""", workspaceId);
-            int deleted = command.ExecuteNonQuery();
             if (table.Name == "Workspaces" && deleted != 1)
             {
                 throw Conflict("The workspace record changed before its deletion could commit.");
             }
-        }
-    }
-
-    private static void DeleteFlowTree(SqliteTransaction transaction, Guid workspaceId, CancellationToken cancellationToken)
-    {
-        using SqliteCommand delete = Command(transaction, """
-            DELETE FROM DesignerProcessFlows AS parent
-            WHERE parent.WorkspaceId = $workspace AND NOT EXISTS (
-                SELECT 1 FROM DesignerProcessFlows child WHERE child.WorkspaceId = parent.WorkspaceId
-                AND child.DomainId = parent.DomainId AND child.ParentFlowId = parent.Id
-            );
-            """, workspaceId);
-        do
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-        } while (delete.ExecuteNonQuery() != 0);
-
-        using SqliteCommand remaining = Command(transaction,
-            "SELECT EXISTS (SELECT 1 FROM DesignerProcessFlows WHERE WorkspaceId = $workspace);", workspaceId);
-        if (remaining.ExecuteScalar() is 1L)
-        {
-            throw Conflict("The Designer flow hierarchy contains a cycle. Resolve it before deleting the workspace.");
         }
     }
 

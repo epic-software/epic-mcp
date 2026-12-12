@@ -160,7 +160,14 @@ public sealed class WorkspaceDeletionTests
             INSERT INTO DesignerConcepts (Id, DomainId, Name, Definition, Notes, ReviewStatus, Version, NameKey)
             VALUES ({Guid.NewGuid().ToString("D")}, {domain}, 'Concept', '', '', 'Draft', 0, 'CONCEPT');
             """, cancellationToken)).Throws<SqliteException>();
+        var binding = new WorkspaceContextBinding(Guid.Parse(organization), workspaceId, new("fixture", "thread", "pending"));
+        IWorkspaceContextStorageService contexts = services.GetRequiredService<IWorkspaceContextStorageService>();
+        WorkspaceDeletionException refusal = (await Assert.That(() => contexts.Link(binding, projectDefault: null, cancellationToken))
+            .Throws<WorkspaceDeletionException>())!;
+        await Assert.That(refusal.Failure).IsEqualTo(WorkspaceDeletionFailure.Busy);
+
         deletion.Recover(error => throw error);
+        contexts.Link(binding, projectDefault: null, cancellationToken);
         await Assert.That(deletion.Pending(canCheckout: true)).IsEmpty();
         await Assert.That(store.Snapshot(workspaceId, includeImpact: false, cancellationToken)).IsNotNull();
         WorkspaceDeletionStatus restored = deletion.Status(workspaceId, journal.OperationId, canCheckout: false);
@@ -194,7 +201,8 @@ public sealed class WorkspaceDeletionTests
             "SELECT name AS Value FROM sqlite_schema WHERE type = 'table'").ToArrayAsync(cancellationToken);
         await Assert.That(tables.Except(owned)).IsEquivalentTo([
             "ConfigurationSpecs", "ProviderConnections", "SettingsDocuments", "WorkspaceDeletionOperations",
-            "__EFMigrationsHistory", "__EFMigrationsLock", "sqlite_sequence"]);
+            "WorkspaceSetupDrafts", "__EFMigrationsHistory", "__EFMigrationsLock", "sqlite_sequence"]);
+        await Assert.That(SqliteWorkspaceDeletionStore.PurgeTables.Select(table => table.Name)).IsEquivalentTo(owned);
         string[] guards = await db.Database.SqlQueryRaw<string>("""
             SELECT name AS Value FROM sqlite_schema WHERE type = 'trigger' AND name GLOB 'GuardWorkspaceDeletion_*'
             """).ToArrayAsync(cancellationToken);
@@ -206,6 +214,99 @@ public sealed class WorkspaceDeletionTests
         await Assert.That(revisions).IsEquivalentTo(owned.Where(table => table != "Workspaces")
             .SelectMany(table => verbs.Select(verb => $"ReviseWorkspaceDeletion_{table}_{verb}"))
             .Append("ReviseWorkspaceDeletion_Workspaces_UPDATE"));
+    }
+
+    [Test]
+    [EpicRequirement("workspace-deletion-storage")]
+    public async Task FailedSchemaPreparationKeepsTheOriginalGuardsAndCanRetry(CancellationToken cancellationToken)
+    {
+        using var fixture = new TemporaryDirectory();
+        string database = Path.Combine(fixture.Path, "previous.db");
+        await SchemaUpgradeFixture.PrepareAsync(database, SchemaUpgradeFixture.BeforeDeletionHardening, cancellationToken);
+        await using EpicDbContext db = EpicDbContextFactory.Create(database);
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER RefuseGuardHistory BEFORE INSERT ON __EFMigrationsHistory
+            WHEN NEW.MigrationId = '20261212030000_InstallWorkspaceDeletionGuards'
+            BEGIN SELECT RAISE(ABORT, 'Test refused the guard history'); END;
+            """, cancellationToken);
+
+        await Assert.That(() => EpicDatabaseMigrator.ApplyAsync(database, cancellationToken).AsTask()).Throws<SqliteException>();
+
+        await Assert.That((await db.Database.GetAppliedMigrationsAsync(cancellationToken)).Last())
+            .IsEqualTo(SchemaUpgradeFixture.BeforeDeletionHardening);
+        await Assert.That(await db.Database.SqlQueryRaw<long>(
+            "SELECT count(*) AS Value FROM pragma_table_info('Workspaces') WHERE name = 'DeletionRevision'").SingleAsync(cancellationToken)).IsEqualTo(0);
+        await Assert.That(await db.Database.SqlQueryRaw<long>(
+            "SELECT count(*) AS Value FROM sqlite_schema WHERE name = 'GuardWorkspaceDeletion_Workspaces_UPDATE'").SingleAsync(cancellationToken)).IsEqualTo(1);
+
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER RefuseGuardHistory;", cancellationToken);
+        await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken);
+        await Assert.That(await db.Database.SqlQueryRaw<long>(
+            "SELECT count(*) AS Value FROM sqlite_schema WHERE name = 'ReviseWorkspaceDeletion_Workspaces_UPDATE'").SingleAsync(cancellationToken)).IsEqualTo(1);
+    }
+
+    [Test]
+    [EpicRequirement("workspace-deletion-storage")]
+    public async Task SetupDraftsSurviveHostsAndSerializeReplay(CancellationToken cancellationToken)
+    {
+        using var fixture = new TemporaryDirectory();
+        string database = await PrepareAsync(fixture, cancellationToken);
+        await using ServiceProvider first = Services(database);
+        await using ServiceProvider second = Services(database);
+        var issuer = new WorkspaceRegistration(first.GetRequiredService<IWorkspaceRegistrationStorageService>(), new RepositoryFolderBrowser());
+        var other = new WorkspaceRegistration(second.GetRequiredService<IWorkspaceRegistrationStorageService>(), new RepositoryFolderBrowser());
+        Guid draft = issuer.Entry(create: true, cancellationToken).DraftId!.Value;
+        var limitedServices = new ServiceCollection();
+        limitedServices.AddWorkspacePersistence(database, WorkspaceAccess.Only(draft));
+        await using ServiceProvider limited = limitedServices.BuildServiceProvider();
+        var restricted = new WorkspaceRegistration(limited.GetRequiredService<IWorkspaceRegistrationStorageService>(), new RepositoryFolderBrowser());
+        await Assert.That(() => restricted.Launch(draft, "Retained workspace", [], cancellationToken)).Throws<WorkspaceSetupException>();
+
+        Task<RegisteredWorkspace>[] launches =
+        [
+            Task.Run(() => issuer.Launch(draft, "Retained workspace", [], cancellationToken), cancellationToken),
+            Task.Run(() => other.Launch(draft, "Retained workspace", [], cancellationToken), cancellationToken)
+        ];
+        RegisteredWorkspace[] saved = await Task.WhenAll(launches);
+        await Assert.That(saved.Select(item => item.Id)).IsEquivalentTo([draft, draft]);
+        await Assert.That(other.Catalog(cancellationToken)).HasSingleItem();
+
+        Guid expires = issuer.Entry(create: true, cancellationToken).DraftId!.Value;
+        await using EpicDbContext db = EpicDbContextFactory.Create(database);
+        await db.Database.ExecuteSqlAsync($"UPDATE WorkspaceSetupDrafts SET ExpiresUtcTicks = 0 WHERE DraftId = {expires.ToString("D")};",
+            cancellationToken);
+        WorkspaceSetupException error = (await Assert.That(() => other.Launch(expires, "Uncommitted workspace", [], cancellationToken))
+            .Throws<WorkspaceSetupException>())!;
+        await Assert.That(error.Failure).IsEqualTo(WorkspaceSetupFailure.DraftUnavailable);
+        await Assert.That(other.Catalog(cancellationToken)).HasSingleItem();
+    }
+
+    [Test]
+    [EpicRequirement("workspace-deletion-concurrency")]
+    public async Task AlternateDatabasePathUsesTheSameWorkspaceActivity(CancellationToken cancellationToken)
+    {
+        using var fixture = new TemporaryDirectory();
+        string database = await PrepareAsync(fixture, cancellationToken);
+        string alias = Path.Combine(fixture.Path, ".", Path.GetFileName(database));
+        if (!OperatingSystem.IsWindows())
+        {
+            alias = Path.Combine(fixture.Path, "database-alias.db");
+            File.CreateSymbolicLink(alias, database);
+        }
+
+        await using ServiceProvider first = Services(database);
+        await using ServiceProvider second = Services(alias);
+        var workspace = Guid.NewGuid();
+        IWorkspaceActivity primary = first.GetRequiredService<IWorkspaceActivity>();
+        IWorkspaceActivity alternate = second.GetRequiredService<IWorkspaceActivity>();
+        using (primary.Acquire(workspace))
+        {
+            await Assert.That(() =>
+            {
+                using IDisposable unexpected = alternate.Acquire(workspace, exclusive: true);
+            }).Throws<WorkspaceActivityBusyException>();
+        }
+        using IDisposable admitted = alternate.Acquire(workspace, exclusive: true);
     }
 
     [Test]
@@ -247,6 +348,10 @@ public sealed class WorkspaceDeletionTests
     [Arguments("outside")]
     [Arguments("rollback")]
     [Arguments("pending")]
+    [Arguments("protected")]
+    [Arguments("detached-absent")]
+    [Arguments("occupied")]
+    [Arguments("unproved-restore")]
     [EpicRequirement("workspace-deletion-recovery")]
     public async Task ManagedCheckouts_FollowTheApprovedScopeAndCommitPhase(string phase, CancellationToken cancellationToken)
     {
@@ -254,9 +359,6 @@ public sealed class WorkspaceDeletionTests
         using var origin = new GitCheckoutFixture();
         using var disk = new GitCheckoutFixture();
         await origin.CommitAsync("file.txt", "Committed baseline\r\n", cancellationToken);
-        string database = await PrepareAsync(fixture, cancellationToken);
-        await using ServiceProvider services = Services(database);
-        IWorkspaceDeletionStore store = services.GetRequiredService<IWorkspaceDeletionStore>();
         var files = new WorkspaceCheckoutFiles();
         var layout = WorkspaceLayout.Create(Path.Combine(disk.Path, "workspace"));
         Directory.CreateDirectory(layout.Folder);
@@ -268,6 +370,10 @@ public sealed class WorkspaceDeletionTests
             "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Managed checkout"], cancellationToken);
         string work = Path.Combine(checkout, "local.txt");
         await File.WriteAllTextAsync(work, "Local work\r\n", cancellationToken);
+        string database = phase == "protected" ? Path.Combine(checkout, "epic.db") : Path.Combine(fixture.Path, "epic.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        await using ServiceProvider services = Services(database);
+        IWorkspaceDeletionStore store = services.GetRequiredService<IWorkspaceDeletionStore>();
         string workspace = Guid.NewGuid().ToString("D");
         var workspaceId = Guid.Parse(workspace);
         string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
@@ -277,6 +383,16 @@ public sealed class WorkspaceDeletionTests
         await db.Database.ExecuteSqlAsync($"UPDATE Workspaces SET Folder = {layout.Folder} WHERE WorkspaceId = {workspace};", cancellationToken);
         db.InsertRepository(repository, organization, workspace, "Local");
         db.InsertCheckout(repository, workspace, organization, checkoutName, "REPO", null);
+
+        if (phase == "protected")
+        {
+            WorkspaceDeletionException refusal = (await Assert.That(() => Subject(services).PreviewAsync(workspaceId, true, cancellationToken))
+                .Throws<WorkspaceDeletionException>())!;
+            await Assert.That(refusal.Message).Contains("installation storage");
+            await Assert.That(File.Exists(database)).IsTrue();
+            await Assert.That(store.Pending()).IsEmpty();
+            return;
+        }
 
         if (phase == "rollback")
         {
@@ -295,18 +411,47 @@ public sealed class WorkspaceDeletionTests
             return;
         }
 
-        if (phase is "delete" or "outside")
+        if (phase is "delete" or "outside" or "detached-absent" or "occupied")
         {
             string worktree = phase == "outside" ? Path.Combine(disk.Path, "external") : layout.WorktreePath(checkoutName, "second");
             Directory.CreateDirectory(Path.GetDirectoryName(worktree)!);
-            await origin.GitAsync(["-C", checkout, "worktree", "add", "-b", "second", worktree], cancellationToken);
+            if (phase == "detached-absent")
+            {
+                await origin.GitAsync(["-C", checkout, "update-ref", "refs/remotes/origin/main", "HEAD"], cancellationToken);
+                await origin.GitAsync(["-C", checkout, "worktree", "add", "--detach", worktree], cancellationToken);
+                await origin.GitAsync(["-C", worktree, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test",
+                    "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Detached work"], cancellationToken);
+                Directory.Move(worktree, Path.Combine(disk.Path, "absent-worktree"));
+            }
+            else
+            {
+                await origin.GitAsync(["-C", checkout, "worktree", "add", "-b", "second", worktree], cancellationToken);
+            }
+
             DeleteWorkspace deletion = Subject(services);
+            if (phase == "occupied")
+            {
+                File.Move(Path.Combine(worktree, ".git"), Path.Combine(worktree, "retained-marker"));
+                WorkspaceDeletionException refusal = (await Assert.That(() => deletion.PreviewAsync(workspaceId, true, cancellationToken))
+                    .Throws<WorkspaceDeletionException>())!;
+                await Assert.That(refusal.Message).Contains("occupied worktree");
+                await Assert.That(Directory.Exists(worktree)).IsTrue();
+                return;
+            }
+
             WorkspaceDeletionPreview preview = await deletion.PreviewAsync(workspaceId, canCheckout: true, cancellationToken);
             if (phase == "outside")
             {
                 await Assert.That(preview.Receipt).IsNull();
                 await Assert.That(preview.Blocker).Contains("outside worktrees");
                 await Assert.That(Directory.Exists(checkout) && Directory.Exists(worktree)).IsTrue();
+                return;
+            }
+
+            if (phase == "detached-absent")
+            {
+                await Assert.That(preview.ManagedPaths).IsEquivalentTo([checkout]);
+                await Assert.That(preview.LocalWork.Any(item => item.Contains("1 commit(s)", StringComparison.Ordinal))).IsTrue();
                 return;
             }
 
@@ -337,7 +482,18 @@ public sealed class WorkspaceDeletionTests
 
         await Assert.That(Directory.Exists(staged)).IsTrue();
         DeleteWorkspace restarted = Subject(services);
-        if (phase == "pending")
+        if (phase == "unproved-restore")
+        {
+            string displaced = Path.Combine(disk.Path, "moved-quarantine");
+            Directory.Move(staged!, displaced);
+            var failures = new List<Exception>();
+            restarted.Recover(failures.Add);
+            await Assert.That(failures).HasSingleItem();
+            await Assert.That(restarted.Status(workspaceId, journal.OperationId, canCheckout: true).RecoveryPending).IsTrue();
+            Directory.Move(displaced, staged!);
+            restarted.Recover(error => throw error);
+        }
+        else if (phase == "pending")
         {
             string displaced = Path.Combine(disk.Path, "quarantined-checkout");
             Directory.Move(staged!, displaced);
@@ -390,6 +546,9 @@ public sealed class WorkspaceDeletionTests
         return services.BuildServiceProvider();
     }
 
-    private static DeleteWorkspace Subject(IServiceProvider services) =>
-        new(services.GetRequiredService<IWorkspaceDeletionStore>(), new WorkspaceCheckoutFiles(), new GitWorktreeReader(), TimeProvider.System);
+    private static DeleteWorkspace Subject(IServiceProvider services)
+    {
+        var files = new WorkspaceCheckoutFiles();
+        return new(services.GetRequiredService<IWorkspaceDeletionStore>(), files, files, new GitWorktreeReader(), TimeProvider.System);
+    }
 }

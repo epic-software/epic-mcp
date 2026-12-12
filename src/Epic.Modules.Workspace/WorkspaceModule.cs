@@ -86,8 +86,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         string database = EpicDatabase.ResolvePath();
         var access = WorkspaceAccess.FromEnvironment();
         services.AddWorkspacePersistence(database, access);
-        services.AddWorkspaceDeletion(database, access);
+        services.AddWorkspaceDeletion(EpicDatabase.ConfiguredPath(), access);
         services.AddSingleton<DeleteWorkspace>();
+        services.AddSingleton<IWorkspaceDeletionManagement>(provider => provider.GetRequiredService<DeleteWorkspace>());
         services.AddServerInstructions(ToolSelectionInstructions);
         services.AddSingleton<ConfigurationCatalog>();
         services.AddSingleton<WorkItemReports>();
@@ -115,7 +116,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         services.AddSingleton<IWorkspaceFolderFiles, WorkspaceFolderFiles>();
         services.TryAddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
         services.AddSingleton<RepositoryChanges>();
-        services.AddSingleton<IWorkspaceCheckoutFiles, WorkspaceCheckoutFiles>();
+        services.AddSingleton<WorkspaceCheckoutFiles>();
+        services.AddSingleton<IWorkspaceCheckoutFiles>(provider => provider.GetRequiredService<WorkspaceCheckoutFiles>());
+        services.AddSingleton<IWorkspaceDeletionFiles>(provider => provider.GetRequiredService<WorkspaceCheckoutFiles>());
         services.AddSingleton<IRepositoryWorktreeReader, GitWorktreeReader>();
         services.AddSingleton<GitCheckoutWriter>();
         services.AddSingleton<IRepositoryCheckoutWriter>(provider => provider.GetRequiredService<GitCheckoutWriter>());

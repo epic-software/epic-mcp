@@ -105,8 +105,8 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
       onWorkspaceRegistered(workspace)
       if (visible.current) await onOpenWorkspace(workspace)
     } catch (failure) {
-      if (!registrationConfirmed && !pendingLaunch && failure instanceof ToolError
-        && failure.code === "MOD104" && failure.writeOutcome === "Rejected") {
+      if (!registrationConfirmed && failure instanceof ToolError
+        && failure.code === "MOD104" && failure.writeOutcome === "NotCommitted") {
         setPendingLaunch(undefined)
         try {
           const renewedDraftId = await gateway.renewDraft()

@@ -130,9 +130,17 @@ public static class EpicDatabaseMigrator
                 applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, preparationToken);
             }
 
+            int deletionUpgradeIndex = Array.IndexOf(migrations, HardenWorkspaceDeletion.Id);
+            if (applied.Length <= deletionUpgradeIndex)
+            {
+                await ApplyWorkspaceDeletionUpgradeAsync(db, migrations, deletionUpgradeIndex, preparationToken, cancellationToken);
+                preparationToken = cancellationToken;
+                applied = await SqliteSchemaValidationService.ReadHistoryAsync(connection, preparationToken);
+            }
+
             if (applied.Length < migrations.Length)
             {
-                await ApplyRemainingMigrationsAsync(db, applied, migrations, preparationToken);
+                await db.Database.MigrateAsync(preparationToken);
             }
 
             await VerifyCurrentAsync(db, preparationToken);
@@ -287,32 +295,47 @@ public static class EpicDatabaseMigrator
         }
     }
 
-    /// <summary>
-    /// Applies the migrations that need no rebuild, lending the Designer name key migration its functions.
-    /// </summary>
-    private static async Task ApplyRemainingMigrationsAsync(EpicDbContext db, string[] applied, string[] migrations,
-        CancellationToken cancellationToken)
+    private static Task ApplyWorkspaceDeletionUpgradeAsync(EpicDbContext db, string[] migrations, int index,
+        CancellationToken admissionToken, CancellationToken cancellationToken)
     {
-        if (applied.Length > Array.IndexOf(migrations, _20261208113123_CanonicalDesignerNames.Id))
-        {
-            await db.Database.MigrateAsync(cancellationToken);
-            return;
-        }
+        const string migrationName = "workspace deletion";
+        IReadOnlyList<MigrationCommand> commands = BuildRebuildCommands(db, migrations[index], migrationName,
+            HardenWorkspaceDeletion.BuildAtomicUpgrade);
+        return InRebuildTransactionAsync(db, ApplyAsync, admissionToken, cancellationToken);
 
-        // The migration runs on this connection, so the functions are gone before any other statement uses it.
-        var connection = (SqliteConnection)db.Database.GetDbConnection();
-        DesignerNameKeyUpgrade.Register(connection);
-        try
+        async Task<bool> ApplyAsync(SqliteTransaction writer)
         {
-            await db.Database.MigrateAsync(cancellationToken);
-        }
-        finally
-        {
-            DesignerNameKeyUpgrade.Remove(connection);
+            string[] applied = await SqliteSchemaValidationService.ReadHistoryAsync(writer, cancellationToken);
+            if (!IsPrefix(applied, migrations))
+            {
+                throw new SqliteSchemaException();
+            }
+
+            if (applied.Length > index)
+            {
+                return false;
+            }
+
+            var connection = (SqliteConnection)db.Database.GetDbConnection();
+            DesignerNameKeyUpgrade.Register(connection);
+            try
+            {
+                await ApplyForwardMigrationsAsync(db, migrations[applied.Length..index], cancellationToken, allowOwnershipRebuild: true);
+            }
+            finally
+            {
+                DesignerNameKeyUpgrade.Remove(connection);
+            }
+
+            await ExecuteRebuildCommandsAsync(db, commands, cancellationToken);
+            await VerifyAndRecordRebuildAsync(db, writer, migrations[index], migrationName, cancellationToken);
+            await ApplyForwardMigrationsAsync(db, [InstallWorkspaceDeletionGuards.Id], cancellationToken);
+            return true;
         }
     }
 
-    private static async Task ApplyForwardMigrationsAsync(EpicDbContext db, string[] pending, CancellationToken cancellationToken)
+    private static async Task ApplyForwardMigrationsAsync(EpicDbContext db, string[] pending, CancellationToken cancellationToken,
+        bool allowOwnershipRebuild = false)
     {
         IMigrationsAssembly assembly = db.GetService<IMigrationsAssembly>();
         IMigrationsSqlGenerator generator = db.GetService<IMigrationsSqlGenerator>();
@@ -321,7 +344,8 @@ public static class EpicDatabaseMigrator
         {
             Migration migration = assembly.CreateMigration(assembly.Migrations[id], db.Database.ProviderName!);
             IReadOnlyList<MigrationCommand> commands = generator.Generate(migration.UpOperations, ReadMigrationModel(db, migration));
-            if (commands.Any(command => command.TransactionSuppressed))
+            if (commands.Any(command => command.TransactionSuppressed)
+                && !(allowOwnershipRebuild && id == "20261208120713_OwnWorkspaceRepositories" && HasSqliteRebuildBoundaries(commands)))
             {
                 throw new InvalidOperationException($"The prerequisite migration {id} needs its own schema preparation policy.");
             }
@@ -340,14 +364,17 @@ public static class EpicDatabaseMigrator
         build(builder);
         IReadOnlyList<MigrationCommand> commands = db.GetService<IMigrationsSqlGenerator>().Generate(builder.Operations, ReadMigrationModel(db, migration));
         // The SQLite provider emits these around DROP/RENAME. Any other suppression requires a fresh safety review.
-        if (!commands.Where(command => command.TransactionSuppressed).Select(command => command.CommandText.Trim())
-            .SequenceEqual(["PRAGMA foreign_keys = 0;", "PRAGMA foreign_keys = 1;"]))
+        if (!HasSqliteRebuildBoundaries(commands))
         {
             throw new InvalidOperationException($"The SQLite provider generated unexpected transaction boundaries for the {name} migration.");
         }
 
         return commands;
     }
+
+    private static bool HasSqliteRebuildBoundaries(IReadOnlyList<MigrationCommand> commands) =>
+        commands.Where(command => command.TransactionSuppressed).Select(command => command.CommandText.Trim())
+            .SequenceEqual(["PRAGMA foreign_keys = 0;", "PRAGMA foreign_keys = 1;"]);
 
     private static async Task InRebuildTransactionAsync(EpicDbContext db, Func<SqliteTransaction, Task<bool>> apply,
         CancellationToken admissionToken, CancellationToken cancellationToken)

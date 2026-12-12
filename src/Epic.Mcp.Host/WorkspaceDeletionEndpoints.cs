@@ -1,5 +1,4 @@
 using Epic.Mcp;
-using Epic.Workspace;
 using Epic.Workspace.Contracts;
 
 namespace Epic.Mcp.Host;
@@ -14,7 +13,7 @@ internal static partial class WorkspaceDeletionEndpoints
     /// </summary>
     internal static void Map(WebApplication app)
     {
-        if (app.Services.GetService<DeleteWorkspace>() is not { } deletion
+        if (app.Services.GetService<IWorkspaceDeletionManagement>() is not { } deletion
             || app.Services.GetService<IWorkspaceCatalogQueryService>() is not { } catalog)
         {
             return;

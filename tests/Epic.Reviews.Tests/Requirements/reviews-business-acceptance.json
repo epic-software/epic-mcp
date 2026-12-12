@@ -89,7 +89,7 @@
       ]
     },
     "BR-REVIEW-SCOPE": {
-      "statement": "Missing Flags and Flags outside the selected workspace cannot be read, revised or decided through that scope. Rejected commands change no retained rows. Accepted Findings remain invisible through foreign workspace scope. A direct lookup of a missing or hidden Finding reports MOD104 over MCP and HTTP, with HTTP status 404 and no stated write outcome. An explicit singleton assignment reader governs Flag registration, listing, decisions and publication regardless of registration order. Reviews applies the same host workspace limit before using that reader or the default catalog. Catalog GUID filters and joins retain the same lowercase SQLite text identity across historical and current rows.",
+      "statement": "Missing Flags and Flags outside the selected workspace cannot be read, revised or decided through that scope. Rejected commands change no retained rows. Accepted Findings remain invisible through foreign workspace scope. A direct lookup of a missing or hidden Finding reports MOD104 over MCP and HTTP, with HTTP status 404 and no stated write outcome. An explicit singleton assignment reader governs Flag registration, revision, listing, decisions and comment publication even when its scope differs from the durable repository owner, regardless of registration order. A comment holds the durable owner's activity lease while it dispatches. Reviews applies the same host workspace limit before using that reader or the default catalog. Catalog GUID filters and joins retain the same lowercase SQLite text identity across historical and current rows.",
       "sources": [
         "src/Epic.Reviews.Data.Sql/WorkspaceCatalogExtensions.cs",
         "src/Epic.Reviews.Contracts/ReviewQueries.cs",

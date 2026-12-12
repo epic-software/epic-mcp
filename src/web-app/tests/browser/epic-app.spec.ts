@@ -158,21 +158,43 @@ for (const [failure, preset] of [["a failed result read", "launchReadbackFailure
   })
 }
 
-test("Workspace setup renews a known expired draft and keeps the form", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
-  await page.goto("/epic-app.html?view=workspace&setup&launchExpiredDraft")
-  const app = page.frameLocator("iframe[title=Epic]")
-  const name = app.getByRole("textbox", { name: "Workspace name" })
-  const launch = app.getByRole("button", { name: "Launch workspace" })
+for (const verifyPriorAttempt of [false, true]) {
+  const preset = verifyPriorAttempt ? "launchExpiredAfterUnknown" : "launchExpiredDraft"
+  test(`Workspace setup keeps all form values when renewing an expired draft (${preset})`, {
+    tag: "@requirement:epic-shell-browser-draft-retention",
+  }, async ({ page }) => {
+    await page.goto(`/epic-app.html?view=workspace&setup&folderPicker&${preset}`)
+    const app = page.frameLocator("iframe[title=Epic]")
+    const name = app.getByRole("textbox", { name: "Workspace name" })
+    const repositoryName = app.getByRole("textbox", { name: "Repository name" })
+    const shortKey = app.getByRole("textbox", { name: "Short key" })
+    const launch = app.getByRole("button", { name: "Launch workspace" })
+    await name.fill("Saved workspace")
+    await app.getByRole("button", { name: "Add repository" }).click()
+    await app.getByRole("button", { name: "Use this folder" }).click()
+    await repositoryName.fill("Application source")
+    await shortKey.fill("SOURCE")
+    await launch.click()
+    if (verifyPriorAttempt) {
+      const check = app.getByRole("button", { name: "Check workspace registration" })
+      await expect(check).toBeEnabled()
+      await expect(name).toBeDisabled()
+      await check.click()
+    }
+    await expect(app.getByRole("alert")).toContainText("Your changes are ready to try again.")
+    await expect(name).toHaveValue("Saved workspace")
+    await expect(repositoryName).toHaveValue("Application source")
+    await expect(shortKey).toHaveValue("SOURCE")
+    await expect(app.getByRole("button", { name: "Remove /projects" })).toBeVisible()
+    await launch.click()
+    await expect(app.getByRole("dialog")).toBeVisible()
 
-  await name.fill("Saved workspace")
-  await launch.click()
-  await expect(app.getByRole("alert")).toContainText("Your changes are ready to try again.")
-  await expect(name).toHaveValue("Saved workspace")
-  await launch.click()
-  await expect(app.getByRole("dialog")).toBeVisible()
-  await expect(page.locator("body")).toHaveAttribute("data-workspace-launches",
-    JSON.stringify([{ ...launchWorkspace, draftId: "fixture-draft" }, launchWorkspace]))
-})
+    const requests = JSON.parse((await page.locator("body").getAttribute("data-workspace-launches")) ?? "null")
+    const payload = { ...launchWorkspace, repositories: [{ path: "/projects", name: "Application source", shortKey: "SOURCE" }] }
+    const expired = { ...payload, draftId: "fixture-draft" }
+    expect(requests).toEqual(verifyPriorAttempt ? [expired, expired, payload] : [expired, payload])
+  })
+}
 
 test("Workspace setup opens the saved workspace after a failed link", async ({ page }) => {
   const app = await setupWorkspace(page, true)

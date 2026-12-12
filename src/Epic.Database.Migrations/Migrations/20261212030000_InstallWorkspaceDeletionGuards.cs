@@ -11,6 +11,11 @@ namespace Epic.Database.Migrations.Migrations;
 [Migration("20261212030000_InstallWorkspaceDeletionGuards")]
 public sealed class InstallWorkspaceDeletionGuards : Migration
 {
+    /// <summary>
+    /// Identifies the guards installed inside the workspace deletion rebuild transaction.
+    /// </summary>
+    internal const string Id = "20261212030000_InstallWorkspaceDeletionGuards";
+
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
