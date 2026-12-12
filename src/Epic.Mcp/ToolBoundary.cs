@@ -20,6 +20,8 @@ namespace Epic.Mcp;
 /// </remarks>
 public static partial class ToolBoundary
 {
+    private const string UnknownTool = "unknown";
+
     private static readonly Func<ILogger, string?, string, IDisposable?> s_beginCall =
         LoggerMessage.DefineScope<string?, string>("Tool {Tool}, request {RequestId}");
 
@@ -38,9 +40,19 @@ public static partial class ToolBoundary
     /// Adds the tool boundary for a host whose log must hold no text that a client sent.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The message of a failure is written for the client and may repeat what the client sent, and so may the text of
-    /// its cause. With this overload the log line of a failed call holds the code and the kind of the failure and what
-    /// <paramref name="describeCause"/> makes of the cause. Neither the message nor the exception is logged.
+    /// its cause. With this overload the boundary logs every failed call itself, without such text: a classified
+    /// failure with its code and kind, any other failure as unclassified, both with what
+    /// <paramref name="describeCause"/> makes of the cause. Neither a message nor an exception is logged. The scope
+    /// of a call names the tool only when it is a registered one, and the request ID only when it is a number.
+    /// </para>
+    /// <para>
+    /// The SDK logs for itself, and this boundary cannot change what it writes there: a failure of the protocol, such
+    /// as a call of a tool that does not exist, with the name and the message the client gets, and a resource that
+    /// cannot be read with its address. A host that must keep those out of its log turns the log categories of the SDK
+    /// off. It loses no failed tool call by that, because the boundary logs each one.
+    /// </para>
     /// </remarks>
     /// <param name="server">The server to add the boundary to.</param>
     /// <param name="describeCause">Describes the cause of a failure without any text a client sent.</param>
@@ -65,8 +77,17 @@ public static partial class ToolBoundary
 
             string? tool = request.Params is JsonObject parameters && parameters["name"] is JsonValue name
                 && name.TryGetValue(out string? value) ? value : null;
+            string requestId = request.Id.ToString();
+            if (describeCause is not null)
+            {
+                // Both values are the client's. Only a name the server registered and a number say nothing else.
+                tool = tool is not null && context.Server.ServerOptions.ToolCollection is { } tools && tools.TryGetPrimitive(tool, out _)
+                    ? tool : UnknownTool;
+                requestId = request.Id.Id is long ? requestId : "text";
+            }
+
             ILogger? logger = ToolLogger(context.Services ?? context.Server.Services);
-            using IDisposable? scope = logger is null ? null : s_beginCall(logger, tool, request.Id.ToString());
+            using IDisposable? scope = logger is null ? null : s_beginCall(logger, tool, requestId);
             await next(context, cancellationToken).ConfigureAwait(false);
         }));
         return server.WithRequestFilters(filters =>
@@ -85,7 +106,7 @@ public static partial class ToolBoundary
             {
                 Tool? tool = FindTool(context);
                 CallToolResult? refusal = Refuse(context, tool);
-                CallToolResult result = refusal ?? await CallAsync(next, context, describeCause, cancellationToken).ConfigureAwait(false);
+                CallToolResult result = refusal ?? await CallAsync(next, context, tool, describeCause, cancellationToken).ConfigureAwait(false);
                 if (result.IsError == true && ToolResults.FailureOf(result) is { } failure)
                 {
                     if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
@@ -100,10 +121,11 @@ public static partial class ToolBoundary
     }
 
     // A failure that no tool classified leaves the filter, and the SDK logs it as it is and answers the client with a
-    // fixed text. Where the log must hold no text of a client, the failure is replaced by one that holds only its
-    // description. The failures of the protocol stay: the SDK gives their message to the client, who sent the request.
+    // fixed text. Where the log must hold no text of a client, the boundary logs the failure by its description and
+    // hands the SDK one that holds only that description. A failure of the protocol is handed on as it is, because
+    // the SDK gives its message to the client, who sent the request; what the SDK logs of it is the host's to turn off.
     private static async ValueTask<CallToolResult> CallAsync(McpRequestHandler<CallToolRequestParams, CallToolResult> next,
-        RequestContext<CallToolRequestParams> context, Func<Exception, string>? describeCause, CancellationToken cancellationToken)
+        RequestContext<CallToolRequestParams> context, Tool? tool, Func<Exception, string>? describeCause, CancellationToken cancellationToken)
     {
         if (describeCause is null)
         {
@@ -114,11 +136,25 @@ public static partial class ToolBoundary
         {
             return await next(context, cancellationToken).ConfigureAwait(false);
         }
-        catch (Exception failure) when (failure is not OperationCanceledException and not McpException)
+        catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
-            throw new InvalidOperationException(describeCause(failure));
+            string cause = describeCause(failure);
+            if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
+            {
+                ToolFailedUnclassified(logger, tool?.Name ?? UnknownTool, cause);
+            }
+
+            if (failure is McpException)
+            {
+                throw;
+            }
+
+            throw new InvalidOperationException(cause);
         }
     }
+
+    [LoggerMessage(EventId = 3104, Level = LogLevel.Error, Message = "Tool call failed without a classification. Tool {Tool}. Cause: {Cause}")]
+    private static partial void ToolFailedUnclassified(ILogger logger, string tool, string cause);
 
     private static ILogger? ToolLogger(IServiceProvider? services) =>
         services?.GetService<ILoggerFactory>()?.CreateLogger("Epic.Tools");
@@ -143,7 +179,7 @@ public static partial class ToolBoundary
     [LoggerMessage(EventId = 3101, Message = "Tool call failed: {Outcome}. {Message}")]
     private static partial void ToolFailed(ILogger logger, LogLevel level, WriteOutcome? outcome, string message, Exception? cause);
 
-    [LoggerMessage(EventId = 3102, Message = "Tool call failed: {Outcome}. {Code} {Failure}. Cause: {Cause}")]
+    [LoggerMessage(EventId = 3103, Message = "Tool call failed: {Outcome}. {Code} {Failure}. Cause: {Cause}")]
     private static partial void ToolFailedWithoutText(ILogger logger, LogLevel level, WriteOutcome? outcome, string code, ModuleFailure failure,
         string cause);
 

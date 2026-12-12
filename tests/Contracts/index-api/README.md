@@ -37,7 +37,7 @@ A replayer puts its own values in place of the placeholders before it sends a la
 
 * A successful answer has status 200, also when it created something.
 * A failure answer of an operation is the failure record of Epic's tools: `code`, `failure`, `message` and `writeOutcome`. The status follows the failure kind: Validation 400, Forbidden 403, NotFound 404, Conflict 409, Throttled 429, OutcomeUnknown 500, Unavailable 503.
-* An upload is a `PUT` under its upload ID. Sending it again with the same content answers with the same receipt and `created: false`. A refused upload states `writeOutcome: NotCommitted`.
+* An upload is a `PUT` under its upload ID. Sending it again with the same content answers with the same receipt and `created: false`. An upload that is refused after it began (no such index or folder, another upload with its ID or filename) states `writeOutcome: NotCommitted`; one that is refused before (a value that breaks a rule, no such workspace) states `Rejected`. Local Epic passes on what the host states.
 * A document is returned whole as `text/markdown`.
 * Local Epic ignores a member it does not know, so a host may add members. A member that is missing or null where a record needs a value makes the answer unusable.
 * The contract has no version marker. One is added when a second version exists.

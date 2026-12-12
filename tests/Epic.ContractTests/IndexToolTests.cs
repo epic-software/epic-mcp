@@ -278,6 +278,57 @@ public sealed class IndexToolTests : IDisposable
     }
 
     /// <summary>
+    /// A source that is uploaded to a dossier is listed with the sources of its index, so it has the bounds of an
+    /// upload, and so does a folder.
+    /// </summary>
+    /// <param name="tool">The write.</param>
+    /// <param name="message">What the caller reads.</param>
+    [Test]
+    [Arguments("index_dossier_upload", "Use a title of up to 200 characters.")]
+    [Arguments("index_upload", "Use a description of up to 2000 characters.")]
+    [Arguments("index_folder_create", "Use a folder name of up to 255 characters.")]
+    public async Task Write_ValueOverItsBound_IsRejectedAndStoresNothing(string tool, string message)
+    {
+        // Arrange
+        IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
+        Guid folder = Folder(tools);
+        object arguments = tool switch
+        {
+            "index_dossier_upload" => new
+            {
+                workspaceId = s_workspace,
+                shortKey = Index,
+                dossierId = Guid.NewGuid(),
+                uploadRevisionId = Guid.NewGuid(),
+                folderId = (Guid?)null,
+                fileName = "Source.md",
+                contentBase64 = "SGVsbG8=",
+                title = new string('t', MarkdownDocument.MaximumTitleLength + 1)
+            },
+            "index_upload" => new
+            {
+                uploadId = Guid.NewGuid(),
+                workspaceId = s_workspace,
+                shortKey = Index,
+                folderId = folder,
+                fileName = "Source.md",
+                contentText = "# Source",
+                description = new string('d', MarkdownDocument.MaximumDescriptionLength + 1)
+            },
+            _ => new { workspaceId = s_workspace, shortKey = Index, name = new string('n', Epic.Index.Domain.Folder.MaximumNameLength + 1) }
+        };
+
+        // Act
+        CallToolResult actual = tools.Call(tool, arguments);
+
+        // Assert
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
+        await Assert.That(actual.Meta?[ToolResults.FailureKey]?["message"]?.GetValue<string>()).IsEqualTo(message);
+        IndexSources sources = await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None);
+        await Assert.That((sources.Documents.Count, sources.Folders.Count)).IsEqualTo((0, 1));
+    }
+
+    /// <summary>
     /// Rejects null document identifiers before they can become internal exceptions or uncertain writes.
     /// </summary>
     [Test]

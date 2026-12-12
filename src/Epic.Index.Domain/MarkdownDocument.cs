@@ -74,7 +74,8 @@ public sealed class MarkdownDocument
             throw new IndexRuleException($"Use a filename of up to {MaximumFileNameLength} characters.", nameof(originalFileName));
         }
 
-        if (document.Title.Length > MaximumTitleLength)
+        // A title that was not sent is the filename without its ending, and the bound of the filename holds for it.
+        if (title?.Length > MaximumTitleLength)
         {
             throw new IndexRuleException($"Use a title of up to {MaximumTitleLength} characters.", nameof(title));
         }

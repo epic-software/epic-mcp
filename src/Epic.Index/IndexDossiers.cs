@@ -80,7 +80,7 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
         }
 
         var bytes = MarkdownContent.DecodeUpload(contentBase64, contentText);
-        var document = MarkdownDocument.Create(DocumentId.New(), fileName, bytes.Length, title, null);
+        var document = MarkdownDocument.Admit(DocumentId.New(), fileName, bytes.Length, title, null);
         var summary = string.IsNullOrWhiteSpace(executiveSummary) ? null : executiveSummary.Trim();
         return store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, summary, cancellationToken)
             .GetCommitted();

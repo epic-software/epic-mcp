@@ -123,7 +123,25 @@ public sealed class IndexDocumentUploadTests
     }
 
     /// <summary>
-    /// A document that was stored before the bounds existed is still read from the storage.
+    /// The app sends no title for a file. The title is then the filename without its ending, and the bound of the
+    /// filename is the one that holds.
+    /// </summary>
+    [Test]
+    public async Task Admission_FileNameOfTheLongestLengthWithoutATitle_IsAdmittedWithTheNameAsItsTitle()
+    {
+        // Arrange
+        var stem = new string('f', MarkdownDocument.MaximumFileNameLength - 3);
+        UploadCommand command = Command() with { FileName = stem + ".md", Title = null };
+
+        // Act
+        var admitted = AdmittedUpload.Create(command, DocumentId.New());
+
+        // Assert
+        await Assert.That(admitted.Document.Title).IsEqualTo(stem);
+    }
+
+    /// <summary>
+    /// The factory without bounds stays, for the metadata of an upload that was admitted before the bounds existed.
     /// </summary>
     [Test]
     public async Task Create_DescriptionLongerThanTheBoundOfANewUpload_KeepsIt()
