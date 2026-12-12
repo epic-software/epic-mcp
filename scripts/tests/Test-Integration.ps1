@@ -57,8 +57,11 @@ try {
   $execution.Start()
   $env:EPIC_WEB_PAYLOAD_CAPTURE_DIR = Join-Path $logRoot 'wire-captures'
   [void][IO.Directory]::CreateDirectory($env:EPIC_WEB_PAYLOAD_CAPTURE_DIR)
+  $inventory = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'test-inventory.json') -Raw | ConvertFrom-Json -AsHashtable
+  $minimum = $inventory.process['Epic.Process.Tests']
   Invoke-Logged 'execution' 'dotnet' @('test', '--project', $project, '-c', $Configuration, '--no-build',
-    '--report-trx', '--results-directory', $resultRoot, '--results-directory-layout', 'per-module')
+    '--minimum-expected-tests', [string]$minimum, '--report-trx', '--results-directory', $resultRoot, '--results-directory-layout', 'per-module')
+  & (Join-Path $PSScriptRoot 'Assert-TestInventory.ps1') -ResultsDirectory $resultRoot -ModuleMinimums $inventory.process
   Invoke-Logged 'wire-contract-captures' 'dotnet' @('test', '--project', 'tests/Epic.ContractTests/Epic.ContractTests.csproj',
     '-c', $Configuration)
   Invoke-Logged 'wire-unit-captures' 'dotnet' @('test', '--project', 'tests/Epic.UnitTests/Epic.UnitTests.csproj',

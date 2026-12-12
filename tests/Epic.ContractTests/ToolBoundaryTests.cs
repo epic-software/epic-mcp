@@ -19,7 +19,6 @@ namespace Epic.ContractTests;
 /// Verifies over the wire what the host does with a tool call before a module's tool runs.
 /// </summary>
 [Property("Boundary", "Contract")]
-[ParallelGroup("Tool boundary wire")]
 public sealed class ToolBoundaryTests
 {
     private const string Workspace = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";

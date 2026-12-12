@@ -7,7 +7,7 @@ namespace Epic.Process.Tests;
 /// </summary>
 internal static class FileEvidence
 {
-    internal static async Task<string[]> WaitForLinesAsync(string path, int count)
+    internal static async Task<string[]> WaitForLinesAsync(string path, int count, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var changes = Channel.CreateUnbounded<bool>();
@@ -19,23 +19,32 @@ internal static class FileEvidence
         watcher.Created += (_, _) => changes.Writer.TryWrite(true);
         watcher.EnableRaisingEvents = true;
         changes.Writer.TryWrite(true);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await foreach (var _ in changes.Reader.ReadAllAsync(timeout.Token))
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
         {
-            if (!File.Exists(path))
+            await foreach (var _ in changes.Reader.ReadAllAsync(timeout.Token))
             {
-                continue;
-            }
+                if (!File.Exists(path))
+                {
+                    continue;
+                }
 
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var reader = new StreamReader(stream);
-            var text = await reader.ReadToEndAsync(timeout.Token);
-            var lines = text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-            if (lines.Length >= count)
-            {
-                return lines;
+                using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var reader = new StreamReader(stream);
+                var text = await reader.ReadToEndAsync(timeout.Token);
+                var lines = text.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+                if (lines.Length >= count)
+                {
+                    return lines;
+                }
             }
         }
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The test harness timed out waiting for {count} lines in {path}.", error);
+        }
+
         throw new InvalidOperationException("Evidence channel ended.");
     }
 }

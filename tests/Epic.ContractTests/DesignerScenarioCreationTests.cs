@@ -30,7 +30,7 @@ public sealed class DesignerScenarioCreationTests
     public async Task PreviewAndCreate_KeepTheCompletePlanAndReplayTheOriginalReceipt(CancellationToken cancellationToken)
     {
         await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(),
-            configure: services => services.AddSingleton<IHostedGitSourceReader, DesignerTests.GitReader>());
+            configure: services => services.AddSingleton<IHostedGitSourceReader, DesignerTests.GitReader>(), cancellationToken: cancellationToken);
         ScenarioCreationPlan plan = Plan(app, cancellationToken);
         var key = Guid.NewGuid();
 
@@ -80,7 +80,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_RevalidatesPlacementAndRejectsBrokenReferences(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(), cancellationToken: cancellationToken);
         ScenarioCreationPlan plan = Plan(app, cancellationToken);
         var key = Guid.NewGuid();
 
@@ -123,7 +123,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_RollsBackAfterReceiptInsertAndAllowsAnExactRetry(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(), cancellationToken: cancellationToken);
         ScenarioCreationPlan plan = Plan(app, cancellationToken);
         var key = Guid.NewGuid();
         await using EpicDbContext database = EpicDbContextFactory.Create(app.DatabasePath);
@@ -154,7 +154,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task AuthorPrompt_GatesWritesAndCarriesVersionsFromPreview(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(), cancellationToken: cancellationToken);
         GetPromptResult result = await app.Client.GetPromptAsync(DesignerPrompts.AuthorScenarioName,
             new Dictionary<string, object?> { ["description"] = "Preview a quote request" }, cancellationToken: cancellationToken);
         string instructions = string.Concat(result.Messages.Select(message => message.Content).OfType<TextContentBlock>().Select(block => block.Text));
@@ -171,7 +171,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task PreviewThenCreate_RejectsRequirementWordingChangedAfterReview(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(), cancellationToken: cancellationToken);
         ScenarioCreationPlan plan = Plan(app, cancellationToken) with { RequirementLinks = [new("REQ-PRICE", "quote")] };
 
         JsonElement preview = AssertSuccess(await Call(app, "designer_scenario_preview", plan, cancellationToken));
@@ -201,7 +201,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_RejectsAMissingPosition(string collection, int index, CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(), cancellationToken: cancellationToken);
         ScenarioCreationPlan plan = Plan(app, cancellationToken);
         ScenarioRootFlowInput root = plan.RootFlow!;
         plan = plan with { RootFlow = root with { Steps = [root.Steps![0] with { Position = 2 }] } };
@@ -221,7 +221,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task PreviewAndCreate_ReportNullPlanAsValidation(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(), cancellationToken: cancellationToken);
 
         CallToolResult preview = await Call(app, "designer_scenario_preview", null, cancellationToken);
         CallToolResult create = await Call(app, "designer_scenario_create", null, cancellationToken, Guid.NewGuid());
@@ -239,7 +239,7 @@ public sealed class DesignerScenarioCreationTests
     [EpicRequirement("designer-atomic-scenario-create")]
     public async Task Create_ReplaysAReceiptWrittenInTheOriginalFormat(CancellationToken cancellationToken)
     {
-        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(), cancellationToken: cancellationToken);
         ScenarioCreationPlan plan = Plan(app, cancellationToken) with
         {
             RootFlow = new("root", "Quote request", [new("quote", "Set price", "Retain the quoted price", 0)],

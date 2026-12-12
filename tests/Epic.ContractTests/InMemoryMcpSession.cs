@@ -1,5 +1,6 @@
 using System.IO.Pipelines;
 using Epic.Mcp;
+using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -22,6 +23,8 @@ internal sealed class InMemoryMcpSession : IAsyncDisposable
         Client = client;
     }
 
+    internal IServiceProvider Services => _host.Services;
+
     /// <summary>
     /// The connected client.
     /// </summary>
@@ -34,37 +37,70 @@ internal sealed class InMemoryMcpSession : IAsyncDisposable
     /// <param name="configure">Registers the services the module's tools and prompts take.</param>
     /// <param name="cancellationToken">Cancels the start and the connection.</param>
     /// <returns>The connected session; dispose it to stop the server.</returns>
-    internal static async Task<InMemoryMcpSession> StartAsync(IMcpModule module, Action<IServiceCollection> configure,
-        CancellationToken cancellationToken)
+    internal static Task<InMemoryMcpSession> StartAsync(IMcpModule module, Action<IServiceCollection> configure,
+        CancellationToken cancellationToken) =>
+        StartAsync((services, mcp) =>
+        {
+            mcp.WithToolBoundary();
+            configure(services);
+            module.ConfigureMcp(mcp);
+        }, cancellationToken);
+
+    /// <summary>
+    /// Starts a configured test host and owns it through client handshake and teardown.
+    /// </summary>
+    internal static async Task<InMemoryMcpSession> StartAsync(
+        Action<IServiceCollection, IMcpServerBuilder> configure, CancellationToken cancellationToken,
+        ClientCapabilities? capabilities = null, Func<IServiceProvider, CancellationToken, Task>? initialize = null)
     {
         var input = new Pipe();
         var output = new Pipe();
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders();
-        IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
-            .WithToolBoundary();
-        configure(builder.Services);
-        module.ConfigureMcp(mcp);
+        IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
+        configure(builder.Services, mcp);
         IHost host = builder.Build();
+        bool startAttempted = false;
         try
         {
+            if (initialize is not null)
+            {
+                await initialize(host.Services, cancellationToken);
+            }
+
+            startAttempted = true;
             await host.StartAsync(cancellationToken);
+            using var handshake = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            handshake.CancelAfter(TimeSpan.FromSeconds(10));
             McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-                cancellationToken: cancellationToken);
+                new McpClientOptions { Capabilities = capabilities }, cancellationToken: handshake.Token);
             return new(host, client);
         }
-        catch
+        catch (Exception startupFailure)
         {
-            host.Dispose();
+            try
+            {
+                await FixtureCleanup.RunAsync(() => StopAsync(host, startAttempted), ((IAsyncDisposable)host).DisposeAsync);
+            }
+            catch (Exception cleanupFailure)
+            {
+                throw new AggregateException(startupFailure, cleanupFailure);
+            }
+
             throw;
         }
     }
 
     /// <inheritdoc />
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync() => FixtureCleanup.RunAsync(
+        Client.DisposeAsync, () => StopAsync(_host, started: true), ((IAsyncDisposable)_host).DisposeAsync);
+
+    private static async ValueTask StopAsync(IHost host, bool started)
     {
-        await Client.DisposeAsync();
-        await _host.StopAsync(CancellationToken.None);
-        _host.Dispose();
+        if (started)
+        {
+            using var shutdown = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await host.StopAsync(shutdown.Token);
+        }
     }
 }

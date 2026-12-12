@@ -314,7 +314,7 @@ public sealed class RepositoryTrackingPersistenceTests : IDisposable
     private async Task<string> PrepareAsync(CancellationToken cancellationToken)
     {
         string path = Path.Combine(_directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+        await TestDatabase.CreateAsync(path, cancellationToken);
         return path;
     }
 

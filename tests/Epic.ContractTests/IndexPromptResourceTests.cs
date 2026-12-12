@@ -1,4 +1,3 @@
-using System.IO.Pipelines;
 using System.Text.Json;
 using Epic.Database.Migrations;
 using Epic.Index;
@@ -8,9 +7,6 @@ using Epic.Mcp.Host;
 using Epic.Modules.Index;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -43,8 +39,8 @@ public sealed class IndexPromptResourceTests : IDisposable
     public async Task Prompts_ListedAndRendered_NameTheirToolsAndArguments(CancellationToken cancellationToken)
     {
         // Arrange
-        IndexTestApplication app = await ArrangeAsync();
-        await using Session session = await Session.StartAsync(app, new CapabilityAuthorization(null), cancellationToken);
+        IndexTestApplication app = await ArrangeAsync(cancellationToken);
+        await using InMemoryMcpSession session = await StartSessionAsync(app, new CapabilityAuthorization(null), cancellationToken);
 
         // Act
         IList<McpClientPrompt> prompts = await session.Client.ListPromptsAsync(cancellationToken: cancellationToken);
@@ -77,11 +73,11 @@ public sealed class IndexPromptResourceTests : IDisposable
     public async Task DocumentTemplate_Read_ReturnsTheReadToolJsonAndDemandsReadAccess(CancellationToken cancellationToken)
     {
         // Arrange
-        IndexTestApplication app = await ArrangeAsync();
-        IndexTestApplication.IndexToolCalls tools = app.Tools(new CapabilityAuthorization(null));
-        Guid folder = tools.Call("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" })
+        IndexTestApplication app = await ArrangeAsync(cancellationToken);
+        IndexTestApplication.IndexToolCalls tools = app.Tools(new CapabilityAuthorization(null), cancellationToken);
+        Guid folder = (await tools.CallAsync("index_folder_create", new { workspaceId = s_workspace, shortKey = Index, name = "Sources" }))
             .StructuredContent!.Value.GetProperty("id").GetGuid();
-        string document = tools.Call("index_upload", new
+        string document = (await tools.CallAsync("index_upload", new
         {
             uploadId = Guid.NewGuid(),
             workspaceId = s_workspace,
@@ -89,10 +85,10 @@ public sealed class IndexPromptResourceTests : IDisposable
             folderId = folder,
             fileName = "Notes.md",
             contentText = "# Notes\n" + new string('n', TextWindow.DefaultLimit)
-        }).StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
+        })).StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
         string uri = $"epic://index/{s_workspace:D}/{Index}/documents/{document}";
-        await using Session session = await Session.StartAsync(app, new CapabilityAuthorization(null), cancellationToken);
-        await using Session denied = await Session.StartAsync(app, new CapabilityAuthorization("index.write"), cancellationToken);
+        await using InMemoryMcpSession session = await StartSessionAsync(app, new CapabilityAuthorization(null), cancellationToken);
+        await using InMemoryMcpSession denied = await StartSessionAsync(app, new CapabilityAuthorization("index.write"), cancellationToken);
 
         // Act
         IList<McpClientResourceTemplate> templates = await session.Client.ListResourceTemplatesAsync(cancellationToken: cancellationToken);
@@ -102,7 +98,7 @@ public sealed class IndexPromptResourceTests : IDisposable
         await Assert.That(templates.Select(template => template.UriTemplate)).IsEquivalentTo(
             ["epic://index/{workspaceId}/{shortKey}/documents/{documentId}", "epic://index/{workspaceId}/{shortKey}/dossiers/{dossierId}"]);
         TextResourceContents contents = await Assert.That(actual.Contents.OfType<TextResourceContents>()).HasSingleItem();
-        JsonElement expected = tools.Call("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document }).StructuredContent!.Value;
+        JsonElement expected = (await tools.CallAsync("index_document_read", new { workspaceId = s_workspace, shortKey = Index, documentId = document })).StructuredContent!.Value;
         using var resourceJson = JsonDocument.Parse(contents.Text);
         await Assert.That(JsonElement.DeepEquals(resourceJson.RootElement, expected)).IsTrue();
         await Assert.That(resourceJson.RootElement.EnumerateObject().First().Name).IsEqualTo("dataNotice");
@@ -117,20 +113,20 @@ public sealed class IndexPromptResourceTests : IDisposable
     [Test]
     public async Task DossierTemplate_Read_ReturnsTheReadToolJsonAndDemandsReadAccess(CancellationToken cancellationToken)
     {
-        IndexTestApplication app = await ArrangeAsync();
-        IndexTestApplication.IndexToolCalls tools = app.Tools(new CapabilityAuthorization(null));
+        IndexTestApplication app = await ArrangeAsync(cancellationToken);
+        IndexTestApplication.IndexToolCalls tools = app.Tools(new CapabilityAuthorization(null), cancellationToken);
         var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "", "Summary",
             new DossierPageDraft(Guid.NewGuid(), "Main", new string('d', TextWindow.DefaultLimit + 1)), [], [], []);
-        CallToolResult saved = tools.Call("index_dossier_save", new { workspaceId = s_workspace, shortKey = Index, draft }, cancellationToken);
+        CallToolResult saved = await tools.CallAsync("index_dossier_save", new { workspaceId = s_workspace, shortKey = Index, draft }, cancellationToken);
         await Assert.That(saved.IsError == true).IsFalse().Because(string.Join(" ", saved.Content.OfType<TextContentBlock>().Select(block => block.Text)));
         string uri = $"epic://index/{s_workspace:D}/{Index}/dossiers/{draft.DossierId:D}";
-        await using Session session = await Session.StartAsync(app, new CapabilityAuthorization(null), cancellationToken);
-        await using Session denied = await Session.StartAsync(app, new CapabilityAuthorization("index.write"), cancellationToken);
+        await using InMemoryMcpSession session = await StartSessionAsync(app, new CapabilityAuthorization(null), cancellationToken);
+        await using InMemoryMcpSession denied = await StartSessionAsync(app, new CapabilityAuthorization("index.write"), cancellationToken);
 
         ReadResourceResult actual = await session.Client.ReadResourceAsync(uri, cancellationToken: cancellationToken);
 
         TextResourceContents contents = await Assert.That(actual.Contents.OfType<TextResourceContents>()).HasSingleItem();
-        JsonElement expected = tools.Call("index_dossier_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId }, cancellationToken)
+        JsonElement expected = (await tools.CallAsync("index_dossier_read", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId }, cancellationToken))
             .StructuredContent!.Value;
         using var resourceJson = JsonDocument.Parse(contents.Text);
         await Assert.That(JsonElement.DeepEquals(resourceJson.RootElement, expected)).IsTrue();
@@ -140,50 +136,13 @@ public sealed class IndexPromptResourceTests : IDisposable
         await Assert.That(async () => await denied.Client.ReadResourceAsync(uri, cancellationToken: cancellationToken)).Throws<McpException>();
     }
 
-    private async Task<IndexTestApplication> ArrangeAsync()
-    {
-        await Epic.Testing.TestDatabase.CreateAsync(Database);
-        await using (EpicDbContext db = EpicDbContextFactory.Create(Database))
-        {
-            db.InsertWorkspace(s_workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "prompts", "Prompts");
-        }
-
-        var store = new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database));
-        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
-        return new IndexTestApplication(store);
-    }
+    private Task<IndexTestApplication> ArrangeAsync(CancellationToken cancellationToken) =>
+        IndexTestApplication.CreateAsync(Database, s_workspace, "prompts", "Prompts", Index, cancellationToken);
 
     private static string Text(GetPromptResult result) =>
         string.Join("\n", result.Messages.Select(message => message.Content).OfType<TextContentBlock>().Select(block => block.Text));
 
-    // An in-memory server with the Index module and a client connected to it.
-    private sealed class Session(IHost host, McpClient client) : IAsyncDisposable
-    {
-        internal McpClient Client => client;
-
-        internal static async Task<Session> StartAsync(IndexTestApplication app, ICapabilityAuthorization authorization, CancellationToken cancellationToken)
-        {
-            var input = new Pipe();
-            var output = new Pipe();
-            HostApplicationBuilder builder = Host.CreateApplicationBuilder();
-            builder.Logging.ClearProviders();
-            IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
-                .WithToolBoundary();
-            builder.Services.AddSingleton(app.Catalogs).AddSingleton(app.Documents).AddSingleton(app.Summaries).AddSingleton(app.Dossiers)
-                .AddSingleton(authorization);
-            new IndexModule().ConfigureMcp(mcp);
-            IHost host = builder.Build();
-            await host.StartAsync(cancellationToken);
-            McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-                cancellationToken: cancellationToken);
-            return new Session(host, client);
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await client.DisposeAsync();
-            await host.StopAsync(CancellationToken.None);
-            host.Dispose();
-        }
-    }
+    private static Task<InMemoryMcpSession> StartSessionAsync(IndexTestApplication app, ICapabilityAuthorization authorization,
+        CancellationToken cancellationToken) =>
+        InMemoryMcpSession.StartAsync(new IndexModule(), services => app.RegisterServices(services, authorization), cancellationToken);
 }

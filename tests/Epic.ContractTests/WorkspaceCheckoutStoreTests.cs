@@ -1,6 +1,7 @@
 using Epic.Database.Migrations;
 using Epic.Infra.Git;
 using Epic.Modules.Workspace;
+using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -1055,7 +1056,7 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
     private async Task<string> PrepareAsync(CancellationToken cancellationToken)
     {
         string path = Path.Combine(_directory.Path, "epic.db");
-        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+        await TestDatabase.CreateAsync(path, cancellationToken);
         return path;
     }
 
