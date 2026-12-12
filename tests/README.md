@@ -37,10 +37,10 @@
 - The process project stays outside `Epic.slnx`. CI restores, audits and formats it and the fixture-host project explicitly.
 - `CompositionCases` lives in `tests/Fixtures` because both in-process wire tests and process tests use its independent expected values.
 - `RepositoryPaths` provides source discovery without bringing the process harness into structural tests.
-- Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. Published tests cover representative user workflows, protocol wiring and process lifetime.
+- Unit and connector tests exercise branching behavior at the owning service. SQLite contracts cover queries, transaction failures and migrations. The in-memory and SQLite checkout stores run the same port cases for rollback, scope retained by open handles, and normalized checkout name order. Published tests cover representative user workflows, protocol wiring and process lifetime.
 - [Snapshot publication](Epic.ContractTests/SnapshotPublicationTests.cs) races two completed SQLite snapshots at the destination and checks that the sole winner's contents survive. A Unix publication failure reports the destination and native cause. A cleanup failure reports the remaining stage path while preserving the original backup error.
-- Each test owns its mutable inputs. Tests that need a clean SQLite database copy an empty schema prepared with the production migrator. Upgrade and recovery cases run the real migrations against their own files.
-- Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs, and cleanup releases only the case's SQLite pools.
+- Each test owns its mutable inputs. Current-schema tests copy an empty SQLite template prepared with the production migrator. Upgrade and recovery cases run real migrations against their own files. Canceling one test stops its wait for the template without canceling preparation for other tests. Cleanup clears the pools for the case’s database files. Wire fixtures attempt every cleanup step and report each failure.
+- Reviews cases have separate setup and operation deadlines. The default one-minute operation budget allows for concurrent Windows CI runs. Reviews wire cases that write use separate databases so registration replay and resource reads start from the state each case arranges.
 
 - An installed host with no permitted Workspace shows an unavailable view and lets the user switch to another enabled module.
 - [Workspace access contracts](Epic.ContractTests/WorkspaceAccessTests.cs) exercise the host limit and hosted metadata for both assignment readers.

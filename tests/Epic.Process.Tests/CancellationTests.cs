@@ -36,13 +36,14 @@ public sealed class CancellationTests
     }
 
     [Test, Property("Requirement", "shutdown")]
-    public async Task StopAsync_ActiveRequest_CancelsWorkBeforeExit()
+    public async Task StopAsync_ActiveRequest_CancelsWorkBeforeExit(CancellationToken cancellationToken)
     {
         // Arrange
         var path = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".txt");
         await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace-catalog", Sut,
             new() { ["EPIC_FIXTURE_CANCELLATION_FILE"] = path });
-        Task<JsonRpcResponse> pending = server.Client.SendRequestAsync(WaitingRequest());
+        // Keep the request independent of the test watchdog so host shutdown has to settle it.
+        Task<JsonRpcResponse> pending = server.Client.SendRequestAsync(WaitingRequest(), cancellationToken: CancellationToken.None);
 
         // Act
         var actual = await FileEvidence.WaitForLinesAsync(path, 1);
@@ -52,7 +53,9 @@ public sealed class CancellationTests
 
         await server.StopAsync();
 
-        await Assert.That(() => pending.WaitAsync(TimeSpan.FromSeconds(10))).Throws<Exception>();
+        // The watchdog bounds settlement, and only the request itself can satisfy the failure assertion.
+        await Task.WhenAny(pending).WaitAsync(TimeSpan.FromSeconds(10), cancellationToken);
+        await Assert.That(() => pending).Throws<Exception>();
         await Assert.That(await FileEvidence.WaitForLinesAsync(path, 2)).IsEquivalentTo(new[] { "started", "cancelled" }, CollectionOrdering.Matching);
         await Assert.That(server.ExitCode).IsEqualTo(0);
     }
