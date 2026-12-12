@@ -1,24 +1,26 @@
 using System.Runtime.ExceptionServices;
 
-namespace Epic.ContractTests;
+namespace Epic.Testing;
 
 /// <summary>
 /// Releases all owned resources so a second cleanup failure cannot hide the first.
 /// </summary>
 internal static class FixtureCleanup
 {
-    internal static async ValueTask RunAsync(params Func<ValueTask>[] steps)
+    internal static ValueTask RunAsync(params Func<ValueTask>[] steps) => RunAsync(null, steps);
+
+    internal static async ValueTask RunAsync(Exception? failure, params Func<ValueTask>[] steps)
     {
-        List<Exception> failures = [];
+        List<Exception> failures = failure is null ? [] : [failure];
         foreach (Func<ValueTask> step in steps)
         {
             try
             {
                 await step();
             }
-            catch (Exception failure)
+            catch (Exception cleanupFailure)
             {
-                failures.Add(failure);
+                failures.Add(cleanupFailure);
             }
         }
 

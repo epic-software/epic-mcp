@@ -1,0 +1,17 @@
+{
+  "dotnet": {
+    "Epic.Architecture.Tests": 105,
+    "Epic.Connectors.Tests": 690,
+    "Epic.ContractTests": 986,
+    "Epic.Domain.Tests": 428,
+    "Epic.Reviews.Tests": 166,
+    "Epic.UnitTests": 761
+  },
+  "process": {
+    "Epic.Process.Tests": 127
+  },
+  "providerCases": {
+    "Epic.Connectors.Tests.AdoConnectorContractTests": 71,
+    "Epic.Connectors.Tests.GitHubConnectorContractTests": 71
+  }
+}

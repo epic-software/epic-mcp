@@ -26,9 +26,29 @@ internal static class TestDatabase
             byte[] schema = await GetSchema().WaitAsync(cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            await file.WriteAsync(schema, cancellationToken);
+            string directory = Path.GetDirectoryName(path)!;
+            Directory.CreateDirectory(directory);
+            // Publish only a complete copy. Cleanup owns the staging name even if the destination already exists.
+            string staging = Path.Combine(directory, $".{Guid.NewGuid():N}.db-copy");
+            try
+            {
+                await File.WriteAllBytesAsync(staging, schema, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(staging, path);
+            }
+            catch (Exception failure)
+            {
+                try
+                {
+                    File.Delete(staging);
+                }
+                catch (Exception cleanupFailure)
+                {
+                    throw new AggregateException(failure, cleanupFailure);
+                }
+
+                throw;
+            }
         }
 
         private Task<byte[]> GetSchema()

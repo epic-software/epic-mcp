@@ -52,6 +52,22 @@ public sealed class TestDatabaseTests : IDisposable
     }
 
     /// <summary>
+    /// A failed publish keeps the existing destination and discards only the staged copy.
+    /// </summary>
+    [Test]
+    public async Task CopyAsync_DestinationAlreadyExists_LeavesOnlyTheOriginalFile(CancellationToken cancellationToken)
+    {
+        var template = new TestDatabase.Template(() => Task.FromResult(new byte[] { 1 }));
+        string destination = Path.Combine(_directory.FullName, "epic.db");
+        await File.WriteAllBytesAsync(destination, new byte[] { 2 }, cancellationToken);
+
+        await Assert.That(() => template.CopyAsync(destination, cancellationToken)).Throws<IOException>();
+
+        await Assert.That(await File.ReadAllBytesAsync(destination, cancellationToken)).IsEquivalentTo(new byte[] { 2 });
+        await Assert.That(Directory.EnumerateFiles(_directory.FullName)).IsEquivalentTo(new[] { destination });
+    }
+
+    /// <summary>
     /// A blocked schema factory cannot hold a caller past cancellation or stop another caller from using the template.
     /// </summary>
     [Test]

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Epic.Testing;
 using Microsoft.Data.Sqlite;
 using ModelContextProtocol.Protocol;
 
@@ -25,7 +26,7 @@ public sealed class WorkspaceAccessTests
     {
         // Arrange
         var path = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");
-        await ServerProcess.PrepareDatabaseAsync(path);
+        await TestDatabase.CreateAsync(path);
         (Guid Workspace, Guid Repository, string Name)[] arranged =
         [
             (Guid.NewGuid(), Guid.NewGuid(), "permitted"),
@@ -108,7 +109,7 @@ public sealed class WorkspaceAccessTests
     {
         // Arrange
         var database = Path.Combine(PreparedPackages.WorkRoot, $"browser-policy-{Guid.NewGuid():N}.db");
-        await ServerProcess.PrepareDatabaseAsync(database);
+        await TestDatabase.CreateAsync(database, cancellationToken);
         var permitted = Guid.NewGuid();
         await ArrangeAsync(database,
         [
