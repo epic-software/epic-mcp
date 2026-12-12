@@ -53,6 +53,12 @@ public sealed class ToolArgumentsTests
     [Arguments("""{}""", "'workspaceId' is required. 'verdict' is required.")]
     [Arguments("""{"workspaceId":"not-an-id","verdict":"Accepted"}""",
         "'workspaceId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301; got a string that is not a UUID.")]
+    [Arguments("""{"workspaceId":" 3f2504e0-4f89-41d3-9a0c-0305e82c3301 ","verdict":"Accepted"}""",
+        "'workspaceId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301; got a string that is not a UUID.")]
+    [Arguments("""{"workspaceId":"3f2504e0-0x89-41d3-9a0c-0305e82c3301","verdict":"Accepted"}""",
+        "'workspaceId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301; got a string that is not a UUID.")]
+    [Arguments("""{"workspaceId":"3f2504e0-+f89-41d3-9a0c-0305e82c3301","verdict":"Accepted"}""",
+        "'workspaceId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301; got a string that is not a UUID.")]
     [Arguments("""{"workspaceId":5,"verdict":"Accepted"}""",
         "'workspaceId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301; got a number.")]
     [Arguments("""{"workspaceId":null,"verdict":"Accepted"}""",

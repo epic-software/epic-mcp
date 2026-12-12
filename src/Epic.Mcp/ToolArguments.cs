@@ -215,9 +215,14 @@ public static class ToolArguments
         return types.Length > 0;
     }
 
+    // The parser of the platform also reads text with white space around it and with a prefix or a sign inside a group.
+    // Binding reads none of those, so only text that is written back the same is a UUID here.
+    private static bool IsUuid(string? text) =>
+        Guid.TryParseExact(text, "D", out Guid id) && string.Equals(id.ToString("D"), text, StringComparison.OrdinalIgnoreCase);
+
     private static bool Matches(string type, string? format, JsonElement value) => type switch
     {
-        "string" => value.ValueKind == JsonValueKind.String && (format != "uuid" || Guid.TryParseExact(value.GetString(), "D", out _)),
+        "string" => value.ValueKind == JsonValueKind.String && (format != "uuid" || IsUuid(value.GetString())),
         // Binding reads a number from text as well, so text that holds a number is accepted here too.
         "integer" => value.ValueKind == JsonValueKind.Number
             ? value.TryGetInt64(out _) || value.TryGetUInt64(out _)
