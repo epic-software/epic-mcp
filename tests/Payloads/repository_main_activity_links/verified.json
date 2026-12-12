@@ -1,0 +1,10 @@
+{
+  "links": {
+    "a123456789012345678901234567890123456789": {
+      "commitUrl": "https://github.com/original/billing/commit/a123456789012345678901234567890123456789",
+      "pullRequestNumber": 42,
+      "pullRequestUrl": "https://github.com/original/billing/pull/42"
+    }
+  },
+  "incomplete": false
+}

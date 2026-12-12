@@ -9,7 +9,7 @@ namespace Epic.Infra.Git;
 /// 4,000 newline characters. Oversized patches return tooLarge; oversized listings fail explicitly.
 /// Reads use locally available refs and objects and never fetch remote history.
 /// </remarks>
-public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
+public sealed class GitRepositoryDiffReader : IRepositoryDiffReader, IRepositoryHistoryReader
 {
     private static readonly HashSet<int> s_noMatchExitCodes = [0, 1];
     private static readonly HashSet<int> s_untrackedPatchExitCodes = [1];
@@ -174,9 +174,25 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     public Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken, string? worktreeId = null) =>
         ReadAsync(checkout, worktreeId, repository => CommitsAsync(repository, query, cancellationToken), cancellationToken);
 
+    private const string CommitFormat = "--format=%H%x00%h%x00%s%x00%an%x00%cI%x00";
+
+    /// <inheritdoc />
+    public async Task<RepositoryBranchHistory> MainActivityAsync(string checkout, CancellationToken cancellationToken)
+    {
+        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
+        if (await GitRevision.DefaultBranchAsync(repository, cancellationToken) is not { } branch)
+        {
+            return new(null, null, []);
+        }
+
+        string output = await ListOutputAsync(repository, ["log", "--first-parent", "--max-count=25", CommitFormat, branch.Commit, "--"], cancellationToken);
+        var commits = new List<RepositoryCommit>();
+        AddCommits(output, commits);
+        return new(branch.Name, branch.Branch, [.. commits]);
+    }
+
     private static async Task<RepositoryCommit[]> CommitsAsync(GitCheckout repository, string? query, CancellationToken cancellationToken)
     {
-        const string format = "%H%x00%h%x00%s%x00%an%x00%cI%x00";
         var head = await GitRevision.CommitAsync(repository, "HEAD", cancellationToken);
         if (head is null)
         {
@@ -189,11 +205,11 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
             var exact = await GitRevision.CommitAsync(repository, query, cancellationToken);
             if (exact is not null)
             {
-                AddCommits(await ListOutputAsync(repository, ["show", "--no-patch", "--format=" + format, exact, "--"], cancellationToken, s_noMatchExitCodes), commits);
+                AddCommits(await ListOutputAsync(repository, ["show", "--no-patch", CommitFormat, exact, "--"], cancellationToken, s_noMatchExitCodes), commits);
             }
         }
         string[] search = string.IsNullOrEmpty(query) ? [] : ["--fixed-strings", "--regexp-ignore-case", "--grep=" + query];
-        var output = await ListOutputAsync(repository, ["log", "--all", "--max-count=40", "--format=" + format, .. search, head, "--"], cancellationToken, s_noMatchExitCodes);
+        var output = await ListOutputAsync(repository, ["log", "--all", "--max-count=40", CommitFormat, .. search, head, "--"], cancellationToken, s_noMatchExitCodes);
         AddCommits(output, commits);
         return commits.DistinctBy(commit => commit.Sha).Take(40).ToArray();
     }

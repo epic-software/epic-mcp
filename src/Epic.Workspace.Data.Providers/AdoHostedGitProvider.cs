@@ -72,6 +72,117 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     }
 
     /// <inheritdoc />
+    public async Task ReadActivityAsync(WorkspaceProviderConnection connection, HostedRemoteIdentity repository, string branch,
+        IReadOnlyList<GitObjectId> commits, HostedGitActivity activity, CancellationToken cancellationToken)
+    {
+        if (repository.Locator.Split('/') is not [string project, string name] || !ValidSegment(project) || !ValidSegment(name)
+            || !Guid.TryParseExact(repository.Identity.NativeRepositoryId, "D", out Guid repositoryId) || repositoryId == Guid.Empty)
+        {
+            throw WorkspaceProviderException.InvalidMetadata("The verified Azure DevOps repository identity is invalid.");
+        }
+
+        string reference = "refs/heads/" + branch;
+        // Bound both the exact-ID URI and the association response. Each batch can finish independently.
+        await activity.ReadEachAsync(commits.Chunk(5), async (batch, token) =>
+        {
+            GitObjectId[] verified = await ReadActivityCommitsAsync(connection, repository.Identity.NativeRepositoryId, batch, activity, token)
+                .ConfigureAwait(false);
+            if (verified.Length == 0)
+            {
+                return;
+            }
+
+            JsonElement response = await http.QueryCommitPullRequestsAsync(connection, project, repositoryId, verified, token)
+                .ConfigureAwait(false);
+            JsonElement[] results = [.. HostedGitJson.Array(response, "results")];
+            if (results is not [{ ValueKind: JsonValueKind.Object } merges, { ValueKind: JsonValueKind.Object } contains])
+            {
+                throw WorkspaceProviderException.InvalidMetadata("Azure DevOps returned incomplete pull request query results.");
+            }
+
+            foreach (GitObjectId commit in verified)
+            {
+                try
+                {
+                    int[] numbers = MatchingNumbers(merges, commit.Value, repositoryId, reference);
+                    if (numbers.Length == 0)
+                    {
+                        numbers = MatchingNumbers(contains, commit.Value, repositoryId, reference);
+                    }
+
+                    if (numbers is [int single])
+                    {
+                        activity.RecordCommit(commit.Value, single);
+                    }
+                }
+                catch (WorkspaceProviderException)
+                {
+                    // A malformed association suppresses only that commit's pull request.
+                    token.ThrowIfCancellationRequested();
+                    activity.MarkIncomplete();
+                }
+            }
+        }, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<GitObjectId[]> ReadActivityCommitsAsync(WorkspaceProviderConnection connection, string repositoryId,
+        GitObjectId[] batch, HostedGitActivity activity, CancellationToken cancellationToken)
+    {
+        string ids = Uri.EscapeDataString(string.Join(',', batch.Select(commit => commit.Value)));
+        HostedProviderRoute route = RepositoryRoute(connection, repositoryId, "/commits", $"searchCriteria.ids={ids}", "/commits");
+        (JsonElement response, string[] continuations) = await http.JsonPageAsync(connection, route, cancellationToken).ConfigureAwait(false);
+        if (continuations is not ([] or [""]))
+        {
+            activity.MarkIncomplete();
+        }
+
+        var observed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (JsonElement item in HostedGitJson.Array(response, "value"))
+        {
+            try
+            {
+                string hash = HostedGitJson.ObjectId(item, "commitId");
+                if (batch.Any(commit => commit.Value == hash))
+                {
+                    observed.Add(hash);
+                    activity.RecordCommit(hash);
+                }
+                else
+                {
+                    activity.MarkIncomplete();
+                }
+            }
+            catch (WorkspaceProviderException)
+            {
+                activity.MarkIncomplete();
+            }
+        }
+
+        return batch.Where(commit => observed.Contains(commit.Value)).ToArray();
+    }
+
+    private static int[] MatchingNumbers(JsonElement results, string commit, Guid repositoryId, string reference)
+    {
+        if (!results.TryGetProperty(commit, out JsonElement pulls))
+        {
+            return [];
+        }
+
+        return HostedGitJson.Array(pulls)
+            .Where(pull => HostedGitJson.Text(pull, "status") == "completed" && HostedGitJson.Text(pull, "targetRefName") == reference
+                && Guid.TryParse(HostedGitJson.Text(HostedGitJson.Member(pull, "repository"), "id"), out Guid targetId)
+                && targetId == repositoryId)
+            .Select(ReadPullRequestNumber).Distinct().ToArray();
+    }
+
+    private static int ReadPullRequestNumber(JsonElement pull)
+    {
+        JsonElement id = HostedGitJson.Member(pull, "pullRequestId");
+        return id.ValueKind == JsonValueKind.Number && id.TryGetInt32(out int number) && number > 0
+            ? number : throw WorkspaceProviderException.InvalidMetadata("Azure DevOps returned an invalid pull request ID.");
+    }
+
+    /// <inheritdoc />
     public async Task<string> ReadHeadAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string reference,
         CancellationToken cancellationToken)
     {

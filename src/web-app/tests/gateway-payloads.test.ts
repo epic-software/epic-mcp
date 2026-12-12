@@ -39,6 +39,7 @@ const pull = { identity, number: 7, externalReference: null, title: "Retry", cre
 const catalogEntry = { workspaceName: "Workspace", repositoryName: "Repository", shortName: null, checkoutPath: null,
   repositoryId: "repository", loadError: null, pullRequests: [pull] }
 
+const activityHead = "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207"
 const valid: Record<string, unknown> = {
   reviews_findings_list: { findings: { items: [finding], nextCursor: null }, flags: { items: [flag], nextCursor: 50 } },
   reviews_flag_decide: decision,
@@ -61,6 +62,13 @@ const valid: Record<string, unknown> = {
     files: [{ layer: "staged", status: "M", path: "src/retry.cs", oldPath: null }] },
   repository_changes_patch: { state: "binary", text: null },
   repository_commits_list: { commits: [{ sha: "4f8a2c17", shortSha: "4f8a2c1", subject: "Retry", author: "Author", committedAt: "2026-01-01T00:00:00+01:00" }] },
+  repository_main_activity: { baseRef: "origin/main", commits: [{
+    sha: activityHead, shortSha: "4f8a2c1", subject: "Retry", author: "Author", committedAt: "2026-01-01T00:00:00+01:00",
+  }] },
+  repository_main_activity_links: { incomplete: false, links: {
+    [activityHead]: { commitUrl: `https://github.com/team/repository/commit/${activityHead}`,
+      pullRequestNumber: 7, pullRequestUrl: "https://github.com/team/repository/pull/7" },
+  } },
   settings_pages_list: { pages: [{ id: "connector.ado", title: "Azure DevOps", readAction: "settings.read", saveAction: "settings.write",
     fields: [{ id: "url", label: "Organization URL", editor: "url", readOnly: false, maximumLength: null }], scope: "installation" },
   { id: "workspace.folder", title: "Workspace folder", readAction: "workspace.read", saveAction: "workspace.write",
@@ -95,6 +103,8 @@ const operations: Record<string, (gateway: Gateway) => Promise<unknown>> = {
   repository_changes_list: gateway => gateway.listRepositoryChanges("repository", "workingTree"),
   repository_changes_patch: gateway => gateway.readRepositoryPatch("repository", file, changes),
   repository_commits_list: gateway => gateway.listRepositoryCommits("repository"),
+  repository_main_activity: gateway => gateway.readMainActivity("repository"),
+  repository_main_activity_links: gateway => gateway.readMainActivityLinks("repository", "origin/main", activityHead),
   settings_pages_list: gateway => gateway.listSettingsPages(),
   settings_page_get: gateway => gateway.getSettingsPage("connector.ado"),
   settings_page_save: gateway => gateway.saveSettingsPage("connector.ado", {}),
@@ -167,6 +177,10 @@ const mismatches: [operation: string, path: string, value: unknown, message: Reg
   ["repository_changes_list", "comparison", "againstTag", /comparison must be one of workingTree, againstMain, previousCommit, againstCommit/],
   ["repository_changes_patch", "state", "image", /repository_changes_patch: state must be one of binary, conflict, tooLarge, empty, directory/],
   ["repository_commits_list", "commits.0.committedAt", 1767222000, /repository_commits_list: commits\[0\]\.committedAt must be text/],
+  ["repository_main_activity", "commits.0.sha", undefined, /repository_main_activity: commits\[0\]\.sha must be text/],
+  ["repository_main_activity_links", "incomplete", undefined, /repository_main_activity_links: incomplete must be true or false/],
+  ["repository_main_activity_links", "links", [], /repository_main_activity_links: links must be an object/],
+  ["repository_main_activity_links", `links.${activityHead}.pullRequestUrl`, 42, /repository_main_activity_links: links\.[a-f0-9]+\.pullRequestUrl must be text/],
   ["settings_pages_list", "pages.0.fields.0.editor", "password", /settings_pages_list: pages\[0\]\.fields\[0\]\.editor must be one of url, multiline, status, toggle, folder, received/],
   ["settings_pages_list", "pages.0.scope", undefined, /settings_pages_list: pages\[0\]\.scope must be one of installation, workspace, received nothing/],
   ["settings_pages_list", "pages.1.scope", "user", /settings_pages_list: pages\[1\]\.scope must be one of installation, workspace, received/],

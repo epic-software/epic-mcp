@@ -2,7 +2,7 @@ import type { ToolBridge } from "@epic/web-ui/tools"
 import type { WorkspaceIdentity } from "@epic/web-ui/contracts"
 import type { RepositoryFolderListing, RepositoryLinkRequest, WorkspaceChangesGateway, WorktreeStart } from "./workspace-contracts.ts"
 import { checkoutOperation, repositoryAdopted, repositoryAdoption, repositoryCandidates, repositoryChangeList, repositoryCommits, repositoryDeleted,
-  repositoryFolderListing, repositoryPatch, repositorySync, repositoryWorktrees, workspaceIdentity, workspaceRepositories, worktree, worktreeRemoved } from "./workspace-payloads.ts"
+  repositoryFolderListing, repositoryMainActivity, repositoryMainActivityLinks, repositoryPatch, repositorySync, repositoryWorktrees, workspaceIdentity, workspaceRepositories, worktree, worktreeRemoved } from "./workspace-payloads.ts"
 import { workspaceToolClient } from "../../lib/workspace-tool-client.ts"
 
 export interface WorkspaceRepositoryDraft {
@@ -22,6 +22,8 @@ export const workspaceParsers = {
   workspace_launch: workspaceIdentity,
   repository_changes_list: repositoryChangeList,
   repository_commits_list: repositoryCommits,
+  repository_main_activity: repositoryMainActivity,
+  repository_main_activity_links: repositoryMainActivityLinks,
   repository_changes_patch: repositoryPatch,
   workspace_repositories_list: workspaceRepositories,
   repository_worktrees_list: repositoryWorktrees,
@@ -71,6 +73,10 @@ export function createWorkspaceTools(bridge: ToolBridge, workspaceId?: string, w
   return {
     ...setup, ...changes,
     listRepositories: (signal?: AbortSignal) => scoped("workspace_repositories_list", {}, signal),
+    readMainActivity: (repositoryId: string, signal?: AbortSignal) =>
+      scoped("repository_main_activity", { repositoryId }, signal),
+    readMainActivityLinks: (repositoryId: string, baseRef: string, headCommit: string, signal?: AbortSignal) =>
+      scoped("repository_main_activity_links", { repositoryId, baseRef, headCommit }, signal),
     listWorktrees: (repositoryId: string, includeOutside: boolean, signal?: AbortSignal) =>
       scoped("repository_worktrees_list", { repositoryId, includeOutside }, signal),
     syncRepositories: (signal?: AbortSignal) => scoped("workspace_repositories_sync", {}, signal),

@@ -92,7 +92,7 @@ export interface CheckoutAction {
 
 export interface EpicPage {
   nav?: { label: string; href: string; order: number }
-  section?: { id: string; entry?: { label: string; href: string; order: number } }
+  section?: { id: string; label?: string; entry?: { label: string; href: string; order: number } }
   needsWorkspace?: boolean
   missingWorkspace?: (context: PageContext) => ReactNode
   workspaceDestination?: string

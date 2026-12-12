@@ -11,7 +11,7 @@ namespace Epic.Workspace.Data.Providers;
 internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Func<HostedProviderHttp> ado)
     : IWorkspaceHostedRepositories, IWorkspaceHostedRepositoryDiscovery, IWorkspaceHostedRepositoryResolver, IWorkspaceHostedCommitReader
 {
-    private readonly Lazy<IHostedGitProvider> _gitHub = new(() => new GitHubHostedGitProvider(gitHub()), LazyThreadSafetyMode.PublicationOnly);
+    private readonly Lazy<GitHubHostedGitProvider> _gitHub = new(() => new GitHubHostedGitProvider(gitHub()), LazyThreadSafetyMode.PublicationOnly);
     private readonly Lazy<IHostedGitProvider> _ado = new(() => new AdoHostedGitProvider(ado()), LazyThreadSafetyMode.PublicationOnly);
 
     /// <inheritdoc cref="IWorkspaceHostedRepositories.NormalizeServiceUrl" />
@@ -81,7 +81,16 @@ internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Fu
     /// Resolves an origin's hosted repository identity from metadata before any code or commit read.
     /// </summary>
     /// <inheritdoc />
-    public async Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin,
+    public Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin,
+        CancellationToken cancellationToken) => ResolveOriginAsync(connection, origin, forActivity: false, cancellationToken);
+
+    /// <summary>
+    /// Revalidates a checkout origin under the same request allowance as Main activity.
+    /// </summary>
+    internal Task<HostedRemoteIdentity?> ResolveActivityOriginAsync(WorkspaceProviderConnection connection, string origin,
+        CancellationToken cancellationToken) => ResolveOriginAsync(connection, origin, forActivity: true, cancellationToken);
+
+    private async Task<HostedRemoteIdentity?> ResolveOriginAsync(WorkspaceProviderConnection connection, string origin, bool forActivity,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -102,7 +111,9 @@ internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Fu
         {
             // A confirmed identity mismatch must survive a later failure to read code.
             IHostedGitProvider provider = Provider(connection);
-            ResolvedHostedRepository repository = await provider.FindAsync(connection, locator, cancellationToken).ConfigureAwait(false);
+            ResolvedHostedRepository repository = forActivity && provider is GitHubHostedGitProvider gitHub
+                ? await gitHub.FindActivityRepositoryAsync(connection, locator, cancellationToken).ConfigureAwait(false)
+                : await provider.FindAsync(connection, locator, cancellationToken).ConfigureAwait(false);
             return new HostedRemoteIdentity(repository.Identity, repository.Locator, repository.CloneUrl)
             {
                 BrowserAddress = provider.BrowserAddress(connection, repository)
@@ -125,6 +136,16 @@ internal sealed class HostedRepositoryReader(Func<HostedProviderHttp> gitHub, Fu
         ArgumentNullException.ThrowIfNull(commit);
         connection = Normalize(connection);
         return Provider(connection).VerifyCommitAsync(connection, nativeRepositoryId, commit.Value, cancellationToken);
+    }
+
+    /// <summary>
+    /// Asks the admitted provider for activity using the repository identity Workspace already verified.
+    /// </summary>
+    internal Task ReadActivityAsync(WorkspaceProviderConnection connection, HostedRemoteIdentity repository, string branch,
+        IReadOnlyList<GitObjectId> commits, HostedGitActivity activity, CancellationToken cancellationToken)
+    {
+        connection = Normalize(connection);
+        return Provider(connection).ReadActivityAsync(connection, repository, branch, commits, activity, cancellationToken);
     }
 
     /// <inheritdoc />

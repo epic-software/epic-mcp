@@ -69,6 +69,7 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         JsonElement unborn = await WebPayload.CaptureAsync(Sut.Client, "repository_changes_list", "unborn",
             new(scope) { ["comparison"] = "workingTree" }, token);
         await WebPayload.CaptureAsync(Sut.Client, "repository_commits_list", "unborn", scope, token);
+        await WebPayload.CaptureAsync(Sut.Client, "repository_main_activity", "unborn", scope, token);
         await WebPayload.CaptureAsync(Sut.Client, "repository_changes_patch", "staged",
             new(scope) { ["comparison"] = "workingTree", ["layer"] = "staged", ["path"] = "both.txt", ["headCommit"] = null, ["baseCommit"] = null }, token);
         Dictionary<string, string> paths = new(StringComparer.OrdinalIgnoreCase)
@@ -149,6 +150,14 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
         await Assert.That(selected.GetProperty("commit").GetString()).IsEqualTo(mainSha);
         await Assert.That(selected.GetProperty("files").EnumerateArray()).Contains(file => FilePath(file) == "main-only.txt" && file.GetProperty("status").GetString() == "D");
         await Assert.That((await Patch(selected, "committed", "main-only.txt")).GetProperty("text").GetString()).Contains("-new on main");
+        JsonElement activity = Data(await Sut.Client.CallToolAsync("repository_main_activity", scope, cancellationToken: token));
+        await Assert.That(activity.GetProperty("baseRef").GetString()).IsEqualTo("origin/main");
+        JsonElement[] activityCommits = [.. activity.GetProperty("commits").EnumerateArray()];
+        await Assert.That(activityCommits.Select(commit => commit.GetProperty("sha").GetString()!))
+            .IsEquivalentTo([mainSha, baseSha], CollectionOrdering.Matching);
+        await Assert.That((await Sut.Client.CallToolAsync("repository_main_activity",
+            new Dictionary<string, object?>(scope) { ["workspaceId"] = Guid.NewGuid() }, cancellationToken: token)).IsError).IsTrue();
+
         JsonElement suggestions = await Commits(null);
         await Assert.That(suggestions.GetArrayLength()).IsEqualTo(3);
         foreach (JsonElement commit in suggestions.EnumerateArray())
@@ -219,6 +228,61 @@ public sealed class RepositoryChangesTests(ApplicationHost host)
                 ["comparison"] = list.GetProperty("comparison").GetString(),
                 ["commit"] = list.GetProperty("commit").GetString()
             });
+    }
+
+    [Test]
+    public async Task MainActivityUsesOnlyTheKnownDefaultBranchAndKeepsFirstParentOrder()
+    {
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+        string checkout = Directory.CreateDirectory(Path.Combine(PreparedPackages.WorkRoot, $"repository-activity-{Guid.NewGuid():N}")).FullName;
+        await Git(checkout, "init", "--template=", "-b", "main");
+        await Git(checkout, "commit", "--allow-empty", "-m", "Start history");
+        string root = await Git(checkout, "rev-parse", "HEAD");
+        await Git(checkout, "commit", "--allow-empty", "-m", "Unrelated main change");
+        await Git(checkout, "switch", "-c", "trunk", root);
+        await Git(checkout, "commit", "--allow-empty", "-m", "Trunk change");
+        string trunk = await Git(checkout, "rev-parse", "HEAD");
+        await Git(checkout, "switch", "-c", "topic", root);
+        await Git(checkout, "commit", "--allow-empty", "-m", "Topic change");
+        await Git(checkout, "switch", "trunk");
+        await Git(checkout, "merge", "--no-ff", "--no-gpg-sign", "-m", "Merge topic", "topic");
+        string merge = await Git(checkout, "rev-parse", "HEAD");
+        await Git(checkout, "update-ref", "refs/remotes/origin/trunk", merge);
+        await Git(checkout, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+        await Git(checkout, "switch", "main");
+        await Git(checkout, "branch", "-D", "trunk");
+
+        Guid workspaceId = Data(await Sut.Client.CallToolAsync("workspace_create", cancellationToken: token)).GetProperty("draftId").GetGuid();
+        JsonElement workspace = Data(await Sut.Client.CallToolAsync("workspace_launch", new Dictionary<string, object?>
+        {
+            ["draftId"] = workspaceId,
+            ["name"] = "Main activity fixture",
+            ["repositories"] = new[] { new { path = checkout, name = "Local history", shortKey = "HISTORY" } }
+        }, cancellationToken: token));
+        Guid repositoryId = workspace.GetProperty("repositories")[0].GetProperty("id").GetGuid();
+        Dictionary<string, object?> scope = new() { ["workspaceId"] = workspaceId, ["repositoryId"] = repositoryId };
+
+        JsonElement remote = await Activity();
+        await Assert.That(remote.GetProperty("baseRef").GetString()).IsEqualTo("origin/trunk");
+        await Assert.That(CommitIds(remote)).IsEquivalentTo([merge, trunk, root], CollectionOrdering.Matching);
+
+        await Git(checkout, "update-ref", "-d", "refs/remotes/origin/trunk");
+        JsonElement absent = await Activity();
+        await Assert.That(absent.GetProperty("baseRef").GetString()).IsNull();
+        await Assert.That(CommitIds(absent)).IsEmpty();
+        JsonElement comparison = Data(await Sut.Client.CallToolAsync("repository_changes_list",
+            new Dictionary<string, object?>(scope) { ["comparison"] = "againstMain" }, cancellationToken: token));
+        await Assert.That(comparison.GetProperty("baseRef").GetString()).IsEqualTo("main");
+
+        await Git(checkout, "branch", "trunk", merge);
+        JsonElement local = await Activity();
+        await Assert.That(local.GetProperty("baseRef").GetString()).IsEqualTo("trunk");
+        await Assert.That(CommitIds(local)).IsEquivalentTo([merge, trunk, root], CollectionOrdering.Matching);
+
+        async Task<JsonElement> Activity() => Data(await Sut.Client.CallToolAsync("repository_main_activity", scope, cancellationToken: token));
+
+        static IEnumerable<string> CommitIds(JsonElement result) =>
+            result.GetProperty("commits").EnumerateArray().Select(commit => commit.GetProperty("sha").GetString()!);
     }
 
     private static string? FilePath(JsonElement file) => file.GetProperty("path").GetString();

@@ -52,6 +52,76 @@ public sealed class WorkspaceHostedCommitTests
     private static readonly ProviderRepositoryDto s_ado = new("ado", "https://dev.azure.com/northwind", AdoRepositoryId);
 
     /// <summary>
+    /// Main activity attributes links only to the retained native repository and the displayed history snapshot.
+    /// </summary>
+    [Test]
+    [Arguments(42, false)]
+    [Arguments(73, false)]
+    [Arguments(42, true)]
+    public async Task ResolveActivityLinks_UsesRetainedIdentityAndRejectsOriginDrift(int observedId, bool changeOrigin)
+    {
+        const string originUrl = "git@github.com:original/billing.git";
+        const string pullApi = "https://api.github.com/repos/original/billing/commits/" + Commit + "/pulls?per_page=10";
+        var origin = new CheckoutOrigin(originUrl, expectedCancellation: null, requireSameCancellation: false);
+        using var directory = new TemporaryDirectory();
+        await using Arrangement arranged = await ArrangeAsync(directory, originUrl, s_pinned, s_gitHubEndpoint,
+            request => request.AbsoluteUri switch
+            {
+                GitHubMetadataApiUrl => GitHubRepository(observedId, "original", "billing"),
+                pullApi => CommitPullRequests(),
+                _ => throw new InvalidOperationException($"Unexpected provider route {request}.")
+            }, originReader: origin);
+        RepositoryMainActivityLinks activity = arranged.ActivityLinks(new WorkspaceWire.FixedHistoryReader
+        {
+            ActivityHistory = new("origin/trunk", "trunk",
+                [new(Commit, Commit[..7], "Fix retry (#7)", "Author", "2026-01-01T10:00:00Z")])
+        });
+        CancellationToken token = TestContext.Current!.Execution.CancellationToken;
+
+        RepositoryActivityLinksRead stale = await activity.ReadAsync(CatalogSeed.Workspace, CatalogSeed.Repository, "origin/trunk", OtherCommit, token);
+        await Assert.That(stale.Links).IsEmpty();
+        await Assert.That(stale.Incomplete).IsTrue();
+        await Assert.That(arranged.Requests).IsEmpty();
+
+        RepositoryActivityLinksRead result =
+            await activity.ReadAsync(CatalogSeed.Workspace, CatalogSeed.Repository, "origin/trunk", Commit, token);
+        IReadOnlyDictionary<string, RepositoryActivityLink> links = result.Links;
+
+        if (observedId != 42 || changeOrigin)
+        {
+            await Assert.That(links).IsEmpty();
+            await Assert.That(result.Incomplete).IsTrue();
+            await Assert.That(arranged.Requests.Count).IsEqualTo(changeOrigin ? 2 : 1);
+            return;
+        }
+
+        await Assert.That(result.Incomplete).IsFalse();
+        await Assert.That(links[Commit].CommitUrl).IsEqualTo(new Uri(BoundCommitUrl));
+        await Assert.That(links[Commit].PullRequestUrl).IsEqualTo(new Uri("https://github.com/original/billing/pull/42"));
+        await Assert.That(arranged.Requests.Select(uri => uri.AbsoluteUri))
+            .IsEquivalentTo([GitHubMetadataApiUrl, pullApi], CollectionOrdering.Matching);
+        await WebPayload.MatchAsync("repository_main_activity_links", "verified",
+            ToolResults.Ok(RepositoryMainActivityLinksResult.From(result)), token);
+
+        HttpResponseMessage CommitPullRequests()
+        {
+            if (changeOrigin)
+            {
+                origin.Url = "git@github.com:other/replacement.git";
+            }
+
+            return JsonResponse(new[]
+            {
+                new
+                {
+                    number = 42, merged_at = "2026-01-01T10:00:00Z",
+                    @base = new { @ref = "trunk", repo = new { id = 42 } }
+                }
+            });
+        }
+    }
+
+    /// <summary>
     /// A native ID mismatch remains visible even when the provider cannot serve refs for the other repository.
     /// </summary>
     [Test]
@@ -1050,7 +1120,7 @@ public sealed class WorkspaceHostedCommitTests
         await Assert.That(pins.TryBind(CatalogSeed.Workspace, CatalogSeed.Repository, checkout, connection.Id, remote, cancellationToken)).IsEqualTo(HostedBindOutcome.Bound);
     }
 
-    private sealed class CheckoutOrigin(string url, CancellationToken? expectedCancellation) : IWorkspaceCheckoutOriginReader
+    private sealed class CheckoutOrigin(string url, CancellationToken? expectedCancellation, bool requireSameCancellation = true) : IWorkspaceCheckoutOriginReader
     {
         /// <summary>
         /// Supplies the origin visible to the verifier, including changes while a provider read is pending.
@@ -1092,7 +1162,7 @@ public sealed class WorkspaceHostedCommitTests
         public Task<string?> ReadAsync(string checkoutPath, CancellationToken cancellationToken)
         {
             if (checkoutPath != ExpectedPath || !cancellationToken.CanBeCanceled
-                || ((ExpectedCancellation ?? ObservedCancellation) is { } expected && cancellationToken != expected))
+                || (requireSameCancellation && (ExpectedCancellation ?? ObservedCancellation) is { } expected && cancellationToken != expected))
             {
                 throw new InvalidOperationException("The origin read did not use the arranged checkout and token.");
             }
@@ -1228,6 +1298,12 @@ public sealed class WorkspaceHostedCommitTests
         /// Resolves the verification port from the production Workspace registration.
         /// </summary>
         internal IWorkspaceHostedCommitVerifier Verifier => host.GetRequiredService<IWorkspaceHostedCommitVerifier>();
+
+        /// <summary>
+        /// Resolves Main activity links with the same provider registrations as the host.
+        /// </summary>
+        internal RepositoryMainActivityLinks ActivityLinks(IRepositoryHistoryReader reader) =>
+            ActivatorUtilities.CreateInstance<RepositoryMainActivityLinks>(host, reader);
 
         /// <summary>
         /// Composes Designer tools with the production binding and repository readers over the scenario database.
