@@ -187,3 +187,10 @@ For a standalone source publish without a named launcher, point it at the publis
 ```
 
 Open the printed loopback URL. Treat its session key as private. For every view (Workspace, Index and Designer), `EPIC_WORKSPACE_UI` can point to the readable absolute path of an Epic app build (`src/web-app/dist-mcp/epic.html` in a source checkout). Reload the browser after rebuilding that file. `EPIC_BROWSER_PORT` sets the host page port; the app uses a separate local origin. `EPIC_WORKSPACE_CONTEXT` can supply `authority`, `threadId`, and `projectId`. If set in the launching environment, provider credentials and scopes are passed to Epic; see [provider access](provider-access.md).
+
+## Delete a workspace
+
+- Open the Epic host's management listener at `MCP_UI_URL` and connect with `MCP_UI_TOKEN`. Use the listener's loopback IP address and port.
+- Find the workspace under **Workspaces** and choose **Delete workspace**. Review the Epic records, managed checkout paths, and local Git work listed in the confirmation.
+- The workspace leaves the catalog after the database commits. If the page reports pending checkout cleanup, use **Retry recovery** after releasing any files in use.
+- See [workspace deletion permissions and ownership](security-configuration.md#workspace-deletion).

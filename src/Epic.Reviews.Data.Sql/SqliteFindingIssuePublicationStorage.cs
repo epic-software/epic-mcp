@@ -41,6 +41,7 @@ public sealed class SqliteFindingIssuePublicationStorage(ReviewsUnitOfWork unitO
                 return new(new FindingIssueClaim(false, retained), HasWrite: false);
             }
 
+            ReviewWriteScope.RequireFinding(db, command.WorkspaceId, command.FindingId, command.RevisionId, cancellationToken);
             if (db.IssuePublicationStore.HasActiveClaim(command.FindingId, cancellationToken))
             {
                 throw new ReviewConflictException("This Finding already has an issue or an unresolved publication attempt. Check the Finding and repository.");

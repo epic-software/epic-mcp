@@ -70,7 +70,7 @@ public static class ModuleHost
 
             using IHost host = builder is WebApplicationBuilder application ? application.Build() : ((HostApplicationBuilder)builder).Build();
             IEnumerable<string> moduleActions = modules.SelectMany(module => module.Capabilities.Select(capability => capability.Action)
-                .Concat(module.ToolOnlyActions));
+                .Concat(module.ToolOnlyActions).Concat(module.LoopbackOnlyActions));
             IEnumerable<string> settingsActions = host.Services.GetServices<IConfigurationOwner>()
                 .Select(owner => owner.DescribePage()).SelectMany(page => new[] { page.ReadAction, page.SaveAction });
             permissions.ValidateKnownActions(moduleActions.Concat(settingsActions));

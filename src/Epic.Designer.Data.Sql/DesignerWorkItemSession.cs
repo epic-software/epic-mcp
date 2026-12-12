@@ -51,6 +51,7 @@ internal sealed class DesignerWorkItemSession(DesignerDbContext db) : IDesignerW
     /// <inheritdoc />
     public Guid SaveReference(Guid workspaceId, Guid providerConnectionId, string externalId, string title)
     {
+        DesignerProviderMembership.Require(db, workspaceId, providerConnectionId);
         WorkItemReferenceRow? existing = db.Set<WorkItemReferenceRow>().SingleOrDefault(row => row.WorkspaceId == workspaceId
             && row.ProviderConnectionId == providerConnectionId && row.ExternalId == externalId);
         if (existing is null)

@@ -19,4 +19,9 @@ public static class WorkspaceActions
     /// Allows writes to a managed repository or worktree on disk.
     /// </summary>
     public const string Checkout = "workspace.checkout";
+
+    /// <summary>
+    /// Previews, confirms, and recovers workspace deletion through the loopback management UI.
+    /// </summary>
+    public const string Delete = "workspace.delete";
 }

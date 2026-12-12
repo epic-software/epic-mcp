@@ -729,16 +729,18 @@ public sealed class SupersededHistoryTests
     {
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await MigrateToBaselineAsync(db);
-        await db.Database.ExecuteSqlRawAsync("""
+        await CatalogSeed.EnsureRepositoryAsync(path, hasOwnership: false);
+        string repository = CatalogSeed.Repository.ToString("D");
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO PullRequests (PullRequestId, Number, ProviderPrKey, RepositoryId, NativeRepositoryId, ProviderOrganization,
-                Provider, ObservedAtUtc, CreatedAtUtc) VALUES ('pr',1,'number:1','repo','native','org','github',
+                Provider, ObservedAtUtc, CreatedAtUtc) VALUES ('pr',1,'number:1',{repository},'native','org','github',
                 '2026-11-01 01:00:00.1234567-04:00','1965-01-01 00:00:00+02:00');
             INSERT INTO ContentRevisions (RepositoryId,RevisionId,ReferenceJson,EvidenceSchemaVersion,ContentJson,DigestSha256,
                 RepositoryKey,Severity,ShortDescription,Title,ReportBytes)
-                VALUES ('repo','r','null',1,'null',lower(hex(zeroblob(32))),'repo','High','text','title',X'');
+                VALUES ({repository},'r','null',1,'null',lower(hex(zeroblob(32))),'repo','High','text','title',X'');
             INSERT INTO Findings (FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,PullRequestId,
                 CreatedUtcTicks,UpdatedUtcTicks,CreatedOffsetMinutes,UpdatedOffsetMinutes,Version)
-                VALUES ('finding','owner','','r','repo','r','pr',638000000000000001,638000000000000009,120,-240,0);
+                VALUES ('finding','owner','','r',{repository},'r','pr',638000000000000001,638000000000000009,120,-240,0);
             INSERT INTO FindingNotes (FindingId, NoteId, Ordinal, Body, CreatedAt, UpdatedAt, PlacementJson)
                 VALUES ('finding','note',0,'Retained note','2026-11-01 01:00:00.1234567-04:00','2026-11-01 05:00:00.9876543+00:00','null');
             """);

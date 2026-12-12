@@ -146,7 +146,7 @@ public sealed class IssuePublicationAcceptanceTests
             services.AddWorkspacePersistence(database, WorkspaceAccess.Unrestricted);
             services.AddSingleton<IRepositoryIssueService>(_probe);
             services.AddSingleton<IGitOriginQueryService>(_probe);
-        });
+        }, seedCatalog: false);
         var workspace = new WorkspaceAggregate(ReviewsScenario.Workspace, WorkspaceCatalogScope.OrganizationId, "fresh", "Fresh workspace");
         var repository = new GitRepository(ReviewsScenario.Repository, workspace.OrganizationId, RepositoryOrigin.Local, "REPO");
         workspace.AssignRepository(repository, "repo");
@@ -263,6 +263,8 @@ public sealed class IssuePublicationAcceptanceTests
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.OpenConnectionAsync(cancellationToken);
         await db.GetService<IMigrator>().MigrateAsync(baseline, cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(path, ReviewsScenario.Repository, hasOwnership: false, workspace: ReviewsScenario.Workspace,
+            cancellationToken: cancellationToken);
         string provider = db.Database.ProviderName!;
         IMigrationsSqlGenerator generator = db.GetService<IMigrationsSqlGenerator>();
         var issueBuilder = new MigrationBuilder(provider);
@@ -277,7 +279,10 @@ public sealed class IssuePublicationAcceptanceTests
         // Use a production-written, synthetic receipt and populate the old schema, not a relabeled new database.
         await db.Database.ExecuteSqlAsync($"ATTACH DATABASE {source} AS source", cancellationToken);
         await db.Database.ExecuteSqlRawAsync("""
-            INSERT INTO ContentRevisions SELECT * FROM source.ContentRevisions;
+            INSERT INTO ContentRevisions (RepositoryId, RevisionId, ReferenceJson, EvidenceSchemaVersion, ContentJson,
+                DigestSha256, RepositoryKey, Severity, ShortDescription, Title, ReportBytes)
+            SELECT RepositoryId, RevisionId, ReferenceJson, EvidenceSchemaVersion, ContentJson,
+                DigestSha256, RepositoryKey, Severity, ShortDescription, Title, ReportBytes FROM source.ContentRevisions;
             INSERT INTO Findings (FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,
                 CreatedUtcTicks,UpdatedUtcTicks,CreatedOffsetMinutes,UpdatedOffsetMinutes,Version,PullRequestId)
                 SELECT FindingId,OwnerReference,SourceFlagId,InitialRevisionId,RepositoryId,CurrentRevisionId,

@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208211748_RetainCheckoutProvenance";
+    public override string LastMigrationId => "20261212091358_PersistWorkspaceSetupDrafts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1914,6 +1914,54 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceDeletionOperationRow", b =>
+            {
+                b.Property<string>("OperationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LayoutIdentity")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Moves")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Phase")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("RequiresCheckout")
+                    .HasColumnType("INTEGER");
+
+                b.Property<long?>("SettledUtcTicks")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OperationId");
+
+                b.HasIndex("Folder")
+                    .IsUnique()
+                    .HasFilter("Folder IS NOT NULL AND Phase IN (0, 1, 2)");
+
+                b.HasIndex("WorkspaceId")
+                    .IsUnique()
+                    .HasFilter("Phase IN (0, 1, 2)");
+
+                b.ToTable("WorkspaceDeletionOperations", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceDeletionOperations_Phase", "Phase IN (0, 1, 2, 3, 4)");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceProviderConnectionRow", b =>
             {
                 b.Property<string>("WorkspaceId")
@@ -2002,6 +2050,11 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<long>("DeletionRevision")
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("INTEGER")
+                    .HasDefaultValue(0L);
+
                 b.Property<string>("Folder")
                     .HasColumnType("TEXT");
 
@@ -2019,6 +2072,21 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Workspaces");
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceSetupDraftRow", b =>
+            {
+                b.Property<string>("DraftId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("ExpiresUtcTicks")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("DraftId");
+
+                b.HasIndex("ExpiresUtcTicks");
+
+                b.ToTable("WorkspaceSetupDrafts");
             });
 
         modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.BaselineRow", b =>
@@ -2378,6 +2446,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexSummaryRequestRow", b =>
             {
                 b.HasOne("Epic.Index.Data.Sql.Rows.IndexDocumentRow", "Document")
@@ -2394,6 +2471,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Epic.Index.Data.Sql.Rows.IndexDocumentRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "IndexKey", "DocumentId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.ContentRevisionRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.RepositoryRow", null)
+                    .WithMany()
+                    .HasForeignKey("RepositoryId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -2512,6 +2598,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("PullRequest");
 
                 b.Navigation("Revision");
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.PullRequestRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.RepositoryRow", null)
+                    .WithMany()
+                    .HasForeignKey("RepositoryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Epic.Reviews.Data.Sql.Rows.WorkspacePullRequestReviewRow", b =>

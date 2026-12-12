@@ -71,7 +71,9 @@ if (params.has("app")) {
     repositories: discoveredSetup ? [{ id: "local-repo", name: "Saved checkout" }] : [] }
   const openZulu = { mode: "workspace", workspace: zulu, workspaces, reviewsAvailable: false, canLinkWorkspaces }
   const workspaceEntry = {
-    mode: "setup", firstWorkspace: !scoped, draftId: workspaceSetup ? setupWorkspaceId : "fixture-draft", workspaces: scoped ? workspaces : [], reviewsAvailable: false,
+    mode: "setup", firstWorkspace: !scoped,
+    draftId: workspaceSetup && !params.has("launchExpiredDraft") && !params.has("launchExpiredAfterUnknown") ? setupWorkspaceId : "fixture-draft",
+    workspaces: scoped ? workspaces : [], reviewsAvailable: false,
     canLinkWorkspaces,
   }
   const workspaceContext = { authority: "test", threadId: "thread-1",
@@ -391,16 +393,25 @@ if (params.has("app")) {
     repository_changes_list: () => {
       if (params.has("unbornRepository") || discoveredSetup) return { content: [], structuredContent: unbornChanges }
     },
+    workspace_create: () => ({ content: [], structuredContent: { ...workspaceEntry, draftId: setupWorkspaceId } }),
     workspace_launch: async (args) => {
       if (workspaceSetup) {
         if (heldLaunch !== undefined) {
           document.documentElement.dataset.heldWorkspaceLaunch = "true"
           await heldLaunch
         }
-        if (!args || args.draftId !== setupWorkspaceId || args.name !== "Saved workspace" || !Array.isArray(args.repositories))
+        const unknownBeforeExpiry = params.has("launchExpiredAfterUnknown") && workspaceLaunches.length === 0
+        const expired = (params.has("launchExpiredDraft") && workspaceLaunches.length === 0)
+          || (params.has("launchExpiredAfterUnknown") && workspaceLaunches.length === 1)
+        if (!args || args.draftId !== (expired || unknownBeforeExpiry ? "fixture-draft" : setupWorkspaceId)
+          || args.name !== "Saved workspace" || !Array.isArray(args.repositories))
           throw new Error("Unexpected workspace launch destination.")
         workspaceLaunches.push(args)
         document.body.dataset.workspaceLaunches = JSON.stringify(workspaceLaunches)
+        if (unknownBeforeExpiry) return { isError: true, content: [{ type: "text", text: "Check the same setup." }],
+          _meta: { "epic/writeOutcome": "Unknown" } }
+        if (expired) return { isError: true, content: [{ type: "text", text: "The setup expired." }],
+          _meta: { "epic/failure": { code: "MOD104", writeOutcome: "NotCommitted" } } }
         if (params.has("launchUnreadableResult") && workspaceLaunches.length === 1)
           return malformed({ content: [], structuredContent: { id: savedSetupWorkspace.id } })
         if (params.has("launchReadbackFailure") && workspaceLaunches.length === 1)

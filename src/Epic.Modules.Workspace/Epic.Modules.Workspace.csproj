@@ -18,6 +18,7 @@
     <ProjectReference Include="../Epic.Connectors.GitHub/Epic.Connectors.GitHub.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <ProjectReference Include="../Epic.Database.Maintenance/Epic.Database.Maintenance.csproj" />
     <ProjectReference Include="../Epic.Workspace/Epic.Workspace.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />

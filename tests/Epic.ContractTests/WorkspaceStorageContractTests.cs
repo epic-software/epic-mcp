@@ -411,7 +411,6 @@ public sealed class WorkspaceStorageContractTests : IDisposable
     public async Task RegisteredWriteTool_ReturnsTheReferenceForEachFailurePhase(string tool, string phase)
     {
         string path = await PrepareAsync(_directory);
-        var draft = Guid.NewGuid();
         var workspace = Guid.NewGuid();
         var context = new WorkspaceContextInput("test-host", "thread-42");
         var reference = new WorkspaceContextReference(context.Authority, "thread", context.ThreadId!);
@@ -439,6 +438,17 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             }
         }
 
+        Guid draft = Guid.Empty;
+        if (launch)
+        {
+            var preparation = new ServiceCollection();
+            preparation.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+            await using ServiceProvider issuer = preparation.BuildServiceProvider();
+            var setup = new WorkspaceRegistration(issuer.GetRequiredService<IWorkspaceRegistrationStorageService>(),
+                new Epic.Infra.Git.RepositoryFolderBrowser());
+            draft = setup.Entry(create: true).DraftId!.Value;
+        }
+
         var services = new ServiceCollection();
         services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
         if (phase == "commit")
@@ -459,6 +469,8 @@ public sealed class WorkspaceStorageContractTests : IDisposable
 
         await using ServiceProvider faulted = services.BuildServiceProvider();
         var module = new WorkspaceModule();
+        var registration = new WorkspaceRegistration(faulted.GetRequiredService<IWorkspaceRegistrationStorageService>(),
+            new Epic.Infra.Git.RepositoryFolderBrowser());
         object arguments = launch
             ? new { draftId = draft, name = "Draft", repositories = Array.Empty<WorkspaceRepositoryInput>() }
             : unlink ? new { context, scope = "thread" }
@@ -470,6 +482,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
             module.ConfigureServices(registrations);
             registrations.AddSingleton<IConfigurationStorage>(new SqliteSettingsStorageService(path));
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceRegistrationStorageService>());
+            registrations.AddSingleton(registration);
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceContextStorageService>());
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceRecentSelectionStorageService>());
             registrations.AddSingleton(faulted.GetRequiredService<IWorkspaceCatalogQueryService>());

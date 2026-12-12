@@ -45,6 +45,13 @@ A workspace can have one folder in which Epic keeps its repositories. The folder
 
 [Folder rule](../tests/Epic.Domain.Tests/WorkspaceLayoutTests.cs), [folder setting](../tests/Epic.ContractTests/WorkspaceFolderTests.cs), [checkout paths](../tests/Epic.ContractTests/CheckoutPathReadBackTests.cs), [workspace access tests](../tests/Epic.ContractTests/WorkspaceAccessTests.cs)
 
+## Workspace deletion
+
+- The loopback management listener requires `workspace.read` to list workspaces and `workspace.delete` with `workspace.read` to preview, confirm, or read and retry an operation. It requires `workspace.checkout` to inspect or remove managed Git data. `MCP_ALLOWED_WORKSPACES` applies throughout.
+- Workspace deletion removes Epic-owned records and verified managed checkouts. The host keeps external checkouts, unrelated files, shared provider connections, and the workspace root. An outside worktree that uses metadata from a managed clone blocks deletion until that link is resolved.
+- Live checkout operations and review publications block confirmation. The preview identifies uncertain publication receipts whose provider request may already have been sent. Epic guards the affected workspace and retains a folder claim until interrupted staging is restored or committed checkout cleanup finishes.
+- Prepare the database with the matching release and use the same release for Epic hosts that share it. A workspace setup draft that has not been launched expires or becomes unavailable when its issuing host stops. The setup view renews a refused first attempt and keeps the entered form values. An uncertain launch keeps the original attempt for reconciliation.
+
 ## What a client is offered
 
 - A tool made only for the app view is hidden from a client that did not declare MCP Apps support, and a call to it from such a client is refused. This keeps the tools that post a review comment or open an issue behind a button a person clicks. Do not rely on it as a permission check: restrict the actions with `MCP_ALLOWED_ACTIONS`.

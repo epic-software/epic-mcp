@@ -400,8 +400,9 @@ public sealed class WorkspaceRepositoryWireTests
         await origin.CommitAsync("application.txt", "managed\r\n", cancellationToken);
         await external.CommitAsync("local.txt", "external\r\n", cancellationToken);
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
-        RegisteredWorkspace workspace = wire.Services.GetRequiredService<WorkspaceRegistration>().Launch(
-            Guid.NewGuid(), "Registered", [new(external.Path, "Api", "API")], cancellationToken);
+        WorkspaceRegistration registration = wire.Services.GetRequiredService<WorkspaceRegistration>();
+        Guid draft = registration.Entry(create: true, cancellationToken).DraftId!.Value;
+        RegisteredWorkspace workspace = registration.Launch(draft, "Registered", [new(external.Path, "Api", "API")], cancellationToken);
         Guid repositoryId = workspace.Repositories.Single().Id;
         var layout = WorkspaceLayout.Create(disk.Path);
         await Assert.That(wire.Services.GetRequiredService<IWorkspaceFolderStorage>().Save(workspace.Id, layout, cancellationToken))

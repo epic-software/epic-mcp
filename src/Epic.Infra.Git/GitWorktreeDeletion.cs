@@ -17,18 +17,34 @@ public sealed partial class GitWorktreeReader
         var outside = new List<string>();
         var heads = new List<string>();
         var directories = new Dictionary<string, string>(WorkspacePath.Comparer);
+        var pathFingerprints = new Dictionary<string, string>(WorkspacePath.Comparer);
+        var targetEntries = new Dictionary<string, string>(WorkspacePath.Comparer);
+        var missing = targets.Where(target => target.Missing).Select(target => target.Path).ToHashSet(WorkspacePath.Comparer);
         using var fingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        void Add(string value)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(value);
-            fingerprint.AppendData(BitConverter.GetBytes(bytes.Length));
-            fingerprint.AppendData(bytes);
-        }
+        void Add(string value) => AppendFingerprint(fingerprint, value);
 
         foreach (string registration in registrations.Order(StringComparer.Ordinal))
         {
             Add(registration);
             string[] fields = registration.Split('\0');
+            if (LocalRegistrationPath(fields) is { } path && targetPaths.Contains(path))
+            {
+                if (!targetEntries.TryAdd(path, registration))
+                {
+                    throw CannotInspect();
+                }
+                if (removingRepository && missing.Contains(path))
+                {
+                    string? registeredHead = fields.FirstOrDefault(field => field.StartsWith("HEAD ", StringComparison.Ordinal))?[5..];
+                    if (registeredHead is null || registeredHead.Length is not (40 or 64) || !registeredHead.All(char.IsAsciiHexDigit)
+                        || await GitRevision.CommitAsync(main, registeredHead, cancellationToken).ConfigureAwait(false) is not { } commit)
+                    {
+                        throw CannotInspect();
+                    }
+                    heads.Add(commit);
+                }
+            }
+
             if (removingRepository && fields[0].StartsWith("worktree ", StringComparison.Ordinal)
                 && !targetPaths.Contains(LocalRegistrationPath(fields) ?? "") && !fields.Contains("bare", StringComparer.Ordinal))
             {
@@ -38,35 +54,48 @@ public sealed partial class GitWorktreeReader
 
         string refs = await ReadAsync(main, ["for-each-ref", "--format=%(refname)%00%(objectname)"], cancellationToken, strictUtf8: true).ConfigureAwait(false);
         Add(refs);
-        foreach (RepositoryWorktreeLocation target in targets.OrderBy(location => location.Id, StringComparer.Ordinal))
+        foreach (RepositoryWorktreeLocation target in targets.Where(location => !location.Missing).OrderBy(location => location.Id, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
             GitWorktreeTopology topology = await GitWorktreeTopology.OpenAsync(main, target.Path, cancellationToken).ConfigureAwait(false);
             GitCheckout tree = topology.Checkout;
-            Add(target.Id);
+            using var targetFingerprint = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            void AddTarget(string value)
+            {
+                Add(value);
+                AppendFingerprint(targetFingerprint, value);
+            }
+
+            if (!targetEntries.TryGetValue(target.Path, out string? registration))
+            {
+                throw CannotInspect();
+            }
+            AppendFingerprint(targetFingerprint, registration);
+            AppendFingerprint(targetFingerprint, refs);
+            AddTarget(target.Id);
             string directory = topology.Root.ToString();
             directories.Add(target.Path, directory);
-            Add(directory);
-            Add(topology.Admin.ToString());
-            Add(topology.Common.ToString());
+            AddTarget(directory);
+            AddTarget(topology.Admin.ToString());
+            AddTarget(topology.Common.ToString());
             string label = target.Branch ?? "Detached checkout";
             if (await GitRevision.CommitAsync(tree, "HEAD", cancellationToken).ConfigureAwait(false) is { } head)
             {
                 heads.Add(head);
-                Add(head);
+                AddTarget(head);
                 if (!removingRepository && !await HasSurvivingRefAsync(main, head, cancellationToken).ConfigureAwait(false))
                 {
                     localWork.Add("The detached worktree has commits without a surviving branch or tag.");
                 }
             }
 
-            HashSet<string> submodules = await InspectSubmodulesAsync(tree, Add, localWork, cancellationToken).ConfigureAwait(false);
+            HashSet<string> submodules = await InspectSubmodulesAsync(tree, AddTarget, localWork, cancellationToken).ConfigureAwait(false);
             string status = await ReadAsync(tree, ["status", "--porcelain=v1", "--no-renames", "--ignore-submodules=none",
                 "--untracked-files=all", "--ignored", "-z"], cancellationToken, strictUtf8: true).ConfigureAwait(false);
-            Add(status);
+            AddTarget(status);
             string staged = await ReadAsync(tree, ["diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z", "--"],
                 cancellationToken, strictUtf8: true).ConfigureAwait(false);
-            Add(staged);
+            AddTarget(staged);
             var changed = 0;
             var ignored = 0;
             foreach (string entry in status.Split('\0', StringSplitOptions.RemoveEmptyEntries))
@@ -89,7 +118,7 @@ public sealed partial class GitWorktreeReader
                 string path = Path.GetFullPath(entry[3..], tree.Path);
                 if (!submodules.Contains(path))
                 {
-                    await AddFileAsync(path, tree, Add, cancellationToken).ConfigureAwait(false);
+                    await AddFileAsync(path, tree, AddTarget, cancellationToken).ConfigureAwait(false);
                 }
             }
 
@@ -101,10 +130,10 @@ public sealed partial class GitWorktreeReader
                     string path = Path.GetFullPath(entry[2..], tree.Path);
                     if (File.Exists(path) || Directory.Exists(path))
                     {
-                        Add(entry);
+                        AddTarget(entry);
                         if (!submodules.Contains(path))
                         {
-                            await AddFileAsync(path, tree, Add, cancellationToken).ConfigureAwait(false);
+                            await AddFileAsync(path, tree, AddTarget, cancellationToken).ConfigureAwait(false);
                         }
 
                         changed++;
@@ -123,6 +152,7 @@ public sealed partial class GitWorktreeReader
             }
 
             await topology.VerifyAsync(cancellationToken).ConfigureAwait(false);
+            pathFingerprints.Add(target.Path, Convert.ToHexStringLower(targetFingerprint.GetHashAndReset()));
         }
 
         if (removingRepository)
@@ -143,7 +173,18 @@ public sealed partial class GitWorktreeReader
             }
         }
 
-        return new(Convert.ToHexStringLower(fingerprint.GetHashAndReset()), localWork.ToArray(), outside.ToArray()) { Directories = directories };
+        return new(Convert.ToHexStringLower(fingerprint.GetHashAndReset()), localWork.ToArray(), outside.ToArray())
+        {
+            Directories = directories,
+            PathFingerprints = pathFingerprints
+        };
+    }
+
+    private static void AppendFingerprint(IncrementalHash fingerprint, string value)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(value);
+        fingerprint.AppendData(BitConverter.GetBytes(bytes.Length));
+        fingerprint.AppendData(bytes);
     }
 
     /// <summary>

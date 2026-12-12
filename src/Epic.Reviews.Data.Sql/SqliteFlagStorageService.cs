@@ -3,6 +3,7 @@ using Epic.Reviews.Data.Sql.RowMappers;
 using Epic.Reviews.Data.Sql.Rows;
 using Epic.Reviews.Data.Sql.StoredFormats;
 using Epic.Reviews.Domain.Flag;
+using Epic.Workspace.Contracts;
 using RegistrationLease = Epic.Infra.Sqlite.SqliteUnitOfWork<Epic.Reviews.Data.Sql.ReviewsDbContext>.WriteLease;
 
 namespace Epic.Reviews.Data.Sql;
@@ -12,7 +13,9 @@ namespace Epic.Reviews.Data.Sql;
 /// </summary>
 /// <remarks>Writers are serialized by the SQLite writer lock before they read, so a replay works across host processes.</remarks>
 /// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
-public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFlagRegistrationStorageService
+/// <param name="assignments">Supplies the configured review assignment authority.</param>
+public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork, IWorkspaceRepositoryAssignments? assignments = null)
+    : IFlagRegistrationStorageService
 {
     private const string UncertainRegistration = "Flag registration outcome is uncertain. Retry with the same Flag ID.";
     private const string UncertainRevision = "Flag revision outcome is uncertain. Retry the same Flag and revision identity.";
@@ -33,20 +36,25 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     /// </summary>
     /// <returns>A transaction the caller must dispose to release the writer lock.</returns>
     /// <exception cref="ReviewStorageException">Storage is unavailable or the retained registration is invalid.</exception>
-    public Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken)
+    public Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken, Guid? workspaceId = null)
     {
         ArgumentNullException.ThrowIfNull(flagId);
-        return ReviewsUnitOfWork.CompleteAsync<IFlagWriteTransaction>(() => Begin(flagId, cancellationToken));
+        Guid? catalogWorkspace = ReviewWriteScope.RequiresCatalogAssignment(assignments) ? workspaceId : null;
+        return ReviewsUnitOfWork.CompleteAsync<IFlagWriteTransaction>(() => Begin(flagId, catalogWorkspace, cancellationToken));
     }
 
-    private WriteTransaction Begin(FlagId flagId, CancellationToken cancellationToken)
+    private WriteTransaction Begin(FlagId flagId, Guid? workspaceId, CancellationToken cancellationToken)
     {
         RegistrationLease lease = unitOfWork.StageWrite(cancellationToken);
         try
         {
             LoadedFlag? loaded = Load(lease.Context, flagId, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            return new WriteTransaction(lease, loaded);
+            if (loaded is not null && workspaceId is { } owner && !ReviewWriteScope.OwnsRepository(lease.Context, owner, loaded.Row.RepositoryId))
+            {
+                throw new FlagNotFoundException(flagId.Value);
+            }
+            return new WriteTransaction(lease, loaded, workspaceId);
         }
         catch (Exception error)
         {
@@ -84,7 +92,7 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
     // The row of a retained Flag together with the aggregate that was rebuilt from it.
     private sealed record LoadedFlag(FlagRow Row, RetainedFlag Retained);
 
-    private sealed class WriteTransaction(RegistrationLease lease, LoadedFlag? loaded) : IFlagWriteTransaction
+    private sealed class WriteTransaction(RegistrationLease lease, LoadedFlag? loaded, Guid? workspaceId) : IFlagWriteTransaction
     {
         /// <inheritdoc/>
         public RetainedFlag? Retained => loaded?.Retained;
@@ -93,7 +101,14 @@ public sealed class SqliteFlagStorageService(ReviewsUnitOfWork unitOfWork) : IFl
         public Task<long> AddAsync(Guid repositoryId, Flag flag, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(flag);
-            return ReviewsUnitOfWork.CompleteAsync(() => lease.Commit(db => db.FlagStore.Add(flag, repositoryId, cancellationToken),
+            return ReviewsUnitOfWork.CompleteAsync(() => lease.Commit(db =>
+            {
+                if (workspaceId is { } owner)
+                {
+                    ReviewWriteScope.RequireRepository(db, owner, repositoryId);
+                }
+                return db.FlagStore.Add(flag, repositoryId, cancellationToken);
+            },
                 (error, phase) => ReviewStorageFailures.TranslateWrite(error, phase, UncertainRegistration), cancellationToken).Number);
         }
 

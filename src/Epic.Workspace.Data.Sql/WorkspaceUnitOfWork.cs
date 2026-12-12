@@ -30,10 +30,18 @@ internal sealed class WorkspaceUnitOfWork(IDbContextFactory<WorkspaceDbContext> 
             return new SqliteWrite<T>(result, db.ChangeTracker.HasChanges());
         }, Translate, cancellationToken);
 
-    private static Exception? Translate(Exception error, SqliteOperationPhase phase) =>
-        (phase == SqliteOperationPhase.Commit ? SqliteFailures.IsCommitFailure(error) : IsStorageFailure(error))
-            ? new WorkspaceStorageException(phase == SqliteOperationPhase.Commit, error)
+    private static Exception? Translate(Exception error, SqliteOperationPhase phase)
+    {
+        bool committing = phase == SqliteOperationPhase.Commit;
+        if (!committing && SqliteFailures.IsWorkspaceDeletionConflict(error))
+        {
+            return new WorkspaceDeletionException(WorkspaceDeletionFailure.Busy, SqliteFailures.WorkspaceDeletionGuardMessage, error);
+        }
+
+        return (committing ? SqliteFailures.IsCommitFailure(error) : IsStorageFailure(error))
+            ? new WorkspaceStorageException(committing, error)
             : null;
+    }
 
     private static bool IsStorageFailure(Exception error) => SqliteFailures.IsStorageFailure(error) || error is JsonException;
 }

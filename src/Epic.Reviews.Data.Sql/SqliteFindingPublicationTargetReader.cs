@@ -36,7 +36,10 @@ public sealed class SqliteFindingPublicationTargetReader(ReviewsUnitOfWork unitO
                     row.RepositoryId,
                     initial,
                     current,
-                    observed is null ? null : PullRequestRowMapper.ToPullRequest(observed).Identity);
+                    observed is null ? null : PullRequestRowMapper.ToPullRequest(observed).Identity)
+                {
+                    OwnerWorkspaceId = ReviewWriteScope.RepositoryOwner(db, row.RepositoryId)
+                };
             },
             cancellationToken);
     }

@@ -3,6 +3,7 @@ using Epic.Workspace.Data.Sql.RowMappers;
 using Epic.Workspace.Data.Sql.Rows;
 using Epic.Workspace.Data.Sql.Stores;
 using Epic.Workspace.Domain;
+using Microsoft.EntityFrameworkCore;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
 
 namespace Epic.Workspace.Data.Sql;
@@ -68,14 +69,27 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
     }
 
     /// <inheritdoc />
-    public bool MatchesRegistration(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts,
-        CancellationToken cancellationToken) =>
-        access.Allows(workspace.Id) && unitOfWork.Read(db =>
+    public Guid CreateSetupDraft(TimeSpan lifetime, CancellationToken cancellationToken)
+    {
+        if (!CanCreateWorkspace)
         {
-            var workspaces = new WorkspaceStore(db);
-            WorkspaceRow? retained = workspaces.Find(workspace.Id);
-            return retained is not null && IsReplay(workspaces, retained, workspace, checkouts, cancellationToken);
+            throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot issue a setup draft.");
+        }
+
+        return unitOfWork.Write(db =>
+        {
+            DateTimeOffset now = clock.GetUtcNow();
+            db.WorkspaceSetupDrafts.Where(row => row.ExpiresUtcTicks <= now.UtcTicks).ExecuteDelete();
+            var id = Guid.NewGuid();
+            db.WorkspaceSetupDrafts.Add(new WorkspaceSetupDraftRow(id, (now + lifetime).UtcTicks));
+            return id;
         }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public WorkspaceSetupRegistrationOutcome RegisterSetup(WorkspaceAggregate workspace,
+        IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool foldersAvailable, CancellationToken cancellationToken) =>
+        Register(workspace, checkouts, requireDraft: true, foldersAvailable, cancellationToken);
 
     /// <summary>
     /// Commits the aggregate and its checkouts together and recognizes an identical retry.
@@ -91,7 +105,12 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
     /// matching. The writer lock serializes the replay check with the inserts.
     /// Retrieve the retained catalog after success to obtain authoritative identities.
     /// </remarks>
-    public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken)
+    public bool TryRegister(WorkspaceAggregate workspace, IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, CancellationToken cancellationToken) =>
+        Register(workspace, checkouts, requireDraft: false, foldersAvailable: true, cancellationToken) == WorkspaceSetupRegistrationOutcome.Saved;
+
+    private WorkspaceSetupRegistrationOutcome Register(WorkspaceAggregate workspace,
+        IReadOnlyDictionary<Guid, (string Path, string? ShortName)> checkouts, bool requireDraft, bool foldersAvailable,
+        CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (!access.Allows(workspace.Id))
@@ -105,7 +124,28 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
             WorkspaceRow? retained = workspaces.Find(workspace.Id);
             if (retained is not null)
             {
-                return IsReplay(workspaces, retained, workspace, checkouts, cancellationToken);
+                return IsReplay(workspaces, retained, workspace, checkouts, cancellationToken)
+                    ? WorkspaceSetupRegistrationOutcome.Saved : WorkspaceSetupRegistrationOutcome.DifferentRegistration;
+            }
+
+            if (requireDraft)
+            {
+                if (!CanCreateWorkspace)
+                {
+                    throw new WorkspaceSetupException("This Epic host is limited to selected workspaces and cannot create another one.");
+                }
+
+                WorkspaceSetupDraftRow? draft = db.WorkspaceSetupDrafts.Find(workspace.Id);
+                if (draft is null || draft.ExpiresUtcTicks <= clock.GetUtcNow().UtcTicks)
+                {
+                    return WorkspaceSetupRegistrationOutcome.DraftUnavailable;
+                }
+                if (!foldersAvailable)
+                {
+                    return WorkspaceSetupRegistrationOutcome.FoldersUnavailable;
+                }
+
+                db.WorkspaceSetupDrafts.Remove(draft);
             }
 
             WorkspaceFolderPolicy.RequireSaved(workspaces.AdmitFolder(workspace.Id, null, workspace.Layout, files, clock, cancellationToken));
@@ -118,7 +158,7 @@ internal sealed class SqliteWorkspaceRegistrationStorageService(WorkspaceUnitOfW
                 workspaces.AddCheckout(row);
             }
 
-            return true;
+            return WorkspaceSetupRegistrationOutcome.Saved;
         }, cancellationToken);
     }
 
