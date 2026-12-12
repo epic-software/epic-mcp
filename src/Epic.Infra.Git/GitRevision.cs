@@ -7,26 +7,47 @@ namespace Epic.Infra.Git;
 /// </summary>
 internal static class GitRevision
 {
+    private const string RemoteRefPrefix = "refs/remotes/";
+    private const string OriginPrefix = RemoteRefPrefix + "origin/";
+    private const string LocalBranchPrefix = "refs/heads/";
     private static readonly HashSet<int> s_noMatch = [0, 1];
     private static readonly string[] s_fallbacks =
-        ["refs/remotes/origin/main", "refs/heads/main", "refs/remotes/origin/master", "refs/heads/master"];
+        [OriginPrefix + "main", LocalBranchPrefix + "main", OriginPrefix + "master", LocalBranchPrefix + "master"];
 
     /// <summary>
-    /// Resolves the local origin default branch first, then the conventional main and master refs.
+    /// Resolves a comparison base even when the checkout has no copy of its recorded default branch.
     /// </summary>
-    internal static async Task<(string Name, string Commit)?> BaseAsync(GitCheckout checkout, CancellationToken cancellationToken)
+    internal static async Task<(string Name, string Commit)?> BaseAsync(GitCheckout checkout, CancellationToken cancellationToken) =>
+        await ResolveBaseAsync(checkout, respectKnownDefault: false, cancellationToken).ConfigureAwait(false) is { } branch
+            ? (branch.Name, branch.Commit)
+            : null;
+
+    /// <summary>
+    /// Resolves the default branch for Main activity so another branch cannot appear as its history.
+    /// </summary>
+    internal static Task<(string Name, string Commit, string Branch)?> DefaultBranchAsync(GitCheckout checkout, CancellationToken cancellationToken) =>
+        ResolveBaseAsync(checkout, respectKnownDefault: true, cancellationToken);
+
+    private static async Task<(string Name, string Commit, string Branch)?> ResolveBaseAsync(GitCheckout checkout, bool respectKnownDefault,
+        CancellationToken cancellationToken)
     {
-        string? originHead = await ResolveAsync(checkout, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], cancellationToken).ConfigureAwait(false);
-        IEnumerable<string> candidates = originHead?.StartsWith("refs/remotes/origin/", StringComparison.Ordinal) == true
-            ? [originHead, .. s_fallbacks]
-            : s_fallbacks;
+        string? originHead = await ResolveAsync(checkout, ["symbolic-ref", "--quiet", OriginPrefix + "HEAD"], cancellationToken).ConfigureAwait(false);
+        IEnumerable<string> candidates = s_fallbacks;
+        if (originHead?.StartsWith(OriginPrefix, StringComparison.Ordinal) == true)
+        {
+            candidates = respectKnownDefault
+                ? [originHead, LocalBranchPrefix + originHead[OriginPrefix.Length..]]
+                : [originHead, .. s_fallbacks];
+        }
+
         foreach (string reference in candidates)
         {
             string? commit = await CommitAsync(checkout, reference, cancellationToken).ConfigureAwait(false);
             if (commit is not null)
             {
-                string name = reference.StartsWith("refs/remotes/", StringComparison.Ordinal) ? reference[13..] : reference[11..];
-                return (name, commit);
+                string name = reference.StartsWith(RemoteRefPrefix, StringComparison.Ordinal) ? reference[RemoteRefPrefix.Length..] : reference[LocalBranchPrefix.Length..];
+                string branch = reference.StartsWith(OriginPrefix, StringComparison.Ordinal) ? reference[OriginPrefix.Length..] : name;
+                return (name, commit, branch);
             }
         }
 

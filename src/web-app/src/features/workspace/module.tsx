@@ -3,6 +3,7 @@ import { page, type EpicFeature, type PageContext, type WorkspaceIdentity } from
 import { href } from "@epic/web-ui/router"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { Page } from "@epic/web-ui/chrome/page"
+import { openExternalLink } from "@epic/web-ui/tools"
 import { Button } from "@epic/web-ui/components/button"
 import { createWorkspaceTools } from "./workspace-tools"
 import { createSettingsTools } from "./settings-tools"
@@ -12,7 +13,8 @@ import { SettingsPage } from "./settings-page"
 import { WorkspaceSetup } from "./workspace-setup"
 import { useWorkspaceRepositoryCatalog } from "./repository-catalog"
 import { RepositoriesOverview } from "./repositories-overview"
-import { changesRoute, repositoriesHref, repositoriesRoute, settingsHref, settingsRoute, worktreeHref, worktreeRoute } from "./routes"
+import { MainActivity } from "./main-activity"
+import { changesRoute, mainActivityHref, mainActivityRoute, repositoriesHref, repositoriesRoute, settingsHref, settingsRoute, worktreeHref, worktreeRoute } from "./routes"
 
 const home = href(changesRoute, {})
 const repositorySection = { id: "repositories" }
@@ -26,14 +28,14 @@ function WorkspaceScope({ context, children }: { context: PageContext; children:
   return <RepositoryCatalog.Provider value={catalog}>{children}</RepositoryCatalog.Provider>
 }
 
-function WorkspacePage({ context, showSettings, overview, worktree }: {
-  context: PageContext; showSettings?: boolean; overview?: boolean; worktree?: { repositoryId: string; worktreeId: string }
+function WorkspacePage({ context, view = "Changes", worktree }: {
+  context: PageContext; view?: "Changes" | "Settings" | "Overview" | "Main activity"; worktree?: { repositoryId: string; worktreeId: string }
 }) {
   const { workspace, workspaceEntry, services, workspaceError, workspacePending, workspaces } = context
   const catalog = useContext(RepositoryCatalog)
   const gateway = useMemo(() => createWorkspaceTools(services.bridge, workspace?.id, worktree?.worktreeId), [services.bridge, workspace?.id, worktree?.worktreeId])
   const settings = useMemo(() => createSettingsTools(services.bridge), [services.bridge])
-  useModelContext("page", showSettings && workspaceEntry?.mode !== "setup" ? { view: "Settings" } : undefined)
+  useModelContext("page", view === "Settings" && workspaceEntry?.mode !== "setup" ? { view: "Settings" } : undefined)
   if (workspaceEntry?.mode === "setup") return <Page title="Workspace setup" crumbs={[]}>
     <WorkspaceSetup key={workspaceEntry.draftId} entry={workspaceEntry}
       scope={context.scopes.launch} gateway={gateway} holdSelection={context.holdWorkspaceSelection} onOpenWorkspace={context.selectWorkspace}
@@ -41,7 +43,7 @@ function WorkspacePage({ context, showSettings, overview, worktree }: {
       onOpenWithoutLinking={context.openWithoutLinking} />
   </Page>
   // Settings show without a workspace too. A page that belongs to a workspace then says why it has no form.
-  if (showSettings) return <Page title="Settings"><SettingsPage scopes={context.scopes} workspace={workspace}
+  if (view === "Settings") return <Page title="Settings"><SettingsPage scopes={context.scopes} workspace={workspace}
     withoutWorkspace={workspaceError ?? (workspacePending ? "Opening Epic workspace..."
       : workspaces?.length ? "Select a workspace to see these settings. They belong to one workspace." : "No workspace is available to this Epic host.")}
     href={settingsHref} gateway={settings} browseFolders={gateway.browseFolders} /></Page>
@@ -50,13 +52,17 @@ function WorkspacePage({ context, showSettings, overview, worktree }: {
     {context.retryWorkspace && <Button variant="outline" onClick={context.retryWorkspace}>Try again</Button>}
   </div></Page>
   if (workspacePending) return <Page title="Workspace"><p className="p-6" role="status">Opening Epic workspace...</p></Page>
-  if (!workspace) return <Page title={overview ? "Overview" : "Changes"} section={context.section}><p className="p-6" role="status">{workspaces?.length
-    ? overview ? "Select a workspace to see its repositories." : "Select a workspace to see repository changes."
+  if (!workspace) return <Page title={view} section={context.section}><p className="p-6" role="status">{workspaces?.length
+    ? "Select a workspace to see its repository information."
     : "No workspace is available to this Epic host."}</p></Page>
   if (!catalog) throw new Error("Workspace requires a repository catalog scope.")
   const repositories = catalog.data?.repositories ?? workspace.repositories ?? []
-  if (overview) return <Page title="Overview" crumbs={[{ title: "Repositories", href: repositoriesHref }, { title: "Overview" }]} section={context.section}>
+  if (view === "Overview") return <Page title="Overview" crumbs={[{ title: "Repositories", href: repositoriesHref }, { title: "Overview" }]} section={context.section}>
     <RepositoriesOverview key={workspace.id} gateway={gateway} catalog={catalog} checkoutActions={context.checkoutActions} />
+  </Page>
+  if (view === "Main activity") return <Page title={view} crumbs={[{ title: "Repositories", href: repositoriesHref }, { title: view }]} section={context.section}>
+    <MainActivity key={workspace.id} workspaceId={workspace.id} gateway={gateway} catalog={catalog}
+      openLink={url => openExternalLink(services.bridge, url)} />
   </Page>
   if (worktree) {
     const checkout = repositories.find(repository => repository.id === worktree.repositoryId)
@@ -83,12 +89,16 @@ export const workspaceFeature: EpicFeature = {
   pages: [
     page(repositoriesRoute, {
       nav: { label: "Repositories", href: repositoriesHref, order: 10 },
-      section: { ...repositorySection, entry: { label: "Overview", href: repositoriesHref, order: 10 } },
+      section: { ...repositorySection, label: "Code repositories", entry: { label: "Overview", href: repositoriesHref, order: 10 } },
       workspaceDestination: repositoriesHref,
-    }, (_, context) => <WorkspacePage context={context} overview />),
+    }, (_, context) => <WorkspacePage context={context} view="Overview" />),
+    page(mainActivityRoute, {
+      section: { ...repositorySection, entry: { label: "Main activity", href: mainActivityHref, order: 15 } },
+      workspaceDestination: mainActivityHref,
+    }, (_, context) => <WorkspacePage context={context} view="Main activity" />),
     page(worktreeRoute, { section: repositorySection, workspaceDestination: repositoriesHref },
       (worktree, context) => <WorkspacePage context={context} worktree={worktree} />),
     page(changesRoute, { nav: { label: "Changes", href: home, order: 30 } }, (_, context) => <WorkspacePage context={context} />),
-    page(settingsRoute, { workspaceDestination: settingsHref }, (_, context) => <WorkspacePage context={context} showSettings />),
+    page(settingsRoute, { workspaceDestination: settingsHref }, (_, context) => <WorkspacePage context={context} view="Settings" />),
   ],
 }

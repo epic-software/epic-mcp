@@ -39,8 +39,9 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// Binds the hosted reader to one provider so another provider's pipeline stays lazy.
     /// </summary>
     internal HostedProviderHttp(GitHubTransport transport, IProviderCredentials credentials, TimeProvider clock, ILogger? logger)
-        : this((_, route, mediaType, credential, read, token) =>
-            transport.ReadAsync(route.Address, route.Template, mediaType, credential, s_readBudget, read, token),
+        : this((_, route, mediaType, credential, read, token) => route.SingleAttempt
+            ? transport.ReadOnceAsync(route.Address, route.Template, mediaType, credential, s_readBudget, read, token)
+            : transport.ReadAsync(route.Address, route.Template, mediaType, credential, s_readBudget, read, token),
             credentials, clock, logger)
     {
     }
@@ -49,8 +50,10 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
     /// Keeps Azure Boards and Repos reads independent of GitHub composition.
     /// </summary>
     internal HostedProviderHttp(AdoTransport transport, IProviderCredentials credentials, TimeProvider clock, ILogger? logger)
-        : this((connection, route, mediaType, credential, read, token) =>
-            transport.ReadAsync(connection.ServiceUrl, route.Address, route.Template, mediaType, credential, s_readBudget, read, token),
+        : this((connection, route, mediaType, credential, read, token) => route.PullRequestQuery is { } query
+            ? transport.QueryCommitPullRequestsAsync(connection.ServiceUrl, query.Project, query.RepositoryId, query.Commits,
+                route.Template, credential, s_readBudget, read, token)
+            : transport.ReadAsync(connection.ServiceUrl, route.Address, route.Template, mediaType, credential, s_readBudget, read, token),
             credentials, clock, logger)
     {
     }
@@ -63,12 +66,52 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Measures the lifetime and request budget of verified hosted observations.
+    /// </summary>
+    internal TimeProvider Clock => clock;
+
+    /// <summary>
+    /// Admits the current workspace credential before a caller chooses anonymous activity behavior.
+    /// </summary>
+    internal ProviderCredential WorkspaceCredential(WorkspaceProviderConnection connection)
+    {
+        ProviderCredential credential = credentials.ForConnection(connection);
+        ValidateCredential(connection, credential);
+        return credential;
+    }
+
+    /// <summary>
+    /// Uses the credential that the GitHub activity dispatcher admitted and accounted for.
+    /// </summary>
+    internal async Task<JsonElement?> GitHubActivityJsonAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
+        ProviderCredential credential, bool allowMissingCommit, CancellationToken cancellationToken)
+    {
+        (JsonElement value, _) = await ReadJsonAsync(connection, route with { SingleAttempt = credential.IsAnonymous }, HttpStatusCode.OK,
+            readContinuations: false, allowMissingCommit, cancellationToken, credential).ConfigureAwait(false);
+        return value.ValueKind == JsonValueKind.Undefined ? null : value;
+    }
+
+    /// <summary>
     /// Reads provider metadata from a successful JSON response through the selected connection.
     /// </summary>
     /// <exception cref="WorkspaceProviderException">The provider returned an unavailable or malformed response.</exception>
     internal async Task<JsonElement> JsonAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken) =>
         (await ReadJsonAsync(connection, route, requiredStatus: null, readContinuations: false, allowMissingCommit: false,
             cancellationToken).ConfigureAwait(false)).Value;
+
+    /// <summary>
+    /// Applies hosted read policy to the Azure DevOps commit-to-pull-request query.
+    /// </summary>
+    internal async Task<JsonElement> QueryCommitPullRequestsAsync(WorkspaceProviderConnection connection, string project, Guid repositoryId,
+        IReadOnlyList<GitObjectId> commits, CancellationToken cancellationToken)
+    {
+        var route = new HostedProviderRoute(connection.ServiceUrl, "/{organization}/{project}/_apis/git/repositories/{id}/pullrequestquery")
+        {
+            PullRequestQuery = new(project, repositoryId, commits)
+        };
+        return (await ReadJsonAsync(connection, route, HttpStatusCode.OK, readContinuations: false, allowMissingCommit: false,
+            cancellationToken).ConfigureAwait(false)).Value;
+    }
 
     /// <summary>
     /// Reads an exact commit response, requiring HTTP 200 and treating HTTP 404 as an absent or hidden commit.
@@ -97,10 +140,11 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
             allowMissingCommit: false, cancellationToken).ConfigureAwait(false)).Bytes;
 
     private async Task<(JsonElement Value, string[] Continuations)> ReadJsonAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
-        HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit, CancellationToken cancellationToken)
+        HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit, CancellationToken cancellationToken,
+        ProviderCredential? pinnedCredential = null)
     {
         (byte[] bytes, string[] continuations, bool missingCommit) = await ReadAsync(connection, route, "application/json", ResponseLimit,
-            requiredStatus, readContinuations, allowMissingCommit, cancellationToken).ConfigureAwait(false);
+            requiredStatus, readContinuations, allowMissingCommit, cancellationToken, pinnedCredential).ConfigureAwait(false);
         if (missingCommit)
         {
             return (default, []);
@@ -119,13 +163,10 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
 
     private async Task<HostedRead> ReadAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
         string mediaType, int sizeLimit, HttpStatusCode? requiredStatus, bool readContinuations, bool allowMissingCommit,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, ProviderCredential? pinnedCredential = null)
     {
-        ProviderCredential credential = credentials.ForConnection(connection);
-        if (!credential.IsAdmittedFor(connection.Provider, ProviderGrant.Workspace))
-        {
-            throw WorkspaceProviderException.Unavailable("The approved provider credential is invalid.");
-        }
+        ProviderCredential credential = pinnedCredential ?? credentials.ForConnection(connection);
+        ValidateCredential(connection, credential);
 
         // The pipeline hands the reader every attempt, also one it sends again. The reader therefore only
         // notes the answer it refused, and the entry is written once, for the answer the caller receives.
@@ -215,6 +256,14 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
         }
     }
 
+    private static void ValidateCredential(WorkspaceProviderConnection connection, ProviderCredential credential)
+    {
+        if (!credential.IsAdmittedFor(connection.Provider, ProviderGrant.Workspace))
+        {
+            throw WorkspaceProviderException.Unavailable("The approved provider credential is invalid.");
+        }
+    }
+
     private static async Task<bool> IsRateLimitedAsync(WorkspaceProviderConnection connection, HttpResponseMessage response,
         CancellationToken cancellationToken)
     {
@@ -292,7 +341,23 @@ internal sealed class HostedProviderHttp(HostedProviderHttp.Send send, IProvider
 /// <summary>
 /// Pairs a concrete address with the safe route template used in diagnostics.
 /// </summary>
-internal readonly record struct HostedProviderRoute(Uri Address, string Template);
+internal readonly record struct HostedProviderRoute(Uri Address, string Template)
+{
+    /// <summary>
+    /// Lets the Azure DevOps transport build the fixed query route and bounded body under its read grant.
+    /// </summary>
+    internal AdoCommitPullRequestQuery? PullRequestQuery { get; init; }
+
+    /// <summary>
+    /// Keeps a budgeted anonymous GitHub read to one dispatch.
+    /// </summary>
+    internal bool SingleAttempt { get; init; }
+}
+
+/// <summary>
+/// Carries the inputs to the transport-owned Azure DevOps query route.
+/// </summary>
+internal sealed record AdoCommitPullRequestQuery(string Project, Guid RepositoryId, IReadOnlyList<GitObjectId> Commits);
 
 /// <summary>
 /// Holds the log entries of a provider read without exposing addresses or exceptions.

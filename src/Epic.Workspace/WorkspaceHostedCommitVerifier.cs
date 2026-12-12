@@ -24,13 +24,7 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
         }
 
         HostedCheckoutSnapshot? checkout = remotes.ReadCheckout(workspaceId, repositoryId, cancellationToken);
-        if (checkout is null || checkout.HostedRepositories is not [{ Identity: { } identity } pin, ..])
-        {
-            return HostedCommitVerification.Unavailable;
-        }
-
-        var expected = new RepositoryIdentity(identity.Provider, identity.Organization, identity.NativeRepositoryId);
-        if (!BindingsAgree(checkout, pin.ConnectionId, expected))
+        if (checkout is null || HostedCheckoutOrigin.VerifiedPin(checkout) is not { } pin)
         {
             return HostedCommitVerification.Unavailable;
         }
@@ -51,7 +45,7 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
                 return HostedCommitVerification.Unavailable;
             }
 
-            HostedCommitVerification verification = await VerifyObservedCommitAsync(connection, expected, observed, objectId, cancellationToken)
+            HostedCommitVerification verification = await VerifyObservedCommitAsync(connection, pin.Identity, observed, objectId, cancellationToken)
                 .ConfigureAwait(false);
             if (verification.Status == HostedCommitStatus.Unavailable)
             {
@@ -59,7 +53,7 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
             }
 
             // Reject drift observed across the provider read. The Flag write happens separately.
-            bool checkoutIsCurrent = await CheckoutIsCurrentAsync(workspaceId, repositoryId, checkout, origin, cancellationToken)
+            bool checkoutIsCurrent = await HostedCheckoutOrigin.IsCurrentAsync(remotes, origins, workspaceId, repositoryId, checkout, origin, cancellationToken)
                 .ConfigureAwait(false);
             return checkoutIsCurrent ? verification : HostedCommitVerification.Unavailable;
         }
@@ -70,10 +64,6 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
             return HostedCommitVerification.Unavailable;
         }
     }
-
-    private static bool BindingsAgree(HostedCheckoutSnapshot checkout, Guid connectionId, RepositoryIdentity expected) =>
-        checkout.HostedRepositories.All(remote => remote.ConnectionId == connectionId
-            && remote.Identity is { } retained && expected.HasSameNativeId(retained.Provider, retained.NativeRepositoryId));
 
     private async Task<HostedCommitVerification> VerifyObservedCommitAsync(WorkspaceProviderConnection connection, RepositoryIdentity expected,
         HostedRemoteIdentity observed, GitObjectId commit, CancellationToken cancellationToken)
@@ -93,15 +83,6 @@ public sealed class WorkspaceHostedCommitVerifier(IWorkspaceCheckoutOriginReader
 
         Uri? commitUrl = GetValidatedCommitUrl(connection, observed.BrowserAddress, match.SuggestedUrl, commit.Value);
         return HostedCommitVerification.Verified(new(observed.Identity, connection.ServiceUrl, commit.Value, commitUrl));
-    }
-
-    private async Task<bool> CheckoutIsCurrentAsync(Guid workspaceId, Guid repositoryId, HostedCheckoutSnapshot checkout, string origin,
-        CancellationToken cancellationToken)
-    {
-        string? currentOrigin = await origins.ReadAsync(checkout.Path, cancellationToken).ConfigureAwait(false);
-        HostedCheckoutSnapshot? current = remotes.ReadCheckout(workspaceId, repositoryId, cancellationToken);
-        cancellationToken.ThrowIfCancellationRequested();
-        return current is not null && currentOrigin == origin && current.Path == checkout.Path && current.RemoteState == checkout.RemoteState;
     }
 
     private Uri? GetValidatedCommitUrl(WorkspaceProviderConnection connection, HostedRepositoryBrowserAddress? browser, Uri? candidate, string commit)

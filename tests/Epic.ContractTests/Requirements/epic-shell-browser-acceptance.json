@@ -18,7 +18,11 @@
     },
     "workspace-repositories-browser-overview": {
       "suite": "browser",
-      "description": "Repositories opens Overview. A sidebar offers Overview and Pull requests when Reviews is enabled. Overview skips that sidebar when its menu would list only the current page. The breadcrumb toggle preserves its collapsed state when Details opens Changes for the chosen checkout. Worktrees show the branch, status and commit metadata together and group their Git metrics. Labeled row actions stay aligned on desktop and move below the metadata when the pane is narrow. Long branch names wrap. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
+      "description": "Repositories opens Overview. The compact Code repositories sidebar puts Overview first and Main activity next. Pull requests appears when Reviews is enabled. The breadcrumb toggle preserves its collapsed state when Details opens Changes for the chosen checkout. Worktrees show the branch, status and commit metadata together and group their Git metrics. Labeled row actions stay aligned on desktop and move below the metadata when the pane is narrow. Long branch names wrap. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
+    },
+    "workspace-repositories-browser-main-activity": {
+      "suite": "browser",
+      "description": "Code repositories opens Main activity even without Reviews. It shows the selected repository's locally available default branch commits in first-parent order, grouped by date, with subjects, authors and abbreviated SHAs. Unreadable dates group under Unknown date and leave the commits visible. Hosted links load separately and appear only for verified commits and pull requests. A pending or failed link lookup leaves local history and Refresh available. Partial results show an availability message alongside verified links and local commits. If the branch snapshot or checkout binding can no longer be verified, the lookup reports incomplete and omits the discarded links. Rows without a verified pull request show Unknown while the lookup is pending, failed, or incomplete, and None verified after a complete lookup. A late reply from an earlier refresh does not replace the current links. Missing checkouts and empty default branch history have separate messages. At narrow widths the table stays within the reading pane."
     },
     "workspace-repositories-browser-linking": {
       "suite": "browser",

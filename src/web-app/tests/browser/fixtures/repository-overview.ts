@@ -38,6 +38,9 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
   let polls = 0
   let failNext = true
   let failCatalog = params.has("failFirstCheckoutCatalog")
+  const activityHead = "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207"
+  const providerUrl = "https://github.com/team/repository"
+  let activityLinkReads = 0
   const mark = (key: string, value: unknown) => { document.documentElement.dataset[key] = JSON.stringify(value) }
   const reply = (structuredContent: Record<string, unknown>) => ({ content: [], structuredContent })
   const checkScope = (args: Parameters<Tool>[0]) => {
@@ -93,6 +96,45 @@ export function repositoryOverviewTools(params: URLSearchParams, workspaceId: st
         tree.placement === "outside" && args?.includeOutside === false
           ? { id: tree.id, branch: tree.branch, placement: tree.placement, missing: tree.missing, canForget: tree.canForget,
               forgetBlockedReason: tree.forgetBlockedReason } : tree) })
+    },
+    repository_main_activity: args => {
+      checkScope(args)
+      mark("mainActivity", args)
+      if (args?.repositoryId === "external") return reply({ baseRef: null, commits: [] })
+      return reply({ baseRef: sections.baseRef, commits: [
+        { sha: activityHead, shortSha: activityHead.slice(0, 7), subject: "Improve checkout layouts", author: "Example author",
+          committedAt: "2026-12-07T10:01:00Z" },
+        { sha: "aa1603b71234567890abcdef1234567890abcdef", shortSha: "aa1603b", subject: "Tidy checkout headings", author: "Other author",
+          committedAt: "2026-12-07T10:00:00Z" },
+        { sha: "aa1603b81234567890abcdef1234567890abcdef", shortSha: "aa1603b8", subject: "Initial import", author: "Other author",
+          committedAt: "2026-12-06T09:00:00Z" },
+        { sha: "aa1603b91234567890abcdef1234567890abcdef", shortSha: "aa1603b9", subject: "Unusual commit offset", author: "Other author",
+          committedAt: "2026-01-01T23:00:00+24:00" },
+        { sha: "aa1603ba1234567890abcdef1234567890abcdef", shortSha: "aa1603ba", subject: "Another unusual commit offset", author: "Other author",
+          committedAt: "2026-01-01T23:00:00+25:00" },
+      ] })
+    },
+    repository_main_activity_links: async args => {
+      checkScope(args)
+      if (args?.repositoryId !== "repository" || args.baseRef !== sections.baseRef || args.headCommit !== activityHead)
+        throw new Error("Main activity link lookup must use the visible repository, branch and head commit.")
+      const request = ++activityLinkReads
+      mark("mainActivityLinkReads", request)
+      let number = 42
+      if (params.has("holdMainActivityLinks")) {
+        if (request === 1) {
+          await new Promise<void>(resolve => document.addEventListener("release-main-activity-links", () => resolve(), { once: true }))
+          mark("releasedMainActivityLinks", true)
+          number = 99
+        } else if (request === 2) {
+          return { isError: true, content: [{ type: "text", text: "The provider did not respond." }] }
+        } else if (request === 4) {
+          return reply({ incomplete: true, links: {} })
+        }
+      }
+      return reply({ incomplete: params.has("holdMainActivityLinks") && request === 3, links: { [activityHead]: {
+        commitUrl: `${providerUrl}/commit/${activityHead}`, pullRequestNumber: number, pullRequestUrl: `${providerUrl}/pull/${number}`,
+      } } })
     },
     repository_changes_list: args => {
       checkScope(args)

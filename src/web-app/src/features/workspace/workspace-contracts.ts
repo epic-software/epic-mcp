@@ -26,6 +26,16 @@ export interface RepositoryCommit {
   committedAt: string
 }
 
+export interface RepositoryMainActivity {
+  baseRef: string | null
+  commits: RepositoryCommit[]
+}
+
+export interface RepositoryMainActivityLinks {
+  links: Record<string, { commitUrl: string | null; pullRequestNumber: number | null; pullRequestUrl: string | null }>
+  incomplete: boolean
+}
+
 export type RepositoryPatch = { state: "text"; text: string }
   | { state: "binary" | "conflict" | "tooLarge" | "empty" | "directory" }
 

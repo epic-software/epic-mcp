@@ -28,7 +28,7 @@ export function pageSection(view: EpicView, page?: EpicPage): PageSection | unde
   const entries = pages.flatMap(candidate => candidate.section?.id === section.id && candidate.section.entry
     ? [{ ...candidate.section.entry, active: candidate === page }] : [])
   return {
-    label: pages.find(candidate => candidate.section?.id === section.id && candidate.nav)?.nav?.label ?? section.id,
+    label: pages.find(candidate => candidate.section?.id === section.id && candidate.section.label)?.section?.label ?? section.id,
     items: entries.sort((left, right) => left.order - right.order),
   }
 }

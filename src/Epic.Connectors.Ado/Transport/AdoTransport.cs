@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Runtime.Loader;
 using System.Text;
+using System.Text.Json;
 using Epic.Providers.Http;
 using Epic.Workspace.Contracts;
 using Microsoft.VisualStudio.Services.Common;
@@ -106,6 +107,38 @@ public sealed class AdoTransport : IDisposable
     }
 
     /// <summary>
+    /// Searches only for pull requests associated with the supplied commits in the admitted repository.
+    /// </summary>
+    /// <remarks>The Azure Repos query uses POST for a replay-safe read with a bounded JSON input.</remarks>
+    public async Task<TResult> QueryCommitPullRequestsAsync<TResult>(Uri organization, string project, Guid repositoryId,
+        IReadOnlyList<GitObjectId> commits, string routeTemplate, ProviderCredential credential, TimeSpan budget,
+        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(project) || project is "." or ".."
+            || project.Any(character => char.IsControl(character) || character is '/' or '\\'))
+        {
+            throw new ArgumentException("Supply one Azure DevOps project.", nameof(project));
+        }
+
+        ArgumentOutOfRangeException.ThrowIfEqual(repositoryId, Guid.Empty);
+        ArgumentOutOfRangeException.ThrowIfZero(commits.Count);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(commits.Count, 25);
+        AdoOrganizationUrl admitted = RequireOrganization(organization);
+        var endpoint = new Uri(admitted.Value.AbsoluteUri.TrimEnd('/') + "/");
+        var address = new Uri(endpoint, $"{Uri.EscapeDataString(project)}/_apis/git/repositories/{repositoryId:D}/pullrequestquery?api-version=7.1");
+        string[] ids = commits.Select(commit => commit.Value).ToArray();
+        using var content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            queries = new[] { new { type = "lastMergeCommit", items = ids }, new { type = "commit", items = ids } }
+        }));
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+
+        using var operation = new ProviderOperation(_clock, budget, cancellationToken);
+        return await SendReadAsync(admitted, address, routeTemplate, "application/json", credential, ProviderGrant.Workspace,
+            operation, read, content, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Applies a single budget across admission, location discovery, SDK requests and response reads.
     /// </summary>
     internal async Task<TResult> RunAsync<TResult>(Func<SdkOperation, Task<TResult>> run, CancellationToken cancellationToken)
@@ -143,9 +176,14 @@ public sealed class AdoTransport : IDisposable
     /// <summary>
     /// Sends raw REST traffic through the same pipeline as the SDK.
     /// </summary>
-    internal async Task<TResult> SendReadAsync<TResult>(AdoOrganizationUrl organization, Uri address, string routeTemplate,
+    internal Task<TResult> SendReadAsync<TResult>(AdoOrganizationUrl organization, Uri address, string routeTemplate,
         string mediaType, ProviderCredential credential, ProviderGrant grant, ProviderOperation operation,
-        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken)
+        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, CancellationToken cancellationToken) =>
+        SendReadAsync(organization, address, routeTemplate, mediaType, credential, grant, operation, read, content: null, cancellationToken);
+
+    private async Task<TResult> SendReadAsync<TResult>(AdoOrganizationUrl organization, Uri address, string routeTemplate,
+        string mediaType, ProviderCredential credential, ProviderGrant grant, ProviderOperation operation,
+        Func<HttpResponseMessage, CancellationToken, Task<TResult>> read, HttpContent? content, CancellationToken cancellationToken)
     {
         // Epic builds the address of a raw read itself, so one outside the organization is a defect of the
         // caller and not an answer of the provider.
@@ -159,7 +197,7 @@ public sealed class AdoTransport : IDisposable
             throw new InvalidOperationException("The Azure DevOps request requires an admitted credential.");
         }
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, address);
+        using var request = new HttpRequestMessage(content is null ? HttpMethod.Get : HttpMethod.Post, address) { Content = content };
         request.Headers.UserAgent.ParseAdd("Epic.Connectors.Ado/1.0");
         request.Headers.Accept.ParseAdd(mediaType);
         if (credential.Secret is { } secret)

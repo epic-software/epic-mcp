@@ -10,16 +10,17 @@ using ModelContextProtocol.Server;
 namespace Epic.Modules.Workspace;
 
 /// <summary>
-/// Exposes local repository diffs to the Workspace app.
+/// Exposes checkout comparisons and default-branch history to the Workspace app.
 /// </summary>
 /// <remarks>
-/// The tools are app-only: the Changes page of the Epic view calls them and no model is offered them. A patch is
+/// The tools serve the Changes and Main activity pages. A patch is
 /// read in bounded parts like every large text; the page reads on from <c>nextOffset</c> until it has the whole
 /// patch. The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c>
 /// text into the input schema.
 /// </remarks>
 [McpServerToolType]
-internal sealed partial class RepositoryChangesTools(RepositoryChanges changes, ICapabilityAuthorization authorization)
+internal sealed partial class RepositoryChangesTools(RepositoryChanges changes, RepositoryMainActivity activity,
+    RepositoryMainActivityLinks activityLinks, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Keeps tool discovery and registration aligned for file lists.
@@ -35,6 +36,16 @@ internal sealed partial class RepositoryChangesTools(RepositoryChanges changes, 
     /// Declares the local commit search alongside the comparison tools.
     /// </summary>
     internal const string CommitsName = "repository_commits_list";
+
+    /// <summary>
+    /// Declares the app's read of the default branch history.
+    /// </summary>
+    internal const string MainActivityName = "repository_main_activity";
+
+    /// <summary>
+    /// Declares the optional hosted read for the displayed history.
+    /// </summary>
+    internal const string MainActivityLinksName = "repository_main_activity_links";
 
     /// <summary>
     /// Returns the files in one comparison without including source lines.
@@ -97,6 +108,38 @@ internal sealed partial class RepositoryChangesTools(RepositoryChanges changes, 
     [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
     public partial Task<CallToolResult> Commits(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken, string? query = null, string? worktreeId = null) =>
         Read(async () => RepositoryCommitsResult.From(await changes.CommitsAsync(workspaceId, repositoryId, query, cancellationToken, worktreeId)));
+
+    /// <summary>
+    /// Shows how commits entered the default branch of a registered checkout.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
+    /// <param name="repositoryId">ID of a repository registered in that workspace.</param>
+    /// <param name="cancellationToken">Cancels the Git read.</param>
+    /// <returns>Recent first-parent commits from the checkout.</returns>
+    [McpServerTool(Name = MainActivityName, Title = "Read main activity", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
+        UseStructuredContent = true, OutputSchemaType = typeof(RepositoryMainActivityResult))]
+    [Description("Reads up to 25 first-parent commits on a registered checkout's locally available default branch.")]
+    [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
+    public partial Task<CallToolResult> MainActivity(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+        Read(async () => RepositoryMainActivityResult.From(await activity.ReadAsync(workspaceId, repositoryId, cancellationToken)));
+
+    /// <summary>
+    /// Looks up verified hosted links without delaying the local history.
+    /// </summary>
+    /// <param name="workspaceId">ID of the workspace that registered the repository.</param>
+    /// <param name="repositoryId">ID of a repository registered in that workspace.</param>
+    /// <param name="baseRef">The default ref shown in repository_main_activity.</param>
+    /// <param name="headCommit">Full SHA of the first displayed commit.</param>
+    /// <param name="cancellationToken">Cancels the optional link read.</param>
+    /// <returns>Verified links keyed by full commit SHA from the displayed snapshot.</returns>
+    [McpServerTool(Name = MainActivityLinksName, Title = "Read main activity links", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = true,
+        UseStructuredContent = true, OutputSchemaType = typeof(RepositoryMainActivityLinksResult))]
+    [Description("Reads verified browser links for the displayed Main activity snapshot through its registered provider.")]
+    [McpAppUi(ResourceUri = WorkspaceModule.AppUri, Visibility = [McpUiToolVisibility.App])]
+    public partial Task<CallToolResult> MainActivityLinks(Guid workspaceId, Guid repositoryId, string baseRef, string headCommit,
+        CancellationToken cancellationToken) =>
+        Read(async () => RepositoryMainActivityLinksResult.From(
+            await activityLinks.ReadAsync(workspaceId, repositoryId, baseRef, headCommit, cancellationToken)));
 
     private Task<CallToolResult> Read<T>(Func<Task<T>> read) =>
         WorkspaceToolEnvelope.Instance.RunAsync(authorization, [WorkspaceActions.Read], writes: false, async () => ToolResults.Ok(await read())).AsTask();

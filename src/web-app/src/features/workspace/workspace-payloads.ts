@@ -2,7 +2,7 @@ import { dictionary, flag, list, nullable, number, oneOf, optional, shape, text,
 import type { WorkspaceIdentity, WorkspaceRepositoryIdentity } from "@epic/web-ui/contracts"
 import type {
   ChangedFile, ChangeLayer, RepositoryChangeList, RepositoryCommit,
-  RepositoryComparison, RepositoryFolderListing, RepositoryPatch, SettingsFieldDefinition,
+  RepositoryComparison, RepositoryFolderListing, RepositoryMainActivity, RepositoryMainActivityLinks, RepositoryPatch, SettingsFieldDefinition,
   SettingsPageDefinition, SettingsValues, WorkspaceRepositoryOverview, RepositoryWorktree, RepositoryWorktrees, WorktreeRemoval, CheckoutOperation, RepositoryCandidates
 } from "./workspace-contracts.ts"
 
@@ -34,9 +34,21 @@ export const repositoryChangeList = shape<RepositoryChangeList>({
   commit: nullable(text),
 })
 
-export const repositoryCommits = shape<{ commits: RepositoryCommit[] }>({
-  commits: list(shape<RepositoryCommit>({
-    sha: text, shortSha: text, subject: text, author: text, committedAt: text,
+const repositoryCommit = shape<RepositoryCommit>({
+  sha: text, shortSha: text, subject: text, author: text, committedAt: text,
+})
+
+export const repositoryCommits = shape<{ commits: RepositoryCommit[] }>({ commits: list(repositoryCommit) })
+
+export const repositoryMainActivity = shape<RepositoryMainActivity>({
+  baseRef: nullable(text),
+  commits: list(repositoryCommit),
+})
+
+export const repositoryMainActivityLinks = shape<RepositoryMainActivityLinks>({
+  incomplete: flag,
+  links: dictionary(shape<RepositoryMainActivityLinks["links"][string]>({
+    commitUrl: nullable(text), pullRequestNumber: nullable(number), pullRequestUrl: nullable(text),
   })),
 })
 

@@ -172,6 +172,12 @@ In the Epic app, read suggestions from `repository_commits_list` under `structur
 {"structuredContent":{"commits":[{"sha":"0123456789abcdef0123456789abcdef01234567","shortSha":"0123456","subject":"Update the API","author":"Alex Morgan","committedAt":"2026-12-01T10:00:00+01:00"}]}}
 ```
 
+## Repositories
+
+Open **Repositories > Main activity** to see how changes entered a repository's default branch. The page reads up to 25 first-parent commits from the registered checkout. Refresh reads the available refs again without running a Git fetch or switching branches.
+
+Local history appears while Epic checks hosted links through the repository's verified workspace connection. Epic matches the displayed commits to merged pull requests on the selected branch. A commit whose hosted location is unavailable still shows its abbreviated SHA. The page reports incomplete provider checks while keeping confirmed links available. If Epic can no longer verify the displayed checkout, Refresh reads a new local snapshot. Anonymous GitHub lookups reuse recent observations and limit new requests to leave room for other provider reads.
+
 ## Open the interface in a browser
 
 After `./epic.ps1 setup` creates the named launcher, open the workspace in PowerShell:

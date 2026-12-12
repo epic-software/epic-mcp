@@ -5,6 +5,7 @@ import { Button } from "../components/button.tsx"
 import type { PageSection } from "../contracts/epic-module.ts"
 import { SectionMenu } from "./section-menu.tsx"
 import { DraftInteractionLocked } from "./leave-guard.tsx"
+import { cn } from "../utils.ts"
 
 export const PageHeaderControls = createContext<ReactNode>(null)
 
@@ -47,7 +48,9 @@ export function Page({ title, crumbs = [{ title }], sidebar: customSidebar, sect
       {actions && <div inert={inert} className="flex min-w-0 items-center gap-2">{actions}</div>}
       {controls && <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden">{controls}</div>}
     </header>
-    <div inert={locked} className={visible ? "grid min-w-0 flex-1 sm:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]" : "min-w-0 flex-1"}>
+    <div inert={locked} className={cn("min-w-0 flex-1", visible && (customSidebar == null
+      ? "grid sm:grid-cols-[10rem_minmax(0,1fr)]"
+      : "grid sm:grid-cols-[13rem_minmax(0,1fr)] lg:grid-cols-[18rem_minmax(0,1fr)]"))}>
       {sidebar && <div id={sidebarId} hidden={!visible} className="min-w-0 border-b bg-sidebar text-sidebar-foreground sm:border-e sm:border-b-0">
         {sidebar}
       </div>}

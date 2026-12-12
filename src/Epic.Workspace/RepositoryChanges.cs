@@ -11,7 +11,7 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
     public async Task<RepositoryChangeList> ListAsync(Guid workspaceId, Guid repositoryId, string comparison, string? commit, CancellationToken cancellationToken, string? worktreeId = null)
     {
         ValidateComparison(comparison, commit);
-        string checkout = Checkout(workspaceId, repositoryId, cancellationToken);
+        string checkout = RegisteredRepositoryCheckout.Resolve(checkouts, workspaceId, repositoryId, cancellationToken);
         return await reader.ListAsync(checkout, comparison, commit, cancellationToken, worktreeId);
     }
 
@@ -37,7 +37,7 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
             throw new RepositoryChangesException("The file layer does not belong to this comparison.");
         }
 
-        string checkout = Checkout(workspaceId, repositoryId, cancellationToken);
+        string checkout = RegisteredRepositoryCheckout.Resolve(checkouts, workspaceId, repositoryId, cancellationToken);
         RepositoryChangeList changes = await reader.ListAsync(checkout, comparison, commit, cancellationToken, worktreeId);
         RepositoryChangedFile? file = changes.Files.FirstOrDefault(file => file.Layer == layer && file.Path == path);
         if (file is null || changes.HeadCommit != headCommit || changes.BaseCommit != baseCommit)
@@ -59,7 +59,7 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
             throw new RepositoryChangesException("Use a commit SHA or message of at most 200 characters.");
         }
 
-        string checkout = Checkout(workspaceId, repositoryId, cancellationToken);
+        string checkout = RegisteredRepositoryCheckout.Resolve(checkouts, workspaceId, repositoryId, cancellationToken);
         return await reader.CommitsAsync(checkout, query?.Trim(), cancellationToken, worktreeId);
     }
 
@@ -74,13 +74,6 @@ public sealed class RepositoryChanges(IWorkspaceCheckoutLookup checkouts, IRepos
         {
             throw new RepositoryChangesException("Choose a commit or enter its SHA.");
         }
-    }
-
-    private string Checkout(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return checkouts.CheckoutPath(WorkspaceRegistration.LocalOrganizationId, workspaceId, repositoryId)
-            ?? throw new RepositoryChangesException("This repository has no checkout registered in the selected workspace.");
     }
 }
 
