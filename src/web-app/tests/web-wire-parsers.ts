@@ -17,8 +17,8 @@ export const callers: Record<string, Registry> = {
   "shell/workspace-links.ts": workspaceLinkParsers,
   "shell/workspace-launch.ts": launchParsers,
 }
-// The host shows the app these results, and the app reads each one as a launch (shell/connect.tsx).
-const hostResults: Registry = { epic_open: readEpicLaunch, workspace_create: readEpicLaunch }
+// workspace_create belongs to the Workspace caller registry and is also checked as a host launch.
+const hostResults: Registry = { epic_open: readEpicLaunch }
 export const registries = [...Object.values(callers), hostResults]
 export const parsers: Registry = Object.assign({}, ...registries)
 for (const tool of Object.keys(hostResults)) {

@@ -86,7 +86,7 @@ public sealed class WorkspaceToolCancellationTests
         string database = Path.Combine(directory.Path, "epic.db");
         await EpicDatabaseMigrator.ApplyAsync(database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: cancellationToken);
-        await CatalogSeed.EnsureRepositoryAsync(database, new Guid("10000000-0000-0000-0000-000000000002"), cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(database, new Guid("10000000-0000-0000-0000-000000000002"), cancellationToken: cancellationToken);
         using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var probe = new CheckoutQueryCancellation(database, request);
         using IDisposable listener = DiagnosticListener.AllListeners.Subscribe(probe);

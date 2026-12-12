@@ -188,7 +188,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
     }
 
     private static WorkspaceSetupException NewSetupRequired() =>
-        new("This setup expired or was already used. Open a new setup to create a workspace.");
+        new("This setup expired or was already used. Open a new setup to create a workspace.", draftUnavailable: true);
 }
 
 /// <summary>

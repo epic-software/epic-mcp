@@ -38,7 +38,7 @@ public sealed partial class GitWorktreeReader
 
         string refs = await ReadAsync(main, ["for-each-ref", "--format=%(refname)%00%(objectname)"], cancellationToken, strictUtf8: true).ConfigureAwait(false);
         Add(refs);
-        foreach (RepositoryWorktreeLocation target in targets.OrderBy(location => location.Id, StringComparer.Ordinal))
+        foreach (RepositoryWorktreeLocation target in targets.Where(location => !location.Missing).OrderBy(location => location.Id, StringComparer.Ordinal))
         {
             cancellationToken.ThrowIfCancellationRequested();
             GitWorktreeTopology topology = await GitWorktreeTopology.OpenAsync(main, target.Path, cancellationToken).ConfigureAwait(false);

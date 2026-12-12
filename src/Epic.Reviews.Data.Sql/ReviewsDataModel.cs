@@ -1,5 +1,6 @@
 using Epic.Infra.Sqlite;
 using Epic.Reviews.Data.Sql.Configurations;
+using Epic.Reviews.Data.Sql.Rows;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Reviews.Data.Sql;
@@ -45,5 +46,14 @@ public static class ReviewsDataModel
         model.ApplyConfiguration(new FindingIssuePublicationConfiguration());
         model.ApplyConfiguration(new FlagDisplayNumberConfiguration());
         SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(ReviewsDataModel).Assembly);
+    }
+
+    /// <summary>
+    /// Anchors independent review roots to the retained Workspace repository identity.
+    /// </summary>
+    public static void ConfigureOwnership(ModelBuilder model, ISqliteForeignKeyTarget repository)
+    {
+        repository.Reference(model.Entity<PullRequestRow>(), row => row.RepositoryId);
+        repository.Reference(model.Entity<ContentRevisionRow>(), row => row.RepositoryId);
     }
 }

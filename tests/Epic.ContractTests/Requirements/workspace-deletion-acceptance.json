@@ -2,11 +2,11 @@
   "requirements": {
     "workspace-deletion-storage": {
       "suite": "contract",
-      "description": "Workspace deletion purges Epic-owned Workspace, Reviews, Index, and Designer records in one transaction. Released repositories are included. Shared providers and records of other workspaces survive, even when those workspaces reuse local keys. A consumed setup draft can replay an existing registration and cannot recreate a deleted workspace."
+      "description": "Workspace deletion purges Epic-owned Workspace, Reviews, Index, and Designer records in one transaction. A failure during any module purge leaves every module's data intact. Released repositories are included. Shared providers and records of other workspaces survive, even when those workspaces reuse local keys. A consumed setup draft can replay an existing registration and cannot recreate a deleted workspace."
     },
     "workspace-deletion-concurrency": {
       "suite": "contract",
-      "description": "A confirmation covers the selected workspace and the reviewed data. A change to that data requires a new preview. The retained operation fences scoped writes, including writes reached by a child key."
+      "description": "A confirmation covers the selected workspace and the reviewed data. A change to that data requires a new preview. The retained operation fences scoped writes, including writes reached by a child key. Read-only previews can coexist and remain available during external activity. Confirmation waits for live external activity to finish."
     },
     "workspace-deletion-recovery": {
       "suite": "contract",
@@ -14,7 +14,7 @@
     },
     "workspace-deletion-http": {
       "suite": "process",
-      "description": "Workspace management uses the authenticated loopback UI. Deletion requires a valid confirmation produced by preview, applies host workspace and capability scope, and is absent from MCP tool discovery. The catalog reflects the settled deletion."
+      "description": "Workspace management uses the authenticated loopback UI. Deletion requires a valid confirmation produced by preview, applies host workspace and capability scope, and is absent from MCP tool discovery. The workspace.delete grant is independent of workspace.write. Confirmation leaves the workspace intact when its exclusive activity lock is unavailable. Startup reconciles retained Git moves according to the committed database phase. A retained operation can be read or retried by ID after the workspace leaves the catalog."
     }
   }
 }

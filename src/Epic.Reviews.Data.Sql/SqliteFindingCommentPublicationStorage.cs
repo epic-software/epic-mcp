@@ -58,6 +58,7 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
                 }
             }
 
+            ReviewWriteScope.RequireFinding(db, command.WorkspaceId, command.FindingId, command.RevisionId, cancellationToken);
             var receipt = new FindingCommentReceipt(
                 command.OperationKey,
                 command.FindingId,

@@ -70,6 +70,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         new("tool", RepositoryChangesTools.ListName), new("tool", RepositoryChangesTools.PatchName), new("tool", RepositoryChangesTools.CommitsName),
         new("resource", "workspace_app"), new("resource", "workspace_diagram_renderer")];
     /// <inheritdoc/>
+    public IReadOnlyCollection<string> LoopbackOnlyActions => [WorkspaceActions.Delete];
+
+    /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities => [
         new(WorkspaceActions.Read, "workspace_open"), new(WorkspaceActions.Write, "workspace_launch"),
         new(WorkspaceActions.Checkout, WorkspaceRepositoryTools.CreateName)];

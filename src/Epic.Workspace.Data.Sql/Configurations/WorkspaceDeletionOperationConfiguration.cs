@@ -13,8 +13,9 @@ internal sealed class WorkspaceDeletionOperationConfiguration : IEntityTypeConfi
     public void Configure(EntityTypeBuilder<WorkspaceDeletionOperationRow> builder)
     {
         builder.ToTable("WorkspaceDeletionOperations", table =>
-            table.HasCheckConstraint("CK_WorkspaceDeletionOperations_Phase", "Phase IN (0, 1, 2)"));
-        builder.HasKey(row => row.WorkspaceId);
-        builder.HasIndex(row => row.OperationId).IsUnique();
+            table.HasCheckConstraint("CK_WorkspaceDeletionOperations_Phase", "Phase IN (0, 1, 2, 3, 4)"));
+        builder.HasKey(row => row.OperationId);
+        builder.HasIndex(row => row.WorkspaceId).IsUnique().HasFilter("Phase IN (0, 1, 2)");
+        builder.HasIndex(row => row.Folder).IsUnique().HasFilter("Folder IS NOT NULL AND Phase IN (0, 1, 2)");
     }
 }

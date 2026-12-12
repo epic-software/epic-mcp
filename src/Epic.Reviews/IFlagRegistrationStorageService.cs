@@ -21,13 +21,14 @@ public interface IFlagRegistrationStorageService
     /// Serializes competing writers and loads the Flag already retained under an identity.
     /// </summary>
     /// <param name="flagId">The caller-owned Flag identity.</param>
+    /// <param name="workspaceId">The workspace that must still own the repository at admission.</param>
     /// <param name="cancellationToken">
     /// Cancels before writer acquisition starts, and cancels the read. An adapter may be unable to cancel
     /// the wait for the writer itself.
     /// </param>
     /// <returns>A transaction the caller must dispose, also when it only reads the retained Flag.</returns>
     /// <exception cref="ReviewStorageException">The store is unavailable or holds invalid data.</exception>
-    Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken);
+    Task<IFlagWriteTransaction> BeginAsync(FlagId flagId, CancellationToken cancellationToken, Guid? workspaceId = null);
 }
 
 /// <summary>

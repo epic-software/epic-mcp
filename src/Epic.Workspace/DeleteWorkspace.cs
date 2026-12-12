@@ -10,6 +10,7 @@ namespace Epic.Workspace;
 public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceCheckoutFiles files, IRepositoryWorktreeReader reader,
     TimeProvider clock)
 {
+    private const int MaximumApprovals = 1024;
     private static readonly TimeSpan s_approvalLifetime = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<Guid, Approval> _approvals = new();
 
@@ -17,15 +18,24 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
     /// Reports the scoped deletion operations without exposing their manifests.
     /// </summary>
     public WorkspaceDeletionStatus[] Pending(bool canCheckout) => store.Pending()
-        .Where(item => !item.RequiresCheckout || canCheckout)
-        .Select(item => new WorkspaceDeletionStatus(item.WorkspaceId, item.OperationId, item.Committed)).ToArray();
+        .Where(item => !item.RequiresCheckout || canCheckout).Select(Describe).ToArray();
+
+    /// <summary>
+    /// Reads the durable outcome of the exact admitted operation.
+    /// </summary>
+    public WorkspaceDeletionStatus Status(Guid workspaceId, Guid operationId, bool canCheckout)
+    {
+        WorkspaceDeletionJournal journal = RequireOperation(workspaceId, operationId);
+        RequireCheckout(journal.RequiresCheckout, canCheckout);
+        return Describe(journal);
+    }
 
     /// <summary>
     /// Reads which data the dialog will ask the user to confirm.
     /// </summary>
     public async Task<WorkspaceDeletionPreview> PreviewAsync(Guid workspaceId, bool canCheckout, CancellationToken cancellationToken)
     {
-        WorkspaceDeletionSnapshot snapshot = RequireSnapshot(workspaceId, cancellationToken);
+        WorkspaceDeletionSnapshot snapshot = RequireSnapshot(workspaceId, includeImpact: true, cancellationToken);
         Plan plan = await InspectAsync(snapshot, canCheckout, cancellationToken).ConfigureAwait(false);
         DateTimeOffset now = clock.GetUtcNow();
         foreach (KeyValuePair<Guid, Approval> expired in _approvals.Where(item => item.Value.Expires <= now))
@@ -33,17 +43,24 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
             _approvals.TryRemove(expired);
         }
 
+        string? blocker = plan.Blocker;
         Guid? receipt = null;
-        if (plan.Blocker is null)
+        if (blocker is null)
         {
-            var approval = new Approval(Guid.NewGuid(), now + s_approvalLifetime, snapshot.Fingerprint, plan);
-            _approvals[workspaceId] = approval;
-            receipt = approval.Id;
+            if (_approvals.Count < MaximumApprovals)
+            {
+                receipt = Guid.NewGuid();
+                _approvals[receipt.Value] = new Approval(workspaceId, now + s_approvalLifetime, snapshot.Revision, plan);
+            }
+            else
+            {
+                blocker = "Too many deletion previews are open. Wait for them to expire and try again.";
+            }
         }
 
         return new(snapshot.Name, snapshot.Counts, plan.Checkouts.SelectMany(checkout => checkout.Paths).ToArray(),
             plan.Checkouts.SelectMany(checkout => checkout.Report.LocalWork.Select(work => $"{checkout.Name}: {work}")).ToArray(),
-            plan.Blocker, receipt);
+            blocker, receipt, snapshot.HasUncertainPublications);
     }
 
     /// <summary>
@@ -52,54 +69,68 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
     public async Task<WorkspaceDeletionStatus> DeleteAsync(Guid workspaceId, Guid operationId, bool retry, bool canCheckout,
         CancellationToken cancellationToken)
     {
-        WorkspaceDeletionJournal? retained = Find(workspaceId);
+        WorkspaceDeletionJournal? retained = store.Find(workspaceId, operationId);
         if (retained is not null)
         {
             RequireCheckout(retained.RequiresCheckout, canCheckout);
-            if (retained.OperationId != operationId)
+            if (retained.Settled)
             {
-                throw Conflict("A deletion already holds this workspace.");
+                return Settled(retained);
             }
 
-            using IDisposable recovery = store.Acquire();
-            return Resume(Find(workspaceId) is { } currentJournal && currentJournal.OperationId == operationId
-                ? currentJournal
-                : throw Conflict("The deletion was already reconciled. Refresh Workspaces."));
+            using IDisposable recovery = store.Acquire(workspaceId);
+            return Resume(RequireOperation(workspaceId, operationId));
         }
 
-        WorkspaceDeletionSnapshot snapshot = RequireSnapshot(workspaceId, cancellationToken);
-        if (retry || !_approvals.TryGetValue(workspaceId, out Approval? approved) || approved.Id != operationId || approved.Expires <= clock.GetUtcNow())
+        if (retry)
         {
-            throw Conflict("Preview this workspace again before deleting it.");
+            throw OperationUnavailable();
+        }
+        if (!_approvals.TryGetValue(operationId, out Approval? approved) || approved.WorkspaceId != workspaceId
+            || approved.Expires <= clock.GetUtcNow())
+        {
+            throw Stale("Preview this workspace again before deleting it.");
         }
 
-        if (snapshot.Blocker is not null || !string.Equals(snapshot.Fingerprint, approved.DatabaseFingerprint, StringComparison.Ordinal))
+        using IDisposable exclusion = store.Acquire(workspaceId);
+        // The same receipt can be confirmed again after a lost response.
+        if (store.Find(workspaceId, operationId) is { } admitted)
         {
-            throw Conflict(snapshot.Blocker ?? "The workspace changed after the preview. Preview it again before deleting it.");
+            RequireCheckout(admitted.RequiresCheckout, canCheckout);
+            return Resume(admitted);
+        }
+
+        WorkspaceDeletionSnapshot snapshot = RequireSnapshot(workspaceId, includeImpact: false, cancellationToken);
+        if (snapshot.Blocker is not null)
+        {
+            throw Conflict(snapshot.Blocker);
+        }
+        if (snapshot.Revision != approved.Revision)
+        {
+            throw Stale("The workspace data changed after the preview.");
         }
 
         bool requiresCheckout = approved.Plan.Checkouts.Length != 0;
         RequireCheckout(requiresCheckout, canCheckout);
-        using IDisposable exclusion = store.Acquire();
-        var journal = new WorkspaceDeletionJournal(workspaceId, operationId, snapshot.Folder, approved.Plan.LayoutIdentity,
+        Plan current = await InspectAsync(snapshot, canCheckout, cancellationToken).ConfigureAwait(false);
+        if (current.Blocker is not null || !current.Matches(approved.Plan))
+        {
+            throw Stale(current.Blocker ?? "The workspace checkouts changed after the preview. Preview the workspace again.");
+        }
+
+        var journal = new WorkspaceDeletionJournal(workspaceId, operationId, snapshot.Folder, current.LayoutIdentity,
             requiresCheckout, false, []);
         try
         {
-            store.Begin(snapshot, journal, cancellationToken);
-            _approvals.TryRemove(new KeyValuePair<Guid, Approval>(workspaceId, approved));
-            Plan current = await InspectAsync(snapshot, canCheckout, cancellationToken).ConfigureAwait(false);
-            if (current.Blocker is not null || !current.Matches(approved.Plan))
-            {
-                throw Conflict(current.Blocker ?? "The workspace checkouts changed after the preview. Preview the workspace again.");
-            }
+            store.Begin(snapshot, journal, approved.Expires, cancellationToken);
+            _approvals.TryRemove(operationId, out _);
             await StageAsync(journal, current, cancellationToken).ConfigureAwait(false);
             store.Purge(journal, cancellationToken);
         }
-        catch (Exception error) when (error is WorkspaceDeletionException or WorkspaceWorktreeException or WorkspaceStorageException
-            or IOException or UnauthorizedAccessException or OperationCanceledException)
+        catch (Exception error) when (IsRecoveryFailure(error) || error is OperationCanceledException)
         {
-            WorkspaceDeletionJournal? outcome = Find(workspaceId);
-            if (outcome?.OperationId == operationId)
+            WorkspaceDeletionJournal? outcome = store.Find(workspaceId, operationId);
+            if (outcome is not null)
             {
                 if (outcome.Committed)
                 {
@@ -107,11 +138,15 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
                 }
 
                 Restore(outcome);
+                if (error is not OperationCanceledException)
+                {
+                    throw Restored("Epic restored the workspace after the deletion failed.", error);
+                }
             }
             throw;
         }
 
-        return Resume(Find(workspaceId) ?? throw new WorkspaceStorageException(outcomeUnknown: true));
+        return Resume(RequireOperation(workspaceId, operationId));
     }
 
     /// <summary>
@@ -121,17 +156,16 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
     {
         try
         {
-            if (store.Pending().Length == 0)
-            {
-                return;
-            }
-
-            using IDisposable exclusion = store.Acquire();
+            store.PruneSettled();
             foreach (WorkspaceDeletionJournal journal in store.Pending())
             {
                 try
                 {
-                    Restore(journal);
+                    using IDisposable exclusion = store.Acquire(journal.WorkspaceId);
+                    if (store.Find(journal.WorkspaceId, journal.OperationId) is { Settled: false } current)
+                    {
+                        Restore(current);
+                    }
                 }
                 catch (Exception error) when (IsRecoveryFailure(error))
                 {
@@ -144,6 +178,7 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
             report(error);
         }
     }
+
 
     private async Task StageAsync(WorkspaceDeletionJournal journal, Plan plan, CancellationToken cancellationToken)
     {
@@ -236,20 +271,24 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
         }
 
         RepositoryWorktreeLocation[] locations = await reader.LocationsAsync(path, cancellationToken).ConfigureAwait(false);
-        RepositoryWorktreeLocation[] targets = [.. locations.Where(item => !item.Missing &&
-            (RepositorySelection.NameEquals(path, item.Path) || files.IsManagedWorktree(layout, name, item.Path)))];
-        if (targets.Length == 0 || !RepositorySelection.NameEquals(path, targets[0].Path))
+        RepositoryWorktreeLocation[] targets = [.. locations.Where(item =>
+            RepositorySelection.NameEquals(path, item.Path) || files.IsManagedWorktree(layout, name, item.Path))];
+        if (targets.Length == 0 || targets[0].Missing || !RepositorySelection.NameEquals(path, targets[0].Path))
         {
             throw Conflict($"Epic could not verify Git's main checkout for {name}.");
         }
 
         CheckoutDeletionInspection report = await reader.InspectDeletionAsync(path, targets, removingRepository: true,
             cancellationToken).ConfigureAwait(false);
-        return new(name, targets.Select(item => item.Path).ToArray(), report);
+        return new(name, targets.Where(item => !item.Missing).Select(item => item.Path).ToArray(), report);
     }
 
     private WorkspaceDeletionStatus Resume(WorkspaceDeletionJournal journal)
     {
+        if (journal.Settled)
+        {
+            return Settled(journal);
+        }
         try
         {
             Restore(journal);
@@ -258,11 +297,7 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
         {
             return new(journal.WorkspaceId, journal.OperationId, Committed: true, CleanupPending: true, CleanupError: error.Message);
         }
-        if (!journal.Committed)
-        {
-            throw Conflict("Epic restored the checkouts from the interrupted deletion. Preview the workspace again.");
-        }
-        return new(journal.WorkspaceId, journal.OperationId, Committed: true);
+        return Settled(journal with { Settled = true });
     }
 
     private void Restore(WorkspaceDeletionJournal journal)
@@ -284,7 +319,7 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
                 }
             }
         }
-        store.Forget(journal);
+        store.Settle(journal);
     }
 
     private WorkspaceLayout RequireLayout(WorkspaceDeletionJournal journal)
@@ -295,10 +330,19 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
             : throw Conflict("Restore the original workspace folder before retrying cleanup.");
     }
 
-    private WorkspaceDeletionJournal? Find(Guid workspaceId) => store.Pending().SingleOrDefault(item => item.WorkspaceId == workspaceId);
+    private static WorkspaceDeletionStatus Describe(WorkspaceDeletionJournal journal) =>
+        new(journal.WorkspaceId, journal.OperationId, journal.Committed, CleanupPending: journal.Committed && !journal.Settled,
+            RecoveryPending: !journal.Committed && !journal.Settled);
 
-    private WorkspaceDeletionSnapshot RequireSnapshot(Guid workspaceId, CancellationToken cancellationToken) =>
-        store.Snapshot(workspaceId, cancellationToken)
+    private static WorkspaceDeletionStatus Settled(WorkspaceDeletionJournal journal) => journal.Committed
+        ? Describe(journal)
+        : throw Restored("Epic restored the checkouts from the interrupted deletion. Preview the workspace again.");
+
+    private WorkspaceDeletionJournal RequireOperation(Guid workspaceId, Guid operationId) =>
+        store.Find(workspaceId, operationId) ?? throw OperationUnavailable();
+
+    private WorkspaceDeletionSnapshot RequireSnapshot(Guid workspaceId, bool includeImpact, CancellationToken cancellationToken) =>
+        store.Snapshot(workspaceId, includeImpact, cancellationToken)
         ?? throw new WorkspaceDeletionException(WorkspaceDeletionFailure.Unavailable, "This workspace is not available on this Epic host.");
 
     private static void RequireCheckout(bool required, bool allowed)
@@ -311,6 +355,14 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
 
     private static WorkspaceDeletionException Conflict(string message) => new(WorkspaceDeletionFailure.Conflict, message);
 
+    private static WorkspaceDeletionException Stale(string message) => new(WorkspaceDeletionFailure.StaleApproval, message);
+
+    private static WorkspaceDeletionException Restored(string message, Exception? cause = null) =>
+        new(WorkspaceDeletionFailure.Restored, message, cause);
+
+    private static WorkspaceDeletionException OperationUnavailable() =>
+        new(WorkspaceDeletionFailure.Unavailable, "This deletion operation is unavailable on this Epic host.");
+
     private static bool IsRecoveryFailure(Exception error) => error is WorkspaceDeletionException or WorkspaceWorktreeException
         or WorkspaceStorageException or IOException or UnauthorizedAccessException;
 
@@ -319,24 +371,26 @@ public sealed class DeleteWorkspace(IWorkspaceDeletionStore store, IWorkspaceChe
     private sealed record Plan(string? LayoutIdentity, Checkout[] Checkouts, string? Blocker)
     {
         internal bool Matches(Plan other) => string.Equals(LayoutIdentity, other.LayoutIdentity, StringComparison.Ordinal)
-            && Checkouts.Select(item => (item.Name, item.Report.Fingerprint))
-                .SequenceEqual(other.Checkouts.Select(item => (item.Name, item.Report.Fingerprint)));
+            && Checkouts.Length == other.Checkouts.Length
+            && Checkouts.Zip(other.Checkouts).All(pair => string.Equals(pair.First.Name, pair.Second.Name, StringComparison.Ordinal)
+                && string.Equals(pair.First.Report.Fingerprint, pair.Second.Report.Fingerprint, StringComparison.Ordinal)
+                && pair.First.Paths.SequenceEqual(pair.Second.Paths));
     }
 
-    private sealed record Approval(Guid Id, DateTimeOffset Expires, string DatabaseFingerprint, Plan Plan);
+    private sealed record Approval(Guid WorkspaceId, DateTimeOffset Expires, long Revision, Plan Plan);
 }
 
 /// <summary>
 /// Provides the user-visible scope of an approval without exposing filesystem recovery identities.
 /// </summary>
 public sealed record WorkspaceDeletionPreview(string Name, IReadOnlyDictionary<string, long> Counts, string[] ManagedPaths,
-    string[] LocalWork, string? Blocker, Guid? Receipt);
+    string[] LocalWork, string? Blocker, Guid? Receipt, bool HasUncertainPublications = false);
 
 /// <summary>
 /// Tells the UI whether to remove a workspace from the list or offer recovery.
 /// </summary>
 public sealed record WorkspaceDeletionStatus(Guid WorkspaceId, Guid OperationId, bool Committed, bool CleanupPending = false,
-    string? CleanupError = null);
+    string? CleanupError = null, bool RecoveryPending = false);
 
 /// <summary>
 /// Describes a refused deletion so the UI can respond without parsing its message.
@@ -354,13 +408,25 @@ public enum WorkspaceDeletionFailure
     /// <summary>
     /// The approved plan cannot be applied to the retained state.
     /// </summary>
-    Conflict
+    Conflict,
+    /// <summary>
+    /// Authorizing the deletion requires a fresh preview.
+    /// </summary>
+    StaleApproval,
+    /// <summary>
+    /// A checkout, publication, or recovery still holds the workspace.
+    /// </summary>
+    Busy,
+    /// <summary>
+    /// The precommit recovery settled and the deletion did not commit.
+    /// </summary>
+    Restored
 }
 
 /// <summary>
 /// Reports a stable refusal with a user-facing explanation.
 /// </summary>
-public sealed class WorkspaceDeletionException(WorkspaceDeletionFailure failure, string message) : Exception(message)
+public sealed class WorkspaceDeletionException(WorkspaceDeletionFailure failure, string message, Exception? cause = null) : Exception(message, cause)
 {
     /// <summary>
     /// The boundary that refused the operation.

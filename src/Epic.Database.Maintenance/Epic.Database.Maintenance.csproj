@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+    <ProjectReference Include="../Epic.Reviews.Data.Sql/Epic.Reviews.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Designer.Data.Sql/Epic.Designer.Data.Sql.csproj" />
     <ProjectReference Include="../Epic.Workspace/Epic.Workspace.csproj" />
   </ItemGroup>
 </Project>

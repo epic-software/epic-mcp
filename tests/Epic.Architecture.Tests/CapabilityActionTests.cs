@@ -62,7 +62,7 @@ public sealed partial class CapabilityActionTests
 
         // Act
         var declared = modules.SelectMany(module => module.Capabilities.Select(capability => capability.Action)
-            .Concat(module.ToolOnlyActions)).ToHashSet(StringComparer.Ordinal);
+            .Concat(module.ToolOnlyActions).Concat(module.LoopbackOnlyActions)).ToHashSet(StringComparer.Ordinal);
 
         // Assert
         await Assert.That(declared).IsNotEmpty();

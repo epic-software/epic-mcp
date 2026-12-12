@@ -158,6 +158,22 @@ for (const [failure, preset] of [["a failed result read", "launchReadbackFailure
   })
 }
 
+test("Workspace setup renews a known expired draft and keeps the form", { tag: "@requirement:epic-shell-browser-draft-retention" }, async ({ page }) => {
+  await page.goto("/epic-app.html?view=workspace&setup&launchExpiredDraft")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const name = app.getByRole("textbox", { name: "Workspace name" })
+  const launch = app.getByRole("button", { name: "Launch workspace" })
+
+  await name.fill("Saved workspace")
+  await launch.click()
+  await expect(app.getByRole("alert")).toContainText("Your changes are ready to try again.")
+  await expect(name).toHaveValue("Saved workspace")
+  await launch.click()
+  await expect(app.getByRole("dialog")).toBeVisible()
+  await expect(page.locator("body")).toHaveAttribute("data-workspace-launches",
+    JSON.stringify([{ ...launchWorkspace, draftId: "fixture-draft" }, launchWorkspace]))
+})
+
 test("Workspace setup opens the saved workspace after a failed link", async ({ page }) => {
   const app = await setupWorkspace(page, true)
   await expect(app.getByText("Workspace link failed.", { exact: true })).toBeVisible()

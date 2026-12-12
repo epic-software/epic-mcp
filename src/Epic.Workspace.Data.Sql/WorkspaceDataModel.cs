@@ -15,6 +15,11 @@ public static class WorkspaceDataModel
     public static ISqliteForeignKeyTarget WorkspaceKey { get; } = new SqliteForeignKeyTarget<Rows.WorkspaceRow>();
 
     /// <summary>
+    /// Exposes the durable repository identity to the deployment model.
+    /// </summary>
+    public static ISqliteForeignKeyTarget RepositoryKey { get; } = new SqliteForeignKeyTarget<Rows.RepositoryRow>();
+
+    /// <summary>
     /// Gives deployment code the provider connection principal without exposing its row.
     /// </summary>
     public static ISqliteForeignKeyTarget ProviderConnectionKey { get; } = new SqliteForeignKeyTarget<Rows.ProviderConnectionRow>();

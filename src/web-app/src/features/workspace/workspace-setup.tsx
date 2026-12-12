@@ -33,7 +33,7 @@ function WorkspaceFlask() {
 }
 
 type LaunchAttempt = { draftId: string; name: string; repositories: WorkspaceRepositoryDraft[] }
-type SetupDraft = { name: string; repositories: WorkspaceRepositoryDraft[]; pendingLaunch?: LaunchAttempt }
+type SetupDraft = { name: string; repositories: WorkspaceRepositoryDraft[]; pendingLaunch?: LaunchAttempt; renewedDraftId?: string }
 
 const blank: SetupDraft = { name: "", repositories: [] }
 
@@ -53,7 +53,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
     return () => { visible.current = false }
   }, [])
   // The scope holds what is typed, so the shell reads it without a render, and it outlives this form. Blank input is no draft.
-  const [{ name, repositories, pendingLaunch }, setDraft, draft] = useDraft(scope, workspaceSetupDraft(entry.draftId), {
+  const [{ name, repositories, pendingLaunch, renewedDraftId }, setDraft, draft] = useDraft(scope, workspaceSetupDraft(entry.draftId), {
     label: "Workspace setup", initial: blank, dirty: value => Boolean(value.name.trim() || value.repositories.length),
   })
   const setName = (name: string) => setDraft(current => ({ ...current, name }))
@@ -88,7 +88,7 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
     event.preventDefault()
     if (launchInFlight.current || savedWorkspace || (!pendingLaunch && !complete)) return
     const attempt = pendingLaunch ?? {
-      draftId: entry.draftId, name: name.trim(), repositories: repositories.map(repository => ({
+      draftId: renewedDraftId ?? entry.draftId, name: name.trim(), repositories: repositories.map(repository => ({
         ...repository, name: repository.name.trim(), shortKey: repository.shortKey.trim(),
       })),
     }
@@ -105,6 +105,18 @@ export function WorkspaceSetup({ entry, scope, gateway, holdSelection, onOpenWor
       onWorkspaceRegistered(workspace)
       if (visible.current) await onOpenWorkspace(workspace)
     } catch (failure) {
+      if (!registrationConfirmed && !pendingLaunch && failure instanceof ToolError
+        && failure.code === "MOD104" && failure.writeOutcome === "Rejected") {
+        setPendingLaunch(undefined)
+        try {
+          const renewedDraftId = await gateway.renewDraft()
+          setDraft(current => ({ ...current, renewedDraftId }))
+          setError("Setup expired. Your changes are ready to try again.")
+        } catch (renewalFailure) {
+          setError(renewalFailure instanceof Error ? renewalFailure.message : "Epic could not renew the setup draft.")
+        }
+        return
+      }
       if (!registrationConfirmed) {
         const outcome = failure instanceof ToolError ? failure.writeOutcome : undefined
         // A refusal of a retry only describes that request. The earlier registration may still exist.

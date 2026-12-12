@@ -51,7 +51,7 @@ internal sealed class WorkspaceStore(WorkspaceDbContext db)
     internal WorkspaceFolderSaveOutcome AdmitFolder(Guid workspaceId, WorkspaceRow? current, WorkspaceLayout? requested,
         IWorkspaceFolderFiles? files, TimeProvider clock, CancellationToken cancellationToken)
     {
-        if (db.WorkspaceDeletionOperations.Any(operation => operation.WorkspaceId == workspaceId))
+        if (db.WorkspaceDeletionOperations.Any(operation => operation.WorkspaceId == workspaceId && operation.SettledUtcTicks == null))
         {
             return WorkspaceFolderSaveOutcome.CheckoutWorkPending;
         }

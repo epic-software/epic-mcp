@@ -14,6 +14,7 @@ internal sealed class WorkspaceConfiguration : IEntityTypeConfiguration<Workspac
     {
         builder.ToTable("Workspaces");
         builder.HasKey(row => row.WorkspaceId);
+        builder.Property<long>("DeletionRevision").HasDefaultValue(0L).ValueGeneratedOnAddOrUpdate();
         builder.HasAlternateKey(row => new { row.WorkspaceId, row.OrganizationId });
         builder.HasIndex(row => new { row.OrganizationId, row.Code }).IsUnique();
     }

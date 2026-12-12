@@ -40,7 +40,7 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
 
         HostedCommitVerification verification = await VerifyWithinBudgetAsync(_hostedCommits, request, source.Commit, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        await using IFlagWriteTransaction transaction = await storage.BeginAsync(flag.Id, cancellationToken);
+        await using IFlagWriteTransaction transaction = await storage.BeginAsync(flag.Id, cancellationToken, request.WorkspaceId);
         if (transaction.Retained is { } retained)
         {
             return Replay(retained, request.RepositoryId, flag, source);
@@ -59,7 +59,7 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         FlagId identity = ReviewAdmission.Admit(() => new FlagId(request.FlagId));
         Guid[] repositories = catalog.ListReviewCheckouts(request.WorkspaceId, cancellationToken: cancellationToken)
             .Select(row => row.RepositoryId).ToArray();
-        await using IFlagWriteTransaction transaction = await storage.BeginAsync(identity, cancellationToken);
+        await using IFlagWriteTransaction transaction = await storage.BeginAsync(identity, cancellationToken, request.WorkspaceId);
         if (transaction.Retained is not { } retained || !repositories.Contains(retained.RepositoryId))
         {
             throw new FlagNotFoundException(request.FlagId);

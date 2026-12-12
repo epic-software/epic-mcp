@@ -137,7 +137,10 @@ internal static class UiEndpoints
         }
     }
 
-    private static IResult Failure(ToolFailure failure)
+    /// <summary>
+    /// Maps the shared classified outcome to the loopback HTTP response.
+    /// </summary>
+    internal static IResult Failure(ToolFailure failure)
     {
         int status = failure.Failure switch
         {
@@ -164,17 +167,22 @@ internal static class UiEndpoints
 
     private const string ShellScript = """
         const form = document.querySelector('#connect');
+        let connectionAttempt = 0;
         form.addEventListener('submit', async event => {
           event.preventDefault();
+          const attempt = ++connectionAttempt;
+          resetWorkspaceManagement();
+          const main = document.querySelector('#modules');
+          main.replaceChildren();
           const token = document.querySelector('#token').value;
           const headers = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
           const status = document.querySelector('#status');
-          const response = await fetch('/api/capabilities', { headers });
-          if (!response.ok) { status.textContent = 'Connection denied.'; return; }
+          const response = await fetch('/api/capabilities', { headers }).catch(() => undefined);
+          if (attempt !== connectionAttempt) return;
+          if (!response?.ok) { status.textContent = 'Connection denied.'; return; }
           const capabilities = await response.json();
+          if (attempt !== connectionAttempt) return;
           status.textContent = capabilities.ready ? 'Ready' : 'Starting';
-          const main = document.querySelector('#modules');
-          main.replaceChildren();
           for (const name of capabilities.modules) {
             const section = document.createElement('section');
             const title = document.createElement('h2'); title.textContent = name; section.append(title);

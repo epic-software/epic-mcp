@@ -13,6 +13,7 @@ internal static class WorkspaceManagementUi
           <h2 id="workspaces-heading" tabindex="-1">Workspaces</h2>
           <p id="workspace-status" role="status"></p>
           <ul id="workspace-list"></ul>
+          <button id="workspace-refresh" type="button">Refresh workspaces</button>
           <dialog id="workspace-deletion" aria-labelledby="workspace-deletion-title" aria-describedby="workspace-deletion-description">
             <h2 id="workspace-deletion-title">Delete workspace?</h2>
             <p id="workspace-deletion-description">Epic permanently deletes this workspace and its stored data.</p>
@@ -45,7 +46,7 @@ internal static class WorkspaceManagementUi
         """;
 
     /// <summary>
-    /// Ties approval to the open dialog and reconciles ambiguous responses against the catalog.
+    /// Ties approval to the open dialog and reconciles ambiguous responses by operation ID.
     /// </summary>
     internal const string Script = """
         const workspacePanel = document.querySelector('#workspace-management');
@@ -59,6 +60,7 @@ internal static class WorkspaceManagementUi
         const confirmDelete = document.querySelector('#workspace-deletion-confirm');
         const workspaceNames = new Map();
         let workspaceHeaders;
+        let workspaceCatalog;
         let selection;
         let deleting = false;
 
@@ -70,17 +72,37 @@ internal static class WorkspaceManagementUi
             const failure = await response.json().catch(() => undefined);
             const error = new Error(failure?.message || 'Epic could not process the workspace request.');
             error.status = response.status;
+            error.code = failure?.code;
+            error.writeOutcome = failure?.writeOutcome;
             throw error;
           }
           return response.json();
         }
 
+        function resetWorkspaceManagement() {
+          workspaceHeaders = undefined;
+          workspaceCatalog = undefined;
+          selection = undefined;
+          deleting = false;
+          confirmDelete.disabled = true;
+          confirmDelete.textContent = 'Delete workspace';
+          cancelDelete.disabled = false;
+          if (workspaceDialog.open) workspaceDialog.close();
+          workspaceStatus.textContent = '';
+          workspaceList.replaceChildren();
+          workspaceNames.clear();
+          workspacePanel.hidden = true;
+        }
+
         async function loadWorkspaceManagement(headers) {
           workspaceHeaders = headers;
           try {
-            renderWorkspaceList(await workspaceRequest(''));
+            const catalog = await workspaceRequest('');
+            if (workspaceHeaders !== headers) return;
+            renderWorkspaceList(catalog);
             workspacePanel.hidden = false;
           } catch (error) {
+            if (workspaceHeaders !== headers) return;
             workspacePanel.hidden = true;
             if (![401, 403, 404].includes(error.status)) {
               document.querySelector('#status').textContent = error.message;
@@ -89,6 +111,7 @@ internal static class WorkspaceManagementUi
         }
 
         function renderWorkspaceList(catalog) {
+          workspaceCatalog = catalog;
           const pending = new Map(catalog.pending.map(item => [item.workspaceId, item]));
           workspaceList.replaceChildren();
           for (const workspace of catalog.workspaces) {
@@ -141,6 +164,9 @@ internal static class WorkspaceManagementUi
             appendPreviewList('Epic records', Object.entries(preview.counts).map(([key, count]) => key.replace(/([a-z])([A-Z])/g, '$1 $2') + ': ' + count));
             appendPreviewList('Managed checkout folders', preview.managedPaths);
             appendPreviewList('Local Git work that will be lost', preview.localWork);
+            if (preview.hasUncertainPublications) {
+              appendPreviewList('Provider publication', ['A previous publication may still complete at its provider. Deletion removes the local receipt.']);
+            }
             if (preview.blocker) deleteError.textContent = preview.blocker;
             request.receipt = preview.receipt;
             confirmDelete.disabled = !request.receipt;
@@ -167,63 +193,98 @@ internal static class WorkspaceManagementUi
 
         cancelDelete.addEventListener('click', () => workspaceDialog.close());
         workspaceDialog.addEventListener('cancel', event => { if (deleting) event.preventDefault(); });
-        workspaceDialog.addEventListener('close', () => { selection = undefined; });
+        workspaceDialog.addEventListener('close', () => { if (!workspaceDialog.open) selection = undefined; });
+        document.querySelector('#workspace-refresh').addEventListener('click', () => void refreshWorkspaceList());
         confirmDelete.addEventListener('click', async () => {
           if (deleting || !selection?.receipt) return;
-          const { workspace, receipt } = selection;
+          const request = selection;
+          const { workspace, receipt } = request;
+          const session = workspaceHeaders;
+          const path = '/' + workspace.id + '/deletion';
           deleting = true;
           confirmDelete.disabled = true;
           cancelDelete.disabled = true;
           deleteError.textContent = '';
           confirmDelete.textContent = 'Deleting...';
           try {
-            const outcome = await workspaceRequest('/' + workspace.id + '/deletion', { receipt });
-            workspaceDialog.close();
-            await refreshWorkspaceList();
-            workspaceStatus.textContent = outcome.cleanupPending
-              ? workspace.name + ' was removed. ' + (outcome.cleanupError || 'Managed checkout cleanup is still pending.')
-              : workspace.name + ' was deleted.';
-            focusWorkspaceList();
+            const outcome = await workspaceRequest(path, { receipt });
+            if (workspaceHeaders === session) await showWorkspaceOutcome(workspace, outcome);
           } catch (error) {
-            const catalog = await refreshWorkspaceList();
-            if (catalog && !catalog.workspaces.some(item => item.id === workspace.id)) {
-              workspaceDialog.close();
-              workspaceStatus.textContent = catalog.pending.some(item => item.workspaceId === workspace.id)
-                ? workspace.name + ' was removed. Managed checkout cleanup is still pending.'
-                : workspace.name + ' is no longer available.';
-              focusWorkspaceList();
-            } else {
-              deleteError.textContent = error.message;
+            if (workspaceHeaders !== session) return;
+            if (error.writeOutcome !== 'Rejected' && error.writeOutcome !== 'NotCommitted') {
+              const outcome = await workspaceRequest(path + '/' + receipt).catch(() => undefined);
+              if (workspaceHeaders !== session) return;
+              if (outcome) {
+                await showWorkspaceOutcome(workspace, outcome);
+                return;
+              }
+            }
+            deleteError.textContent = error.message;
+            if (error.code === 'workspace-deletion-stale' || error.writeOutcome === 'NotCommitted') {
+              request.receipt = undefined;
             }
           } finally {
-            deleting = false;
-            cancelDelete.disabled = false;
-            if (workspaceDialog.open) cancelDelete.focus();
-            confirmDelete.textContent = 'Delete workspace';
+            if (workspaceHeaders === session) {
+              deleting = false;
+              cancelDelete.disabled = false;
+              confirmDelete.textContent = 'Delete workspace';
+              confirmDelete.disabled = !request.receipt;
+              if (workspaceDialog.open) cancelDelete.focus();
+            }
           }
         });
 
-        async function refreshWorkspaceList() {
+        async function showWorkspaceOutcome(workspace, outcome) {
+          const session = workspaceHeaders;
+          if (workspaceDialog.open) workspaceDialog.close();
+          if (workspaceCatalog && (outcome.committed || outcome.recoveryPending)) {
+            const pending = workspaceCatalog.pending.filter(item => item.workspaceId !== workspace.id);
+            if (outcome.cleanupPending || outcome.recoveryPending) pending.push(outcome);
+            const workspaces = outcome.committed
+              ? workspaceCatalog.workspaces.filter(item => item.id !== workspace.id)
+              : workspaceCatalog.workspaces;
+            renderWorkspaceList({ ...workspaceCatalog, workspaces, pending });
+          }
+          const message = outcome.committed
+            ? outcome.cleanupPending
+              ? workspace.name + ' was removed. ' + (outcome.cleanupError || 'Managed checkout cleanup is still pending.')
+              : workspace.name + ' was deleted.'
+            : outcome.recoveryPending
+              ? 'Workspace recovery is pending.'
+              : 'Epic restored the workspace. Preview it again before deleting it.';
+          workspaceStatus.textContent = message;
+          const catalog = await refreshWorkspaceList(true);
+          if (workspaceHeaders !== session) return;
+          if (!catalog) workspaceStatus.textContent = message + ' Refresh workspaces to reload the list.';
+          focusWorkspaceList();
+        }
+
+        async function refreshWorkspaceList(preserveStatus = false) {
+          const session = workspaceHeaders;
           try {
             const catalog = await workspaceRequest('');
+            if (workspaceHeaders !== session) return;
             renderWorkspaceList(catalog);
             return catalog;
           } catch (error) {
-            workspaceStatus.textContent = error.message;
+            if (workspaceHeaders === session && !preserveStatus) workspaceStatus.textContent = error.message;
           }
         }
 
         async function retryWorkspaceRecovery(operation) {
+          const session = workspaceHeaders;
+          const path = '/' + operation.workspaceId + '/deletion';
           try {
-            const result = await workspaceRequest('/' + operation.workspaceId + '/deletion', { operationId: operation.operationId });
-            workspaceStatus.textContent = result.cleanupPending
-              ? result.cleanupError || 'Managed checkout cleanup is still pending.'
-              : 'Workspace deletion completed.';
+            const outcome = await workspaceRequest(path, { operationId: operation.operationId });
+            if (workspaceHeaders === session) {
+              await showWorkspaceOutcome({ id: operation.workspaceId, name: workspaceNames.get(operation.workspaceId) || 'The workspace' }, outcome);
+            }
           } catch (error) {
+            if (workspaceHeaders !== session) return;
             workspaceStatus.textContent = error.message;
+            await refreshWorkspaceList(true);
+            if (workspaceHeaders === session) focusWorkspaceList();
           }
-          await refreshWorkspaceList();
-          focusWorkspaceList();
         }
 
         function focusWorkspaceList() {

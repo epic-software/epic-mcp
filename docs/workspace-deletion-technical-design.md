@@ -1,5 +1,7 @@
 # Workspace deletion technical design
 
+This document records the original implementation design. The [workspace deletion lifecycle](workspace-lifecycle/README.md) describes the revised design.
+
 ## Decision
 
 - Add a **Delete workspace** action to the authenticated loopback Epic UI. The UI previews the consequences and calls a Workspace application function after explicit confirmation. The function has an HTTP entry point only.

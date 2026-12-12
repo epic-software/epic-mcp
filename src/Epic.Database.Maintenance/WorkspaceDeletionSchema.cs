@@ -3,9 +3,9 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Epic.Database.Maintenance;
 
 /// <summary>
-/// Freezes the ownership rules used by the workspace deletion migration and shared SQLite purge.
+/// Freezes the ownership rules installed by the workspace deletion migrations.
 /// </summary>
-public static class WorkspaceDeletionSchema
+public static partial class WorkspaceDeletionSchema
 {
     internal const string Table = "WorkspaceDeletionOperations";
     internal const string GuardMessage = "The workspace is being deleted.";

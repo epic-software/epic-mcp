@@ -44,4 +44,9 @@ internal sealed class WorkspaceDeletionOperationRow
     /// Decides whether to restore or remove staged data.
     /// </summary>
     public int Phase { get; init; }
+
+    /// <summary>
+    /// Limits retention of a settled outcome after the manifest has been cleared.
+    /// </summary>
+    public long? SettledUtcTicks { get; init; }
 }

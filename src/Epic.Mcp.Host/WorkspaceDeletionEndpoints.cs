@@ -25,7 +25,7 @@ internal static partial class WorkspaceDeletionEndpoints
         routes.MapGet("", (ICapabilityAuthorization authorization, CancellationToken cancellationToken) =>
             RunAsync(authorization, log, WorkspaceActions.Read, () =>
             {
-                bool canDelete = authorization.Allows(WorkspaceActions.Write);
+                bool canDelete = authorization.Allows(WorkspaceActions.Delete);
                 return Task.FromResult(Results.Json(new
                 {
                     workspaces = catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId, cancellationToken),
@@ -34,7 +34,7 @@ internal static partial class WorkspaceDeletionEndpoints
                 }, ModuleContract.Json));
             }));
         routes.MapPost("/{workspaceId:guid}/deletion/preview", (Guid workspaceId, ICapabilityAuthorization authorization, CancellationToken cancellationToken) =>
-            RunAsync(authorization, log, WorkspaceActions.Write, async () =>
+            RunAsync(authorization, log, WorkspaceActions.Delete, async () =>
             {
                 authorization.Demand(WorkspaceActions.Read);
                 WorkspaceDeletionPreview preview = await deletion.PreviewAsync(workspaceId,
@@ -42,17 +42,26 @@ internal static partial class WorkspaceDeletionEndpoints
                 return Results.Json(preview, ModuleContract.Json);
             }));
         routes.MapPost("/{workspaceId:guid}/deletion", (Guid workspaceId, DeletionInput input, ICapabilityAuthorization authorization,
-            CancellationToken cancellationToken) => RunAsync(authorization, log, WorkspaceActions.Write, async () =>
+            CancellationToken cancellationToken) => RunAsync(authorization, log, WorkspaceActions.Delete, async () =>
             {
+                authorization.Demand(WorkspaceActions.Read);
                 bool retry = input.OperationId is not null;
                 if (input.Receipt.HasValue == retry || (input.Receipt ?? input.OperationId) is not { } operationId || operationId == Guid.Empty)
                 {
-                    return Failure(400, "Supply the confirmed receipt or the retained operation ID.");
+                    return Failure(ModuleFailure.Validation, "Supply the confirmed receipt or the retained operation ID.", WriteOutcome.Rejected);
                 }
 
                 WorkspaceDeletionStatus outcome = await deletion.DeleteAsync(workspaceId, operationId, retry,
                     authorization.Allows(WorkspaceActions.Checkout), cancellationToken);
-                return Results.Json(outcome, ModuleContract.Json, statusCode: outcome.CleanupPending ? 202 : 200);
+                return Results.Json(outcome, ModuleContract.Json, statusCode: outcome.CleanupPending || outcome.RecoveryPending ? 202 : 200);
+            }));
+        routes.MapGet("/{workspaceId:guid}/deletion/{operationId:guid}",
+            (Guid workspaceId, Guid operationId, ICapabilityAuthorization authorization) =>
+            RunAsync(authorization, log, WorkspaceActions.Delete, () =>
+            {
+                authorization.Demand(WorkspaceActions.Read);
+                WorkspaceDeletionStatus outcome = deletion.Status(workspaceId, operationId, authorization.Allows(WorkspaceActions.Checkout));
+                return Task.FromResult(Results.Json(outcome, ModuleContract.Json));
             }));
     }
 
@@ -65,33 +74,37 @@ internal static partial class WorkspaceDeletionEndpoints
         }
         catch (CapabilityDeniedException)
         {
-            return Failure(403, "Workspace management is not authorized.");
+            return Failure(ModuleFailure.Forbidden, "Workspace management is not authorized.", WriteOutcome.Rejected);
         }
         catch (OperationBudgetExceededException)
         {
-            return Failure(429, "Wait before trying workspace management again.");
+            return Failure(ModuleFailure.Throttled, "Wait before trying workspace management again.", WriteOutcome.Rejected);
         }
         catch (WorkspaceDeletionException error)
         {
-            return Failure(error.Failure switch
+            return error.Failure switch
             {
-                WorkspaceDeletionFailure.Unavailable => 404,
-                WorkspaceDeletionFailure.CheckoutForbidden => 403,
-                _ => 409
-            }, error.Message);
+                WorkspaceDeletionFailure.Unavailable => Failure(ModuleFailure.NotFound, error.Message),
+                WorkspaceDeletionFailure.CheckoutForbidden => Failure(ModuleFailure.Forbidden, error.Message, WriteOutcome.Rejected),
+                WorkspaceDeletionFailure.Busy => Failure(ModuleFailure.Conflict, error.Message, WriteOutcome.Rejected, "workspace-deletion-busy"),
+                WorkspaceDeletionFailure.StaleApproval => Failure(ModuleFailure.Conflict, error.Message, WriteOutcome.Rejected, "workspace-deletion-stale"),
+                WorkspaceDeletionFailure.Restored => Failure(ModuleFailure.Conflict, error.Message, WriteOutcome.NotCommitted, "workspace-deletion-restored"),
+                _ => Failure(ModuleFailure.Conflict, error.Message, code: "workspace-deletion-conflict")
+            };
         }
         catch (WorkspaceWorktreeException error)
         {
-            return Failure(409, error.Message);
+            return Failure(ModuleFailure.Conflict, error.Message, code: "workspace-deletion-recovery");
         }
         catch (Exception error) when (error is WorkspaceStorageException or IOException or UnauthorizedAccessException)
         {
             LogUnavailable(log, error);
-            return Failure(503, "Epic could not establish the deletion outcome. Refresh Workspaces before trying again.");
+            return Failure(ModuleFailure.Unavailable, "Epic could not establish the deletion outcome. Check the same operation before retrying.", WriteOutcome.Unknown);
         }
     }
 
-    private static IResult Failure(int status, string message) => Results.Json(new { message }, ModuleContract.Json, statusCode: status);
+    private static IResult Failure(ModuleFailure failure, string message, WriteOutcome? outcome = null, string? code = null) =>
+        UiEndpoints.Failure(code is null ? ToolFailure.Create(failure, message, outcome) : new ToolFailure(code, failure, message, outcome));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The workspace management request could not read or settle storage.")]
     private static partial void LogUnavailable(ILogger log, Exception error);

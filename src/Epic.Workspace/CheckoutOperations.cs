@@ -18,8 +18,9 @@ namespace Epic.Workspace;
 /// <param name="files">Removes the staging folder of an abandoned clone.</param>
 /// <param name="scheduler">The host process, which owns the running work and stops it at shutdown.</param>
 /// <param name="clock">The time that leases and retained failures are measured with.</param>
+/// <param name="activity">Coordinates filesystem activity with workspace deletion.</param>
 public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspaceCheckoutFiles files,
-    ICheckoutOperationScheduler scheduler, TimeProvider clock)
+    ICheckoutOperationScheduler scheduler, TimeProvider clock, IWorkspaceActivity? activity = null)
 {
     private const string StagingUnavailable = "Epic could not clean the original clone staging folder. Restore its workspace folder or remove the staged files, then retry.";
 
@@ -185,6 +186,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         CancellationToken cancellationToken, WorkspaceLayout? expectedLayout = null, Action<Reservation>? onUncertain = null,
         Func<IWorkspaceCheckoutWriter, string>? admit = null)
     {
+        using IDisposable? scope = AcquireActivity(workspaceId);
         var operationId = Guid.NewGuid();
         Reservation? attempted = null;
         try
@@ -356,6 +358,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     // Runs the work while its lease is renewed, and stops it when another host took the name over.
     private async Task<T> HeldAsync<T>(Reservation reservation, Func<CancellationToken, Task<T>> work, CancellationToken stop)
     {
+        using IDisposable? scope = AcquireActivity(reservation.Operation.WorkspaceId);
         TimeSpan remaining = reservation.Operation.Heartbeat + CheckoutOperation.Lease - clock.GetUtcNow();
         if (remaining <= TimeSpan.Zero)
         {
@@ -417,6 +420,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
+                using IDisposable? scope = AcquireActivity(workspaceId);
                 using IDisposable gate = files.AcquireMutation(layout, deletion.CheckoutName);
                 RecoverDeletions(workspaceId, layout, CheckoutOperation.NameKey(deletion.CheckoutName), cancellationToken);
             }
@@ -424,6 +428,22 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
             {
                 report(error);
             }
+        }
+    }
+
+    private IDisposable? AcquireActivity(Guid workspaceId)
+    {
+        try
+        {
+            return activity?.Acquire(workspaceId);
+        }
+        catch (WorkspaceActivityBusyException error)
+        {
+            throw new WorkspaceWorktreeException("Workspace deletion or recovery is running. Try again when it finishes.", error);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new WorkspaceWorktreeException("Epic could not access the workspace activity lock.", error);
         }
     }
 

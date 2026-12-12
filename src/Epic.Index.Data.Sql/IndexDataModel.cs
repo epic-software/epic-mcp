@@ -1,4 +1,5 @@
 using Epic.Index.Data.Sql.Configurations;
+using Epic.Index.Data.Sql.Rows;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
@@ -9,6 +10,11 @@ namespace Epic.Index.Data.Sql;
 /// </summary>
 public static class IndexDataModel
 {
+    /// <summary>
+    /// Supplies the owner paths for the installation's purge of Index data.
+    /// </summary>
+    public static IReadOnlyList<WorkspaceOwnedTable> WorkspaceOwnedTables => IndexWorkspaceRows.Tables;
+
     /// <summary>
     /// Applies only this owner's tables and relationships.
     /// </summary>
@@ -30,4 +36,10 @@ public static class IndexDataModel
         model.ApplyConfiguration(new DossierSourceConfiguration());
         SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(IndexDataModel).Assembly);
     }
+
+    /// <summary>
+    /// Anchors the index graph to its Workspace principal in the deployment model.
+    /// </summary>
+    public static void ConfigureOwnership(ModelBuilder model, ISqliteForeignKeyTarget workspace) =>
+        workspace.Reference(model.Entity<IndexRow>(), row => row.WorkspaceId);
 }

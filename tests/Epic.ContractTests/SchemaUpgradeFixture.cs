@@ -38,6 +38,11 @@ internal static class SchemaUpgradeFixture
     internal const string BeforeDesignerNames = "20261207230241_RecordScenarioCreations";
 
     /// <summary>
+    /// Identifies the original workspace deletion schema.
+    /// </summary>
+    internal const string BeforeDeletionHardening = "20261210160000_DeleteWorkspaces";
+
+    /// <summary>
     /// Prepares the recorded legacy schema for an upgrade through the production path.
     /// </summary>
     internal static async Task PrepareAsync(string path, string target, CancellationToken cancellationToken)
@@ -49,7 +54,7 @@ internal static class SchemaUpgradeFixture
         await db.Database.OpenConnectionAsync(cancellationToken);
         await EpicDatabaseMigrator.ApplyReviewsUtcUpgradeAsync(
             db, migrations, Array.IndexOf(migrations, _20261119120319_StoreReviewTimesInUtc.Id), cancellationToken);
-        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections or BeforeDesignerNames or BeforeWorkspaceCheckoutStorage)
+        if (target is BeforeIndexTimestamps or BeforeWorkspaceProviderConnections or BeforeDesignerNames or BeforeWorkspaceCheckoutStorage or BeforeDeletionHardening)
         {
             await EpicDatabaseMigrator.ApplyWorkspaceIdentityUpgradeAsync(
                 db, migrations, Array.IndexOf(migrations, BeforeIndexTimestamps), cancellationToken);
@@ -63,7 +68,7 @@ internal static class SchemaUpgradeFixture
             {
                 await migrator.MigrateAsync(target, cancellationToken);
             }
-            else if (target == BeforeWorkspaceCheckoutStorage)
+            else if (target is BeforeWorkspaceCheckoutStorage or BeforeDeletionHardening)
             {
                 var connection = (SqliteConnection)db.Database.GetDbConnection();
                 DesignerNameKeyUpgrade.Register(connection);

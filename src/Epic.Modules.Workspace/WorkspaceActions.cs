@@ -36,6 +36,7 @@ internal static class WorkspaceToolEnvelope
         WorkItemReportAccessException => new(ModuleFailure.Unavailable, error.Message),
         WorkspaceWorktreeException { OutcomeUnknown: true } =>
             new(ModuleFailure.OutcomeUnknown, ModuleErrorCodes.OutcomeUnknown + ": " + error.Message, error),
+        WorkspaceSetupException { DraftUnavailable: true } => new(ModuleFailure.NotFound, error.Message, WriteOutcome: WriteOutcome.Rejected),
         WorkspaceSetupException or RepositoryChangesException or ConfigurationRequestException or WorkspaceRuleException or WorkspaceWorktreeException =>
             new(ModuleFailure.Validation, error.Message),
         _ => null
