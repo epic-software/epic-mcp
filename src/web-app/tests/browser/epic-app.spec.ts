@@ -690,7 +690,7 @@ test("Designer asks for an explicit workspace choice when the requested workspac
   await expect(app.getByRole("button", { name: "Edit scenario" })).toBeEnabled()
 })
 
-test("the theme button keeps one icon in both themes", async ({ page }) => {
+test("the theme button keeps one icon in both themes", { tag: "@requirement:epic-shell-browser-header-navigation" }, async ({ page }) => {
   await page.goto(reviewsRoute)
   const theme = page.frameLocator("iframe").getByRole("button", { name: /^Switch to .* theme$/ })
   const name = await theme.getAttribute("aria-label") ?? ""

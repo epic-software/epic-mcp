@@ -43,6 +43,8 @@ function PullRequestReviewCard({ pull, href, onReview, openLink, reviewsAvailabl
   const title = pull.title ?? "Pull request"
   const author = pull.createdBy?.trim()
   const url = pull.webUrl
+  const titleText = <span className="line-clamp-2">{title}</span>
+  const titleControl = "h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal text-foreground underline-offset-2"
 
   return <Card role="article" aria-label={reference ? `${reference}: ${title}` : title}
     className="min-w-0 gap-0 rounded-xl p-5 shadow-xs">
@@ -52,9 +54,12 @@ function PullRequestReviewCard({ pull, href, onReview, openLink, reviewsAvailabl
       </div>
       <div className="min-w-0 flex-1">
         <h3 className="font-semibold wrap-anywhere" title={title}>
-          {reviewsAvailable ? <Button asChild variant="link" className="h-auto max-w-full justify-start p-0 text-left font-semibold whitespace-normal text-foreground underline-offset-2">
-            <a href={href} onClick={followPage(() => onReview(pull), href)}><span className="line-clamp-2">{title}</span></a>
-          </Button> : <span className="line-clamp-2">{title}</span>}
+          {!reviewsAvailable ? titleText
+            : pull.isLocal ? <Button asChild variant="link" className={titleControl}>
+              <a href={href} onClick={followPage(() => onReview(pull), href)}>{titleText}</a>
+            </Button>
+            // A new pull request opens only after Review retains it, so its title cannot open in another tab.
+            : <Button type="button" variant="link" className={titleControl} onClick={() => onReview(pull)}>{titleText}</Button>}
         </h3>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {(reference || author) && <span className="min-w-0 wrap-anywhere">

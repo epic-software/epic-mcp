@@ -123,11 +123,13 @@ test("an uncertain Flag decision blocks new verdicts and reconciles the exact re
   await accept.click()
   await expect(accept).toBeDisabled()
   await expect(dismiss).toBeDisabled()
+  await expect(page.getByRole("button", { name: "Check decision status", exact: true })).toBeFocused()
   await page.getByRole("link", { name: "Flags", exact: true }).click()
   await open.click()
   await expect(dismiss).toBeDisabled()
   await page.getByRole("button", { name: "Check decision status", exact: true }).click()
   await expect(page.getByText(/Accepted by Reviewer/)).toBeVisible()
+  await expect(page.locator("#flag-title")).toBeFocused()
   await expect(page.getByRole("link", { name: "Open accepted Finding", exact: true })).toHaveAttribute("href", "#/workspace/review/findings/finding")
   await expect(accept).toHaveCount(0)
   expect(JSON.parse(await page.getByLabel("Decision requests").textContent() ?? "[]")).toEqual([
@@ -163,13 +165,34 @@ test("Dismiss names the Flag and asks before it records the verdict", async ({ p
   await expect(dialog).toHaveCount(0)
   await expect(page.getByText(/Dismissed by Reviewer/)).toBeVisible()
   await expect(dismiss).toHaveCount(0)
+  await expect(page.getByRole("heading", { level: 1, name: "Retry drops the payload" })).toBeFocused()
   expect(JSON.parse(await requests.textContent() ?? "")).toEqual([
     { id: "flag/retry", verdict: "Dismissed", expectedRevisionId: "flag-revision" },
   ])
 })
 
+test("a lost Dismiss response keeps its messages in the Flag article and focuses the status check", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 220 })
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto("/?mode=flag-detail&decisionLost&longEvidence" + flagRoute)
+  await page.getByRole("button", { name: "Dismiss", exact: true }).click()
+  await page.getByRole("dialog").getByRole("button", { name: "Dismiss Flag", exact: true }).click()
+  const check = page.getByRole("button", { name: "Check decision status", exact: true })
+  await expect(check).toBeFocused()
+  const article = page.getByRole("article")
+  await expect(article.getByRole("status").filter({ hasText: "Decision unconfirmed." })).toHaveText("Decision unconfirmed. Check its status before choosing another verdict.")
+  await expect(article.getByRole("alert")).toHaveText("Decision response lost")
+  await expect(page.getByRole("group", { name: "Flag decision" }).getByRole("status")).toHaveCount(0)
+
+  // At the end of the page, the sticky header leaves the last evidence in view.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const header = await page.getByRole("group", { name: "Flag decision" }).evaluate(node => node.closest("header")?.getBoundingClientRect().bottom ?? Infinity)
+  const sources = await article.locator("section").last().evaluate(node => node.getBoundingClientRect().bottom)
+  expect(sources).toBeGreaterThan(header + 16)
+})
+
 for (const width of [320, 390, 1440]) {
-  test(`the Flag decision stays beside the navigation while the page scrolls at ${width}px`, async ({ page }) => {
+  test(`the Flag decision stays beside the navigation while the page scrolls at ${width}px`, { tag: "@requirement:epic-shell-browser-workspace-breadcrumb" }, async ({ page }) => {
     await page.setViewportSize({ width, height: 500 })
     await page.emulateMedia({ reducedMotion: "reduce" })
     await page.goto("/?mode=flag-detail&longEvidence#/workspace/review/flags")
@@ -188,7 +211,9 @@ for (const width of [320, 390, 1440]) {
     const before = await next.boundingBox()
     await accept.click()
     await expect(accept).toHaveCount(0)
-    if (width === 1440) expect(await next.boundingBox()).toEqual(before)
+    // Focus moves to the Flag title, which scrolls the page, so only the horizontal place of Next must hold.
+    await expect(page.locator("#flag-title")).toBeFocused()
+    if (width === 1440) expect((await next.boundingBox())?.x).toBe(before?.x)
     await next.click()
     await expect(page.getByRole("heading", { name: "Legacy Flag", exact: true })).toBeVisible()
     await expect(accept).toBeEnabled()

@@ -38,9 +38,10 @@ function FlagCommit({ source, openLink }: {
   )
 }
 
-export function FlagDetailPage({ flag, detailStatus, openLink, fromArchive = false }: {
+export function FlagDetailPage({ flag, detailStatus, decisionMessages, openLink, fromArchive = false }: {
   flag: ReviewRowViewModel
   detailStatus: ReadStatus
+  decisionMessages?: ReactNode
   openLink: (url: string) => Promise<void>
   fromArchive?: boolean
 }) {
@@ -56,8 +57,9 @@ export function FlagDetailPage({ flag, detailStatus, openLink, fromArchive = fal
           <SeverityBadge severity={content.severity} />
           <Badge variant="outline">{flag.flagState}</Badge>
         </div>
-        <h1 id="flag-title" className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">{content.title}</h1>
+        <h1 id="flag-title" tabIndex={-1} className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">{content.title}</h1>
       </header>
+      {decisionMessages}
 
       <Card className="min-w-0 gap-4 shadow-none">
         <CardHeader><h2 className="font-semibold">Flag record</h2></CardHeader>

@@ -2,7 +2,15 @@
   "requirements": {
     "epic-shell-browser-header-navigation": {
       "suite": "browser",
-      "description": "Workspace page links appear in the order Repositories, Reviews, Changes. At desktop widths the menu has 48 extra pixels of space after the logo. At narrow widths the menu sits below the logo. The shared header keeps the app selector, Settings icon and theme toggle on one row in that order on desktop and narrow screens. The Settings icon opens Workspace Settings from another app when Workspace Settings is available and identifies Settings as the current page."
+      "description": "Workspace page links appear in the order Repositories, Reviews, Changes. At desktop widths the menu has 48 extra pixels of space after the logo. At narrow widths the menu sits below the logo. The shared header keeps the app selector, Settings icon and theme toggle on one row in that order on desktop and narrow screens. The Settings icon opens Workspace Settings from another app when Workspace Settings is available and identifies Settings as the current page. The theme toggle shows the same icon in both themes, and its name says which theme it switches to."
+    },
+    "epic-shell-browser-open-menus": {
+      "suite": "browser",
+      "description": "An open select list, filter menu or view menu leaves the page scrollbar in place, and the page content does not move. Dialogs and sheets still stop the page behind them from scrolling."
+    },
+    "epic-shell-browser-link-hover": {
+      "suite": "browser",
+      "description": "An underlined link gets a thicker underline under the pointer."
     },
     "epic-shell-browser-draft-retention": {
       "suite": "browser",
@@ -10,7 +18,7 @@
     },
     "epic-shell-browser-workspace-breadcrumb": {
       "suite": "browser",
-      "description": "Where workspace selection is available, the picker starts the page breadcrumb in the same row. Its down chevron opens a list that shows only workspace names. A right chevron after the picker separates it from the first page crumb. The picker remains visible and disabled while a workspace link pauses page editing."
+      "description": "Where workspace selection is available, the picker starts the page breadcrumb in the same row. Its down chevron opens a list that shows only workspace names. A right chevron after the picker separates it from the first page crumb. The picker remains visible and disabled while a workspace link pauses page editing. Page actions move to their own row before the breadcrumb gets narrower than 144 CSS pixels."
     },
     "workspace-folder-browser-display": {
       "suite": "browser",
@@ -31,6 +39,10 @@
     "workspace-repositories-browser-pull-request-worktree": {
       "suite": "browser",
       "description": "Pull request detail uses the full reading pane. An authorized reviewer with a managed checkout and a provider with head resolution can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
+    },
+    "workspace-repositories-browser-pull-request-list": {
+      "suite": "browser",
+      "description": "A pull request title opens the pull request like Review does, by pointer or keyboard. The title of a saved pull request is a link that can also open in another tab. The title of a new pull request is a button, because Review saves the pull request before its page can load. While review status is unavailable, the title is plain text. The hover underline of a title stays inside the two lines that clip it."
     },
     "epic-shell-browser-recent-workspace": {
       "suite": "browser",

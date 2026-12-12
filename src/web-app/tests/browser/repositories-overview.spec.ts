@@ -63,7 +63,7 @@ test("Overview stays available without Reviews, a folder or write permission", {
   await expect(page.locator("html")).not.toHaveAttribute("data-synchronized")
 })
 
-test("an underlined link reacts to the pointer", async ({ page }) => {
+test("an underlined link reacts to the pointer", { tag: "@requirement:epic-shell-browser-link-hover" }, async ({ page }) => {
   await page.goto(overview + "&noFolder")
   const app = page.frameLocator("iframe")
   await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Repositories" }).click()

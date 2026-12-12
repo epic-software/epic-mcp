@@ -10,7 +10,9 @@ function layout(frame: Page | Frame) {
   }))
 }
 
-test("the Flags page keeps its scrollbar and layout while a filter or view menu is open", async ({ page }) => {
+const requirement = { tag: "@requirement:epic-shell-browser-open-menus" }
+
+test("the Flags page keeps its scrollbar and layout while a filter or view menu is open", requirement, async ({ page }) => {
   await page.goto("/?mode=flag-detail#/workspace/review/flags")
   await expect(page.getByRole("link", { name: "Details FLG-2", exact: true })).toBeVisible()
   const before = await layout(page)
@@ -30,10 +32,10 @@ test("the Flags page keeps its scrollbar and layout while a filter or view menu 
   expect(await layout(page)).toEqual(before)
 })
 
-test("the Pull requests page keeps its scrollbar and layout while its filter is open", async ({ page }) => {
+test("the Pull requests page keeps its scrollbar and layout while its filter is open", requirement, async ({ page }) => {
   await page.goto(`/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&page=${encodeURIComponent("#/workspace/repositories/pull-requests")}`)
   const app = page.frameLocator("iframe")
-  await expect(app.getByRole("button", { name: "Review", exact: true })).toBeVisible()
+  await expect(app.locator('[data-slot="card-footer"]').getByRole("button", { name: "Review", exact: true })).toBeVisible()
   const frame = page.frames().find(item => item !== page.mainFrame())
   if (!frame) throw new Error("The Epic frame is missing.")
   const before = await layout(frame)
@@ -46,7 +48,7 @@ test("the Pull requests page keeps its scrollbar and layout while its filter is 
 for (const [kind, url, button] of [
   ["dialog", "/?mode=flag-detail#/workspace/review/flags/flag%2Fretry", "Dismiss"],
   ["sheet", "/finding-quickview.html", "Quickview FND-001"],
-] as const) test(`a ${kind} still locks the page behind it`, async ({ page }) => {
+] as const) test(`a ${kind} still locks the page behind it`, requirement, async ({ page }) => {
   await page.goto(url)
   await page.getByRole("button", { name: button, exact: true }).click()
   await expect(page.getByRole("dialog")).toBeVisible()

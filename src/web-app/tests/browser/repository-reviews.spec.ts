@@ -19,27 +19,34 @@ test("Review retains the selected remote pull request before opening its detail"
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&page=" + route)
   const app = page.frameLocator("iframe")
-  await app.getByRole("button", { name: "Review", exact: true }).click()
+  // The seeded pull request is titled Review, so its title is a second button with that name.
+  await app.locator('[data-slot="card-footer"]').getByRole("button", { name: "Review", exact: true }).click()
   await expect(page.locator("html")).toHaveAttribute("data-reviewed-pull", /external:reviews\/42/)
   await expect(app.getByText("Retained pull request").first()).toBeVisible()
 })
 
-for (const saved of [false, true]) test(`a ${saved ? "saved" : "new"} pull request opens from its title by keyboard`, async ({ page }) => {
+const pullRequestList = { tag: "@requirement:workspace-repositories-browser-pull-request-list" }
+
+for (const saved of [false, true]) test(`a ${saved ? "saved" : "new"} pull request opens from its title by keyboard`, pullRequestList, async ({ page }) => {
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull" + (saved ? "&savedPull" : "") + "&page=" + route)
   const app = page.frameLocator("iframe")
-  await expect(app.getByRole("button", { name: saved ? "Open review" : "Review", exact: true })).toBeEnabled()
-  await app.getByRole("heading", { name: "Review", exact: true }).getByRole("link").press("Enter")
+  await expect(app.locator('[data-slot="card-footer"]').getByRole("button", { name: saved ? "Open review" : "Review", exact: true })).toBeEnabled()
+  const heading = app.getByRole("heading", { name: "Review", exact: true })
+  // A new pull request is retained before its page opens, so only a saved one offers a link for another tab.
+  await expect(heading.getByRole("link")).toHaveCount(saved ? 1 : 0)
+  if (saved) await expect(heading.getByRole("link")).toHaveAttribute("href", /^#\/workspace\/repositories\/[^/]+\/pull-requests\//)
+  await heading.getByRole(saved ? "link" : "button").press("Enter")
   await expect(app.getByText("Retained pull request").first()).toBeVisible()
   const reviewed = await page.locator("html").getAttribute("data-reviewed-pull")
   if (saved) expect(reviewed).toBeNull()
   else expect(reviewed).toContain("external:reviews/42")
 })
 
-test("the hover underline of a pull request title fits in the box that clips the title", async ({ page }) => {
+for (const saved of [false, true]) test(`the hover underline of a ${saved ? "saved" : "new"} pull request title fits in the box that clips the title`, pullRequestList, async ({ page }) => {
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
-  await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&page=" + route)
-  const link = page.frameLocator("iframe").getByRole("heading", { name: "Review", exact: true }).getByRole("link")
+  await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull" + (saved ? "&savedPull" : "") + "&page=" + route)
+  const link = page.frameLocator("iframe").getByRole("heading", { name: "Review", exact: true }).getByRole(saved ? "link" : "button")
   await link.hover()
   await expect(link).toHaveCSS("text-decoration-line", "underline")
   // An empty inline block sits on the baseline of the text.
@@ -54,7 +61,7 @@ test("the hover underline of a pull request title fits in the box that clips the
   expect(offset + 2).toBeLessThanOrEqual(roomUnderBaseline)
 })
 
-test("a pull request title is plain text while its review status is unavailable", async ({ page }) => {
+test("a pull request title is plain text while its review status is unavailable", pullRequestList, async ({ page }) => {
   const route = encodeURIComponent("#/workspace/repositories/pull-requests")
   await page.goto("/epic-app.html?view=workspace&reviews&twoWorkspaces&repositoryPull&reviewStatusError&page=" + route)
   const app = page.frameLocator("iframe")
@@ -62,6 +69,7 @@ test("a pull request title is plain text while its review status is unavailable"
   const title = app.getByRole("heading", { name: "Review", exact: true })
   await expect(title).toBeVisible()
   await expect(title.getByRole("link")).toHaveCount(0)
+  await expect(title.getByRole("button")).toHaveCount(0)
 })
 
 test("a disabled Reviews feature opens its gate without calling Reviews tools", async ({ page }) => {

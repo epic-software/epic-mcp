@@ -3,7 +3,7 @@ import { useMemo, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
 import type { CommentAttempt } from "../../src/features/reviews/comment-attempt"
-import { FlagDecision } from "../../src/features/reviews/flag-decision"
+import { FlagDecision, FlagDecisionMessages, useFlagDecision } from "../../src/features/reviews/flag-decision"
 import { ReviewPage } from "../../src/features/reviews/review-page"
 import { useReviewFindings } from "../../src/features/reviews/use-review-findings"
 import { emptyReviewFilters, flagDetail } from "../../src/features/reviews/finding-navigation"
@@ -34,8 +34,8 @@ function createFixture(onRead: (revision: string) => void, onDecision: (command:
   let holdOverview = false
   let overview: { snapshot: ReviewSnapshot; resolve: (snapshot: ReviewSnapshot) => void } | undefined
   const pending: { detail: FlagDetail; resolve: (detail: FlagDetail) => void; reject: (error: Error) => void }[] = []
-  function revise(pause = true) {
-    current = { ...current, revision: { ...current.revision, id: "second", title: "Revised concern" } }
+  function revise(pause = true, id = "second", title = "Revised concern") {
+    current = { ...current, revision: { ...current.revision, id, title } }
     paused = pause
   }
   const gateway: ReviewGateway = {
@@ -98,18 +98,19 @@ function FlagRefresh() {
   const route = location?.page === "review" ? location : { page: "review", collection: "flags", record: null } as const
   const feed = useReviewFindings(fixture.gateway, true, route?.record)
   const flag = route?.record ? flagDetail(feed.model, route.record.id) : null
+  const decision = useFlagDecision(flag, feed.detailStatus, flag ? feed.decisionAttempts[flag.id] : undefined, feed.decideFlag)
   return <>
     <button type="button" onClick={() => { fixture.revise(); void feed.refresh() }}>Refresh changed Flag</button>
     <button type="button" onClick={() => { fixture.captureOverview(); void feed.refresh() }}>Capture overview</button>
     <button type="button" onClick={() => fixture.revise(false)}>Revise Flag</button>
+    <button type="button" onClick={() => { fixture.revise(false, "first", "Original concern"); void feed.refresh() }}>Restore original Flag</button>
     <button type="button" onClick={fixture.releaseOverview}>Deliver overview</button>
     <button type="button" onClick={fixture.omit}>Move Flag to a later page</button>
     <button type="button" onClick={fixture.deliver}>Deliver evidence</button>
     <button type="button" onClick={fixture.fail}>Fail evidence</button>
-    {flag && <FlagDecision key={flag.id} flag={flag} detailStatus={feed.detailStatus}
-      attempt={feed.decisionAttempts[flag.id]} onDecide={feed.decideFlag} />}
+    <FlagDecision decision={decision} />
     <ReviewPage route={route} commentState={commentState} collection="flags" feed={feed}
-      listView={{ filters, setFilters, grouping, setGrouping }} flag={flag} openLink={async () => {}} />
+      listView={{ filters, setFilters, grouping, setGrouping }} flag={flag} flagMessages={<FlagDecisionMessages decision={decision} />} openLink={async () => {}} />
     <output aria-label="Flag FLG-51 listed">{String(feed.model.flags.some(item => item.displayId === "FLG-51"))}</output>
     <output aria-label="Evidence reads">{JSON.stringify(reads)}</output>
     <output aria-label="Overview loading">{String(feed.overviewLoading)}</output>
