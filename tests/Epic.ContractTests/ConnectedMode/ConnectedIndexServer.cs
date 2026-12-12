@@ -2,6 +2,7 @@ using System.IO.Pipelines;
 using System.Text.Json;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
+using Epic.Infra.Hosted.SignIn.Cache;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
@@ -28,6 +29,7 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     private ConnectedIndexServer(IHost host, HostTransport transport, McpClient client, FailureLogCapture log)
     {
         _host = host;
+        Services = host.Services;
         _transport = transport;
         Client = client;
         Log = log;
@@ -36,12 +38,24 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     internal McpClient Client { get; }
 
     /// <summary>
+    /// Gets the services of the server, as the program composes them for connected mode.
+    /// </summary>
+    internal IServiceProvider Services { get; }
+
+    /// <summary>
     /// Gets every log entry of the server, of every category and level.
     /// </summary>
     internal FailureLogCapture Log { get; }
 
+    /// <summary>
+    /// Starts the server.
+    /// </summary>
+    /// <param name="remote">Everything that the network holds.</param>
+    /// <param name="cancellationToken">Cancels the start.</param>
+    /// <param name="tokens">The token source. Without one, a fixed token is used, unless <paramref name="store"/> is given.</param>
+    /// <param name="store">The kept sign-in. With one, the server uses the token source that the program runs with.</param>
     internal static async Task<ConnectedIndexServer> StartAsync(HttpMessageHandler remote, CancellationToken cancellationToken,
-        IHostAccessTokens? tokens = null)
+        IHostAccessTokens? tokens = null, IHostTokenStore? store = null)
     {
         var module = new IndexModule(ConnectedIndex.Settings);
         var log = new FailureLogCapture();
@@ -51,7 +65,15 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddProvider(log);
         builder.Services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
-        ConnectedIndex.Register(builder.Services, transport, tokens ?? new FixedHostTokens(ConnectedIndex.Token));
+        if (store is null)
+        {
+            ConnectedIndex.Register(builder.Services, transport, tokens ?? new FixedHostTokens(ConnectedIndex.Token));
+        }
+        else
+        {
+            builder.Services.AddSingleton(transport);
+            builder.Services.AddSingleton(store);
+        }
         IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
             .WithToolBoundary().WithAppResourceBoundary();
         module.ConfigureServices(builder.Services);

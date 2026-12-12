@@ -1,5 +1,6 @@
 using Epic.Index;
 using Epic.Index.Data.Remote;
+using Epic.Index.Data.Remote.Api;
 using Epic.Index.Data.Sql;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
@@ -21,6 +22,12 @@ public sealed class IndexModule : IMcpModule
     /// Keeps selection and runtime identity tied to this module.
     /// </summary>
     public const string ModuleId = "index";
+
+    /// <summary>
+    /// A path of the Index API on a host. A host answers a request for it without a token by naming how to sign in, so
+    /// the sign-in for connected mode starts there.
+    /// </summary>
+    public const string HostSignInPath = IndexApiPaths.Catalog;
 
     private readonly HostSettings? _hosted;
 

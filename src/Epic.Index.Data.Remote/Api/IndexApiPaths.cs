@@ -5,9 +5,13 @@ namespace Epic.Index.Data.Remote.Api;
 /// <summary>
 /// The paths of the Index API. Every value of a caller is escaped as one path segment.
 /// </summary>
-internal static class IndexApiPaths
+public static class IndexApiPaths
 {
-    internal const string Catalog = "/api/index/catalog";
+    /// <summary>
+    /// The path of the catalog. It needs a token like every path of the API, so a host answers a request for it without
+    /// one by naming how to sign in.
+    /// </summary>
+    public const string Catalog = "/api/index/catalog";
 
     internal static string Indexes(Guid workspaceId) => $"/api/index/{workspaceId:D}";
 

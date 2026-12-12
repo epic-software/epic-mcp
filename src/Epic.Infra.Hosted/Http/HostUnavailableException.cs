@@ -18,7 +18,10 @@ public enum HostUnavailableReason
     Redirected,
 
     /// <summary>The answer is larger than the request allows.</summary>
-    AnswerTooLarge
+    AnswerTooLarge,
+
+    /// <summary>The authorization server of the host could not renew the sign-in, so the request was not sent.</summary>
+    SignInUnavailable
 }
 
 /// <summary>
@@ -60,6 +63,7 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.TimedOut => "The host did not answer in time.",
         HostUnavailableReason.Redirected => "The host answered with a redirect, which local Epic does not follow.",
         HostUnavailableReason.AnswerTooLarge => "The answer of the host is larger than local Epic accepts.",
+        HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so nothing was sent to the host.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }

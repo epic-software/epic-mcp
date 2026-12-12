@@ -1,10 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Description>Connects local Epic to one host: the validated address, the one HTTP client and the access token for it.</Description>
+    <Description>Connects local Epic to one host: the validated address, the one HTTP client, the sign-in of the person and the access token it supplies.</Description>
     <!-- This project starts without analyzer findings, so a new one fails its build instead of becoming a warning. -->
     <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The data protection of the Windows user account, which encrypts the kept sign-in. -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" />
     <InternalsVisibleTo Include="Epic.UnitTests" />
   </ItemGroup>
 </Project>

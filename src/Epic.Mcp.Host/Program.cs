@@ -1,5 +1,18 @@
 using Epic.Mcp.Host;
+using Epic.Mcp.Host.Hosted;
 using Epic.Mcp.Hosting;
+
+// A person runs these in a terminal. They serve no MCP client.
+if (HostedCommand.Matches(args))
+{
+    using var stop = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, pressed) =>
+    {
+        pressed.Cancel = true;
+        stop.Cancel();
+    };
+    return await HostedCommand.RunAsync(args, Environment.GetEnvironmentVariable, Console.Out, Console.Error, SystemBrowser.Open, null, stop.Token);
+}
 
 return await ModuleHost.RunAsync(args, () =>
 {

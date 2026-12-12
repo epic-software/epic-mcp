@@ -1,3 +1,5 @@
+using Epic.Infra.Hosted.Addressing;
+
 namespace Epic.Infra.Hosted.SignIn;
 
 /// <summary>
@@ -6,14 +8,14 @@ namespace Epic.Infra.Hosted.SignIn;
 public sealed class HostSignInRequiredException : Exception
 {
     /// <summary>
-    /// What a person is told. It names what to do and holds nothing of a token.
+    /// How every report starts. A caller can rely on it to recognise the report in a message.
     /// </summary>
-    public const string Instruction = "Sign-in required. Local Epic is connected to a host and has no sign-in that the host accepts.";
+    public const string Opening = "Sign-in required.";
 
     /// <summary>
-    /// Creates the report.
+    /// Creates the report without the command that signs in.
     /// </summary>
-    public HostSignInRequiredException() : base(Instruction) { }
+    public HostSignInRequiredException() : base($"{Opening} Local Epic is connected to a host and has no sign-in that the host accepts.") { }
 
     /// <summary>
     /// Creates the report with another text.
@@ -27,4 +29,16 @@ public sealed class HostSignInRequiredException : Exception
     /// <param name="message">The text.</param>
     /// <param name="innerException">The failure behind it.</param>
     public HostSignInRequiredException(string message, Exception innerException) : base(message, innerException) { }
+
+    /// <summary>
+    /// Creates the report for a host. It names the host and the command to run, and holds nothing of a token.
+    /// </summary>
+    /// <param name="settings">What connects local Epic to the host.</param>
+    /// <returns>The report.</returns>
+    public static HostSignInRequiredException For(HostSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new($"{Opening} Local Epic is connected to {settings.Address} and has no sign-in that the host accepts. "
+            + $"Run this command in a terminal on this PC, then try again: {settings.SignInCommand}");
+    }
 }

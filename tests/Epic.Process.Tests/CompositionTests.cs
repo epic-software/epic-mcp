@@ -249,6 +249,66 @@ public sealed class CompositionTests
     }
 
     /// <summary>
+    /// A host address that cannot be used stops the start. Local Epic does not fall back to its own Index data.
+    /// </summary>
+    [Test, Property("Requirement", "REQ-C07")]
+    [Arguments("http://epic.test", "client-one")]
+    [Arguments("https://epic.test/base", "client-one")]
+    [Arguments("https://epic.test", null)]
+    public async Task Start_HostSettingsThatCannotBeUsed_ExitsBeforeProtocolOutput(string address, string? clientId)
+    {
+        // Arrange
+        var settings = new Dictionary<string, string?> { ["EPIC_HOSTED_URL"] = address, ["EPIC_HOSTED_CLIENT_ID"] = clientId };
+
+        // Act
+        (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync("index", Sut, settings);
+
+        // Assert
+        await Assert.That((exitCode, output)).IsEqualTo((1, ""));
+        await Assert.That(error).StartsWith("MOD003:", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The sign-in command is a command of the published program: it serves no client and says what it needs.
+    /// </summary>
+    [Test, Property("Requirement", "REQ-C10")]
+    public async Task SignInCommand_WithoutAHost_SaysHowToNameOneAndServesNoClient()
+    {
+        // Arrange
+        var settings = new Dictionary<string, string?> { ["EPIC_HOSTED_URL"] = null, ["EPIC_HOSTED_CLIENT_ID"] = null };
+
+        // Act
+        (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync("index", Sut, settings, ["sign-in"]);
+
+        // Assert
+        await Assert.That((exitCode, output)).IsEqualTo((1, ""));
+        await Assert.That(error).Contains("Name the host with --host or EPIC_HOSTED_URL.");
+    }
+
+    /// <summary>
+    /// Connected to a host and not signed in: the published program starts, offers the same Index tools, and a tool
+    /// of the slice names the command that signs in. The address is one that no machine answers.
+    /// </summary>
+    [Test, Property("Requirement", "REQ-C11")]
+    public async Task Start_ConnectedToAHostAndNotSignedIn_OffersTheIndexToolsAndNamesTheSignInCommand(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using ServerProcess standalone = await ServerProcess.StartAsync("index", Sut);
+        await using ServerProcess connected = await ServerProcess.StartAsync("index", Sut,
+            new() { ["EPIC_HOSTED_URL"] = "https://epic.invalid", ["EPIC_HOSTED_CLIENT_ID"] = "client-one" });
+
+        // Act
+        CallToolResult result = await connected.Client.CallToolAsync("index_catalog", cancellationToken: cancellationToken);
+
+        // Assert
+        string[] standaloneTools = [.. (await standalone.Client.ListToolsAsync(cancellationToken: cancellationToken)).Select(tool => tool.Name).Order()];
+        string[] connectedTools = [.. (await connected.Client.ListToolsAsync(cancellationToken: cancellationToken)).Select(tool => tool.Name).Order()];
+        await Assert.That(connectedTools).IsEquivalentTo(standaloneTools);
+        await Assert.That(string.Join(' ', result.Content.OfType<TextContentBlock>().Select(block => block.Text)))
+            .EndsWith("Epic.Mcp.Host sign-in --host https://epic.invalid --client-id client-one");
+    }
+
+    /// <summary>
     /// Rejects a misspelled allow-list action before the published host serves either transport.
     /// </summary>
     [Test, Property("Requirement", "startup-failures")]

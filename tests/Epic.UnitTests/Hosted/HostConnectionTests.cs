@@ -380,8 +380,7 @@ public sealed class HostConnectionTests
     private static HostTransport Transport(ScriptedHost host) => new(host, TimeSpan.FromSeconds(30));
 
     private static HostConnection Connection(HostTransport transport, IHostAccessTokens tokens) =>
-        new(HostAddress.TryCreate("https://epic.test", out HostAddress? address, out _) ? address : throw new InvalidOperationException(),
-            transport, tokens);
+        new(ConnectedIndex.Settings, transport, tokens);
 
     private sealed class UnseekableStream(byte[] bytes) : MemoryStream(bytes)
     {

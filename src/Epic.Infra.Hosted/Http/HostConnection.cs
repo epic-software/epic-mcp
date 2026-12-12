@@ -14,10 +14,10 @@ namespace Epic.Infra.Hosted.Http;
 /// itself, with one exception: the host carried nothing out for a request that it answered with 401, so after a
 /// renewed token that request is sent once more, whether it reads or writes.</para>
 /// </remarks>
-/// <param name="address">The address of the host.</param>
+/// <param name="settings">What connects local Epic to the host.</param>
 /// <param name="transport">The HTTP client.</param>
 /// <param name="tokens">The source of the access token.</param>
-public sealed class HostConnection(HostAddress address, HostTransport transport, IHostAccessTokens tokens)
+public sealed class HostConnection(HostSettings settings, HostTransport transport, IHostAccessTokens tokens)
 {
     private const int Unauthorized = 401;
 
@@ -32,7 +32,7 @@ public sealed class HostConnection(HostAddress address, HostTransport transport,
     /// <exception cref="HostSignInRequiredException">There is no sign-in that the host accepts.</exception>
     /// <exception cref="HostUnavailableException">There is no usable answer.</exception>
     public Task<HostAnswer> ReadAsync(string path, string accept, int maximumAnswerBytes, CancellationToken cancellationToken) =>
-        SendAsync(new(HttpMethod.Get, address.Resolve(path), accept, null, maximumAnswerBytes), cancellationToken);
+        SendAsync(new(HttpMethod.Get, settings.Address.Resolve(path), accept, null, maximumAnswerBytes), cancellationToken);
 
     /// <summary>
     /// Sends a write to the host as one JSON object and expects JSON back.
@@ -57,7 +57,7 @@ public sealed class HostConnection(HostAddress address, HostTransport transport,
             throw new ArgumentException("A write is sent with POST or PUT.", nameof(method));
         }
 
-        return SendAsync(new(method, address.Resolve(path), JsonMediaType, json, maximumAnswerBytes), cancellationToken);
+        return SendAsync(new(method, settings.Address.Resolve(path), JsonMediaType, json, maximumAnswerBytes), cancellationToken);
     }
 
     private const string JsonMediaType = "application/json";
@@ -65,16 +65,16 @@ public sealed class HostConnection(HostAddress address, HostTransport transport,
     private async Task<HostAnswer> SendAsync(Exchange exchange, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(exchange.MaximumAnswerBytes);
-        string token = await tokens.CurrentAsync(cancellationToken).ConfigureAwait(false) ?? throw new HostSignInRequiredException();
+        string token = await tokens.CurrentAsync(cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
         HostAnswer answer = await SendWithRepeatAsync(exchange, token, cancellationToken).ConfigureAwait(false);
         if (answer.Status != Unauthorized)
         {
             return answer;
         }
 
-        string renewed = await tokens.RenewAsync(token, cancellationToken).ConfigureAwait(false) ?? throw new HostSignInRequiredException();
+        string renewed = await tokens.RenewAsync(token, cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
         answer = await SendWithRepeatAsync(exchange, renewed, cancellationToken).ConfigureAwait(false);
-        return answer.Status == Unauthorized ? throw new HostSignInRequiredException() : answer;
+        return answer.Status == Unauthorized ? throw HostSignInRequiredException.For(settings) : answer;
     }
 
     private async Task<HostAnswer> SendWithRepeatAsync(Exchange exchange, string token, CancellationToken cancellationToken)
@@ -110,66 +110,9 @@ public sealed class HostConnection(HostAddress address, HostTransport transport,
             request.Content = new ReadOnlyMemoryContent(json) { Headers = { ContentType = new(JsonMediaType) } };
         }
 
-        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        budget.CancelAfter(transport.RequestBudget);
-        try
-        {
-            using HttpResponseMessage response = await transport.SendAsync(request, budget.Token).ConfigureAwait(false);
-            int status = (int)response.StatusCode;
-            if (status is >= 300 and < 400 || (response.RequestMessage?.RequestUri ?? exchange.Target) != exchange.Target)
-            {
-                throw new HostUnavailableException(HostUnavailableReason.Redirected);
-            }
-
-            byte[] body = await ReadBodyAsync(response.Content, exchange.MaximumAnswerBytes, budget.Token).ConfigureAwait(false);
-            return new(status, response.Content.Headers.ContentType?.MediaType, body);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            throw new OperationCanceledException(cancellationToken);
-        }
-        catch (OperationCanceledException timeout)
-        {
-            throw new HostUnavailableException(HostUnavailableReason.TimedOut, timeout);
-        }
-        catch (HttpRequestException failure)
-        {
-            throw new HostUnavailableException(NeverLeft(failure) ? HostUnavailableReason.NoConnection : HostUnavailableReason.NoAnswer, failure);
-        }
-        catch (IOException failure)
-        {
-            throw new HostUnavailableException(HostUnavailableReason.NoAnswer, failure);
-        }
-    }
-
-    private static bool NeverLeft(HttpRequestException failure) => failure.HttpRequestError is HttpRequestError.NameResolutionError
-        or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError;
-
-    private static async Task<byte[]> ReadBodyAsync(HttpContent content, int maximumBytes, CancellationToken cancellationToken)
-    {
-        if (content.Headers.ContentLength > maximumBytes)
-        {
-            throw new HostUnavailableException(HostUnavailableReason.AnswerTooLarge);
-        }
-
-        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-        await using (stream.ConfigureAwait(false))
-        {
-            using var body = new MemoryStream();
-            byte[] buffer = new byte[81920];
-            int read;
-            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
-            {
-                if (body.Length + read > maximumBytes)
-                {
-                    throw new HostUnavailableException(HostUnavailableReason.AnswerTooLarge);
-                }
-
-                body.Write(buffer, 0, read);
-            }
-
-            return body.ToArray();
-        }
+        return await transport.ExchangeAsync(request, exchange.MaximumAnswerBytes,
+            static (response, body) => new HostAnswer((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType, body),
+            cancellationToken).ConfigureAwait(false);
     }
 
     private sealed record Exchange(HttpMethod Method, Uri Target, string Accept, ReadOnlyMemory<byte>? Json, int MaximumAnswerBytes);

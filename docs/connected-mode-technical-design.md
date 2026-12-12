@@ -4,7 +4,7 @@
 | --- | --- |
 | Document | Technical design of connected mode: local Epic keeps its Index data on a host and reaches it over HTTPS. |
 | Feature | Connected mode, first module: Index |
-| Status | CP1 and CP2 are built and checked against a stub and a reference host inside the tests. CP3 and CP4 are proposed. Nothing is checked against a real host. |
+| Status | CP1, CP2 and CP3 are built and checked inside the tests: against a stub host, a reference host and a test authorization server. CP4 is proposed. Nothing is checked against a real host or a real authorization server. |
 | Date | 2026-12-12 16:13 (UTC+01:00) |
 | Scope | Included: six Index operations against a host, the HTTP contract a host must offer, sign-in from a PC, the settings, the changes to existing projects. Excluded: the host itself, dossiers and summaries, the Workspace, Reviews and Designer modules, a local copy with sync. |
 | Code | `src/Epic.Index`, `src/Epic.Index.Data.Remote`, `src/Epic.Infra.Hosted`, `src/Epic.Modules.Index`, `src/Epic.Mcp.Host`, `tests/Contracts/index-api`, `tests/Epic.ContractTests/ConnectedMode`, `tests/Epic.UnitTests/Hosted`, `tests/Epic.UnitTests/IndexRemote`, `tests/Epic.Architecture.Tests`, `tests/Payloads` |
@@ -39,8 +39,8 @@ The most important failure boundary is the token on the PC. It is the first secr
   * **Connected mode**: local Epic with a host address configured.
   * **The slice**: the six Index operations in 4.1.
   * **Application operations**: the public methods of `IndexCatalogs` and `IndexDocuments`.
-  * **Sign-in command**: a program the person runs once on the PC to sign in at the host's authorization server.
-* Design status: CP1 and CP2 are built (7.1). CP3 and CP4 are proposed. Statements about existing code were read at the baseline and carry a file reference.
+  * **Sign-in command**: a command the person runs once on the PC to sign in at the host's authorization server: `Epic.Mcp.Host sign-in`.
+* Design status: CP1, CP2 and CP3 are built (7.1). CP4 is proposed. Statements about existing code were read at the baseline and carry a file reference.
 * Contract authority: this document owns the requirements, the HTTP contract and the decisions of connected mode. The tool contracts are owned by the code in `src/Epic.Modules.Index`.
 * Evidence qualification: **Built** exists at the baseline. **Proposed** is asked for here. **Unknown** has a gate that names when it must be settled.
 
@@ -85,12 +85,12 @@ The most important failure boundary is the token on the PC. It is the first secr
 ### 3.1 Key processes
 
 * *Local host (built).* `Epic.Mcp.Host` composes the modules and serves them over stdio. The MCP client starts it.
-* *Index tools (built).* `IndexTools` in `Epic.Modules.Index` checks the action (`index.read` or `index.write`), calls an application operation and maps failures through `IndexToolEnvelope.Classify` (`IndexActions.cs:38`).
+* *Index tools (built).* `IndexTools` in `Epic.Modules.Index` checks the action (`index.read` or `index.write`), calls an application operation and maps failures through `IndexFailures.Classify`.
 * *Index application operations (built).* `IndexCatalogs` and `IndexDocuments` in `Epic.Index` validate input and call the store ports.
 * *SQLite Index store (built).* `Epic.Index.Data.Sql`.
-* *Remote Index operations (proposed).* Implementations of the application operations that call the host.
-* *Host connection (proposed).* One place that knows the host address, creates the HTTP client and supplies the access token.
-* *Sign-in command (proposed).* Signs the person in and writes the token cache.
+* *Remote Index operations (built).* `Epic.Index.Data.Remote`: implementations of the application operations that call the host.
+* *Host connection (built).* `Epic.Infra.Hosted`: one place that knows the host address, creates the HTTP client and supplies the access token.
+* *Sign-in command (built).* `Epic.Mcp.Host sign-in`: signs the person in and writes the token cache.
 
 ### 3.2 Visual representation
 
@@ -136,8 +136,8 @@ flowchart TB
   dom["Epic.Index.Domain (built)"]
   sql["Epic.Index.Data.Sql (built)"]
   rem["Epic.Index.Data.Remote (built)"]
-  con["Epic.Infra.Hosted (built, sign-in proposed)"]
-  cmd["Sign-in command (proposed)"]
+  con["Epic.Infra.Hosted (built)"]
+  cmd["Sign-in command (built, part of Epic.Mcp.Host)"]
   hostp --> mod
   hostp --> con
   mod --> idx
@@ -149,7 +149,8 @@ flowchart TB
   rem --> idx
   rem --> dom
   rem --> con
-  cmd -.-> con
+  cmd --> con
+  cmd --> hostp
 ```
 
 The project names follow the repository: `.Data.` marks an adapter of one module, as `Epic.Workspace.Data.Providers` shows, and `Epic.Infra.` marks infrastructure that no module owns. `Epic.Index.Data.Remote` is an adapter beside `Epic.Index.Data.Sql`; unlike that one it implements the application interfaces and not the store ports (DEC-C01). `Epic.Infra.Hosted` is not specific to Index, so a later module can use the same sign-in. An earlier draft called them `Epic.Index.Remote` and `Epic.Hosted.Connection`; with these names the architecture test for adapters applies to both without a change. The host project references `Epic.Infra.Hosted` for one purpose: it validates the address at start and hands the settings to the module.
@@ -161,8 +162,8 @@ The project names follow the repository: `.Data.` marks an adapter of one module
 | `Epic.Index` (built, changed) | Index rules. Gains one interface per application class in the slice | None | As at the baseline |
 | `Epic.Modules.Index` (built, changed) | Chooses SQLite or remote at composition. Three write tools become asynchronous | None | As at the baseline, plus `Epic.Index.Data.Remote` |
 | `Epic.Index.Data.Remote` (built) | Calls the Index API and maps answers to the results and exceptions of `Epic.Index`. Refuses the operations outside the slice | None | `Epic.Index`, `Epic.Index.Domain`, `Epic.Infra.Hosted` |
-| `Epic.Infra.Hosted` (built without sign-in) | The validated host address, the one HTTP client for the host and the port for the access token. Proposed for CP3: sign-in and the token cache behind that port | The token cache (CP3) | `HttpClient`; no project and no package |
-| Sign-in command (proposed) | Reads the host's metadata, runs the code flow, writes the token cache | None | `Epic.Infra.Hosted` |
+| `Epic.Infra.Hosted` (built) | The validated host address, the one HTTP client, the sign-in (discovery, code flow, token endpoint), the kept sign-in and the access token it supplies | The kept sign-in | `HttpClient`; no project; one package, the data protection of the Windows account |
+| Sign-in command (built) | `sign-in` and `sign-out` of the program `Epic.Mcp.Host`: reads the options, opens the browser, prints the outcome. The work is in `Epic.Infra.Hosted` | None | `Epic.Infra.Hosted`, `Epic.Modules.Index` for the path that starts the sign-in |
 | `Epic.Index.Data.Sql` (built, unchanged) | Stores Index data in standalone mode | The Index tables | As at the baseline |
 
 * Reuse decision: the tools, the failure classification, the result records and the exceptions are reused as they are. Only the implementation behind the application operations is new.
@@ -248,10 +249,16 @@ Because the same exceptions come back, the classification and the tool results s
 
 ### 4.3 What sign-in requires from a host
 
-* An unauthenticated request is answered with 401 and a `WWW-Authenticate` header that points to the host's protected-resource metadata (RFC 9728).
-* The metadata names the resource, at least one authorization server, and the scopes to ask for. The resource has the origin of the host address. Whether it must also match a path is settled in CP3 with the first host.
-* The authorization server publishes its own metadata, supports the authorization code flow with PKCE (S256) for a public client, and accepts a loopback redirect (RFC 8252).
-* The operator of the host gives the person a client ID for local Epic. It is not a secret.
+Settled in CP3, against a test authorization server. A real authorization server is first used in CP4.
+
+* A request for `GET /api/index/catalog` without a token is answered with 401 and a `WWW-Authenticate: Bearer` header whose `resource_metadata` parameter is the address of the host's protected-resource metadata (RFC 9728). That address is on the host's origin. Local Epic reads no metadata from anywhere else.
+* The metadata names the `resource`, at least one authorization server, and in `scopes_supported` exactly the scopes that local Epic requests. The resource has the origin of the host address. Its path is not compared: a host may describe its MCP endpoint as the resource while local Epic calls the Index API beside it.
+* Local Epic signs in at the first authorization server that is named. That server publishes metadata at one of the standard places (RFC 8414, or OpenID Connect Discovery), with an `issuer` identical to the name the host gave, and HTTPS endpoints.
+* The authorization server supports the authorization code flow with PKCE (S256) for a public client. A server that lists its PKCE methods must list S256. A server that lists none is accepted, because some servers that support S256 do not list it; local Epic always sends an S256 challenge.
+* The authorization server accepts the redirect address `http://127.0.0.1:{port}/callback`, with a port that local Epic chooses at each sign-in (RFC 8252, section 7.3). The operator registers `http://127.0.0.1/callback` for the client.
+* A server that states `authorization_response_iss_parameter_supported` must name itself in its answer (RFC 9207). An answer that names another issuer is refused in every case.
+* The operator of the host gives the person a client ID for local Epic. It is not a secret. It holds letters, digits and `- . _ ~ : / @`.
+* Local Epic sends no `resource` parameter (RFC 8707). The scopes that the host names decide what the token is for, and the host checks the audience of every token (DEC-C11).
 
 Local Epic needs nothing else. It contains no address, tenant or provider name of any host.
 
@@ -268,6 +275,7 @@ Built in CP2.
 * An address that is not an HTTPS origin, or a missing client ID, stops the start with `MOD003`. The message names the setting and the problem and does not repeat the value.
 * They are documented in `docs/security-configuration.md`.
 * No setting holds a token.
+* The person signs in with `Epic.Mcp.Host sign-in --host <address> --client-id <client ID>` and out with `Epic.Mcp.Host sign-out` and the same options. An option that is left out is read from the setting of the same meaning. When a tool reports that sign-in is required, its message holds the complete command line.
 
 ### 4.5 Changes to existing code
 
@@ -288,8 +296,8 @@ Built in CP2.
 | --- | --- | --- |
 | Index data in connected mode | The host | The host's concern |
 | Local Index tables | Local Epic's SQLite file | Untouched in connected mode. Used again when the setting is removed. |
-| Token cache | `Epic.Infra.Hosted`, on the PC | Written by the sign-in command. Refreshed by the local host. Removed by a sign-out option of the command. |
-| Access token in memory | The local host process | Until the process ends |
+| Kept sign-in (token cache) | `Epic.Infra.Hosted`, in the local application data of the person: one file per host and client ID, encrypted for the Windows account | Written by `sign-in`. Renewed by every running local Epic of that person, one at a time. Removed by `sign-out`, and when the authorization server refuses the refresh token. |
+| Access token in memory | The local host process | For one request. The kept sign-in is read again for the next one, so a sign-in or a renewal by another process is used at once. |
 
 * Connected local Epic keeps no Index state.
 * Switching modes moves no data. A document uploaded in standalone mode is not on the host, and the reverse.
@@ -305,7 +313,10 @@ Built in CP2.
 | Token cache missing, unreadable or expired without a refresh | Sign-in required, with the command to run. |
 | 401 with a token from the cache | One silent refresh and one repeat of the request, also for a write, because a request refused with 401 was not carried out. Then sign-in required. |
 | 403 | Not authorized. The message says that the host refused, so the person does not look at local permissions. |
-| The token cache cannot be protected on this operating system | The sign-in command refuses to store a token and says so. |
+| The token cache cannot be protected on this operating system | The sign-in command refuses before it opens a browser and says so. |
+| The authorization server cannot renew the sign-in now (unreachable, or an answer that is neither tokens nor a refusal) | Unavailable. Nothing was sent to the host, so a write stored nothing. The kept sign-in stays. |
+| The authorization server refuses the refresh token | The kept sign-in is removed. Sign-in required. |
+| Two local Epics of one person renew at the same time | One renews. The other waits for it and uses the result, because a refresh token is often valid once. |
 
 ## 6. Decisions
 
@@ -313,25 +324,29 @@ Built in CP2.
 | --- | --- | --- | --- |
 | DEC-C01 | Where the cut sits | Decided on 2026-12-12: at the application classes | Done |
 | DEC-C02 | What the connector speaks to the host | Decided with DEC-C01: an HTTP API for Index | Done |
-| DEC-C03 | Which OAuth client signs the person in | Proposed: the generic client in the MCP SDK, if it can be used outside the MCP transport. Unknown. | CP3 |
-| DEC-C04 | Where sign-in runs | Proposed: a separate command | CP3 |
-| DEC-C05 | How the token cache is protected | Proposed: the operating system's protection for the current user, Windows first | CP3 |
+| DEC-C03 | Which OAuth client signs the person in | Decided in CP3, against the proposal: the flow is implemented in `Epic.Infra.Hosted`. The client in the MCP SDK cannot be used, and no library was added. To be confirmed by the owner. | Done |
+| DEC-C04 | Where sign-in runs | Decided in CP3: the commands `sign-in` and `sign-out` of the program that is already installed | Done |
+| DEC-C05 | How the token cache is protected | Decided in CP3: the data protection of the Windows account. Other operating systems are refused. | Done for Windows |
 | DEC-C06 | How operations outside the slice are refused | Decided in CP2: refusing implementations of their store ports | Done |
 | DEC-C07 | Whether the connector repeats a request by itself | Decided in CP2: reads once more after a transient failure; writes never | Done |
 | DEC-C08 | How the HTTP contract is versioned | Decided in CP2: no version marker until a second version exists; a host may add members | Done |
 | DEC-C09 | How workspace IDs line up between the PC and a host | Unresolved. Out of scope for the first module. | After CP4 |
+| DEC-C10 | Which redirect address the sign-in uses | Decided in CP3: `http://127.0.0.1:{port}/callback` | Confirm in CP4 |
+| DEC-C11 | Whether the sign-in names the resource to the authorization server (RFC 8707) | Decided in CP3: it does not | Confirm in CP4 |
 
 Rationale and consequences:
 
 * **DEC-C01.** The store ports take domain objects and a fingerprint that the caller computed. A host cannot trust either from a client. The application operations take plain input and return plain records, so a host can run every rule itself.
 * **DEC-C02.** The alternative is to let local Epic call the host's MCP tools. That would reuse the SDK's sign-in directly, but tool results are shaped for a model: text cut into parts and wrapped in an envelope. Mapping them back to records would put a second parser in the connector. Consequence: the host offers two surfaces, and sign-in needs DEC-C03.
-* **DEC-C03.** `ModelContextProtocol.Core` 2.4.1, which this repository already references, documents `ClientOAuthProvider` as "a generic implementation of an OAuth authorization provider", with discovery from protected-resource metadata, PKCE, a redirect delegate and an `ITokenCache`. The documented way to use it is through the MCP client transport. Whether it can serve a plain HTTP client is Unknown and is the first task of CP3. The fallback is another OAuth client library behind the same small interface in `Epic.Infra.Hosted`. Writing the flow by hand is not proposed. *Opinion.*
-* **DEC-C04.** The MCP client starts the local host without a console and without a person watching it, so that process must not open a browser or wait for one. A command the person runs is explicit and can be repeated. Consequence: one more program in the installation.
-* **DEC-C05.** This is the first secret Epic stores itself. `docs/secure-pat.md` gives the present rule: tokens come from the operating system's credential store through a launcher, and Epic stores none. A refresh token cannot follow that rule, because it changes while Epic runs. Windows has a built-in protection for the current user. What to use on macOS and Linux without a new native dependency is Unknown. Consequence: connected mode may be Windows-only until that is settled, and the command says so on other systems.
+* **DEC-C03.** The proposal was the generic client in `ModelContextProtocol.Core` 2.4.1, with another library as the fallback, and no hand-written flow. CP3 found: `ClientOAuthProvider` is internal in that package. Public are only its options, `ITokenCache` and `TokenContainer`, and they take effect only inside the MCP client transport. Using it would mean opening an MCP session to the host for every sign-in and every renewal, against DEC-C02. The fallback was weighed and not taken: the client libraries that were considered are built for OpenID Connect sign-in with an ID token, know neither the protected-resource metadata of RFC 9728 nor the checks of REQ-C10, and would put a third-party dependency on the path of a secret in an open-source connector. What local Epic needs is small and fully specified by RFCs: one metadata chain, one authorization request with PKCE, one loopback answer, two calls to a token endpoint. It is written in `Epic.Infra.Hosted` (`SignIn/Discovery`, `SignIn/Flow`), about 500 lines, behind `IHostAccessTokens`, and every check of REQ-C10 has a test with a planted fault behind it. Local Epic validates no token: an access token is opaque to it, and the host validates it. Consequence: this code is security-sensitive and owned here. It can be replaced behind the same interface when a library fits. This reverses a statement of the proposal, so the owner confirms or overturns it. *Opinion.*
+* **DEC-C04.** The MCP client starts the local host without a console and without a person watching it, so that process must not open a browser or wait for one. A command the person runs is explicit and can be repeated. As built, the command is not a program of its own: `Epic.Mcp.Host sign-in` and `Epic.Mcp.Host sign-out` are handled before anything is composed, serve no MCP client and end. Consequence: nothing is added to the installation, and the command always matches the installed version. It is not a tool, so a model cannot start a sign-in.
+* **DEC-C05.** This is the first secret Epic stores itself. `docs/secure-pat.md` gives the present rule: tokens come from the operating system's credential store through a launcher, and Epic stores none. A refresh token cannot follow that rule, because it changes while Epic runs. Windows has a built-in protection for the current user. What to use on macOS and Linux without a new native dependency is Unknown. Consequence: connected mode is Windows-only until that is settled, and the command says so on other systems. As built: the file is encrypted with the data protection of the Windows account (DPAPI) through `System.Security.Cryptography.ProtectedData`, the one package of `Epic.Infra.Hosted`. Another account on the PC and a copy of the file elsewhere cannot read it. A program that runs as the same person can, as it can read everything else of that person. The host and the client ID are inside the protected content, and a sign-in is never returned for another host, so changing the configured address cannot send a token there.
 * **DEC-C06.** `IndexSummaries` and `IndexDossiers` are constructed from store ports (`IndexSummaries.cs:8`, `IndexDossiers.cs:11`). Giving those ports refusing implementations in connected mode needs no change to the classes or the tools, and guarantees that nothing reads the local tables. The message comes back as a validation failure through the existing classification. The alternative, hiding the tools in connected mode, would make the tool list depend on a setting, and the view's calls to those tools would fail as unknown tools instead of with a message. *Opinion.*
 * **DEC-C07.** A repeated read is harmless. A repeated create is not: the second attempt answers conflict and hides what happened. Uploads are safe to repeat, but the person decides, because the tool already tells them how. As built: a read is repeated once after a failed connection, a lost answer or status 502, 503 or 504. The one exception for writes is a 401: the request is sent once more with a renewed token, because a request refused with 401 was not carried out.
 * **DEC-C08.** Options were a version segment in the path, a header, or none until a second version exists. With one host and one connector, a marker would describe nothing. The contract is made tolerant instead: local Epic ignores a member it does not know, so a host can add members without a new version. A change that removes or renames a member needs a marker, and adding one then is itself an additive change (a new path prefix). *Opinion.*
 * **DEC-C09.** The Workspace module stays local in this design. Connecting it is a design of its own.
+* **DEC-C10.** RFC 8252 recommends the loopback IP literal over the name `localhost`, which can resolve to something else. The listener binds 127.0.0.1 only, on a port that is free at that moment. Consequence: the operator registers `http://127.0.0.1/callback`, and the authorization server must ignore the port of a loopback redirect, as RFC 8252 asks. Whether the first authorization server does is seen in CP4.
+* **DEC-C11.** RFC 8707 lets a client name the resource a token is for. Metadata has no way to say whether an authorization server accepts the parameter, and at least one widely used server refuses a request that carries it. A sign-in that works with one server and fails with another for a parameter that the person cannot change is worse than leaving it out. Consequence: the scopes in the host's metadata decide the audience, and a host that names scopes of another API would receive a token for that API. The person chooses the host and sees the consent page of the authorization server; the host is trusted to that extent. Revisit when the first host's authorization server is known. *Opinion.*
 
 ## 7. Implementation boundaries and acceptance
 
@@ -341,10 +356,10 @@ Rationale and consequences:
 | --- | --- | --- | --- |
 | CP1 | Interfaces for the application operations; asynchronous writes; tools take the interfaces. No behaviour changes. | No | Built |
 | CP2 | The HTTP contract and its fixtures; `Epic.Index.Data.Remote` against a stub; refusing store ports; the setting and the composition switch; `Epic.Infra.Hosted` with a token source that tests replace | No | Built |
-| CP3 | The OAuth client, the token cache and the sign-in command, against a test authorization server | No | Proposed |
+| CP3 | The OAuth client, the token cache and the sign-in command, against a test authorization server | No | Built |
 | CP4 | The scenarios against a real host | Yes | Proposed |
 
-After CP2 and before CP3, connected mode has no sign-in: the token source that ships answers that nobody is signed in, so every Index tool in connected mode reports that sign-in is required. The tests replace that source.
+CP4 starts from here: a host that serves the contract of chapter 4, a client registration at its authorization server, and the scenarios by hand. The points that only a real authorization server settles are DEC-C10, DEC-C11 and whether a refresh token is issued for the scopes that the host names.
 
 CP1 can merge on its own. It is checked by the tests that exist.
 
@@ -381,7 +396,10 @@ CP1 can merge on its own. It is checked by the tests that exist.
 
 ### 8.2 Sources
 
-1. MCP C# SDK, `ModelContextProtocol.Core` 2.4.1, XML documentation in the package; read 2026-12-12. Supports: the types `ClientOAuthProvider`, `ClientOAuthOptions`, `ITokenCache` and their documented purpose. It does not establish which of them are public.
+1. MCP C# SDK, `ModelContextProtocol.Core` 2.4.1, XML documentation in the package; read 2026-12-12. Supports: the types `ClientOAuthProvider`, `ClientOAuthOptions`, `ITokenCache` and their documented purpose. Which of them are public was read from the assembly in CP3: `ClientOAuthProvider` is internal.
 2. RFC 9728, OAuth 2.0 Protected Resource Metadata; IETF. Supports: 4.3.
 3. RFC 8252, OAuth 2.0 for Native Apps; IETF. Supports: the loopback redirect in REQ-C10.
 4. RFC 7636, Proof Key for Code Exchange; IETF. Supports: PKCE in REQ-C10.
+5. RFC 8414, OAuth 2.0 Authorization Server Metadata; IETF. Supports: where the metadata is read and the issuer check in 4.3.
+6. RFC 9207, OAuth 2.0 Authorization Server Issuer Identification; IETF. Supports: the check of `iss` in 4.3.
+7. RFC 8707, Resource Indicators for OAuth 2.0; IETF. Supports: DEC-C11.

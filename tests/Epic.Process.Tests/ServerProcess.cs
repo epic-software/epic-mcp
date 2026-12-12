@@ -181,10 +181,16 @@ internal sealed class ServerProcess : IAsyncDisposable
     private static string HostAssembly(string directory) =>
         Path.Combine(directory, directory == FixtureRoot ? "Epic.CompositionHost.dll" : "Epic.Mcp.Host.dll");
 
-    public static async Task<(int ExitCode, string Error, string Output)> FailedStartAsync(string selection, string? root = null, Dictionary<string, string?>? extra = null)
+    public static async Task<(int ExitCode, string Error, string Output)> FailedStartAsync(string selection, string? root = null, Dictionary<string, string?>? extra = null,
+        IReadOnlyList<string>? arguments = null)
     {
         var start = new ProcessStartInfo(Dotnet) { RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         start.ArgumentList.Add(HostAssembly(root ?? PublishRoot));
+        foreach (string argument in arguments ?? [])
+        {
+            start.ArgumentList.Add(argument);
+        }
+
         start.Environment["MCP_MODULES"] = selection; start.Environment.Remove("MCP_MODULE_ROOT");
         start.Environment.Remove("MCP_UI_URL"); start.Environment.Remove("EPIC_FIXTURE");
         if (extra?.ContainsKey("EPIC_DATABASE") != true)

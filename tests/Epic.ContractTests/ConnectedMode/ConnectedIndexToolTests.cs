@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Epic.Index;
+using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
 using Epic.Modules.Index;
 using Epic.Testing;
@@ -183,7 +184,43 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
         // Assert
         await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, host.Requests.Count)).IsEqualTo(("Forbidden", 0));
-        await Assert.That(ConnectedIndexServer.MessageOf(result)).StartsWith("Sign-in required.");
+        await Assert.That(ConnectedIndexServer.MessageOf(result)).IsEqualTo("Sign-in required. Local Epic is connected to https://epic.test and has no "
+            + "sign-in that the host accepts. Run this command in a terminal on this PC, then try again: " + ConnectedIndex.SignInCommand);
+    }
+
+    /// <summary>
+    /// With the token source that the program runs with: no tool works before the person signed in, and after the
+    /// sign-in the tool sends the token that the authorization server issued, to the host.
+    /// </summary>
+    /// <param name="signedIn">Whether the person ran the sign-in first.</param>
+    /// <param name="failure">The failure kind of the tool result, or "none".</param>
+    /// <param name="token">The token that the host received with the call, or "none".</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(false, "Forbidden", "none")]
+    [Arguments(true, "none", TestAuthorizationServer.AccessToken)]
+    public async Task SliceTool_WithTheKeptSignIn_WorksOnlyAfterThePersonSignedIn(bool signedIn, string failure, string token,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var network = new TestAuthorizationServer();
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(network, cancellationToken, store: new MemoryHostTokenStore());
+        if (signedIn)
+        {
+            await server.Services.GetRequiredService<HostSignIn>()
+                .SignInAsync(IndexModule.HostSignInPath, network.Browser(), TimeSpan.FromSeconds(20), cancellationToken);
+        }
+
+        network.Requests.Clear();
+
+        // Act
+        CallToolResult result = await server.CallAsync("index_catalog", new { }, cancellationToken);
+
+        // Assert
+        await Assert.That((ConnectedIndexServer.FailureOf(result).Kind ?? "none",
+                network.Requests.Where(request => request.Address == TestAuthorizationServer.CatalogAddress).Select(request => request.Token).SingleOrDefault() ?? "none"))
+            .IsEqualTo((failure, token));
     }
 
     /// <summary>

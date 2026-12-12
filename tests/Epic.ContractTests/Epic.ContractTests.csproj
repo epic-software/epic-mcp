@@ -14,6 +14,7 @@
     <Compile Include="../Fixtures/ScriptedHost.cs" Link="Fixtures/ScriptedHost.cs" />
     <Compile Include="../Fixtures/FixedHostTokens.cs" Link="Fixtures/FixedHostTokens.cs" />
     <Compile Include="../Fixtures/ConnectedIndex.cs" Link="Fixtures/ConnectedIndex.cs" />
+    <Compile Include="../Fixtures/TestAuthorizationServer.cs" Link="Fixtures/TestAuthorizationServer.cs" />
     <Compile Include="../Epic.UnitTests/FailureLogCapture.cs" Link="Fixtures/FailureLogCapture.cs" />
     <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />
     <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />

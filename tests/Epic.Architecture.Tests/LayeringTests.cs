@@ -502,11 +502,13 @@ public sealed class LayeringTests
     }
 
     /// <summary>
-    /// Keeps the connection to a host free of every module, so each module that is connected later uses the same one.
+    /// Keeps the connection to a host free of every module, so each module that is connected later uses the same one,
+    /// and keeps its sign-in free of an identity library: the one package is the data protection of the Windows
+    /// account, which encrypts the kept sign-in.
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C13")]
-    public async Task HostConnection_DependsOnNoOtherProjectOrPackage()
+    public async Task HostConnection_DependsOnNoOtherProjectAndOnOnePackage()
     {
         // Arrange
 
@@ -514,7 +516,7 @@ public sealed class LayeringTests
         string[] dependencies = [.. ProjectDependencies("Epic.Infra.Hosted"), .. Dependencies("Epic.Infra.Hosted", "PackageReference")];
 
         // Assert
-        await Assert.That(dependencies).IsEmpty();
+        await Assert.That(dependencies).IsEquivalentTo(["System.Security.Cryptography.ProtectedData"]);
     }
 
     /// <summary>

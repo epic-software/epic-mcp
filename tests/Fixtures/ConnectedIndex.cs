@@ -17,6 +17,11 @@ internal sealed class ConnectedIndex : IAsyncDisposable
     /// </summary>
     internal const string Token = "access-token-one";
 
+    /// <summary>
+    /// The command line that a person is told to run when a sign-in is required.
+    /// </summary>
+    internal const string SignInCommand = "Epic.Mcp.Host sign-in --host https://epic.test --client-id client-one";
+
     private readonly HostTransport _transport;
     private readonly ServiceProvider _services;
 
@@ -35,7 +40,7 @@ internal sealed class ConnectedIndex : IAsyncDisposable
     /// </summary>
     internal static HostSettings Settings { get; } =
         new(HostAddress.TryCreate("https://epic.test", out HostAddress? address, out _) ? address : throw new InvalidOperationException(),
-            "client-one");
+            "client-one", SignInCommand);
 
     internal IIndexCatalogs Catalogs => _services.GetRequiredService<IIndexCatalogs>();
 

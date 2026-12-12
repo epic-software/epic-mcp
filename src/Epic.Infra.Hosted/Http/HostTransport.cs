@@ -50,8 +50,83 @@ public sealed class HostTransport : IDisposable
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     };
 
-    internal Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-        _sender.SendAsync(request, cancellationToken);
+    /// <summary>
+    /// Sends one request and reads its answer, within the time a request gets and the size the caller allows.
+    /// </summary>
+    /// <typeparam name="T">What the caller makes of the answer.</typeparam>
+    /// <param name="request">The request, with an absolute address.</param>
+    /// <param name="maximumAnswerBytes">The largest body that is read.</param>
+    /// <param name="read">Makes the result from the answer and its body, while the answer is still open.</param>
+    /// <param name="cancellationToken">Cancels the exchange.</param>
+    /// <returns>What <paramref name="read"/> made.</returns>
+    /// <exception cref="HostUnavailableException">No usable answer arrived, or the answer is a redirect.</exception>
+    internal async Task<T> ExchangeAsync<T>(HttpRequestMessage request, int maximumAnswerBytes, Func<HttpResponseMessage, byte[], T> read,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumAnswerBytes);
+        Uri target = request.RequestUri ?? throw new ArgumentException("A request needs an address.", nameof(request));
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        budget.CancelAfter(RequestBudget);
+        try
+        {
+            using HttpResponseMessage response = await _sender.SendAsync(request, budget.Token).ConfigureAwait(false);
+            int status = (int)response.StatusCode;
+            if (status is >= 300 and < 400 || (response.RequestMessage?.RequestUri ?? target) != target)
+            {
+                throw new HostUnavailableException(HostUnavailableReason.Redirected);
+            }
+
+            byte[] body = await ReadBodyAsync(response.Content, maximumAnswerBytes, budget.Token).ConfigureAwait(false);
+            return read(response, body);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+        catch (OperationCanceledException timeout)
+        {
+            throw new HostUnavailableException(HostUnavailableReason.TimedOut, timeout);
+        }
+        catch (HttpRequestException failure)
+        {
+            throw new HostUnavailableException(NeverLeft(failure) ? HostUnavailableReason.NoConnection : HostUnavailableReason.NoAnswer, failure);
+        }
+        catch (IOException failure)
+        {
+            throw new HostUnavailableException(HostUnavailableReason.NoAnswer, failure);
+        }
+    }
+
+    // Without a connection the request never left, so a write that fails this way stored nothing.
+    private static bool NeverLeft(HttpRequestException failure) => failure.HttpRequestError is HttpRequestError.NameResolutionError
+        or HttpRequestError.ConnectionError or HttpRequestError.SecureConnectionError or HttpRequestError.ProxyTunnelError;
+
+    private static async Task<byte[]> ReadBodyAsync(HttpContent content, int maximumBytes, CancellationToken cancellationToken)
+    {
+        if (content.Headers.ContentLength > maximumBytes)
+        {
+            throw new HostUnavailableException(HostUnavailableReason.AnswerTooLarge);
+        }
+
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            using var body = new MemoryStream();
+            byte[] buffer = new byte[81920];
+            int read;
+            while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) != 0)
+            {
+                if (body.Length + read > maximumBytes)
+                {
+                    throw new HostUnavailableException(HostUnavailableReason.AnswerTooLarge);
+                }
+
+                body.Write(buffer, 0, read);
+            }
+
+            return body.ToArray();
+        }
+    }
 
     /// <inheritdoc/>
     public void Dispose() => _sender.Dispose();

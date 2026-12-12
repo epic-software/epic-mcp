@@ -1,0 +1,151 @@
+using System.Security.Cryptography;
+using System.Text;
+using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.SignIn.Cache;
+using Epic.Infra.Hosted.SignIn.Discovery;
+using Epic.Infra.Hosted.SignIn.Flow;
+
+namespace Epic.Infra.Hosted.SignIn;
+
+/// <summary>
+/// Signs a person in to the configured host from this PC, and signs them out again.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The sign-in is the authorization code flow for a native application (RFC 8252): the person signs in on the page of
+/// the host's authorization server in their own browser, the browser comes back to this PC with a code, and the code
+/// is exchanged for tokens with a proof key (PKCE, RFC 7636). Local Epic never sees a password and holds no client
+/// secret.
+/// </para>
+/// <para>
+/// It runs only where a person is watching: in a command they started. The process that an MCP client starts never
+/// calls <see cref="SignInAsync"/>.
+/// </para>
+/// </remarks>
+public sealed class HostSignIn
+{
+    /// <summary>
+    /// How long a sign-in waits for the person to finish on the sign-in page.
+    /// </summary>
+    public static readonly TimeSpan DefaultWait = TimeSpan.FromMinutes(5);
+
+    private readonly HostSettings _settings;
+    private readonly HostSignInDiscovery _discovery;
+    private readonly TokenEndpoint _tokenEndpoint;
+    private readonly IHostTokenStore _store;
+    private readonly TimeProvider _clock;
+
+    internal HostSignIn(HostSettings settings, HostSignInDiscovery discovery, TokenEndpoint tokenEndpoint, IHostTokenStore store,
+        TimeProvider clock)
+    {
+        _settings = settings;
+        _discovery = discovery;
+        _tokenEndpoint = tokenEndpoint;
+        _store = store;
+        _clock = clock;
+    }
+
+    /// <summary>
+    /// Signs the person in and keeps the sign-in for local Epic.
+    /// </summary>
+    /// <param name="protectedPath">A path of the host that needs a token. The host's answer to it names how to sign in.</param>
+    /// <param name="openSignInPage">Shows the sign-in page to the person, by opening a browser or by printing its address.</param>
+    /// <param name="wait">How long to wait for the person.</param>
+    /// <param name="cancellationToken">Ends the sign-in.</param>
+    /// <returns>A task that completes when the sign-in is kept.</returns>
+    /// <exception cref="HostSignInException">The sign-in did not complete. Nothing was stored.</exception>
+    /// <exception cref="Http.HostUnavailableException">The host or its authorization server could not be reached.</exception>
+    public async Task SignInAsync(string protectedPath, Action<Uri> openSignInPage, TimeSpan wait, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(openSignInPage);
+        if (!_store.CanProtect)
+        {
+            throw new HostSignInException("Local Epic cannot protect a sign-in on this operating system yet, so it stores none. "
+                + "Connected mode works on Windows for now.");
+        }
+
+        SignInEndpoints endpoints = await _discovery.FindAsync(protectedPath, cancellationToken).ConfigureAwait(false);
+        var proofKey = ProofKey.Create();
+        string state = ProofKey.Random();
+        using var redirect = new LoopbackRedirect();
+        openSignInPage(Request(endpoints, proofKey, state, redirect.Address));
+
+        string code = Code(await AnswerAsync(redirect, wait, cancellationToken).ConfigureAwait(false), state, endpoints);
+        TokenGrant grant = await _tokenEndpoint.RedeemAsync(endpoints.TokenEndpoint, _settings.ClientId, code, proofKey, redirect.Address,
+            cancellationToken).ConfigureAwait(false);
+        _store.Write(new(_settings.Address.ToString(), _settings.ClientId, grant.AccessToken, grant.RefreshToken,
+            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint));
+    }
+
+    /// <summary>
+    /// Removes the kept sign-in for the host from this PC. The authorization server is not told.
+    /// </summary>
+    public void SignOut() => _store.Clear();
+
+    // RFC 6749, section 4.1.1, with the proof key of RFC 7636. No resource parameter (RFC 8707) is sent: metadata
+    // cannot say whether an authorization server accepts it, and some refuse a request that carries it. The scopes
+    // that the host names decide what the token is for.
+    private Uri Request(SignInEndpoints endpoints, ProofKey proofKey, string state, Uri redirect)
+    {
+        List<KeyValuePair<string, string>> parameters =
+        [
+            new("response_type", "code"),
+            new("client_id", _settings.ClientId),
+            new("redirect_uri", redirect.AbsoluteUri),
+            new("state", state),
+            new("code_challenge", proofKey.Challenge),
+            new("code_challenge_method", "S256")
+        ];
+        if (endpoints.Scopes.Count != 0)
+        {
+            parameters.Add(new("scope", string.Join(' ', endpoints.Scopes)));
+        }
+
+        string query = string.Join('&', parameters.Select(static pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value)}"));
+        return new(endpoints.AuthorizationEndpoint.AbsoluteUri + (endpoints.AuthorizationEndpoint.Query.Length == 0 ? "?" : "&") + query);
+    }
+
+    private static async Task<IReadOnlyDictionary<string, string>> AnswerAsync(LoopbackRedirect redirect, TimeSpan wait,
+        CancellationToken cancellationToken)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(wait);
+        try
+        {
+            return await redirect.ReceiveAsync(limit.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new HostSignInException("No answer of the sign-in page arrived in time. Nothing was stored. Start the sign-in again.");
+        }
+    }
+
+    // What came in on the loopback address is untrusted: any program or page on this PC can send a request there.
+    private static string Code(IReadOnlyDictionary<string, string> answer, string state, SignInEndpoints endpoints)
+    {
+        // Only the browser that this sign-in sent out knows the state. Anything else is somebody else's answer.
+        if (!answer.TryGetValue("state", out string? returned)
+            || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(returned), Encoding.UTF8.GetBytes(state)))
+        {
+            throw new HostSignInException("The answer that arrived does not belong to this sign-in. Nothing was stored. Start the sign-in again.");
+        }
+
+        // RFC 9207: an answer that names another issuer comes from another authorization server than the one asked.
+        bool namesIssuer = answer.TryGetValue("iss", out string? issuer);
+        if (namesIssuer ? !string.Equals(issuer, endpoints.Issuer, StringComparison.Ordinal) : endpoints.NamesIssuerInAnswer)
+        {
+            throw new HostSignInException("The answer does not come from the authorization server of the host. Nothing was stored.");
+        }
+
+        if (answer.TryGetValue("error", out string? error))
+        {
+            string reason = string.Join(": ", new[] { error, answer.GetValueOrDefault("error_description") }
+                .Select(TokenEndpoint.Printable).Where(static part => part.Length != 0));
+            throw new HostSignInException($"The sign-in page refused the sign-in: {(reason.Length == 0 ? "no reason given" : reason)}");
+        }
+
+        return answer.TryGetValue("code", out string? code) && code.Length != 0
+            ? code
+            : throw new HostSignInException("The answer of the sign-in page holds no code. Nothing was stored.");
+    }
+}

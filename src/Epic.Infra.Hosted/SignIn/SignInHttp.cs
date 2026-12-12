@@ -1,0 +1,138 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Epic.Infra.Hosted.Http;
+
+namespace Epic.Infra.Hosted.SignIn;
+
+/// <summary>
+/// Sends the requests of a sign-in: for metadata and to a token endpoint. None of them carries an access token.
+/// </summary>
+/// <remarks>
+/// It uses the transport of the host connection, so the same rules hold: no redirect is followed, no cookie is kept,
+/// and an answer has a time and a size limit. An address without TLS is refused before anything is sent.
+/// </remarks>
+/// <param name="transport">The HTTP client.</param>
+internal sealed partial class SignInHttp(HostTransport transport)
+{
+    private const int MaximumAnswerBytes = 256 * 1024;
+
+    internal Task<SignInAnswer> GetAsync(Uri address, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Get, address, null, cancellationToken);
+
+    internal Task<SignInAnswer> PostFormAsync(Uri address, IEnumerable<KeyValuePair<string, string>> form, CancellationToken cancellationToken) =>
+        SendAsync(HttpMethod.Post, address, form, cancellationToken);
+
+    private async Task<SignInAnswer> SendAsync(HttpMethod method, Uri address, IEnumerable<KeyValuePair<string, string>>? form,
+        CancellationToken cancellationToken)
+    {
+        if (!address.IsAbsoluteUri || address.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new HostSignInException($"A sign-in address does not use HTTPS: {Shown(address)}.");
+        }
+
+        using var request = new HttpRequestMessage(method, address);
+        request.Headers.Accept.Add(new("application/json"));
+        if (form is not null)
+        {
+            request.Content = new FormUrlEncodedContent(form);
+        }
+
+        return await transport.ExchangeAsync(request, MaximumAnswerBytes,
+            static (response, body) => new SignInAnswer((int)response.StatusCode, MetadataAddress(response.Headers.WwwAuthenticate), Json(body)),
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Gives an address as a person may read it: without a query, which can hold values of a sign-in.
+    /// </summary>
+    internal static string Shown(Uri address) => address.IsAbsoluteUri ? address.GetLeftPart(UriPartial.Path) : "a relative address";
+
+    // RFC 9728, section 5.1: a resource names its metadata in the resource_metadata parameter of a Bearer challenge.
+    private static string? MetadataAddress(HttpHeaderValueCollection<AuthenticationHeaderValue> challenges) => challenges
+        .Where(static challenge => string.Equals(challenge.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase) && challenge.Parameter is not null)
+        .Select(static challenge => ResourceMetadata().Match(challenge.Parameter!))
+        .Where(static match => match.Success)
+        .Select(static match => match.Groups[1].Value)
+        .FirstOrDefault();
+
+    private static JsonElement? Json(byte[] body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    [GeneratedRegex("""(?:^|[\s,])resource_metadata\s*=\s*"([^"]*)"\s*(?:,|$)""", RegexOptions.CultureInvariant)]
+    private static partial Regex ResourceMetadata();
+}
+
+/// <summary>
+/// An answer to a request of a sign-in.
+/// </summary>
+/// <param name="Status">The HTTP status.</param>
+/// <param name="MetadataAddress">The address of sign-in metadata that a challenge names, if the answer has one.</param>
+/// <param name="Json">The JSON object of the body, if the body is one.</param>
+internal sealed record SignInAnswer(int Status, string? MetadataAddress, JsonElement? Json)
+{
+    /// <summary>
+    /// Reads a member that is a string.
+    /// </summary>
+    internal string? Text(string name) =>
+        Json is { } json && json.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>
+    /// Reads a member that is a list of strings. A list with anything else in it counts as absent.
+    /// </summary>
+    internal IReadOnlyList<string>? Texts(string name)
+    {
+        if (Json is not { } json || !json.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var texts = new List<string>();
+        foreach (JsonElement item in value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+
+            texts.Add(item.GetString()!);
+        }
+
+        return texts;
+    }
+
+    /// <summary>
+    /// Reads a member that is <see langword="true"/>.
+    /// </summary>
+    internal bool Flag(string name) => Json is { } json && json.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+
+    /// <summary>
+    /// Reads a member that is a number of seconds, as a number or as digits in a string.
+    /// </summary>
+    internal TimeSpan? Seconds(string name)
+    {
+        if (Json is not { } json || !json.TryGetProperty(name, out JsonElement value))
+        {
+            return null;
+        }
+
+        long seconds = value.ValueKind switch
+        {
+            JsonValueKind.Number when value.TryGetInt64(out long number) => number,
+            JsonValueKind.String when long.TryParse(value.GetString(), System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out long digits) => digits,
+            _ => 0
+        };
+        return seconds is > 0 and <= 366L * 24 * 60 * 60 ? TimeSpan.FromSeconds(seconds) : null;
+    }
+}

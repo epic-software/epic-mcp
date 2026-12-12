@@ -11,6 +11,7 @@
     <Compile Include="../Fixtures/ScriptedHost.cs" Link="Fixtures/ScriptedHost.cs" />
     <Compile Include="../Fixtures/FixedHostTokens.cs" Link="Fixtures/FixedHostTokens.cs" />
     <Compile Include="../Fixtures/ConnectedIndex.cs" Link="Fixtures/ConnectedIndex.cs" />
+    <Compile Include="../Fixtures/TestAuthorizationServer.cs" Link="Fixtures/TestAuthorizationServer.cs" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
