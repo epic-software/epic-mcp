@@ -690,6 +690,16 @@ test("Designer asks for an explicit workspace choice when the requested workspac
   await expect(app.getByRole("button", { name: "Edit scenario" })).toBeEnabled()
 })
 
+test("the theme button keeps one icon in both themes", { tag: "@requirement:epic-shell-browser-header-navigation" }, async ({ page }) => {
+  await page.goto(reviewsRoute)
+  const theme = page.frameLocator("iframe").getByRole("button", { name: /^Switch to .* theme$/ })
+  const name = await theme.getAttribute("aria-label") ?? ""
+  const icon = await theme.innerHTML()
+  await theme.click()
+  await expect(theme).not.toHaveAccessibleName(name)
+  expect(await theme.innerHTML()).toBe(icon)
+})
+
 test("Designer refreshes scenario data and toggles the sidebar without losing the current view", { tag: "@requirement:designer-browser-refresh-layout" }, async ({ page }) => {
   await page.setViewportSize({ width: 1120, height: 820 })
   await page.goto(`${designerScenarios()}&refresh`)

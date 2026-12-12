@@ -17,7 +17,7 @@ export function ProviderLink({ url, openLink, children, variant = "outline", tit
 
   return <div className={inline ? "inline" : "min-w-0 max-w-full"}>
     <Button type="button" variant={inline ? "link" : variant} size="sm" title={title}
-      className={inline ? "h-auto min-h-6 max-w-full p-0 text-foreground underline underline-offset-4" : undefined}
+      className={inline ? "h-auto min-h-6 max-w-full p-0 text-foreground underline underline-offset-4 hover:decoration-2" : undefined}
       onClick={() => link.open(url)}>{children}{!inline && <ExternalLink aria-hidden="true" />}</Button>
     {link.blockedUrl === url && (
       <div className="mt-1 min-w-0 max-w-full space-y-1">

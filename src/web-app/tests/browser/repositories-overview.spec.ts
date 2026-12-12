@@ -63,6 +63,16 @@ test("Overview stays available without Reviews, a folder or write permission", {
   await expect(page.locator("html")).not.toHaveAttribute("data-synchronized")
 })
 
+test("an underlined link reacts to the pointer", { tag: "@requirement:epic-shell-browser-link-hover" }, async ({ page }) => {
+  await page.goto(overview + "&noFolder")
+  const app = page.frameLocator("iframe")
+  await app.getByRole("navigation", { name: "Epic pages" }).getByRole("link", { name: "Repositories" }).click()
+  const settings = app.getByRole("link", { name: "Workspace settings" })
+  await expect(settings).toHaveCSS("text-decoration-thickness", "auto")
+  await settings.hover()
+  await expect(settings).toHaveCSS("text-decoration-thickness", "2px")
+})
+
 test("Overview lists keep long names and actions within a narrow screen", { tag: [section, linking] }, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto(overview + "&longOverviewNames&page=%23%2Fworkspace%2Frepositories")

@@ -5,7 +5,7 @@ import { ReviewProvider, ReviewsView } from "../../../src/features/reviews/revie
 import { useHash } from "@epic/web-ui/router"
 import type { WorkspaceReviewGateway } from "../../../src/features/reviews/review-gateway"
 import type { FlagSummary, FlagVerdict } from "../../../src/features/reviews/review-contracts"
-import { hostedFlagSource } from "../flag-detail-fixtures"
+import { hostedFlagSource, localFlagSource } from "../flag-detail-fixtures"
 import { workspace } from "../index-data"
 import { evidence, finding, flag, receipt, revision } from "./review-data"
 
@@ -22,12 +22,14 @@ export interface FlagDetailOptions {
   hostedCommit: boolean
   /** The host refuses to open external links. */
   blockedLink: boolean
+  /** The evidence holds a code excerpt and a run output that are each one long line, and a reproduction plan with a long URL. */
+  longEvidence: boolean
 }
 
 export function flagDetailOptions(params: URLSearchParams): FlagDetailOptions {
   return { readError: params.has("readError"), decisionLost: params.has("decisionLost"),
     groupOrder: params.has("groupOrder"), legacyArchive: params.has("legacyArchive"),
-    hostedCommit: params.has("hostedCommit"), blockedLink: params.has("blockedLink") }
+    hostedCommit: params.has("hostedCommit"), blockedLink: params.has("blockedLink"), longEvidence: params.has("longEvidence") }
 }
 
 const flagRevision = { ...revision, id: "flag-revision", title: "Retry drops the payload" }
@@ -40,6 +42,15 @@ const details = {
   chainOfEvents: [{ description: "Retry constructs an empty replacement.", codeExcerptId: null }],
   reproduction: { plan: "Retry a job with stored input.", runs: null, verification: null },
   citations: [{ reference: "Queue documentation", description: null, captures: null }],
+}
+const longLine = "The retry handler keeps the stored input of every job. ".repeat(12).trim()
+const longUrl = `https://example.invalid/?${Array.from({ length: 12 }, (_, index) => `retryOption${index}`).join("&")}`
+const longDetails = {
+  ...details,
+  codeExcerpts: [{ id: "excerpt", repositoryKey: "REPO", path: "docs/retry.md", sourceLines: "1", startLine: 1, text: longLine,
+    commit: localFlagSource.commit, highlightedRanges: [] }],
+  chainOfEvents: [{ description: "Retry constructs an empty replacement.", codeExcerptId: "excerpt" }],
+  reproduction: { plan: `Open ${longUrl} and retry a job.`, runs: [{ outcome: "Reproduced" as const, suppliedBy: "Reviewer", output: longLine }], verification: null },
 }
 
 export function FlagDetails({ options }: { options: FlagDetailOptions }) {
@@ -72,7 +83,7 @@ export function FlagDetails({ options }: { options: FlagDetailOptions }) {
         if (++reads.current === 1 && options.readError) throw new Error("Read unavailable")
         if (id !== reviewFlag.id && id !== olderFlag.id) throw new Error("Unknown Flag")
         const summary = id === reviewFlag.id ? retained.current : legacy
-        return { summary, revision: { ...evidence, ...summary.revision, evidence: details } }
+        return { summary, revision: { ...evidence, ...summary.revision, evidence: options.longEvidence ? longDetails : details } }
       },
       readFindingDetail: async () => ({ summary: finding, initialRevision: evidence, currentRevision: evidence, comments: [], issues: [] }),
       decideFlag: async (id: string, verdict: FlagVerdict, expectedRevisionId: string) => {

@@ -295,7 +295,7 @@ function FindingCommentVersion({ row, content, retiredRevision, openLink, onPost
     {failureMessage && <p role="alert" className="text-xs text-destructive">{failureMessage}</p>}
     {body.length > 65000 && <p role="alert" className="text-xs text-destructive">A PR comment must contain at most 65000 characters.</p>}
     {excerpt && <div className="min-w-0 space-y-2">
-      {sourceUrl ? <Button type="button" variant="link" className="h-auto max-w-full justify-start p-0 text-left text-xs whitespace-normal text-foreground underline underline-offset-4"
+      {sourceUrl ? <Button type="button" variant="link" className="h-auto max-w-full justify-start p-0 text-left text-xs whitespace-normal text-foreground underline underline-offset-4 hover:decoration-2"
         onClick={() => sourceLink.open(sourceUrl)}>
         <ExternalLink aria-hidden="true" className="size-4 shrink-0" />
         <span className="min-w-0 wrap-anywhere">{excerpt.path}{excerpt.firstLine !== null && `:${excerpt.firstLine} to ${excerpt.firstLine + excerpt.lines.length - 1}`}</span>
