@@ -24,6 +24,9 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
 {
     private const string ProofKeyMethod = "S256";
 
+    // OpenID Connect Core, section 11: the scope that asks for a refresh token.
+    private const string RenewalScope = "offline_access";
+
     /// <summary>
     /// Reads the sign-in metadata of the host and of its authorization server.
     /// </summary>
@@ -99,9 +102,18 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
                 + "that local Epic signs in with.");
         }
 
-        return new(issuer, Endpoint(metadata, "authorization_endpoint", address), Endpoint(metadata, "token_endpoint", address), scopes,
-            metadata.Flag("authorization_response_iss_parameter_supported"));
+        return new(issuer, Endpoint(metadata, "authorization_endpoint", address), Endpoint(metadata, "token_endpoint", address),
+            WithRenewal(scopes, metadata.Texts("scopes_supported")), metadata.Flag("authorization_response_iss_parameter_supported"));
     }
+
+    // The host says what its tokens are for. Whether a sign-in can be renewed without the person is between local Epic
+    // and the authorization server, so that server's own metadata decides it, and a host need not name the scope.
+    // Without a scope of the host nothing is added: the request then leaves the scope to the authorization server.
+    private static IReadOnlyList<string> WithRenewal(IReadOnlyList<string> scopes, IReadOnlyList<string>? offered) =>
+        scopes.Count != 0 && !scopes.Contains(RenewalScope, StringComparer.Ordinal) && offered is not null
+            && offered.Contains(RenewalScope, StringComparer.Ordinal)
+            ? [.. scopes, RenewalScope]
+            : scopes;
 
     private async Task<SignInAnswer> MetadataAsync(Uri issuer, CancellationToken cancellationToken)
     {

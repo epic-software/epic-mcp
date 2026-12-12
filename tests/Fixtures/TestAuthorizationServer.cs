@@ -44,7 +44,12 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
 
     internal string[] AuthorizationServers { get; set; } = [Issuer];
 
-    internal string[] Scopes { get; set; } = ["api://epic/access", "offline_access"];
+    internal string[] Scopes { get; set; } = ["api://epic/access"];
+
+    /// <summary>
+    /// Gets or sets the scopes that the authorization server says it supports, or null when it does not say.
+    /// </summary>
+    internal string[]? OfferedScopes { get; set; } = ["openid", "profile", "offline_access"];
 
     /// <summary>
     /// Gets or sets where the authorization server publishes its metadata. The default is the place of OpenID Connect Discovery.
@@ -150,6 +155,7 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
         if (address == MetadataLocation)
         {
             string methods = ProofKeyMethods is null ? "" : $""","code_challenge_methods_supported":[{List(ProofKeyMethods)}]""";
+            methods += OfferedScopes is null ? "" : $""","scopes_supported":[{List(OfferedScopes)}]""";
             return Json(200, $$"""
                 {"issuer":"{{StatedIssuer}}","authorization_endpoint":"{{StatedAuthorizationEndpoint}}","token_endpoint":"{{StatedTokenEndpoint}}",
                  "authorization_response_iss_parameter_supported":{{(NamesIssuerInAnswer ? "true" : "false")}}{{methods}}}

@@ -33,6 +33,40 @@ public sealed class HostSignInTests
             TestAuthorizationServer.RefreshToken, s_now.AddHours(1), TestAuthorizationServer.TokenAddress));
     }
 
+    /// <summary>
+    /// A sign-in can be renewed without the person only when it was asked for. The authorization server says whether it
+    /// offers that; the host need not, and local Epic never asks for it alone or twice.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C10")]
+    [Arguments("api://epic/access", "openid offline_access", "api://epic/access offline_access")]
+    [Arguments("api://epic/access api://epic/read", "offline_access", "api://epic/access api://epic/read offline_access")]
+    [Arguments("api://epic/access", "openid profile", "api://epic/access")]
+    [Arguments("api://epic/access", "OFFLINE_ACCESS", "api://epic/access")]
+    [Arguments("api://epic/access", "", "api://epic/access")]
+    [Arguments("api://epic/access", null, "api://epic/access")]
+    [Arguments("api://epic/access offline_access", "offline_access", "api://epic/access offline_access")]
+    [Arguments("offline_access api://epic/access", null, "offline_access api://epic/access")]
+    [Arguments("", "offline_access", null)]
+    public async Task SignInAsync_ScopesOfTheHostAndOfTheAuthorizationServer_AsksForRenewalOnlyWhenTheServerOffersIt(string named,
+        string? offered, string? expected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer
+        {
+            Scopes = named.Split(' ', StringSplitOptions.RemoveEmptyEntries),
+            OfferedScopes = offered?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        };
+        await using ServiceProvider services = server.Services(new MemoryHostTokenStore());
+        HostSignIn signIn = services.GetRequiredService<HostSignIn>();
+
+        // Act
+        await signIn.SignInAsync(Path, server.Browser(), s_wait, cancellationToken);
+
+        // Assert
+        await Assert.That(server.Authorization!.GetValueOrDefault("scope")).IsEqualTo(expected);
+    }
+
     [Test]
     [EpicRequirement("REQ-C10")]
     public async Task SignInAsync_PersonSignsIn_AsksTheSignInPageForACodeWithAProofKeyAndALoopbackRedirect(CancellationToken cancellationToken)

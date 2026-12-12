@@ -84,7 +84,8 @@ public sealed class HostSignIn
 
     // RFC 6749, section 4.1.1, with the proof key of RFC 7636. No resource parameter (RFC 8707) is sent: metadata
     // cannot say whether an authorization server accepts it, and some refuse a request that carries it. The scopes
-    // that the host names decide what the token is for.
+    // that the host names decide what the token is for. The scope for a refresh token is added to them when the
+    // authorization server offers it.
     private Uri Request(SignInEndpoints endpoints, ProofKey proofKey, string state, Uri redirect)
     {
         List<KeyValuePair<string, string>> parameters =

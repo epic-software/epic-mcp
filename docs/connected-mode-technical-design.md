@@ -252,7 +252,7 @@ Because the same exceptions come back, the classification and the tool results s
 Settled in CP3, against a test authorization server. A real authorization server is first used in CP4.
 
 * A request for `GET /api/index/catalog` without a token is answered with 401 and a `WWW-Authenticate: Bearer` header whose `resource_metadata` parameter is the address of the host's protected-resource metadata (RFC 9728). That address is on the host's origin. Local Epic reads no metadata from anywhere else.
-* The metadata names the `resource`, at least one authorization server, and in `scopes_supported` exactly the scopes that local Epic requests. The resource has the origin of the host address. Its path is not compared: a host may describe its MCP endpoint as the resource while local Epic calls the Index API beside it.
+* The metadata names the `resource`, at least one authorization server, and in `scopes_supported` the scopes that its tokens are for. Local Epic requests exactly those, and with them `offline_access` when the authorization server lists that scope in its own `scopes_supported` (DEC-C12). The resource has the origin of the host address. Its path is not compared: a host may describe its MCP endpoint as the resource while local Epic calls the Index API beside it.
 * Local Epic signs in at the first authorization server that is named. That server publishes metadata at one of the standard places (RFC 8414, or OpenID Connect Discovery), with an `issuer` identical to the name the host gave, and HTTPS endpoints.
 * The authorization server supports the authorization code flow with PKCE (S256) for a public client. A server that lists its PKCE methods must list S256. A server that lists none is accepted, because some servers that support S256 do not list it; local Epic always sends an S256 challenge.
 * The authorization server accepts the redirect address `http://127.0.0.1:{port}/callback`, with a port that local Epic chooses at each sign-in (RFC 8252, section 7.3). The operator registers `http://127.0.0.1/callback` for the client.
@@ -333,6 +333,7 @@ Built in CP2.
 | DEC-C09 | How workspace IDs line up between the PC and a host | Unresolved. Out of scope for the first module. | After CP4 |
 | DEC-C10 | Which redirect address the sign-in uses | Decided in CP3: `http://127.0.0.1:{port}/callback` | Confirm in CP4 |
 | DEC-C11 | Whether the sign-in names the resource to the authorization server (RFC 8707) | Decided in CP3: it does not | Confirm in CP4 |
+| DEC-C12 | Who asks for a sign-in that can be renewed | Decided after CP3: local Epic, when the authorization server offers it | Confirm in CP4 |
 
 Rationale and consequences:
 
@@ -347,6 +348,7 @@ Rationale and consequences:
 * **DEC-C09.** The Workspace module stays local in this design. Connecting it is a design of its own.
 * **DEC-C10.** RFC 8252 recommends the loopback IP literal over the name `localhost`, which can resolve to something else. The listener binds 127.0.0.1 only, on a port that is free at that moment. Consequence: the operator registers `http://127.0.0.1/callback`, and the authorization server must ignore the port of a loopback redirect, as RFC 8252 asks. Whether the first authorization server does is seen in CP4.
 * **DEC-C11.** RFC 8707 lets a client name the resource a token is for. Metadata has no way to say whether an authorization server accepts the parameter, and at least one widely used server refuses a request that carries it. A sign-in that works with one server and fails with another for a parameter that the person cannot change is worse than leaving it out. Consequence: the scopes in the host's metadata decide the audience, and a host that names scopes of another API would receive a token for that API. The person chooses the host and sees the consent page of the authorization server; the host is trusted to that extent. Revisit when the first host's authorization server is known. *Opinion.*
+* **DEC-C12.** A sign-in is renewed without the person only with a refresh token, and an authorization server that follows OpenID Connect issues one only when the request holds the scope `offline_access`. Found by running the sign-in against a host: a host names the scopes of its own API, so a request with only those scopes is answered without a refresh token, and the person would sign in again each time the access token ends. Two parties could add the scope. The host could list it in its metadata, but then every client that reads that metadata asks for it, and the scope says nothing about the resource. Local Epic adds it instead, and only when the metadata of the authorization server lists it in `scopes_supported`, compared exactly: a server that does not offer the scope may refuse a request that holds it. It is added once, after the scopes of the host, and never alone: a host that names no scope leaves the scope to the authorization server. Consequence: the consent page of the authorization server may show one more permission, to keep access without the person present. A server that issues refresh tokens without the scope, or lists no scopes, is unaffected. *Opinion.*
 
 ## 7. Implementation boundaries and acceptance
 
@@ -359,7 +361,7 @@ Rationale and consequences:
 | CP3 | The OAuth client, the token cache and the sign-in command, against a test authorization server | No | Built |
 | CP4 | The scenarios against a real host | Yes | Proposed |
 
-CP4 starts from here: a host that serves the contract of chapter 4, a client registration at its authorization server, and the scenarios by hand. The points that only a real authorization server settles are DEC-C10, DEC-C11 and whether a refresh token is issued for the scopes that the host names.
+CP4 starts from here: a host that serves the contract of chapter 4, a client registration at its authorization server, and the scenarios by hand. The points that only a real authorization server settles are DEC-C10, DEC-C11 and DEC-C12: whether it issues a refresh token for the request that local Epic makes.
 
 CP1 can merge on its own. It is checked by the tests that exist.
 
@@ -403,3 +405,4 @@ CP1 can merge on its own. It is checked by the tests that exist.
 5. RFC 8414, OAuth 2.0 Authorization Server Metadata; IETF. Supports: where the metadata is read and the issuer check in 4.3.
 6. RFC 9207, OAuth 2.0 Authorization Server Issuer Identification; IETF. Supports: the check of `iss` in 4.3.
 7. RFC 8707, Resource Indicators for OAuth 2.0; IETF. Supports: DEC-C11.
+8. OpenID Connect Core 1.0, section 11, Offline Access; OpenID Foundation. Supports: the scope `offline_access` in DEC-C12.
