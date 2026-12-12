@@ -1,0 +1,21 @@
+{
+  "operation": "sources",
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/sources"
+  },
+  "answer": {
+    "status": 500,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "message": "The request failed. Report it with the trace ID.",
+      "traceId": "0af7651916cd43dd8448eb211c80319c",
+      "writeOutcome": null
+    }
+  },
+  "connector": {
+    "failure": "Unavailable",
+    "code": "MOD101",
+    "writeOutcome": null
+  }
+}

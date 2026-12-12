@@ -7,6 +7,7 @@
   <Folder Name="/src/infra/">
     <Project Path="src/Epic.Configuration/Epic.Configuration.csproj" />
     <Project Path="src/Epic.Infra.Git/Epic.Infra.Git.csproj" />
+    <Project Path="src/Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
     <Project Path="src/Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <Project Path="src/Epic.Database.Migrations/Epic.Database.Migrations.csproj" />
   </Folder>
@@ -18,6 +19,7 @@
     <Project Path="src/Epic.Index/Epic.Index.csproj" />
     <Project Path="src/Epic.Index.Domain/Epic.Index.Domain.csproj" />
     <Project Path="src/Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
+    <Project Path="src/Epic.Index.Data.Remote/Epic.Index.Data.Remote.csproj" />
     <Project Path="src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
   </Folder>
   <Folder Name="/src/modules/designer/">

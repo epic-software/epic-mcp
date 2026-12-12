@@ -1,0 +1,390 @@
+using System.Net;
+using System.Text;
+using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
+using Epic.Testing;
+
+namespace Epic.UnitTests.Hosted;
+
+/// <summary>
+/// Checks the rules of the connection to a host against a scripted host: where the token goes, when a request is
+/// repeated, and which answers are refused.
+/// </summary>
+public sealed class HostConnectionTests
+{
+    private const string Token = "access-token-one";
+    private const string Renewed = "access-token-two";
+    private const string Path = "/api/index/catalog";
+    private const string Json = "application/json";
+    private static readonly byte[] s_body = Encoding.UTF8.GetBytes("""{"name":"Sources"}""");
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task ReadAsync_SignedIn_SendsOneGetWithTheBearerTokenToTheHost(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, """{"ok":true}""");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, answer.MediaType, Encoding.UTF8.GetString(answer.Body.Span))).IsEqualTo((200, Json, """{"ok":true}"""));
+        await Assert.That(host.Requests).IsEquivalentTo(
+            [new ReceivedRequest("GET", new Uri("https://epic.test/api/index/catalog"), "Bearer", Token, null, null, Json)]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task WriteAsync_SignedIn_SendsTheJsonOnce(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        await connection.WriteAsync(HttpMethod.Post, "/api/index/folders", s_body, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(host.Requests).IsEquivalentTo(
+            [new ReceivedRequest("POST", new Uri("https://epic.test/api/index/folders"), "Bearer", Token, Json, """{"name":"Sources"}""", Json)]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task ReadAsync_NobodySignedIn_AsksForSignInAndSendsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var host = new ScriptedHost();
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(null));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<HostSignInRequiredException>();
+        await Assert.That(host.Requests).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments("GET")]
+    [Arguments("PUT")]
+    public async Task Send_RefusedTokenThatCanBeRenewed_RepeatsOnceWithTheNewToken(string method, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(401).Answer(200, "{}");
+        var tokens = new FixedHostTokens(Token, Renewed);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, tokens);
+
+        // Act
+        HostAnswer answer = await SendAsync(connection, method, cancellationToken);
+
+        // Assert
+        await Assert.That(answer.Status).IsEqualTo(200);
+        await Assert.That(host.Requests.Select(request => (request.Method, request.Token ?? ""))).IsEquivalentTo([(method, Token), (method, Renewed)]);
+        await Assert.That(tokens.Refused).IsEquivalentTo([Token]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task ReadAsync_RefusedTokenThatCannotBeRenewed_AsksForSignInAfterOneRequest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(401);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<HostSignInRequiredException>();
+        await Assert.That(host.Requests.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task ReadAsync_RenewedTokenRefusedToo_AsksForSignInAfterTwoRequests(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(401).Answer(401);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<HostSignInRequiredException>();
+        await Assert.That(host.Requests.Select(request => request.Token ?? "")).IsEquivalentTo([Token, Renewed]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    [Arguments(301)]
+    [Arguments(302)]
+    [Arguments(307)]
+    [Arguments(308)]
+    public async Task ReadAsync_Redirect_IsNotFollowedAndTheTokenIsNotSentAgain(int status, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer((_, _) =>
+        {
+            HttpResponseMessage response = ScriptedHost.Response(status, null, Json);
+            response.Headers.Location = new("https://other.test/api/index/catalog");
+            return Task.FromResult(response);
+        });
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.Redirected, false));
+        await Assert.That(host.Requests.Select(request => request.Address.Host)).IsEquivalentTo(["epic.test"]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task CreatePrimaryHandler_ForRealUse_FollowsNoRedirectAndKeepsNoCookies()
+    {
+        // Act
+        using SocketsHttpHandler handler = HostTransport.CreatePrimaryHandler();
+
+        // Assert
+        await Assert.That((handler.AllowAutoRedirect, handler.UseCookies)).IsEqualTo((false, false));
+    }
+
+    [Test]
+    [EpicRequirement("DEC-C07")]
+    [Arguments(502)]
+    [Arguments(503)]
+    [Arguments(504)]
+    public async Task ReadAsync_TransientStatus_IsSentOnceMore(int status, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(status).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, host.Requests.Count)).IsEqualTo((200, 2));
+    }
+
+    [Test]
+    [EpicRequirement("DEC-C07")]
+    public async Task ReadAsync_TransientStatusTwice_ReturnsTheSecondAnswer(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(503).Answer(503);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, host.Requests.Count)).IsEqualTo((503, 2));
+    }
+
+    [Test]
+    [EpicRequirement("DEC-C07")]
+    public async Task ReadAsync_ConnectionLostOnce_IsSentOnceMore(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Fail(new HttpRequestException("The connection was reset.")).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, host.Requests.Count)).IsEqualTo((200, 2));
+    }
+
+    [Test]
+    [EpicRequirement("DEC-C07")]
+    public async Task WriteAsync_TransientStatus_IsNotRepeated(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(503);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.WriteAsync(HttpMethod.Post, Path, s_body, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, host.Requests.Count)).IsEqualTo((503, 1));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [Arguments(HttpRequestError.NameResolutionError)]
+    [Arguments(HttpRequestError.ConnectionError)]
+    [Arguments(HttpRequestError.SecureConnectionError)]
+    [Arguments(HttpRequestError.ProxyTunnelError)]
+    public async Task WriteAsync_NoConnection_SaysTheWriteNeverLeft(HttpRequestError error, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Fail(new HttpRequestException(error, "No connection."));
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.WriteAsync(HttpMethod.Put, Path, s_body, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.NoConnection, false));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    public async Task WriteAsync_ConnectionLostAfterSending_SaysTheWriteMayHaveArrivedAndIsNotRepeated(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var lost = new IOException("The connection was closed.");
+        ScriptedHost host = new ScriptedHost().Fail(lost);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.WriteAsync(HttpMethod.Put, Path, s_body, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived, failure.InnerException, host.Requests.Count))
+            .IsEqualTo((HostUnavailableReason.NoAnswer, true, lost, 1));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ReadAsync_AnswerAboveTheLimit_IsRefused(bool statesItsLength, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = statesItsLength ? new ByteArrayContent(new byte[101]) : new StreamContent(new UnseekableStream(new byte[101]))
+            };
+            return Task.FromResult(response);
+        });
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, Json, 100, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That(failure.Reason).IsEqualTo(HostUnavailableReason.AnswerTooLarge);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task ReadAsync_AnswerExactlyAtTheLimit_IsAccepted(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, new byte[100], "application/octet-stream");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, Json, 100, cancellationToken);
+
+        // Assert
+        await Assert.That(answer.Body.Length).IsEqualTo(100);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C04")]
+    public async Task WriteAsync_NoAnswerWithinTheBudget_TimesOutAsPossiblyArrived(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().NeverAnswer();
+        using var transport = new HostTransport(host, TimeSpan.FromMilliseconds(50));
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.WriteAsync(HttpMethod.Put, Path, s_body, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.TimedOut, true));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C04")]
+    public async Task ReadAsync_CallerCancels_EndsWithTheCallersCancellation(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ScriptedHost host = new ScriptedHost().Answer(async (_, token) =>
+        {
+            await caller.CancelAsync();
+            await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            throw new InvalidOperationException("The wait ended without a cancellation.");
+        });
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, Json, 1024, caller.Token);
+
+        // Assert
+        OperationCanceledException cancelled = (await Assert.That(act).ThrowsExactly<OperationCanceledException>())!;
+        await Assert.That(cancelled.CancellationToken).IsEqualTo(caller.Token);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    [Arguments("GET")]
+    [Arguments("DELETE")]
+    [Arguments("PATCH")]
+    public async Task WriteAsync_OtherMethodThanPostOrPut_IsRefusedBeforeAnythingIsSent(string method, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var host = new ScriptedHost();
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(host.Requests).IsEmpty();
+    }
+
+    private static Task<HostAnswer> SendAsync(HostConnection connection, string method, CancellationToken cancellationToken) => method == "GET"
+        ? connection.ReadAsync(Path, Json, 1024, cancellationToken)
+        : connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);
+
+    private static HostTransport Transport(ScriptedHost host) => new(host, TimeSpan.FromSeconds(30));
+
+    private static HostConnection Connection(HostTransport transport, IHostAccessTokens tokens) =>
+        new(HostAddress.TryCreate("https://epic.test", out HostAddress? address, out _) ? address : throw new InvalidOperationException(),
+            transport, tokens);
+
+    private sealed class UnseekableStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
+}

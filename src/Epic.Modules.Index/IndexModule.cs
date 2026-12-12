@@ -1,5 +1,8 @@
 using Epic.Index;
+using Epic.Index.Data.Remote;
 using Epic.Index.Data.Sql;
+using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +21,22 @@ public sealed class IndexModule : IMcpModule
     /// Keeps selection and runtime identity tied to this module.
     /// </summary>
     public const string ModuleId = "index";
+
+    private readonly HostSettings? _hosted;
+
+    /// <summary>
+    /// Creates the module for standalone mode, where the Index data is in the local database.
+    /// </summary>
+    public IndexModule() { }
+
+    /// <summary>
+    /// Creates the module for the mode that the settings name.
+    /// </summary>
+    /// <param name="hosted">
+    /// The validated settings of a host: the Index data is then on that host, and the local Index tables are neither
+    /// read nor written. <see langword="null"/> for standalone mode.
+    /// </param>
+    public IndexModule(HostSettings? hosted) => _hosted = hosted;
 
     /// <inheritdoc/>
     public string Id => ModuleId;
@@ -51,9 +70,18 @@ public sealed class IndexModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddServerInstructions(Instructions);
-        services.AddIndexDataSql(EpicDatabase.ResolvePath());
-        services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
-        services.AddSingleton<IIndexDocuments, IndexDocuments>();
+        if (_hosted is null)
+        {
+            services.AddIndexDataSql(EpicDatabase.ResolvePath());
+            services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
+            services.AddSingleton<IIndexDocuments, IndexDocuments>();
+        }
+        else
+        {
+            services.AddHostConnection(_hosted);
+            services.AddIndexDataRemote();
+        }
+
         services.AddSingleton<IndexSummaries>();
         services.AddSingleton<IndexDossiers>();
     }
@@ -67,6 +95,7 @@ public sealed class IndexModule : IMcpModule
     }
 
     /// <inheritdoc/>
-    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        IndexSqlRegistration.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<IndexModule>>());
+    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) => _hosted is null
+        ? IndexSqlRegistration.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<IndexModule>>())
+        : ValueTask.CompletedTask;
 }

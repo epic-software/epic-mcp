@@ -115,6 +115,10 @@ public sealed class LayeringTests
     /// <summary>
     /// Keeps concrete selection in the outer composition root.
     /// </summary>
+    /// <remarks>
+    /// <c>Epic.Infra.Hosted</c> is named beside the contracts: the host reads the two settings of connected mode once
+    /// at start, validates the address with that project and hands the result to the modules. It registers nothing of it.
+    /// </remarks>
     [Test]
     public async Task Host_ReferencesModuleEntryPointsRatherThanTheirAdapters()
     {
@@ -128,7 +132,7 @@ public sealed class LayeringTests
         {
             await Assert.That(dependency.StartsWith("Epic.Modules.", StringComparison.Ordinal)
                 || dependency.EndsWith(".Contracts", StringComparison.Ordinal)
-                || dependency is "Epic.Mcp" or "Epic.Mcp.Hosting" or "Epic.Configuration").IsTrue().Because($"The host references adapter {dependency} instead of composing its module.");
+                || dependency is "Epic.Mcp" or "Epic.Mcp.Hosting" or "Epic.Configuration" or "Epic.Infra.Hosted").IsTrue().Because($"The host references adapter {dependency} instead of composing its module.");
         }
     }
 
@@ -323,6 +327,11 @@ public sealed class LayeringTests
     /// Prevents another unmanaged client, primary handler or Azure DevOps SDK connection from bypassing the
     /// provider pipeline.
     /// </summary>
+    /// <remarks>
+    /// Besides the two provider transports, one more factory is named: the transport to the configured host in
+    /// <c>Epic.Infra.Hosted</c>. A host is not a provider, so its client has rules of its own: it follows no redirect
+    /// and sends the access token of the signed-in person to the configured address only.
+    /// </remarks>
     [Test]
     [Property("Requirement", "provider-access-ownership")]
     public async Task HttpClientAndPrimaryHandlers_BelongToProviderTransportFactories()
@@ -398,7 +407,7 @@ public sealed class LayeringTests
 
     private static bool IsPrimaryHandlerFactory(SyntaxTree tree, BaseObjectCreationExpressionSyntax creation) =>
         tree.FilePath.Replace(Path.DirectorySeparatorChar, '/') is "src/Epic.Connectors.Ado/Transport/AdoTransport.cs"
-            or "src/Epic.Connectors.GitHub/Transport/GitHubTransport.cs"
+            or "src/Epic.Connectors.GitHub/Transport/GitHubTransport.cs" or "src/Epic.Infra.Hosted/Http/HostTransport.cs"
         && creation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.ValueText == "CreatePrimaryHandler";
 
     // An SDK connection, its handler and every SDK client send requests. Built from an address and credentials
@@ -490,6 +499,85 @@ public sealed class LayeringTests
             && property.Parent!.Attribute("Condition") is null
             && property.Attribute("Condition") is null
             && string.Equals(property.Value.Trim(), "true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// Keeps the connection to a host free of every module, so each module that is connected later uses the same one.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C13")]
+    public async Task HostConnection_DependsOnNoOtherProjectOrPackage()
+    {
+        // Arrange
+
+        // Act
+        string[] dependencies = [.. ProjectDependencies("Epic.Infra.Hosted"), .. Dependencies("Epic.Infra.Hosted", "PackageReference")];
+
+        // Assert
+        await Assert.That(dependencies).IsEmpty();
+    }
+
+    /// <summary>
+    /// Keeps the remote Index adapter on the application interfaces and the host connection, and away from local
+    /// storage: nothing it can reach opens the local database.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C13")]
+    public async Task RemoteIndexAdapter_ReachesNoLocalStorage()
+    {
+        // Arrange
+
+        // Act
+        string[] projects = [.. Reachable("Epic.Index.Data.Remote").Order(StringComparer.Ordinal)];
+        string[] packages = [.. projects.Append("Epic.Index.Data.Remote").SelectMany(project => Dependencies(project, "PackageReference")).Distinct()];
+
+        // Assert
+        await Assert.That(ProjectDependencies("Epic.Index.Data.Remote")).IsEquivalentTo(["Epic.Index", "Epic.Index.Domain", "Epic.Infra.Hosted"]);
+        await Assert.That(projects).DoesNotContain(project => project.Contains(".Data.Sql", StringComparison.Ordinal)
+            || project is "Epic.Infra.Sqlite" or "Epic.Database.Migrations");
+        await Assert.That(packages).DoesNotContain(package => package.Contains("EntityFrameworkCore", StringComparison.OrdinalIgnoreCase)
+            || package.Contains("Sqlite", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Keeps the Index application and its domain unaware of how a host is reached: they name operations, and an
+    /// adapter decides whether one is a query on SQLite or a request over HTTP.
+    /// </summary>
+    /// <param name="assemblyName">An assembly of the Index application.</param>
+    [Test]
+    [EpicRequirement("REQ-C13")]
+    [Arguments("Epic.Index")]
+    [Arguments("Epic.Index.Domain")]
+    public async Task IndexApplication_HasNoHttpDependency(string assemblyName)
+    {
+        // Arrange
+
+        // Act
+        string[] references = [.. System.Reflection.Assembly.Load(assemblyName).GetReferencedAssemblies().Select(reference => reference.Name!)];
+
+        // Assert
+        await Assert.That(references).DoesNotContain(reference =>
+            reference is "System.Net.Http" or "Epic.Providers.Http" or "Epic.Infra.Hosted" or "Epic.Index.Data.Remote");
+        await Assert.That(Reachable(assemblyName)).DoesNotContain(project => project is "Epic.Infra.Hosted" or "Epic.Index.Data.Remote");
+    }
+
+    // Every project that a project references, directly or through another project.
+    private static HashSet<string> Reachable(string project)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>(ProjectDependencies(project));
+        while (pending.TryPop(out string? next))
+        {
+            if (seen.Add(next))
+            {
+                foreach (string dependency in ProjectDependencies(next))
+                {
+                    pending.Push(dependency);
+                }
+            }
+        }
+
+        return seen;
     }
 
     private static IEnumerable<string> SourceProjects() =>

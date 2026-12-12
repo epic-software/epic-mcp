@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/uploads/10000000-0000-0000-0000-000000000021",
+    "body": {
+      "folderId": "{{folderId}}",
+      "fileName": "evidence.md",
+      "contentText": "# Other evidence",
+      "title": "Evidence"
+    }
+  },
+  "answer": {
+    "status": 409,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD105",
+      "failure": "Conflict",
+      "message": "This upload ID was already used for a different request.",
+      "writeOutcome": "NotCommitted"
+    }
+  },
+  "connector": {
+    "failure": "Conflict",
+    "code": "MOD105",
+    "writeOutcome": "NotCommitted"
+  }
+}

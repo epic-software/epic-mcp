@@ -1,0 +1,183 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Epic.Index;
+using Epic.Mcp;
+using Epic.Mcp.Host;
+using Epic.Modules.Index;
+using Epic.Testing;
+using Epic.Workspace.Data.Sql;
+
+namespace Epic.ContractTests.ConnectedMode;
+
+/// <summary>
+/// Holds the Index operations of connected mode to the fixtures of the Index API under
+/// <c>tests/Contracts/index-api</c>: the requests they send, the answers a host gives and what local Epic makes of
+/// each answer. A host replays the same fixtures against itself.
+/// </summary>
+/// <remarks>
+/// Set <c>EPIC_REGENERATE_INDEX_API_FIXTURES=1</c> to write the numbered fixtures from the reference host again. The
+/// fixtures whose names start with <c>stub-</c> are written by hand: a caller cannot make a host give those answers.
+/// </remarks>
+[Property("Boundary", "Contract")]
+public sealed class IndexApiContractTests : IDisposable
+{
+    private const string Key = "wire";
+    private static readonly Guid s_upload = new("10000000-0000-0000-0000-000000000021");
+    private static readonly Guid s_secondUpload = new("10000000-0000-0000-0000-000000000022");
+    private static readonly Guid s_folder = new("10000000-0000-0000-0000-000000000026");
+    private static readonly Guid s_missingFolder = new("10000000-0000-0000-0000-00000000002f");
+    private static readonly ModuleInvocation s_invocation = new(IndexFailures.DeniedMessage, IndexFailures.Classify);
+    private static readonly CapabilityAuthorization s_everyAction = new(null);
+    private readonly TemporaryDirectory _directory = new();
+
+    private string Database => Path.Combine(_directory.Path, "epic.db");
+
+    /// <summary>
+    /// Releases the database directory.
+    /// </summary>
+    public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// The whole workflow of the first slice, with its refusals, exchanges exactly what the numbered fixtures record.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the workflow when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C12")]
+    public async Task Workflow_AgainstTheReferenceHost_ExchangesWhatTheNumberedFixturesRecord(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await TestDatabase.CreateAsync(Database, cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(Database, cancellationToken: cancellationToken);
+        var local = new IndexTestApplication(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
+        var host = new ReferenceIndexHost(local.Catalogs, local.Documents, ConnectedIndex.Token);
+        await using var index = new ConnectedIndex(host);
+        var observed = new JsonObject();
+        var generated = new Dictionary<string, string>(StringComparer.Ordinal);
+        async Task<JsonObject> StepAsync<T>(string name, bool writes, Func<Task<T>> call)
+        {
+            JsonObject outcome = await OutcomeAsync(writes, call);
+            IndexApiExchange exchange = host.Exchanges[^1];
+            observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer, ["connector"] = outcome };
+            return outcome;
+        }
+
+        UploadCommand Upload(Guid uploadId, Guid folderId, string text) =>
+            new(uploadId, new(CatalogSeed.Workspace, Key), folderId, "evidence.md", null, "Evidence", null, text);
+
+        // Act
+        await StepAsync("01-catalog-empty", false, () => index.Catalogs.CatalogAsync(cancellationToken));
+        await StepAsync("02-create-index", true,
+            () => index.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Wire contracts", "Frontend examples", cancellationToken));
+        await StepAsync("03-create-index-again", true,
+            () => index.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Wire contracts", "Frontend examples", cancellationToken));
+        JsonObject folder = await StepAsync("04-create-folder", true,
+            () => index.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources", cancellationToken));
+        Guid folderId = folder["result"]!["id"]!.GetValue<Guid>();
+        generated.Add(folderId.ToString("D"), "{{folderId}}");
+        await StepAsync("05-create-folder-in-missing-index", true,
+            () => index.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, "absent", "Sources", cancellationToken));
+        await StepAsync("06-create-folder-invalid-name", true,
+            () => index.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources/Nested", cancellationToken));
+        JsonObject uploaded = await StepAsync("07-upload", true,
+            () => index.Documents.UploadAsync(Upload(s_upload, folderId, "# Evidence"), cancellationToken));
+        string documentId = uploaded["result"]!["receipt"]!["documentId"]!.GetValue<string>();
+        generated.Add(documentId, "{{documentId}}");
+        await StepAsync("08-upload-again", true,
+            () => index.Documents.UploadAsync(Upload(s_upload, folderId, "# Evidence"), cancellationToken));
+        await StepAsync("09-upload-other-content", true,
+            () => index.Documents.UploadAsync(Upload(s_upload, folderId, "# Other evidence"), cancellationToken));
+        await StepAsync("10-upload-to-missing-folder", true,
+            () => index.Documents.UploadAsync(Upload(s_secondUpload, s_missingFolder, "# Evidence"), cancellationToken));
+        await StepAsync("11-sources", false, () => index.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken));
+        await StepAsync("12-read-document", false,
+            () => index.Documents.ReadMarkdownAsync(CatalogSeed.Workspace, Key, documentId, cancellationToken));
+        await StepAsync("13-read-missing-document", false,
+            () => index.Documents.ReadMarkdownAsync(CatalogSeed.Workspace, Key, "00000000", cancellationToken));
+        await StepAsync("14-sources-of-missing-index", false,
+            () => index.Catalogs.SourcesAsync(CatalogSeed.Workspace, "absent", cancellationToken));
+        await StepAsync("15-catalog", false, () => index.Catalogs.CatalogAsync(cancellationToken));
+
+        // Assert
+        JsonObject actual = JsonNode.Parse(generated.Aggregate(observed.ToJsonString(),
+            (text, pair) => text.Replace(pair.Key, pair.Value, StringComparison.Ordinal)))!.AsObject();
+        if (Environment.GetEnvironmentVariable("EPIC_REGENERATE_INDEX_API_FIXTURES") == "1")
+        {
+            foreach ((string name, JsonNode? fixture) in actual)
+            {
+                await File.WriteAllTextAsync(Path.Combine(IndexApiExchange.Folder, name + ".json"), IndexApiExchange.Format(fixture!), cancellationToken);
+            }
+        }
+
+        var stored = new JsonObject(actual.Select(step => KeyValuePair.Create(step.Key, (JsonNode?)IndexApiExchange.Read(step.Key))));
+        await Assert.That(IndexApiExchange.Format(actual)).IsEqualTo(IndexApiExchange.Format(stored));
+        await Assert.That(Directory.EnumerateFiles(IndexApiExchange.Folder, "??-*.json").Select(file => Path.GetFileNameWithoutExtension(file)))
+            .IsEquivalentTo(actual.Select(step => step.Key));
+    }
+
+    /// <summary>
+    /// An answer that only the pipeline of a host, a gateway or a failing store gives becomes the failure its fixture
+    /// names, and the request is the one the fixture records.
+    /// </summary>
+    /// <param name="name">The name of the fixture.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C12")]
+    [MethodDataSource(nameof(StubFixtures))]
+    public async Task Operation_AgainstAStubThatGivesAFixturesAnswer_SendsItsRequestAndReportsItsFailure(string name,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        JsonObject fixture = IndexApiExchange.Read(name);
+        JsonObject answer = fixture["answer"]!.AsObject();
+        string contentType = answer["contentType"]?.GetValue<string>() ?? "application/json; charset=utf-8";
+        string? body = answer["body"]?.ToJsonString() ?? answer["text"]?.GetValue<string>();
+        ScriptedHost host = new ScriptedHost().Answer(answer["status"]!.GetValue<int>(), body, contentType)
+            .Answer(answer["status"]!.GetValue<int>(), body, contentType);
+        await using var index = new ConnectedIndex(host);
+        string operation = fixture["operation"]!.GetValue<string>();
+
+        // Act
+        JsonObject outcome = operation switch
+        {
+            "sources" => await OutcomeAsync(false, () => index.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken)),
+            "createIndex" => await OutcomeAsync(true,
+                () => index.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Wire contracts", "Frontend examples", cancellationToken)),
+            "createFolder" => await OutcomeAsync(true, () => index.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources", cancellationToken)),
+            "upload" => await OutcomeAsync(true, () => index.Documents.UploadAsync(
+                new(s_upload, new(CatalogSeed.Workspace, Key), s_folder, "evidence.md", null, "Evidence", null, "# Evidence"), cancellationToken)),
+            _ => throw new InvalidOperationException($"Fixture {name} names the unknown operation {operation}.")
+        };
+
+        // Assert
+        ReceivedRequest sent = host.Requests[0];
+        var request = new JsonObject { ["method"] = sent.Method, ["path"] = sent.Address.AbsolutePath };
+        if (sent.Body is not null)
+        {
+            request["body"] = JsonNode.Parse(sent.Body);
+        }
+
+        var actual = new JsonObject { ["operation"] = operation, ["request"] = request, ["answer"] = answer.DeepClone(), ["connector"] = outcome };
+        await Assert.That(IndexApiExchange.Format(actual)).IsEqualTo(IndexApiExchange.Format(fixture));
+    }
+
+    /// <summary>
+    /// Lists the fixtures that are written by hand.
+    /// </summary>
+    /// <returns>The names of the fixtures, without extension.</returns>
+    public static IEnumerable<string> StubFixtures() =>
+        Directory.EnumerateFiles(IndexApiExchange.Folder, "stub-*.json").Select(file => Path.GetFileNameWithoutExtension(file)).Order(StringComparer.Ordinal);
+
+    // What local Epic makes of a call, in the terms every surface of the Index module reports: the result, or the
+    // failure kind, its code and whether a write was stored.
+    private static async Task<JsonObject> OutcomeAsync<T>(bool writes, Func<Task<T>> call) =>
+        await s_invocation.InvokeAsync(s_everyAction, [], writes, async () => await call()) switch
+        {
+            ModuleResult<T>.Succeeded succeeded => new JsonObject { ["result"] = JsonSerializer.SerializeToNode(succeeded.Value, ModuleContract.Json) },
+            ModuleResult<T>.Failed failed => new JsonObject
+            {
+                ["failure"] = failed.Failure.Failure.ToString(),
+                ["code"] = failed.Failure.Code,
+                ["writeOutcome"] = failed.Failure.WriteOutcome?.ToString()
+            }
+        };
+}

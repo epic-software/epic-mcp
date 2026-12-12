@@ -1,3 +1,4 @@
+using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp;
 using Epic.Mcp.Hosting;
 using Epic.Modules.Designer;
@@ -18,10 +19,10 @@ public static class ModuleCatalog
     /// </summary>
     public static IReadOnlyList<ModuleRegistration> Registrations { get; } = ForApp(["workspace"], null);
 
-    internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule) => Array.AsReadOnly<ModuleRegistration>(
+    internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule, HostSettings? hosted = null) => Array.AsReadOnly<ModuleRegistration>(
     [
         new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(enabled, defaultModule)),
-        new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule()),
+        new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule(hosted)),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
         new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule()),
         new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule())

@@ -1,0 +1,25 @@
+{
+  "operation": "createFolder",
+  "request": {
+    "method": "POST",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/folders",
+    "body": {
+      "name": "Sources"
+    }
+  },
+  "answer": {
+    "status": 403,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD106",
+      "failure": "Forbidden",
+      "message": "Index access is not authorized.",
+      "writeOutcome": "Rejected"
+    }
+  },
+  "connector": {
+    "failure": "Forbidden",
+    "code": "MOD106",
+    "writeOutcome": "Rejected"
+  }
+}

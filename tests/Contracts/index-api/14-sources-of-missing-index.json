@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/absent/sources"
+  },
+  "answer": {
+    "status": 404,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD104",
+      "failure": "NotFound",
+      "message": "Choose an index in this workspace.",
+      "writeOutcome": null
+    }
+  },
+  "connector": {
+    "failure": "NotFound",
+    "code": "MOD104",
+    "writeOutcome": null
+  }
+}

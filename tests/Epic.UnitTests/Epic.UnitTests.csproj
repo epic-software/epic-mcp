@@ -8,6 +8,9 @@
     <Compile Include="../Fixtures/WebPayload.cs" Link="Fixtures/WebPayload.cs" />
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />
+    <Compile Include="../Fixtures/ScriptedHost.cs" Link="Fixtures/ScriptedHost.cs" />
+    <Compile Include="../Fixtures/FixedHostTokens.cs" Link="Fixtures/FixedHostTokens.cs" />
+    <Compile Include="../Fixtures/ConnectedIndex.cs" Link="Fixtures/ConnectedIndex.cs" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />

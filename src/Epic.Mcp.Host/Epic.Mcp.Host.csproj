@@ -13,6 +13,7 @@
     <ProjectReference Include="../Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
 
     <ProjectReference Include="../Epic.Configuration/Epic.Configuration.csproj" />
+    <ProjectReference Include="../Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
     <ProjectReference Include="../Epic.Reviews.Contracts/Epic.Reviews.Contracts.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />

@@ -1,0 +1,234 @@
+using Epic.Index;
+using Epic.Index.Domain;
+using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
+using Epic.Testing;
+
+namespace Epic.UnitTests.IndexRemote;
+
+/// <summary>
+/// Checks, against a scripted host, which failure of <c>Epic.Index</c> each failure of the host or of the connection
+/// becomes, and what of the host's message reaches a person.
+/// </summary>
+public sealed class RemoteIndexFailureTests
+{
+    private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000a1");
+    private static readonly Guid s_folder = new("40000000-0000-0000-0000-0000000000a2");
+    private static readonly Guid s_upload = new("40000000-0000-0000-0000-0000000000a3");
+
+    [Test]
+    [EpicRequirement("REQ-C02")]
+    [Arguments(400, typeof(IndexRuleException))]
+    [Arguments(403, typeof(IndexAccessDeniedException))]
+    [Arguments(404, typeof(IndexNotFoundException))]
+    [Arguments(409, typeof(IndexConflictException))]
+    [Arguments(413, typeof(IndexRuleException))]
+    [Arguments(429, typeof(IndexStorageException))]
+    [Arguments(500, typeof(IndexStorageException))]
+    [Arguments(503, typeof(IndexStorageException))]
+    [Arguments(418, typeof(IndexStorageException))]
+    public async Task SourcesAsync_FailureStatus_BecomesTheFailureOfThatKind(int status, Type expected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(status).Answer(status);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        Exception failure = (await Assert.That(act).ThrowsException())!;
+        await Assert.That(failure.GetType()).IsEqualTo(expected);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [Arguments(400, null, typeof(IndexRuleException))]
+    [Arguments(403, null, typeof(IndexAccessDeniedException))]
+    [Arguments(404, null, typeof(UploadDestinationNotFoundException))]
+    [Arguments(409, null, typeof(UploadConflictException))]
+    [Arguments(429, null, typeof(IndexStorageException))]
+    [Arguments(500, """{"message":"The store did not confirm.","writeOutcome":"Unknown"}""", typeof(IndexCommitUnknownException))]
+    [Arguments(500, """{"message":"The request failed.","traceId":"abc","writeOutcome":null}""", typeof(IndexCommitUnknownException))]
+    [Arguments(500, null, typeof(IndexCommitUnknownException))]
+    [Arguments(502, null, typeof(IndexCommitUnknownException))]
+    [Arguments(503, null, typeof(IndexCommitUnknownException))]
+    [Arguments(503, """{"message":"Storage is down.","writeOutcome":"Rejected"}""", typeof(IndexStorageException))]
+    [Arguments(503, """{"message":"Storage is down.","writeOutcome":"NotCommitted"}""", typeof(IndexStorageException))]
+    [Arguments(504, null, typeof(IndexCommitUnknownException))]
+    public async Task UploadAsync_FailureStatus_BecomesTheFailureOfThatKind(int status, string? body, Type expected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(status, body);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Documents.UploadAsync(Upload(), cancellationToken);
+
+        // Assert
+        Exception failure = (await Assert.That(act).ThrowsException())!;
+        await Assert.That((failure.GetType(), host.Requests.Count)).IsEqualTo((expected, 1));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C02")]
+    [Arguments(404, typeof(IndexNotFoundException))]
+    [Arguments(409, typeof(IndexConflictException))]
+    public async Task CreateFolderAsync_NotFoundOrConflict_IsNotAnUploadFailure(int status, Type expected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(status);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CreateFolderAsync(s_workspace, "research", "Sources", cancellationToken);
+
+        // Assert
+        Exception failure = (await Assert.That(act).ThrowsException())!;
+        await Assert.That(failure.GetType()).IsEqualTo(expected);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C02")]
+    public async Task CreateFolderAsync_ValidationFailureWithAMessage_PassesTheHostsMessageOn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(400,
+            """{"code":"MOD103","failure":"Validation","message":"A folder name cannot contain '/'.","writeOutcome":"Rejected"}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CreateFolderAsync(s_workspace, "research", "Sources/Nested", cancellationToken);
+
+        // Assert
+        IndexRuleException failure = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(failure.Message).IsEqualTo("A folder name cannot contain '/'.");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task SourcesAsync_LongMessageWithControlCharacters_ReachesAPersonAsOneShortLine(CancellationToken cancellationToken)
+    {
+        // Arrange
+        string message = "First line.\\r\\n\\u0007Second\\tline. " + new string('x', 400);
+        ScriptedHost host = new ScriptedHost().Answer(404, $$"""{"message":"{{message}}"}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        IndexNotFoundException failure = (await Assert.That(act).ThrowsExactly<IndexNotFoundException>())!;
+        await Assert.That(failure.Message).IsEqualTo("First line. Second line. " + new string('x', 272) + "...");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task SourcesAsync_Forbidden_SaysThatTheHostRefused(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(403,
+            """{"code":"MOD106","failure":"Forbidden","message":"Index access is not authorized.","writeOutcome":null}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        IndexAccessDeniedException failure = (await Assert.That(act).ThrowsExactly<IndexAccessDeniedException>())!;
+        await Assert.That(failure.Message).IsEqualTo("The host refused this operation: Index access is not authorized.");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C02")]
+    [Arguments("0af7651916cd43dd8448eb211c80319c", true)]
+    [Arguments("00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01", true)]
+    [Arguments("<script>alert(1)</script>", false)]
+    [Arguments("trace id with spaces", false)]
+    public async Task SourcesAsync_UnexpectedFailure_NamesTheTraceIdOnlyWhenItLooksLikeOne(string traceId, bool named, CancellationToken cancellationToken)
+    {
+        // Arrange
+        string body = $$"""{"message":"The request failed. Report it with the trace ID.","traceId":"{{traceId}}","writeOutcome":null}""";
+        ScriptedHost host = new ScriptedHost().Answer(500, body);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.Message.Contains(traceId, StringComparison.Ordinal)).IsEqualTo(named);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task CatalogAsync_NobodySignedIn_IsRefusedWithTheSignInInstructionAndSendsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var host = new ScriptedHost();
+        await using var index = new ConnectedIndex(host, new FixedHostTokens(null));
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        IndexAccessDeniedException failure = (await Assert.That(act).ThrowsExactly<IndexAccessDeniedException>())!;
+        await Assert.That(failure.Message).StartsWith("Sign-in required.");
+        await Assert.That(failure.InnerException).IsTypeOf<HostSignInRequiredException>();
+        await Assert.That(host.Requests).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C04")]
+    public async Task CatalogAsync_HostNeverAnswers_IsUnavailableAfterOneRepeatAndKeepsTheCause(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Fail(new HttpRequestException(HttpRequestError.ConnectionError, "refused"))
+            .Fail(new HttpRequestException(HttpRequestError.ConnectionError, "refused"));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.InnerException).IsTypeOf<HostUnavailableException>();
+        await Assert.That(host.Requests.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C04")]
+    public async Task UploadAsync_NoConnection_IsUnavailableBecauseNothingLeft(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Fail(new HttpRequestException(HttpRequestError.ConnectionError, "refused"));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Documents.UploadAsync(Upload(), cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    public async Task UploadAsync_ConnectionLostAfterSending_LeavesTheOutcomeUnknownAndIsNotRepeated(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Fail(new IOException("The connection was closed."));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Documents.UploadAsync(Upload(), cancellationToken);
+
+        // Assert
+        IndexCommitUnknownException failure = (await Assert.That(act).ThrowsExactly<IndexCommitUnknownException>())!;
+        await Assert.That(failure.InnerException).IsTypeOf<HostUnavailableException>();
+        await Assert.That(host.Requests.Count).IsEqualTo(1);
+    }
+
+    private static UploadCommand Upload() =>
+        new(s_upload, new(s_workspace, "research"), s_folder, "evidence.md", null, "Evidence", null, "# Evidence");
+}

@@ -4,10 +4,10 @@
 | --- | --- |
 | Document | Technical design of connected mode: local Epic keeps its Index data on a host and reaches it over HTTPS. |
 | Feature | Connected mode, first module: Index |
-| Status | Proposed. Nothing in this document is built. No phase has started. |
+| Status | CP1 and CP2 are built and checked against a stub and a reference host inside the tests. CP3 and CP4 are proposed. Nothing is checked against a real host. |
 | Date | 2026-12-12 16:13 (UTC+01:00) |
 | Scope | Included: six Index operations against a host, the HTTP contract a host must offer, sign-in from a PC, the settings, the changes to existing projects. Excluded: the host itself, dossiers and summaries, the Workspace, Reviews and Designer modules, a local copy with sync. |
-| Code | `src/Epic.Index`, `src/Epic.Modules.Index`, `src/Epic.Mcp.Host`, `tests/Epic.ContractTests`, `tests/Epic.Architecture.Tests`, `tests/Payloads` |
+| Code | `src/Epic.Index`, `src/Epic.Index.Data.Remote`, `src/Epic.Infra.Hosted`, `src/Epic.Modules.Index`, `src/Epic.Mcp.Host`, `tests/Contracts/index-api`, `tests/Epic.ContractTests/ConnectedMode`, `tests/Epic.UnitTests/Hosted`, `tests/Epic.UnitTests/IndexRemote`, `tests/Epic.Architecture.Tests`, `tests/Payloads` |
 | Baseline | `main` at `c068629` (2026-12-11). .NET SDK 11.0.100, target `net11.0`, `ModelContextProtocol` 2.4.1. |
 
 ## 1. Purpose and executive summary
@@ -40,7 +40,7 @@ The most important failure boundary is the token on the PC. It is the first secr
   * **The slice**: the six Index operations in 4.1.
   * **Application operations**: the public methods of `IndexCatalogs` and `IndexDocuments`.
   * **Sign-in command**: a program the person runs once on the PC to sign in at the host's authorization server.
-* Design status: proposed for all phases. Statements about existing code were read at the baseline and carry a file reference.
+* Design status: CP1 and CP2 are built (7.1). CP3 and CP4 are proposed. Statements about existing code were read at the baseline and carry a file reference.
 * Contract authority: this document owns the requirements, the HTTP contract and the decisions of connected mode. The tool contracts are owned by the code in `src/Epic.Modules.Index`.
 * Evidence qualification: **Built** exists at the baseline. **Proposed** is asked for here. **Unknown** has a gate that names when it must be settled.
 
@@ -135,21 +135,24 @@ flowchart TB
   idx["Epic.Index (built, changed)"]
   dom["Epic.Index.Domain (built)"]
   sql["Epic.Index.Data.Sql (built)"]
-  rem["Epic.Index.Data.Remote (proposed)"]
-  con["Epic.Infra.Hosted (proposed)"]
+  rem["Epic.Index.Data.Remote (built)"]
+  con["Epic.Infra.Hosted (built, sign-in proposed)"]
   cmd["Sign-in command (proposed)"]
   hostp --> mod
+  hostp --> con
   mod --> idx
   mod --> sql
-  mod -.-> rem
+  mod --> rem
+  mod --> con
   idx --> dom
   sql --> idx
-  rem -.-> idx
-  rem -.-> con
+  rem --> idx
+  rem --> dom
+  rem --> con
   cmd -.-> con
 ```
 
-The project names follow the repository: `.Data.` marks an adapter of one module, as `Epic.Workspace.Data.Providers` shows, and `Epic.Infra.` marks infrastructure that no module owns. `Epic.Index.Data.Remote` is an adapter beside `Epic.Index.Data.Sql`; unlike that one it implements the application interfaces and not the store ports (DEC-C01). `Epic.Infra.Hosted` is not specific to Index, so a later module can use the same sign-in. An earlier draft called them `Epic.Index.Remote` and `Epic.Hosted.Connection`; with these names the architecture test for adapters applies to both without a change.
+The project names follow the repository: `.Data.` marks an adapter of one module, as `Epic.Workspace.Data.Providers` shows, and `Epic.Infra.` marks infrastructure that no module owns. `Epic.Index.Data.Remote` is an adapter beside `Epic.Index.Data.Sql`; unlike that one it implements the application interfaces and not the store ports (DEC-C01). `Epic.Infra.Hosted` is not specific to Index, so a later module can use the same sign-in. An earlier draft called them `Epic.Index.Remote` and `Epic.Hosted.Connection`; with these names the architecture test for adapters applies to both without a change. The host project references `Epic.Infra.Hosted` for one purpose: it validates the address at start and hands the settings to the module.
 
 ### 3.4 Components and ownership
 
@@ -157,8 +160,8 @@ The project names follow the repository: `.Data.` marks an adapter of one module
 | --- | --- | --- | --- |
 | `Epic.Index` (built, changed) | Index rules. Gains one interface per application class in the slice | None | As at the baseline |
 | `Epic.Modules.Index` (built, changed) | Chooses SQLite or remote at composition. Three write tools become asynchronous | None | As at the baseline, plus `Epic.Index.Data.Remote` |
-| `Epic.Index.Data.Remote` (proposed) | Calls the Index API and maps answers to the results and exceptions of `Epic.Index`. Refuses the operations outside the slice | None | `Epic.Index`, `Epic.Infra.Hosted` |
-| `Epic.Infra.Hosted` (proposed) | The validated host address, the one HTTP client for the host, the access token, the token cache | The token cache | `HttpClient`, an OAuth client (DEC-C03) |
+| `Epic.Index.Data.Remote` (built) | Calls the Index API and maps answers to the results and exceptions of `Epic.Index`. Refuses the operations outside the slice | None | `Epic.Index`, `Epic.Index.Domain`, `Epic.Infra.Hosted` |
+| `Epic.Infra.Hosted` (built without sign-in) | The validated host address, the one HTTP client for the host and the port for the access token. Proposed for CP3: sign-in and the token cache behind that port | The token cache (CP3) | `HttpClient`; no project and no package |
 | Sign-in command (proposed) | Reads the host's metadata, runs the code flow, writes the token cache | None | `Epic.Infra.Hosted` |
 | `Epic.Index.Data.Sql` (built, unchanged) | Stores Index data in standalone mode | The Index tables | As at the baseline |
 
@@ -169,7 +172,9 @@ The project names follow the repository: `.Data.` marks an adapter of one module
   * The model to the token: the model never sees it. The token lives below the tools.
 * Existing rules that apply:
   * `LayeringTests.FeatureProjects_DoNotDependOnAdaptersOrOtherFeatureImplementations` and `IndexModuleTests.FeatureProject_DoesNotBuildTheFrontendOrReferenceTheMcpSdk` keep `Epic.Index` free of adapters and of the MCP SDK.
-  * `LayeringTests.HttpClientAndPrimaryHandlers_BelongToProviderTransportFactories` scans every source file under `src` and allows an HTTP client only in the provider transport. A client for the host fails that test as it stands. This design asks for one named exception, `Epic.Infra.Hosted`, so that it becomes the only other place that creates a client.
+  * `LayeringTests.HttpClientAndPrimaryHandlers_BelongToProviderTransportFactories` scans every source file under `src` and allows an HTTP client only in the provider transport. A client for the host fails that test as it stands. The test now names one more factory, `HostTransport.CreatePrimaryHandler` in `Epic.Infra.Hosted`, the only other place that creates a client.
+  * `LayeringTests.Host_ReferencesModuleEntryPointsRatherThanTheirAdapters` names `Epic.Infra.Hosted` beside the contracts, because the host project reads and validates the two settings.
+  * New with CP2: `HostConnection_DependsOnNoOtherProjectOrPackage`, `RemoteIndexAdapter_ReachesNoLocalStorage` and `IndexApplication_HasNoHttpDependency` (REQ-C13).
 
 ### 3.5 Representative flow
 
@@ -202,7 +207,7 @@ Inputs and results are the existing records of `Epic.Index` (`IndexRecords.cs`, 
 
 ### 4.2 Index API
 
-Proposed. A host that offers connected mode implements these paths under its address. Paths are a first draft and are settled in phase CP2, together with how the contract is versioned (DEC-C08).
+Settled in CP2. A host that offers connected mode implements these paths under its address. The fixtures in `tests/Contracts/index-api` are the authority for bodies and answers; their README states the format and how a host replays them.
 
 | Operation | Method and path | Permission |
 | --- | --- | --- |
@@ -214,7 +219,8 @@ Proposed. A host that offers connected mode implements these paths under its add
 | OP-C06 | `GET /api/index/{workspaceId}/{shortKey}/documents/{documentId}` | `index.read` |
 
 * Every path requires a bearer token. The host decides who the person is and what they may do. No request field names the caller.
-* Bodies are JSON forms of the existing records. The exact field names are fixed by the fixtures of REQ-C12.
+* Bodies are JSON forms of the existing records, with the names in camel case. The exact field names are fixed by the fixtures of REQ-C12. A successful answer has status 200. The contract has no version marker (DEC-C08).
+* A path segment that local Epic builds from input is escaped, and a short key or document ID that is empty, `.` or `..` is refused before anything is sent.
 * OP-C05 uses `PUT` with the upload ID in the path, because the operation is already safe to repeat. The host computes the fingerprint.
 * OP-C06 returns the whole text. Cutting it into parts stays in the tool layer, where `IndexReads` does it at the baseline.
 * A failure answer carries its kind, a message for the person and, for a write, whether anything was stored:
@@ -228,10 +234,17 @@ Proposed. A host that offers connected mode implements these paths under its add
 | Conflict | 409 | `IndexConflictException`, or `UploadConflictException` for OP-C05 |
 | Outcome unknown at the host's store | 500 with outcome unknown | `IndexCommitUnknownException` |
 | Storage unavailable | 503 | `IndexStorageException` |
-| No answer to a write | None | `IndexCommitUnknownException` |
-| No answer to a read, or an answer that fails REQ-C15 | None | `IndexStorageException` |
+| Request too large | 413 | `IndexRuleException` |
+| Throttled | 429 | `IndexStorageException` |
+| Any other failure of a write with status 500 or higher, unless the answer states that nothing was stored | 5xx | `IndexCommitUnknownException` |
+| A write answered with a 2xx status other than 200, or with 200 and a body of the wrong form | 2xx | `IndexCommitUnknownException` |
+| No answer to a write that may have arrived | None | `IndexCommitUnknownException` |
+| No connection for a write | None | `IndexStorageException`, nothing was stored |
+| No answer to a read, or an answer to a read that fails REQ-C15 | None | `IndexStorageException` |
 
-Because the same exceptions come back, `IndexToolEnvelope.Classify` and the tool results stay as they are.
+The rows after 503 were added in CP2, when the adapter was built against the fixtures.
+
+Because the same exceptions come back, the classification and the tool results stay as they are. One exception is new: `IndexAccessDeniedException` in `Epic.Index` carries a refusal by the host and the sign-in requirement, and is classified as Forbidden. The classification moved from `IndexToolEnvelope` to the public `IndexFailures.Classify`, so that a host can answer over HTTP with the same failure records.
 
 ### 4.3 What sign-in requires from a host
 
@@ -244,7 +257,7 @@ Local Epic needs nothing else. It contains no address, tenant or provider name o
 
 ### 4.4 Settings
 
-Names are proposed.
+Built in CP2.
 
 | Setting | Meaning | Secret |
 | --- | --- | --- |
@@ -252,7 +265,8 @@ Names are proposed.
 | `EPIC_HOSTED_CLIENT_ID` | The client ID that the host's operator issued for local Epic | No |
 
 * Both are read once at start, in the host project, as `MCP_MODULES` is read at the baseline (`Program.cs`). The module receives the validated value through its constructor, as `WorkspaceModule` receives its settings at the baseline (`ModuleCatalog.cs`).
-* They are documented in `docs/security-configuration.md` when they exist.
+* An address that is not an HTTPS origin, or a missing client ID, stops the start with `MOD003`. The message names the setting and the problem and does not repeat the value.
+* They are documented in `docs/security-configuration.md`.
 * No setting holds a token.
 
 ### 4.5 Changes to existing code
@@ -302,9 +316,9 @@ Names are proposed.
 | DEC-C03 | Which OAuth client signs the person in | Proposed: the generic client in the MCP SDK, if it can be used outside the MCP transport. Unknown. | CP3 |
 | DEC-C04 | Where sign-in runs | Proposed: a separate command | CP3 |
 | DEC-C05 | How the token cache is protected | Proposed: the operating system's protection for the current user, Windows first | CP3 |
-| DEC-C06 | How operations outside the slice are refused | Proposed: refusing implementations of their store ports | CP2 |
-| DEC-C07 | Whether the connector repeats a request by itself | Proposed: reads once more after a transient failure; writes never | CP2 |
-| DEC-C08 | How the HTTP contract is versioned | Unresolved | CP2 |
+| DEC-C06 | How operations outside the slice are refused | Decided in CP2: refusing implementations of their store ports | Done |
+| DEC-C07 | Whether the connector repeats a request by itself | Decided in CP2: reads once more after a transient failure; writes never | Done |
+| DEC-C08 | How the HTTP contract is versioned | Decided in CP2: no version marker until a second version exists; a host may add members | Done |
 | DEC-C09 | How workspace IDs line up between the PC and a host | Unresolved. Out of scope for the first module. | After CP4 |
 
 Rationale and consequences:
@@ -315,20 +329,22 @@ Rationale and consequences:
 * **DEC-C04.** The MCP client starts the local host without a console and without a person watching it, so that process must not open a browser or wait for one. A command the person runs is explicit and can be repeated. Consequence: one more program in the installation.
 * **DEC-C05.** This is the first secret Epic stores itself. `docs/secure-pat.md` gives the present rule: tokens come from the operating system's credential store through a launcher, and Epic stores none. A refresh token cannot follow that rule, because it changes while Epic runs. Windows has a built-in protection for the current user. What to use on macOS and Linux without a new native dependency is Unknown. Consequence: connected mode may be Windows-only until that is settled, and the command says so on other systems.
 * **DEC-C06.** `IndexSummaries` and `IndexDossiers` are constructed from store ports (`IndexSummaries.cs:8`, `IndexDossiers.cs:11`). Giving those ports refusing implementations in connected mode needs no change to the classes or the tools, and guarantees that nothing reads the local tables. The message comes back as a validation failure through the existing classification. The alternative, hiding the tools in connected mode, would make the tool list depend on a setting, and the view's calls to those tools would fail as unknown tools instead of with a message. *Opinion.*
-* **DEC-C07.** A repeated read is harmless. A repeated create is not: the second attempt answers conflict and hides what happened. Uploads are safe to repeat, but the person decides, because the tool already tells them how.
-* **DEC-C08.** Options are a version segment in the path, a header, or none until a second version exists. The choice binds every host, so it is made with the fixtures.
+* **DEC-C07.** A repeated read is harmless. A repeated create is not: the second attempt answers conflict and hides what happened. Uploads are safe to repeat, but the person decides, because the tool already tells them how. As built: a read is repeated once after a failed connection, a lost answer or status 502, 503 or 504. The one exception for writes is a 401: the request is sent once more with a renewed token, because a request refused with 401 was not carried out.
+* **DEC-C08.** Options were a version segment in the path, a header, or none until a second version exists. With one host and one connector, a marker would describe nothing. The contract is made tolerant instead: local Epic ignores a member it does not know, so a host can add members without a new version. A change that removes or renames a member needs a marker, and adding one then is itself an additive change (a new path prefix). *Opinion.*
 * **DEC-C09.** The Workspace module stays local in this design. Connecting it is a design of its own.
 
 ## 7. Implementation boundaries and acceptance
 
 ### 7.1 Phases
 
-| Phase | Content | Needs a host |
-| --- | --- | --- |
-| CP1 | Interfaces for the application operations; asynchronous writes; tools take the interfaces. No behaviour changes. | No |
-| CP2 | The HTTP contract and its fixtures; `Epic.Index.Data.Remote` against a stub; refusing store ports; the setting and the composition switch; `Epic.Infra.Hosted` with a token source that tests replace | No |
-| CP3 | The OAuth client, the token cache and the sign-in command, against a test authorization server | No |
-| CP4 | The scenarios against a real host | Yes |
+| Phase | Content | Needs a host | State |
+| --- | --- | --- | --- |
+| CP1 | Interfaces for the application operations; asynchronous writes; tools take the interfaces. No behaviour changes. | No | Built |
+| CP2 | The HTTP contract and its fixtures; `Epic.Index.Data.Remote` against a stub; refusing store ports; the setting and the composition switch; `Epic.Infra.Hosted` with a token source that tests replace | No | Built |
+| CP3 | The OAuth client, the token cache and the sign-in command, against a test authorization server | No | Proposed |
+| CP4 | The scenarios against a real host | Yes | Proposed |
+
+After CP2 and before CP3, connected mode has no sign-in: the token source that ships answers that nobody is signed in, so every Index tool in connected mode reports that sign-in is required. The tests replace that source.
 
 CP1 can merge on its own. It is checked by the tests that exist.
 

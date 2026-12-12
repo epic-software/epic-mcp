@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/catalog"
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "workspaces": [
+        {
+          "id": "10000000-0000-0000-0000-000000000010",
+          "code": "fixture-workspace",
+          "name": "Fixture workspace"
+        }
+      ],
+      "indexes": [
+        {
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "shortKey": "wire",
+          "title": "Wire contracts",
+          "description": "Frontend examples"
+        }
+      ]
+    }
+  },
+  "connector": {
+    "result": {
+      "workspaces": [
+        {
+          "id": "10000000-0000-0000-0000-000000000010",
+          "code": "fixture-workspace",
+          "name": "Fixture workspace"
+        }
+      ],
+      "indexes": [
+        {
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "shortKey": "wire",
+          "title": "Wire contracts",
+          "description": "Frontend examples"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/uploads/10000000-0000-0000-0000-000000000021",
+    "body": {
+      "folderId": "{{folderId}}",
+      "fileName": "evidence.md",
+      "contentText": "# Evidence",
+      "title": "Evidence"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "receipt": {
+        "uploadId": "10000000-0000-0000-0000-000000000021",
+        "destination": {
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "shortKey": "wire"
+        },
+        "documentId": "{{documentId}}",
+        "folderId": "{{folderId}}",
+        "originalFileName": "evidence.md",
+        "size": 10
+      },
+      "created": true
+    }
+  },
+  "connector": {
+    "result": {
+      "receipt": {
+        "uploadId": "10000000-0000-0000-0000-000000000021",
+        "destination": {
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "shortKey": "wire"
+        },
+        "documentId": "{{documentId}}",
+        "folderId": "{{folderId}}",
+        "originalFileName": "evidence.md",
+        "size": 10
+      },
+      "created": true
+    }
+  }
+}

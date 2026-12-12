@@ -1,0 +1,26 @@
+{
+  "operation": "createIndex",
+  "request": {
+    "method": "POST",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010",
+    "body": {
+      "shortKey": "wire",
+      "title": "Wire contracts",
+      "description": "Frontend examples"
+    }
+  },
+  "answer": {
+    "status": 500,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "message": "The request failed. Report it with the trace ID.",
+      "traceId": "0af7651916cd43dd8448eb211c80319c",
+      "writeOutcome": "Unknown"
+    }
+  },
+  "connector": {
+    "failure": "OutcomeUnknown",
+    "code": "MOD102",
+    "writeOutcome": "Unknown"
+  }
+}

@@ -17,5 +17,5 @@ return await ModuleHost.RunAsync(args, () =>
         .Distinct(StringComparer.Ordinal)
         .ToArray();
     var defaultModule = Environment.GetEnvironmentVariable("MCP_DEFAULT_MODULE")?.Trim();
-    return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule));
+    return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule, HostedMode.Read(Environment.GetEnvironmentVariable)));
 });

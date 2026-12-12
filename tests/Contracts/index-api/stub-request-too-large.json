@@ -1,0 +1,21 @@
+{
+  "operation": "upload",
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/uploads/10000000-0000-0000-0000-000000000021",
+    "body": {
+      "folderId": "10000000-0000-0000-0000-000000000026",
+      "fileName": "evidence.md",
+      "contentText": "# Evidence",
+      "title": "Evidence"
+    }
+  },
+  "answer": {
+    "status": 413
+  },
+  "connector": {
+    "failure": "Validation",
+    "code": "MOD103",
+    "writeOutcome": "Rejected"
+  }
+}

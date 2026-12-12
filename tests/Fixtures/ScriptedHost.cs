@@ -1,0 +1,83 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+
+namespace Epic.Testing;
+
+/// <summary>
+/// Stands in for a host at the HTTP boundary: it answers each request with the next scripted answer and keeps what
+/// it was sent.
+/// </summary>
+internal sealed class ScriptedHost : HttpMessageHandler
+{
+    private readonly Queue<Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>> _answers = new();
+
+    /// <summary>
+    /// Gets the requests in the order they arrived.
+    /// </summary>
+    internal List<ReceivedRequest> Requests { get; } = [];
+
+    /// <summary>
+    /// Scripts an answer with a status and, optionally, a body.
+    /// </summary>
+    internal ScriptedHost Answer(int status, string? body = null, string contentType = "application/json; charset=utf-8") =>
+        Answer((_, _) => Task.FromResult(Response(status, body is null ? null : Encoding.UTF8.GetBytes(body), contentType)));
+
+    /// <summary>
+    /// Scripts an answer with a status and the bytes of a body.
+    /// </summary>
+    internal ScriptedHost Answer(int status, byte[] body, string contentType) =>
+        Answer((_, _) => Task.FromResult(Response(status, body, contentType)));
+
+    /// <summary>
+    /// Scripts a failure of the connection.
+    /// </summary>
+    internal ScriptedHost Fail(Exception failure) => Answer((_, _) => Task.FromException<HttpResponseMessage>(failure));
+
+    /// <summary>
+    /// Scripts an answer that never comes: the request ends when it is cancelled.
+    /// </summary>
+    internal ScriptedHost NeverAnswer() => Answer(async (_, cancellationToken) =>
+    {
+        await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        throw new InvalidOperationException("The wait ended without a cancellation.");
+    });
+
+    /// <summary>
+    /// Scripts an answer that a test computes from the request.
+    /// </summary>
+    internal ScriptedHost Answer(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> answer)
+    {
+        _answers.Enqueue(answer);
+        return this;
+    }
+
+    internal static HttpResponseMessage Response(int status, byte[]? body, string contentType)
+    {
+        var response = new HttpResponseMessage((HttpStatusCode)status);
+        if (body is not null)
+        {
+            response.Content = new ByteArrayContent(body);
+            response.Content.Headers.ContentType = MediaTypeHeaderValue.Parse(contentType);
+        }
+
+        return response;
+    }
+
+    /// <inheritdoc/>
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        string? body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+        Requests.Add(new(request.Method.Method, request.RequestUri!, request.Headers.Authorization?.Scheme,
+            request.Headers.Authorization?.Parameter, request.Content?.Headers.ContentType?.ToString(), body,
+            string.Join(",", request.Headers.Accept.Select(accept => accept.MediaType))));
+        return _answers.Count == 0
+            ? throw new InvalidOperationException($"No answer is scripted for request {Requests.Count}.")
+            : await _answers.Dequeue()(request, cancellationToken);
+    }
+}
+
+/// <summary>
+/// One request as a host received it.
+/// </summary>
+internal sealed record ReceivedRequest(string Method, Uri Address, string? Scheme, string? Token, string? ContentType, string? Body, string Accept);

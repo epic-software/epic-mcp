@@ -1,0 +1,15 @@
+{
+  "operation": "sources",
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/sources"
+  },
+  "answer": {
+    "status": 403
+  },
+  "connector": {
+    "failure": "Forbidden",
+    "code": "MOD106",
+    "writeOutcome": null
+  }
+}

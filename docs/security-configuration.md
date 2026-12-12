@@ -67,6 +67,24 @@ Publishing to a provider (posting a review comment, opening an issue) draws on i
 
 Trace export is off by default. The host exports traces over OTLP only when the standard OpenTelemetry environment asks for it: `OTEL_TRACES_EXPORTER=otlp`, or an `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` while no other exporter is named. `OTEL_SDK_DISABLED=true` keeps it off. Spans carry tool names, provider operation names and route templates, status codes and timings; send them only to a collector you trust, and prefer one on the same machine. Logs keep going to standard error and are not exported.
 
+## Connected mode
+
+Local Epic can keep its Index data on a host instead of in the local database. Two settings turn this on. Neither is a secret, and no setting holds a token.
+
+| Setting | Meaning |
+| --- | --- |
+| `EPIC_HOSTED_URL` | The address of the host: `https://`, a host name and at most a port. When it is set, Epic runs in connected mode. When it is absent or empty, Epic runs standalone. |
+| `EPIC_HOSTED_CLIENT_ID` | The client ID that the operator of the host issued for local Epic. Required with `EPIC_HOSTED_URL`. |
+
+- An address that does not use HTTPS, that carries a path, a query or user information, or that comes without a client ID stops startup. Epic does not fall back to standalone mode, because that would store documents where the person did not ask for.
+- In connected mode the six Index tools for the catalog, sources, index and folder creation, upload and document reading are carried out by the host. The Index tools for summaries and dossiers are refused with a message. Local Epic neither reads nor writes its local Index tables, and switching modes moves no data. The other modules stay local.
+- The host decides who the person is and what they may do. Local Epic sends what the person supplied and nothing that names the caller. `MCP_ALLOWED_ACTIONS` still applies first, on the PC.
+- The access token of the signed-in person is sent to the configured address only. Epic follows no redirect, keeps no cookies and writes the token to no log, tool result or error message.
+- An answer of the host is treated as untrusted input: it has a size limit and must have the expected form, and a message it carries is shortened to one line before a person or a model sees it. Document text from a host carries the same third-party notice as local document text.
+- When the host cannot be reached, an Index tool says so. It never answers from local data. A write whose answer is lost is reported with an unknown outcome and is never repeated by Epic itself; an upload can be repeated with the same upload ID.
+
+[Host connection](../tests/Epic.UnitTests/Hosted/HostConnectionTests.cs), [settings](../tests/Epic.UnitTests/Hosted/HostedModeTests.cs), [Index API fixtures](../tests/Contracts/index-api/README.md), [tools in connected mode](../tests/Epic.ContractTests/ConnectedMode/ConnectedIndexToolTests.cs), [design](connected-mode-technical-design.md)
+
 ## Limit host access
 
 | Setting | Default | To restrict access |

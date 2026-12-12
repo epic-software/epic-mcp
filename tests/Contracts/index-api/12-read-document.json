@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/{{documentId}}"
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "text/markdown; charset=utf-8",
+    "text": "# Evidence"
+  },
+  "connector": {
+    "result": "# Evidence"
+  }
+}

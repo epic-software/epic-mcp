@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Index's adapter for connected mode: the application operations of Index, carried out by a host over its Index API.</Description>
+    <!-- This project starts without analyzer findings, so a new one fails its build instead of becoming a warning. -->
+    <CodeAnalysisTreatWarningsAsErrors>true</CodeAnalysisTreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
+    <ProjectReference Include="../Epic.Index.Domain/Epic.Index.Domain.csproj" />
+    <ProjectReference Include="../Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,25 @@
+{
+  "operation": "createFolder",
+  "request": {
+    "method": "POST",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/folders",
+    "body": {
+      "name": "Sources"
+    }
+  },
+  "answer": {
+    "status": 503,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD101",
+      "failure": "Unavailable",
+      "message": "Epic could not access or update the Index database.",
+      "writeOutcome": "Rejected"
+    }
+  },
+  "connector": {
+    "failure": "Unavailable",
+    "code": "MOD101",
+    "writeOutcome": "Rejected"
+  }
+}

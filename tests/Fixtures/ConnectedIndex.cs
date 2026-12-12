@@ -1,0 +1,58 @@
+using Epic.Index;
+using Epic.Index.Data.Remote;
+using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Epic.Testing;
+
+/// <summary>
+/// The Index operations of connected mode as production registers them, over a host that a test supplies.
+/// </summary>
+internal sealed class ConnectedIndex : IAsyncDisposable
+{
+    /// <summary>
+    /// The access token of the signed-in test person.
+    /// </summary>
+    internal const string Token = "access-token-one";
+
+    private readonly HostTransport _transport;
+    private readonly ServiceProvider _services;
+
+    internal ConnectedIndex(HttpMessageHandler host, IHostAccessTokens? tokens = null)
+    {
+        _transport = new(host, TimeSpan.FromSeconds(30));
+        var services = new ServiceCollection();
+        Register(services, _transport, tokens ?? new FixedHostTokens(Token));
+        services.AddHostConnection(Settings);
+        services.AddIndexDataRemote();
+        _services = services.BuildServiceProvider();
+    }
+
+    /// <summary>
+    /// Gets the settings of a connected installation in tests.
+    /// </summary>
+    internal static HostSettings Settings { get; } =
+        new(HostAddress.TryCreate("https://epic.test", out HostAddress? address, out _) ? address : throw new InvalidOperationException(),
+            "client-one");
+
+    internal IIndexCatalogs Catalogs => _services.GetRequiredService<IIndexCatalogs>();
+
+    internal IIndexDocuments Documents => _services.GetRequiredService<IIndexDocuments>();
+
+    /// <summary>
+    /// Puts a test's transport and token source where production would create its own.
+    /// </summary>
+    internal static void Register(IServiceCollection services, HostTransport transport, IHostAccessTokens tokens)
+    {
+        services.AddSingleton(transport);
+        services.AddSingleton(tokens);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync();
+        _transport.Dispose();
+    }
+}

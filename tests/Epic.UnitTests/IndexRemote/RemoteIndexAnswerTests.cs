@@ -1,0 +1,165 @@
+using System.Text;
+using System.Text.Json;
+using Epic.Index;
+using Epic.Testing;
+
+namespace Epic.UnitTests.IndexRemote;
+
+/// <summary>
+/// Checks, against a scripted host, what the Index operations of connected mode make of an answer: the records of a
+/// good one, and a failure without text of the answer for one of the wrong form.
+/// </summary>
+public sealed class RemoteIndexAnswerTests
+{
+    private const string Receipt = """{"receipt":{"uploadId":"40000000-0000-0000-0000-0000000000a3","destination":{"workspaceId":"40000000-0000-0000-0000-0000000000a1","shortKey":"research"},"documentId":"0123abcd","folderId":"40000000-0000-0000-0000-0000000000a2","originalFileName":"evidence.md","size":10},"created":false}""";
+    private const string Marker = "text-only-the-host-knows";
+    private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000a1");
+    private static readonly Guid s_folder = new("40000000-0000-0000-0000-0000000000a2");
+    private static readonly Guid s_upload = new("40000000-0000-0000-0000-0000000000a3");
+
+    [Test]
+    [EpicRequirement("REQ-C01")]
+    public async Task CatalogAsync_GoodAnswer_GivesItsWorkspacesAndIndexes(CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Answer = """{"workspaces":[{"id":"40000000-0000-0000-0000-0000000000a1","code":"lab","name":"Laboratory"}],"indexes":[{"workspaceId":"40000000-0000-0000-0000-0000000000a1","shortKey":"research","title":"Research","description":"Notes"}]}""";
+        ScriptedHost host = new ScriptedHost().Answer(200, Answer);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexCatalog catalog = await index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(JsonSerializer.Serialize(catalog, JsonSerializerOptions.Web)).IsEqualTo(Answer);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C01")]
+    public async Task SourcesAsync_GoodAnswerWithAMemberLocalEpicDoesNotKnow_GivesFoldersAndDocuments(CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Expected = """{"folders":[{"id":"40000000-0000-0000-0000-0000000000a2","workspaceId":"40000000-0000-0000-0000-0000000000a1","indexKey":"research","name":"Sources"}],"documents":[{"id":"0123abcd","folderId":"40000000-0000-0000-0000-0000000000a2","title":"Evidence","description":"What was seen","size":10,"originalFileName":"evidence.md"}]}""";
+        ScriptedHost host = new ScriptedHost().Answer(200, Expected[..^1] + ""","addedLater":{"by":"a newer host"}}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexSources sources = await index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        await Assert.That(JsonSerializer.Serialize(sources, JsonSerializerOptions.Web)).IsEqualTo(Expected);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    public async Task UploadAsync_GoodAnswer_GivesTheReceiptAndWhetherItWasCreated(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, Receipt);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        UploadResult result = await index.Documents.UploadAsync(Upload(), cancellationToken);
+
+        // Assert
+        await Assert.That(JsonSerializer.Serialize(result, JsonSerializerOptions.Web)).IsEqualTo(Receipt);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C01")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ReadMarkdownAsync_GoodAnswer_GivesTheWholeTextWithoutAByteOrderMark(bool withMark, CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Text = "# Evidence\n\nLine two with é.";
+        byte[] bytes = [.. withMark ? Encoding.UTF8.GetPreamble() : [], .. Encoding.UTF8.GetBytes(Text)];
+        ScriptedHost host = new ScriptedHost().Answer(200, bytes, "text/markdown; charset=utf-8");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        string markdown = await index.Documents.ReadMarkdownAsync(s_workspace, "research", "0123abcd", cancellationToken);
+
+        // Assert
+        await Assert.That(markdown).IsEqualTo(Text);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("""{"workspaces":[]}""", "application/json")]
+    [Arguments("""{"workspaces":null,"indexes":[]}""", "application/json")]
+    [Arguments("""{"workspaces":[null],"indexes":[]}""", "application/json")]
+    [Arguments("""{"workspaces":[],"indexes":[{"workspaceId":"not-an-id","shortKey":"k","title":"t","description":"d"}]}""", "application/json")]
+    [Arguments("""{"workspaces":[],"indexes":[{"workspaceId":"40000000-0000-0000-0000-0000000000a1","shortKey":null,"title":"t","description":"d"}]}""", "application/json")]
+    [Arguments("""{"workspaces":[],"indexes":[]""", "application/json")]
+    [Arguments("null", "application/json")]
+    [Arguments("[]", "application/json")]
+    [Arguments("", "application/json")]
+    [Arguments("""{"workspaces":[],"indexes":[]}""", "text/html")]
+    public async Task CatalogAsync_AnswerOfTheWrongForm_IsUnavailableAndQuotesNothingOfIt(string body, string contentType, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, body.Replace("\"t\"", $"\"{Marker}\"", StringComparison.Ordinal), contentType);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.ToString()).DoesNotContain(Marker).And.DoesNotContain("not-an-id");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task ReadMarkdownAsync_BytesThatAreNotUtf8_AreUnavailable(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, [0x23, 0x20, 0xC3, 0x28], "text/markdown; charset=utf-8");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Documents.ReadMarkdownAsync(s_workspace, "research", "0123abcd", cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task ReadMarkdownAsync_AnswerThatIsNotMarkdown_IsUnavailable(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, "<html>Sign in</html>", "text/html");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Documents.ReadMarkdownAsync(s_workspace, "research", "0123abcd", cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments(200, """{"receipt":null,"created":true}""")]
+    [Arguments(200, """{"created":true}""")]
+    [Arguments(200, """{"receipt":{"uploadId":"40000000-0000-0000-0000-0000000000a3","destination":null,"documentId":"0123abcd","folderId":"40000000-0000-0000-0000-0000000000a2","originalFileName":"evidence.md","size":10},"created":true}""")]
+    [Arguments(200, "not json")]
+    [Arguments(201, Receipt)]
+    [Arguments(204, "")]
+    public async Task UploadAsync_AnswerOfTheWrongForm_LeavesTheOutcomeUnknown(int status, string body, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(status, body);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Documents.UploadAsync(Upload(), cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexCommitUnknownException>();
+    }
+
+    private static UploadCommand Upload() =>
+        new(s_upload, new(s_workspace, "research"), s_folder, "evidence.md", null, "Evidence", null, "# Evidence");
+}

@@ -1,0 +1,28 @@
+{
+  "operation": "upload",
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/uploads/10000000-0000-0000-0000-000000000021",
+    "body": {
+      "folderId": "10000000-0000-0000-0000-000000000026",
+      "fileName": "evidence.md",
+      "contentText": "# Evidence",
+      "title": "Evidence"
+    }
+  },
+  "answer": {
+    "status": 500,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD102",
+      "failure": "OutcomeUnknown",
+      "message": "The upload may have been stored. Repeat it with the same upload ID.",
+      "writeOutcome": "Unknown"
+    }
+  },
+  "connector": {
+    "failure": "OutcomeUnknown",
+    "code": "MOD102",
+    "writeOutcome": "Unknown"
+  }
+}
