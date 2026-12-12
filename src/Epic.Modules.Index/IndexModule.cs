@@ -52,8 +52,8 @@ public sealed class IndexModule : IMcpModule
     {
         services.AddServerInstructions(Instructions);
         services.AddIndexDataSql(EpicDatabase.ResolvePath());
-        services.AddSingleton<IndexCatalogs>();
-        services.AddSingleton<IndexDocuments>();
+        services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
+        services.AddSingleton<IIndexDocuments, IndexDocuments>();
         services.AddSingleton<IndexSummaries>();
         services.AddSingleton<IndexDossiers>();
     }

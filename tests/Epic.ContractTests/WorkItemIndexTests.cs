@@ -354,10 +354,10 @@ public sealed class WorkItemIndexTests : IDisposable
         {
             services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(database));
             services.AddIndexDataSql(database);
-            services.AddSingleton<IndexCatalogs>();
+            services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
             services.AddSingleton<IndexSummaries>();
             services.AddSingleton<IndexDossiers>();
-            services.AddSingleton<IndexDocuments>();
+            services.AddSingleton<IIndexDocuments, IndexDocuments>();
             services.AddSingleton(new WorkItemReports(source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }

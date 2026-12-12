@@ -22,8 +22,8 @@ internal sealed class IndexTestApplication(IndexTestStore store)
         internal CallToolResult Call(string name, object arguments, CancellationToken token = default) =>
             RegisteredTools.InvokeAsync(new IndexModule(), services =>
             {
-                services.AddSingleton(Application.Catalogs);
-                services.AddSingleton(Application.Documents);
+                services.AddSingleton<IIndexCatalogs>(Application.Catalogs);
+                services.AddSingleton<IIndexDocuments>(Application.Documents);
                 services.AddSingleton(Application.Summaries);
                 services.AddSingleton(Application.Dossiers);
                 services.AddSingleton(Authorization);

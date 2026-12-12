@@ -24,7 +24,7 @@ namespace Epic.Modules.Index;
 /// model reads for the tool itself.
 /// </para>
 /// </remarks>
-internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers,
+internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers,
     ICapabilityAuthorization authorization, IndexReads reads)
 {
     /// <summary>
@@ -131,9 +131,9 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     [McpServerTool(Name = CreateName, Title = "Create a knowledge index", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(IndexEntry))]
     [Description("Creates a knowledge index in a registered Epic workspace. Fails when the workspace already has an index with that key.")]
-    public partial CallToolResult Create(Guid workspaceId, string shortKey, string title, string? description = null,
+    public partial ValueTask<CallToolResult> Create(Guid workspaceId, string shortKey, string title, string? description = null,
         CancellationToken cancellationToken = default) =>
-        RunWrite(() => catalogs.CreateIndex(workspaceId, shortKey, title, description ?? "", cancellationToken));
+        WriteAsync(() => catalogs.CreateIndexAsync(workspaceId, shortKey, title, description ?? "", cancellationToken));
 
     /// <summary>
     /// Creates a flat upload destination within an index.
@@ -141,12 +141,13 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
     /// <param name="name">Folder name: not blank, no surrounding spaces, no trailing period, no characters a Windows filename forbids, unused in the index without regard to case.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The new folder.</returns>
     [McpServerTool(Name = FolderName, Title = "Create a folder in an index", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(IndexFolder))]
     [Description("Creates a folder in an Epic knowledge index. Documents are uploaded into a folder. Fails when the index already has a folder with that name.")]
-    public partial CallToolResult CreateFolder(Guid workspaceId, string shortKey, string name) =>
-        RunWrite(() => catalogs.CreateFolder(workspaceId, shortKey, name));
+    public partial ValueTask<CallToolResult> CreateFolder(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken = default) =>
+        WriteAsync(() => catalogs.CreateFolderAsync(workspaceId, shortKey, name, cancellationToken));
 
     /// <summary>
     /// Acknowledges one UTF-8 Markdown upload without presenting old metadata as current.
@@ -173,10 +174,10 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     [McpServerTool(Name = UploadName, Title = "Upload a Markdown document", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(UploadResult))]
     [Description("Uploads one Markdown file to a folder of an Epic knowledge index. Pass the Markdown as contentText; contentBase64 is for the original bytes of a file. Reuse the upload ID only for an identical retry. Returns a receipt; read index_sources for current metadata.")]
-    public partial CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
+    public partial ValueTask<CallToolResult> Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
         string? contentText = null, string? contentBase64 = null, string? title = null, string? description = null,
         CancellationToken cancellationToken = default) =>
-        RunWrite(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
+        WriteAsync(() => documents.UploadAsync(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
             cancellationToken));
 
     /// <summary>
@@ -245,6 +246,9 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
 
     private CallToolResult RunWrite<T>(Func<T> operation) =>
         IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, operation);
+
+    private ValueTask<CallToolResult> WriteAsync<T>(Func<Task<T>> operation) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write], writes: true, async () => ToolResults.Ok(await operation()));
 
     private ValueTask<CallToolResult> ReadAsync<T>(Func<Task<T>> operation) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () => ToolResults.Ok(await operation()));

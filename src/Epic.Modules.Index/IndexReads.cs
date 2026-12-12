@@ -7,7 +7,7 @@ namespace Epic.Modules.Index;
 /// </summary>
 /// <param name="documents">Document use cases.</param>
 /// <param name="dossiers">Dossier use cases.</param>
-internal sealed class IndexReads(IndexDocuments documents, IndexDossiers dossiers)
+internal sealed class IndexReads(IIndexDocuments documents, IndexDossiers dossiers)
 {
     /// <summary>
     /// Frames the requested document window as third-party text.

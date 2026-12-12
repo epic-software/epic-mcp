@@ -169,7 +169,7 @@ public sealed class IndexPromptResourceTests : IDisposable
             builder.Logging.ClearProviders();
             IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
                 .WithToolBoundary();
-            builder.Services.AddSingleton(app.Catalogs).AddSingleton(app.Documents).AddSingleton(app.Summaries).AddSingleton(app.Dossiers)
+            builder.Services.AddSingleton<IIndexCatalogs>(app.Catalogs).AddSingleton<IIndexDocuments>(app.Documents).AddSingleton(app.Summaries).AddSingleton(app.Dossiers)
                 .AddSingleton(authorization);
             new IndexModule().ConfigureMcp(mcp);
             IHost host = builder.Build();

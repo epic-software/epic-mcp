@@ -6,7 +6,7 @@ namespace Epic.Index;
 /// <summary>
 /// Admits document uploads and reads original content through a focused persistence port.
 /// </summary>
-public sealed class IndexDocuments(IIndexDocumentStore store)
+public sealed class IndexDocuments(IIndexDocumentStore store) : IIndexDocuments
 {
     /// <summary>
     /// Commits an admitted upload or acknowledges its previously committed request.
@@ -38,6 +38,10 @@ public sealed class IndexDocuments(IIndexDocumentStore store)
         }
         throw new UploadRejection.IdentityCollision().ToException();
     }
+
+    /// <inheritdoc/>
+    Task<UploadResult> IIndexDocuments.UploadAsync(UploadCommand command, CancellationToken cancellationToken) =>
+        SynchronousWork.CompleteAsync(() => Upload(command, cancellationToken));
 
     /// <summary>
     /// Decodes the verified original upload for display.

@@ -5,7 +5,11 @@ namespace Epic.Index;
 /// <summary>
 /// Admits catalog metadata without depending on uploads or dossier persistence.
 /// </summary>
-public sealed class IndexCatalogs(IIndexCatalogStore store)
+/// <remarks>
+/// The writes are synchronous, as the store behind them is. Through <see cref="IIndexCatalogs"/> they are offered as
+/// completed tasks, so a caller of the interface needs no knowledge of that.
+/// </remarks>
+public sealed class IndexCatalogs(IIndexCatalogStore store) : IIndexCatalogs
 {
     /// <summary>
     /// Lists the workspaces and indexes available for navigation.
@@ -43,4 +47,16 @@ public sealed class IndexCatalogs(IIndexCatalogStore store)
         return new(folder.Id, workspaceId, shortKey, folder.Name);
     }
 
+    /// <inheritdoc/>
+    Task<IndexEntry> IIndexCatalogs.CreateIndexAsync(Guid workspaceId, string shortKey, string title, string description,
+        CancellationToken cancellationToken) =>
+        SynchronousWork.CompleteAsync(() => CreateIndex(workspaceId, shortKey, title, description, cancellationToken));
+
+    /// <inheritdoc/>
+    Task<IndexFolder> IIndexCatalogs.CreateFolderAsync(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken) =>
+        SynchronousWork.CompleteAsync(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return CreateFolder(workspaceId, shortKey, name);
+        });
 }
