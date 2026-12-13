@@ -27,7 +27,13 @@ public enum HostUnavailableReason
     /// The sign-in kept on this PC could not be read or changed now, for example because another program has its file
     /// open, so the request was not sent.
     /// </summary>
-    KeptSignInUnavailable
+    KeptSignInUnavailable,
+
+    /// <summary>
+    /// The host refused the token of the request, and by then the person had signed in again on this PC, perhaps as
+    /// somebody else. The request was not sent again as the new sign-in.
+    /// </summary>
+    SignInChanged
 }
 
 /// <summary>
@@ -72,6 +78,9 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so nothing was sent to the host.",
         HostUnavailableReason.KeptSignInUnavailable =>
             "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing was sent to the host.",
+        HostUnavailableReason.SignInChanged =>
+            "The host refused the sign-in that this request was sent with, and a new sign-in has replaced it on this PC since. The request was "
+            + "not sent again as the new sign-in, so the host carried nothing out. Send it again to use the new sign-in.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }

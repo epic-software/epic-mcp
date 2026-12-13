@@ -30,7 +30,32 @@ public sealed class HostSignInTests
 
         // Assert
         await Assert.That(store.Tokens).IsEqualTo(new HostTokens("https://epic.test", "client-one", TestAuthorizationServer.AccessToken,
-            TestAuthorizationServer.RefreshToken, s_now.AddHours(1), TestAuthorizationServer.TokenAddress));
+            TestAuthorizationServer.RefreshToken, s_now.AddHours(1), TestAuthorizationServer.TokenAddress, store.Tokens?.SignIn));
+    }
+
+    /// <summary>
+    /// Every sign-in gets a name of its own, also when the same person signs in twice. The name is how a running local
+    /// Epic tells a new sign-in from a renewal of the one it used.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the sign-ins when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task SignInAsync_PersonSignsInTwice_GivesEachSignInANameOfItsOwn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        HostSignIn signIn = services.GetRequiredService<HostSignIn>();
+        await signIn.SignInAsync(Path, server.Browser(), s_wait, cancellationToken);
+        string? first = store.Tokens?.SignIn;
+
+        // Act
+        await signIn.SignInAsync(Path, server.Browser(), s_wait, cancellationToken);
+
+        // Assert
+        string? second = store.Tokens?.SignIn;
+        await Assert.That((string.IsNullOrEmpty(first), string.IsNullOrEmpty(second), first == second)).IsEqualTo((false, false, false));
     }
 
     /// <summary>
@@ -258,7 +283,7 @@ public sealed class HostSignInTests
         using var running = new TestAuthorizationServer();
         await using ServiceProvider runningServices = running.Services(store, new StoppedClock(s_now));
         TaskCompletionSource release = Signal();
-        (Task<string?> renewal, Task held) = HoldRenewal(running, runningServices, release, cancellationToken);
+        (Task<HostAccess?> renewal, Task held) = HoldRenewal(running, runningServices, release, cancellationToken);
         await held.WaitAsync(s_wait, cancellationToken);
         using var command = new TestAuthorizationServer();
         await using ServiceProvider commandServices = command.Services(store);
@@ -292,7 +317,7 @@ public sealed class HostSignInTests
         using var oldAccount = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(renewalStatus, renewalAnswer) };
         await using ServiceProvider runningServices = oldAccount.Services(store, new StoppedClock(s_now));
         TaskCompletionSource release = Signal();
-        (Task<string?> renewal, Task held) = HoldRenewal(oldAccount, runningServices, release, cancellationToken);
+        (Task<HostAccess?> renewal, Task held) = HoldRenewal(oldAccount, runningServices, release, cancellationToken);
         await held.WaitAsync(s_wait, cancellationToken);
         using var newAccount = new TestAuthorizationServer
         {
@@ -368,7 +393,7 @@ public sealed class HostSignInTests
 
     // Starts a renewal in a running local Epic and holds it inside the token endpoint, with the lock taken, until the
     // test releases it. Held completes once the renewal is inside the token endpoint; Renewal once it has finished.
-    private static (Task<string?> Renewal, Task Held) HoldRenewal(TestAuthorizationServer server, ServiceProvider services,
+    private static (Task<HostAccess?> Renewal, Task Held) HoldRenewal(TestAuthorizationServer server, ServiceProvider services,
         TaskCompletionSource release, CancellationToken cancellationToken)
     {
         TaskCompletionSource entered = Signal();

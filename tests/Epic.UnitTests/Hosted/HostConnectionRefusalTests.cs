@@ -1,0 +1,138 @@
+using System.Text;
+using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
+using Epic.Infra.Hosted.SignIn.Cache;
+using Epic.Testing;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Epic.UnitTests.Hosted;
+
+/// <summary>
+/// Checks what the connection does after the host refused the token of a request with status 401: as whom the request
+/// is sent again, with which token, how often, and that the status counts whatever its body is.
+/// </summary>
+public sealed class HostConnectionRefusalTests
+{
+    private const string Path = "/api/index/catalog";
+    private const string Json = "application/json";
+    private static readonly byte[] s_body = Encoding.UTF8.GetBytes("""{"name":"Sources"}""");
+    private static readonly DateTimeOffset s_now = new(2026, 12, 12, 9, 0, 0, TimeSpan.Zero);
+
+    /// <summary>
+    /// A request is sent as one sign-in. While it is at the host, the person signs in again on this PC, as the same
+    /// account or as another one, and the host refuses the token of the request. The request is not sent again as the
+    /// new sign-in, and the refresh token of the new sign-in is not spent for it.
+    /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments("GET")]
+    [Arguments("PUT")]
+    public async Task Send_PersonSignedInAgainBeforeTheHostRefusedTheToken_IsNotSentAgainAsTheNewSignIn(string method,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        HostTokens newSignIn = TestAuthorizationServer.Issued(s_now.AddHours(1)) with
+        {
+            AccessToken = "access-token-of-the-new-sign-in",
+            RefreshToken = "refresh-token-of-the-new-sign-in",
+            SignIn = "sign-in-two"
+        };
+        ScriptedHost host = new ScriptedHost()
+            .Answer((_, _) =>
+            {
+                store.Tokens = newSignIn;
+                return Task.FromResult(ScriptedHost.Response(401, null, Json));
+            })
+            .Answer(200, "{}");
+        var authorizationServer = new TestAuthorizationServer();
+        await using ServiceProvider services = Services(host, authorizationServer, store);
+        HostConnection connection = services.GetRequiredService<HostConnection>();
+
+        // Act
+        Func<Task> act = () => SendAsync(connection, method, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.SignInChanged, false));
+        await Assert.That(host.Requests.Select(request => (request.Method, request.Token ?? "")))
+            .IsEquivalentTo([(method, TestAuthorizationServer.AccessToken)]);
+        await Assert.That((authorizationServer.Requests.Count, store.Tokens)).IsEqualTo((0, newSignIn));
+    }
+
+    /// <summary>
+    /// Another local Epic of the person renewed the sign-in while the request was at the host. That is the same
+    /// sign-in with a new token, so the request is sent again with it, and no refresh token is spent a second time.
+    /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments("GET")]
+    [Arguments("PUT")]
+    public async Task Send_AnotherLocalEpicRenewedTheSignInBeforeTheHostRefusedTheToken_IsSentAgainWithThatToken(string method,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        ScriptedHost host = new ScriptedHost()
+            .Answer((_, _) =>
+            {
+                store.Tokens = store.Tokens! with { AccessToken = "access-token-of-the-other-process", RefreshToken = "refresh-token-of-the-other-process" };
+                return Task.FromResult(ScriptedHost.Response(401, null, Json));
+            })
+            .Answer(200, "{}");
+        var authorizationServer = new TestAuthorizationServer();
+        await using ServiceProvider services = Services(host, authorizationServer, store);
+        HostConnection connection = services.GetRequiredService<HostConnection>();
+
+        // Act
+        HostAnswer answer = await SendAsync(connection, method, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, authorizationServer.Requests.Count)).IsEqualTo((200, 0));
+        await Assert.That(host.Requests.Select(request => request.Token ?? ""))
+            .IsEquivalentTo([TestAuthorizationServer.AccessToken, "access-token-of-the-other-process"]);
+    }
+
+    private static Task<HostAnswer> SendAsync(HostConnection connection, string method, CancellationToken cancellationToken) => method == "GET"
+        ? connection.ReadAsync(Path, Json, 1024, cancellationToken)
+        : connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);
+
+    // The connection as local Epic runs it, with the token source that reads the kept sign-in: the host and the
+    // authorization server are the only things that the network holds.
+    private static ServiceProvider Services(ScriptedHost host, TestAuthorizationServer authorizationServer, MemoryHostTokenStore store)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(_ => new HostTransport(new Network(host, authorizationServer), TimeSpan.FromSeconds(30)));
+        services.AddSingleton<IHostTokenStore>(store);
+        services.AddSingleton<TimeProvider>(new StoppedClock(s_now));
+        services.AddHostConnection(ConnectedIndex.Settings);
+        return services.BuildServiceProvider();
+    }
+
+    /// <summary>
+    /// Sends a request to the host or to the authorization server, by the name in its address.
+    /// </summary>
+    private sealed class Network(ScriptedHost host, TestAuthorizationServer authorizationServer) : HttpMessageHandler
+    {
+        private readonly HttpMessageInvoker _host = new(host, disposeHandler: true);
+        private readonly HttpMessageInvoker _authorizationServer = new(authorizationServer, disposeHandler: true);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            (request.RequestUri!.Host == "epic.test" ? _host : _authorizationServer).SendAsync(request, cancellationToken);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _host.Dispose();
+                _authorizationServer.Dispose();
+            }
+
+            base.Dispose(disposing);
+        }
+    }
+}

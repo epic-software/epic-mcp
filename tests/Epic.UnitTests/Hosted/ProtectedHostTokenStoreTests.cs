@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn.Cache;
@@ -78,6 +80,35 @@ public sealed class ProtectedHostTokenStoreTests : IDisposable
 
         // Assert
         await Assert.That(read).IsNull();
+    }
+
+    /// <summary>
+    /// A build before sign-ins had a name kept a sign-in without one. That file is still a sign-in, and it is read
+    /// without a name.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C09")]
+    public async Task ReadAsync_FileKeptBeforeSignInsHadAName_GivesTheSignInWithoutAName(CancellationToken cancellationToken)
+    {
+        // Arrange
+        Skip.Unless(OperatingSystem.IsWindows(), WindowsOnly);
+        ProtectedHostTokenStore store = Store(TimeProvider.System);
+        HostTokens kept = TestAuthorizationServer.Issued(s_expiry);
+        await store.WriteAsync(kept);
+        if (OperatingSystem.IsWindows())
+        {
+            byte[] earlier = JsonSerializer.SerializeToUtf8Bytes(
+                new { kept.Host, kept.ClientId, kept.AccessToken, kept.RefreshToken, kept.ExpiresAt, kept.TokenEndpoint });
+            await File.WriteAllBytesAsync(SignInFile(),
+                ProtectedData.Protect(earlier, Encoding.UTF8.GetBytes("Epic.Infra.Hosted.SignIn.Cache.v1"), DataProtectionScope.CurrentUser), cancellationToken);
+        }
+
+        // Act
+        HostTokens? read = await store.ReadAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(read).IsEqualTo(kept with { SignIn = null });
     }
 
     /// <summary>

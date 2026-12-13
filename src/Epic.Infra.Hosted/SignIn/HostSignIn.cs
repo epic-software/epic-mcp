@@ -79,8 +79,10 @@ public sealed class HostSignIn
         string code = Code(await AnswerAsync(redirect, wait, cancellationToken).ConfigureAwait(false), state, endpoints);
         TokenGrant grant = await _tokenEndpoint.RedeemAsync(endpoints.TokenEndpoint, _settings.ClientId, code, proofKey, redirect.Address,
             cancellationToken).ConfigureAwait(false);
+        // Every sign-in gets a name of its own. A request that the host refuses is sent again only as the sign-in that
+        // sent it, and the name is how a running local Epic sees that this sign-in replaced the one it used.
         var tokens = new HostTokens(_settings.Address.ToString(), _settings.ClientId, grant.AccessToken, grant.RefreshToken,
-            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint);
+            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint, Guid.NewGuid().ToString("N"));
 
         // The lock is taken only now, so a running local Epic never waits for the person in the browser.
         try
