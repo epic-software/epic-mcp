@@ -6,6 +6,7 @@ using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using ModelContextProtocol.Protocol;
@@ -257,6 +258,7 @@ public sealed class IndexToolTests : IDisposable
     /// <param name="descriptionLength">The length of the description sent.</param>
     /// <param name="message">What the caller reads.</param>
     [Test]
+    [EpicRequirement("REQ-C23")]
     [Arguments(KnowledgeIndex.MaximumTitleLength + 1, 0, "Use a title of up to 200 characters.")]
     [Arguments(5, KnowledgeIndex.MaximumDescriptionLength + 1, "Use a description of up to 2000 characters.")]
     public async Task Create_TitleOrDescriptionOverItsBound_IsRejectedAndStoresNoIndex(int titleLength, int descriptionLength, string message)
@@ -284,6 +286,7 @@ public sealed class IndexToolTests : IDisposable
     /// <param name="tool">The write.</param>
     /// <param name="message">What the caller reads.</param>
     [Test]
+    [EpicRequirement("REQ-C23")]
     [Arguments("index_dossier_upload", "Use a title of up to 200 characters.")]
     [Arguments("index_upload", "Use a description of up to 2000 characters.")]
     [Arguments("index_folder_create", "Use a folder name of up to 255 characters.")]
@@ -326,6 +329,39 @@ public sealed class IndexToolTests : IDisposable
         await Assert.That(actual.Meta?[ToolResults.FailureKey]?["message"]?.GetValue<string>()).IsEqualTo(message);
         IndexSources sources = await tools.Application.Catalogs.SourcesAsync(s_workspace, Index, CancellationToken.None);
         await Assert.That((sources.Documents.Count, sources.Folders.Count)).IsEqualTo((0, 1));
+    }
+
+    /// <summary>
+    /// A caller learns each bound of a new index, folder or upload from the description of the parameter that carries
+    /// the value, before a longer value is refused.
+    /// </summary>
+    /// <param name="tool">The tool that takes the value.</param>
+    /// <param name="parameter">The parameter that carries the value.</param>
+    /// <param name="bound">The longest value that is accepted, in characters.</param>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C23")]
+    [Arguments("index_create", "title", KnowledgeIndex.MaximumTitleLength)]
+    [Arguments("index_create", "description", KnowledgeIndex.MaximumDescriptionLength)]
+    [Arguments("index_folder_create", "name", Epic.Index.Domain.Folder.MaximumNameLength)]
+    [Arguments("index_upload", "fileName", MarkdownDocument.MaximumFileNameLength)]
+    [Arguments("index_upload", "title", MarkdownDocument.MaximumTitleLength)]
+    [Arguments("index_upload", "description", MarkdownDocument.MaximumDescriptionLength)]
+    [Arguments("index_dossier_upload", "fileName", MarkdownDocument.MaximumFileNameLength)]
+    [Arguments("index_dossier_upload", "title", MarkdownDocument.MaximumTitleLength)]
+    public async Task Tools_ParameterWithABound_StatesTheBoundInItsDescription(string tool, string parameter, int bound,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var module = new IndexModule(Epic.Testing.NoDatabase.Path);
+
+        // Act
+        IReadOnlyList<Tool> listed = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
+
+        // Assert
+        JsonElement parameters = listed.Single(candidate => candidate.Name == tool).InputSchema.GetProperty("properties");
+        await Assert.That(parameters.GetProperty(parameter).GetProperty("description").GetString())
+            .Contains($"at most {bound} characters", StringComparison.Ordinal);
     }
 
     /// <summary>

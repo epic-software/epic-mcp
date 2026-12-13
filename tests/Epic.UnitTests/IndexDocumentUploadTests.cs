@@ -1,5 +1,6 @@
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Testing;
 
 namespace Epic.UnitTests;
 
@@ -81,6 +82,7 @@ public sealed class IndexDocumentUploadTests
     /// A list of sources is one answer, so what a new upload adds to it is bounded before anything is stored.
     /// </summary>
     [Test]
+    [EpicRequirement("REQ-C23")]
     [Arguments(MarkdownDocument.MaximumFileNameLength + 1, 0, 0, "Use a filename of up to 255 characters.")]
     [Arguments(11, MarkdownDocument.MaximumTitleLength + 1, 0, "Use a title of up to 200 characters.")]
     [Arguments(11, 5, MarkdownDocument.MaximumDescriptionLength + 1, "Use a description of up to 2000 characters.")]
@@ -104,6 +106,7 @@ public sealed class IndexDocumentUploadTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C23")]
     public async Task Admission_FileNameTitleAndDescriptionOfTheLongestLength_IsAdmittedWithThem()
     {
         // Arrange
@@ -127,6 +130,7 @@ public sealed class IndexDocumentUploadTests
     /// filename is the one that holds.
     /// </summary>
     [Test]
+    [EpicRequirement("REQ-C23")]
     public async Task Admission_FileNameOfTheLongestLengthWithoutATitle_IsAdmittedWithTheNameAsItsTitle()
     {
         // Arrange
@@ -144,6 +148,7 @@ public sealed class IndexDocumentUploadTests
     /// The factory without bounds stays, for the metadata of an upload that was admitted before the bounds existed.
     /// </summary>
     [Test]
+    [EpicRequirement("REQ-C23")]
     public async Task Create_DescriptionLongerThanTheBoundOfANewUpload_KeepsIt()
     {
         // Arrange

@@ -9,8 +9,23 @@ namespace Epic.Infra.Hosted.SignIn.Cache;
 /// server accepts the refresh token.
 /// </summary>
 /// <remarks>
+/// <para>
 /// It never opens a browser. When there is no sign-in, or the refresh token is refused, it answers that the person
 /// has to sign in, and the connection reports that with the command to run.
+/// </para>
+/// <para>
+/// When the kept sign-in cannot be read, written or removed now, the store reports it as unavailable
+/// (<see cref="HostUnavailableReason.KeptSignInUnavailable"/>), and that reaches the caller as it is: nothing was sent
+/// to the host.
+/// </para>
+/// <para>
+/// Once a renewal holds the lock of the kept sign-in, it runs to its end whatever the caller does. An authorization
+/// server that rotates refresh tokens has spent the old one as soon as it answers, so its answer is kept also when
+/// the call that started the renewal was cancelled, unless writing it fails as well. The renewal has a budget of its
+/// own, shorter than the time that another holder waits for the lock, so a holder that waits behind one renewal gets
+/// it. Renewals that queue behind each other while the authorization server does not answer can still outlast a
+/// waiter, which then reports the kept sign-in as unavailable.
+/// </para>
 /// </remarks>
 /// <param name="settings">What connects local Epic to the host.</param>
 /// <param name="store">Keeps the sign-in.</param>
@@ -22,21 +37,44 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
     // A token that expires within this time is renewed first, so that it does not expire on its way to the host.
     private static readonly TimeSpan s_margin = TimeSpan.FromSeconds(60);
 
+    /// <summary>
+    /// The time a renewal gets at the authorization server while it holds the lock: less than the 20 seconds that
+    /// <see cref="ProtectedHostTokenStore"/> lets another holder wait for the lock.
+    /// </summary>
+    internal static readonly TimeSpan RenewalBudget = TimeSpan.FromSeconds(15);
+
     /// <inheritdoc/>
-    public ValueTask<string?> CurrentAsync(CancellationToken cancellationToken)
+    public async ValueTask<string?> CurrentAsync(CancellationToken cancellationToken)
     {
-        HostTokens? tokens = store.Read();
-        return tokens is null || !IsExpiring(tokens) ? new(tokens?.AccessToken) : new(RenewAsync(tokens.AccessToken, cancellationToken));
+        HostTokens? tokens = await store.ReadAsync(cancellationToken).ConfigureAwait(false);
+        return tokens is null || !IsExpiring(tokens)
+            ? tokens?.AccessToken
+            : await RenewAsync(tokens.AccessToken, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     ValueTask<string?> IHostAccessTokens.RenewAsync(string refused, CancellationToken cancellationToken) =>
         new(RenewAsync(refused, cancellationToken));
 
+    // The caller's token ends only the wait: for the lock, and then for the renewal, which goes on and releases the
+    // lock when it is done.
     private async Task<string?> RenewAsync(string stale, CancellationToken cancellationToken)
     {
-        using IDisposable hold = await store.LockAsync(cancellationToken).ConfigureAwait(false);
-        HostTokens? tokens = store.Read();
+        IDisposable hold = await store.LockAsync(cancellationToken).ConfigureAwait(false);
+        return await RenewHeldAsync(hold, stale).WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<string?> RenewHeldAsync(IDisposable hold, string stale)
+    {
+        using (hold)
+        {
+            return await RenewAsync(stale).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<string?> RenewAsync(string stale)
+    {
+        HostTokens? tokens = await store.ReadAsync(CancellationToken.None).ConfigureAwait(false);
         if (tokens is null)
         {
             return null;
@@ -55,12 +93,14 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
         }
 
         TokenGrant? grant;
+        using var budget = new CancellationTokenSource(RenewalBudget, clock);
         try
         {
-            grant = await tokenEndpoint.RefreshAsync(tokens.TokenEndpoint, settings.ClientId, tokens.RefreshToken, cancellationToken)
+            grant = await tokenEndpoint.RefreshAsync(tokens.TokenEndpoint, settings.ClientId, tokens.RefreshToken, budget.Token)
                 .ConfigureAwait(false);
         }
-        catch (Exception failure) when (failure is HostUnavailableException or HostSignInException)
+        catch (Exception failure) when (failure is HostUnavailableException or HostSignInException
+            || (failure is OperationCanceledException && budget.IsCancellationRequested))
         {
             // The request to the host was not sent, so nothing was stored there, whatever became of the refresh.
             throw new HostUnavailableException(HostUnavailableReason.SignInUnavailable, failure);
@@ -68,16 +108,16 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
 
         if (grant is null)
         {
-            store.Clear();
+            await store.ClearAsync().ConfigureAwait(false);
             return null;
         }
 
-        store.Write(tokens with
+        await store.WriteAsync(tokens with
         {
             AccessToken = grant.AccessToken,
             RefreshToken = grant.RefreshToken ?? tokens.RefreshToken,
             ExpiresAt = grant.Lifetime is { } lifetime ? clock.GetUtcNow() + lifetime : null
-        });
+        }).ConfigureAwait(false);
         return grant.AccessToken;
     }
 

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn.Cache;
 using Epic.Infra.Hosted.SignIn.Discovery;
 using Epic.Infra.Hosted.SignIn.Flow;
@@ -51,10 +52,15 @@ public sealed class HostSignIn
     /// <param name="protectedPath">A path of the host that needs a token. The host's answer to it names how to sign in.</param>
     /// <param name="openSignInPage">Shows the sign-in page to the person, by opening a browser or by printing its address.</param>
     /// <param name="wait">How long to wait for the person.</param>
-    /// <param name="cancellationToken">Ends the sign-in.</param>
+    /// <param name="cancellationToken">
+    /// Ends the sign-in. After the code was redeemed it still ends the wait for a renewal in progress, but no longer the
+    /// write of the sign-in.
+    /// </param>
     /// <returns>A task that completes when the sign-in is kept.</returns>
-    /// <exception cref="HostSignInException">The sign-in did not complete. Nothing was stored.</exception>
-    /// <exception cref="Http.HostUnavailableException">The host or its authorization server could not be reached.</exception>
+    /// <exception cref="HostSignInException">
+    /// The sign-in did not complete, or it could not be kept on this PC. The sign-in kept before, if any, stays.
+    /// </exception>
+    /// <exception cref="HostUnavailableException">The host or its authorization server could not be reached.</exception>
     public async Task SignInAsync(string protectedPath, Action<Uri> openSignInPage, TimeSpan wait, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(openSignInPage);
@@ -73,14 +79,46 @@ public sealed class HostSignIn
         string code = Code(await AnswerAsync(redirect, wait, cancellationToken).ConfigureAwait(false), state, endpoints);
         TokenGrant grant = await _tokenEndpoint.RedeemAsync(endpoints.TokenEndpoint, _settings.ClientId, code, proofKey, redirect.Address,
             cancellationToken).ConfigureAwait(false);
-        _store.Write(new(_settings.Address.ToString(), _settings.ClientId, grant.AccessToken, grant.RefreshToken,
-            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint));
+        var tokens = new HostTokens(_settings.Address.ToString(), _settings.ClientId, grant.AccessToken, grant.RefreshToken,
+            grant.Lifetime is { } lifetime ? _clock.GetUtcNow() + lifetime : null, endpoints.TokenEndpoint);
+
+        // The lock is taken only now, so a running local Epic never waits for the person in the browser.
+        try
+        {
+            using IDisposable hold = await _store.LockAsync(cancellationToken).ConfigureAwait(false);
+            await _store.WriteAsync(tokens).ConfigureAwait(false);
+        }
+        catch (HostUnavailableException unavailable)
+        {
+            throw new HostSignInException("The authorization server signed you in, but local Epic could not keep the sign-in on this PC: "
+                + "its file stayed in use by another program, or could not be written. The sign-in kept before, if any, stays. "
+                + "Start the sign-in again.", unavailable);
+        }
     }
 
     /// <summary>
     /// Removes the kept sign-in for the host from this PC. The authorization server is not told.
     /// </summary>
-    public void SignOut() => _store.Clear();
+    /// <remarks>
+    /// A renewal that a running local Epic has in progress is waited for, so that it cannot write back the sign-in
+    /// that this removes.
+    /// </remarks>
+    /// <param name="cancellationToken">Ends the wait for a renewal in progress. The removal itself is not stopped.</param>
+    /// <returns>A task that completes when the sign-in is removed.</returns>
+    /// <exception cref="HostSignInException">The sign-in could not be removed now.</exception>
+    public async Task SignOutAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using IDisposable hold = await _store.LockAsync(cancellationToken).ConfigureAwait(false);
+            await _store.ClearAsync().ConfigureAwait(false);
+        }
+        catch (HostUnavailableException unavailable)
+        {
+            throw new HostSignInException("Local Epic could not remove the sign-in from this PC: its file stayed in use by another "
+                + "program. Run the sign-out again.", unavailable);
+        }
+    }
 
     // RFC 6749, section 4.1.1, with the proof key of RFC 7636. No resource parameter (RFC 8707) is sent: metadata
     // cannot say whether an authorization server accepts it, and some refuse a request that carries it. The scopes

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Epic.Testing;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -269,6 +270,32 @@ public sealed class CompositionTests
     }
 
     /// <summary>
+    /// The operator's workspace limit names local workspaces, and a host serves its own, so the published program does
+    /// not start in connected mode while the limit is set, also to an empty value.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C24")]
+    [Arguments("20000000-0000-0000-0000-0000000000a1")]
+    [Arguments("")]
+    public async Task Start_ConnectedWhileTheWorkspaceLimitIsSet_ExitsBeforeProtocolOutput(string limit)
+    {
+        // Arrange
+        var settings = new Dictionary<string, string?>
+        {
+            ["EPIC_HOSTED_URL"] = "https://epic.invalid",
+            ["EPIC_HOSTED_CLIENT_ID"] = "client-one",
+            ["MCP_ALLOWED_WORKSPACES"] = limit
+        };
+
+        // Act
+        (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync("index", Sut, settings);
+
+        // Assert
+        await Assert.That((exitCode, output)).IsEqualTo((1, ""));
+        await Assert.That(error).StartsWith("MOD003:", StringComparison.Ordinal).And.Contains("MCP_ALLOWED_WORKSPACES");
+    }
+
+    /// <summary>
     /// The sign-in command is a command of the published program: it serves no client and says what it needs.
     /// </summary>
     [Test, Property("Requirement", "REQ-C10")]
@@ -287,9 +314,11 @@ public sealed class CompositionTests
 
     /// <summary>
     /// Connected to a host and not signed in: the published program starts, offers the same Index tools, and a tool
-    /// of the slice names the command that signs in. The address is one that no machine answers.
+    /// of the slice names the command that signs in. The address is one that no machine answers. The test runs the
+    /// program with the .NET host, so the command starts with dotnet and the full path of the program's file.
     /// </summary>
-    [Test, Property("Requirement", "REQ-C11")]
+    [Test]
+    [EpicRequirement("REQ-C11")]
     public async Task Start_ConnectedToAHostAndNotSignedIn_OffersTheIndexToolsAndNamesTheSignInCommand(CancellationToken cancellationToken)
     {
         // Arrange
@@ -304,8 +333,11 @@ public sealed class CompositionTests
         string[] standaloneTools = [.. (await standalone.Client.ListToolsAsync(cancellationToken: cancellationToken)).Select(tool => tool.Name).Order()];
         string[] connectedTools = [.. (await connected.Client.ListToolsAsync(cancellationToken: cancellationToken)).Select(tool => tool.Name).Order()];
         await Assert.That(connectedTools).IsEquivalentTo(standaloneTools);
-        await Assert.That(string.Join(' ', result.Content.OfType<TextContentBlock>().Select(block => block.Text)))
-            .EndsWith("Epic.Mcp.Host sign-in --host https://epic.invalid --client-id client-one");
+        Match command = Regex.Match(string.Join(' ', result.Content.OfType<TextContentBlock>().Select(block => block.Text)),
+            @"Run this command in a terminal on this PC, then try again: dotnet (?<program>""[^""]+""|\S+) sign-in --host https://epic\.invalid --client-id client-one$");
+        string program = command.Groups["program"].Value.Trim('"');
+        await Assert.That((command.Success, Path.IsPathFullyQualified(program), Path.GetFileName(program), File.Exists(program)))
+            .IsEqualTo((true, true, "Epic.Mcp.Host.dll", true));
     }
 
     /// <summary>

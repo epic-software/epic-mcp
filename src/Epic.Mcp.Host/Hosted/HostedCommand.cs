@@ -29,15 +29,21 @@ internal static class HostedCommand
     internal static bool Matches(IReadOnlyList<string> arguments) => arguments is [SignIn or SignOut, ..];
 
     /// <summary>
-    /// Gives the command line that signs in to a host, for a person to copy.
+    /// Gives the command line that signs in to a host, for a person to copy. It starts with the program that runs, so
+    /// it runs where the program is installed, which is not on the PATH.
     /// </summary>
-    internal static string SignInLine(HostAddress address, string clientId) =>
-        $"Epic.Mcp.Host {SignIn} {HostOption} {address} {ClientIdOption} {clientId}";
+    /// <param name="program">The running program.</param>
+    /// <param name="address">The host to sign in to.</param>
+    /// <param name="clientId">The client ID that the operator of the host issued.</param>
+    /// <returns>The command line, in the form that <see cref="RunningProgram.Shell"/> names.</returns>
+    internal static string SignInLine(RunningProgram program, HostAddress address, string clientId) =>
+        $"{program.Typed} {SignIn} {HostOption} {address} {ClientIdOption} {clientId}";
 
     /// <summary>
     /// Runs a command.
     /// </summary>
     /// <param name="arguments">The arguments of the program, starting with the command.</param>
+    /// <param name="program">The running program, with which the command line that signs in starts.</param>
     /// <param name="readEnvironmentVariable">Reads a setting that the arguments do not give.</param>
     /// <param name="output">Receives what the person is told.</param>
     /// <param name="errors">Receives why the command failed.</param>
@@ -45,12 +51,12 @@ internal static class HostedCommand
     /// <param name="configure">Replaces services, in a test.</param>
     /// <param name="cancellationToken">Stops the command.</param>
     /// <returns>The exit code: 0 when the command did its work, 1 when it did not.</returns>
-    internal static async Task<int> RunAsync(IReadOnlyList<string> arguments, Func<string, string?> readEnvironmentVariable, TextWriter output,
-        TextWriter errors, Action<Uri> openBrowser, Action<IServiceCollection>? configure, CancellationToken cancellationToken)
+    internal static async Task<int> RunAsync(IReadOnlyList<string> arguments, RunningProgram program, Func<string, string?> readEnvironmentVariable,
+        TextWriter output, TextWriter errors, Action<Uri> openBrowser, Action<IServiceCollection>? configure, CancellationToken cancellationToken)
     {
         try
         {
-            HostSettings settings = Settings(arguments, readEnvironmentVariable);
+            HostSettings settings = Settings(arguments, readEnvironmentVariable, program);
             var services = new ServiceCollection();
             configure?.Invoke(services);
             services.AddHostConnection(settings);
@@ -60,7 +66,7 @@ internal static class HostedCommand
                 HostSignIn signIn = provider.GetRequiredService<HostSignIn>();
                 if (arguments[0] == SignOut)
                 {
-                    signIn.SignOut();
+                    await signIn.SignOutAsync(cancellationToken).ConfigureAwait(false);
                     await output.WriteLineAsync($"Signed out of {settings.Address}. The sign-in is removed from this PC.").ConfigureAwait(false);
                     return 0;
                 }
@@ -79,19 +85,32 @@ internal static class HostedCommand
         }
         catch (Exception failure) when (failure is ModuleException or HostSignInException or HostUnavailableException)
         {
-            await errors.WriteLineAsync(failure.Message).ConfigureAwait(false);
+            // Every failure is written without the cancellation token, which may be what ended the command.
+            await errors.WriteLineAsync(failure.Message.AsMemory(), CancellationToken.None).ConfigureAwait(false);
+            return 1;
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException
+            or System.Security.Cryptography.CryptographicException or System.Net.Sockets.SocketException)
+        {
+            // This PC failed the command rather than the host: a file, the protection of the sign-in, or the loopback
+            // port that the browser comes back to.
+            await errors.WriteLineAsync($"The command failed on this PC: {failure.Message.ReplaceLineEndings(" ")}".AsMemory(),
+                CancellationToken.None).ConfigureAwait(false);
             return 1;
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            await errors.WriteLineAsync("Stopped. Nothing was stored.").ConfigureAwait(false);
+            // A stop ends only a wait. Once a write or a removal of the sign-in started, it is not stopped, so a stop
+            // leaves the kept sign-in as it was.
+            string stopped = arguments[0] == SignOut ? "Stopped. The sign-in was not removed." : "Stopped. Nothing was stored.";
+            await errors.WriteLineAsync(stopped.AsMemory(), CancellationToken.None).ConfigureAwait(false);
             return 1;
         }
     }
 
     // An option of the command line wins over the setting of the same meaning. A person runs the command in a
     // terminal, where the settings of the MCP client's configuration are usually not present.
-    private static HostSettings Settings(IReadOnlyList<string> arguments, Func<string, string?> readEnvironmentVariable)
+    private static HostSettings Settings(IReadOnlyList<string> arguments, Func<string, string?> readEnvironmentVariable, RunningProgram program)
     {
         var options = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int index = 1; index < arguments.Count; index += 2)
@@ -107,6 +126,6 @@ internal static class HostedCommand
             HostedMode.AddressVariable => options.GetValueOrDefault(HostOption) ?? readEnvironmentVariable(name),
             HostedMode.ClientIdVariable => options.GetValueOrDefault(ClientIdOption) ?? readEnvironmentVariable(name),
             _ => readEnvironmentVariable(name)
-        }) ?? throw new ModuleException("MOD003", $"Name the host with {HostOption} or {HostedMode.AddressVariable}. Usage: {Usage}");
+        }, program) ?? throw new ModuleException("MOD003", $"Name the host with {HostOption} or {HostedMode.AddressVariable}. Usage: {Usage}");
     }
 }

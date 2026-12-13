@@ -180,6 +180,14 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
                 "The host did not confirm this write, so local Epic does not know whether it was stored. Check on the host, or repeat an upload with the same upload ID.",
                 unavailable);
         }
+        catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.KeptSignInUnavailable)
+        {
+            // The cause is on this PC and not at the host, so the person does not look for it there.
+            throw new IndexStorageException(
+                "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing "
+                + "was sent to the host. Try again in a moment.",
+                unavailable);
+        }
         catch (HostUnavailableException unavailable)
         {
             throw new IndexStorageException(

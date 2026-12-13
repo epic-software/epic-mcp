@@ -230,7 +230,7 @@ public sealed class HostSignInTests
 
     [Test]
     [EpicRequirement("REQ-C09")]
-    public async Task SignOut_SignedIn_RemovesTheKeptSignIn()
+    public async Task SignOutAsync_SignedIn_RemovesTheKeptSignIn(CancellationToken cancellationToken)
     {
         // Arrange
         using var server = new TestAuthorizationServer();
@@ -239,9 +239,146 @@ public sealed class HostSignInTests
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
         // Act
-        signIn.SignOut();
+        await signIn.SignOutAsync(cancellationToken);
 
         // Assert
         await Assert.That((store.Tokens is null, server.Requests.Count)).IsEqualTo((true, 0));
     }
+
+    /// <summary>
+    /// A running local Epic renews the sign-in while the person signs out. The sign-out waits for the renewal, so the
+    /// renewal cannot write back the sign-in that the sign-out removed.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    public async Task SignOutAsync_RenewalInProgress_WaitsForItAndKeepsNoSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var running = new TestAuthorizationServer();
+        await using ServiceProvider runningServices = running.Services(store, new StoppedClock(s_now));
+        TaskCompletionSource release = Signal();
+        (Task<string?> renewal, Task held) = HoldRenewal(running, runningServices, release, cancellationToken);
+        await held.WaitAsync(s_wait, cancellationToken);
+        using var command = new TestAuthorizationServer();
+        await using ServiceProvider commandServices = command.Services(store);
+        TaskCompletionSource asked = Signal();
+        store.LockRequested = () => asked.TrySetResult();
+        Task signOut = commandServices.GetRequiredService<HostSignIn>().SignOutAsync(cancellationToken);
+        await Task.WhenAny(asked.Task, signOut).WaitAsync(s_wait, cancellationToken);
+        bool waited = !signOut.IsCompleted;
+
+        // Act
+        release.TrySetResult();
+        await Task.WhenAll(renewal, signOut).WaitAsync(s_wait, cancellationToken);
+
+        // Assert
+        await Assert.That((waited, store.Tokens is null)).IsEqualTo((true, true));
+    }
+
+    /// <summary>
+    /// A running local Epic renews the sign-in of one account while the person signs in as another. The sign-in waits
+    /// for the renewal, whether the renewal is granted or refused, so the new sign-in is the one that stays.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    [Arguments(200, """{"token_type":"Bearer","access_token":"old-account-access","expires_in":3600,"refresh_token":"old-account-refresh"}""")]
+    [Arguments(400, """{"error":"invalid_grant"}""")]
+    public async Task SignInAsync_RenewalOfAnotherAccountInProgress_WaitsForItAndKeepsTheNewSignIn(int renewalStatus, string renewalAnswer,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var oldAccount = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(renewalStatus, renewalAnswer) };
+        await using ServiceProvider runningServices = oldAccount.Services(store, new StoppedClock(s_now));
+        TaskCompletionSource release = Signal();
+        (Task<string?> renewal, Task held) = HoldRenewal(oldAccount, runningServices, release, cancellationToken);
+        await held.WaitAsync(s_wait, cancellationToken);
+        using var newAccount = new TestAuthorizationServer
+        {
+            TokenAnswer = () => TestAuthorizationServer.Json(200, TestAuthorizationServer.Grant("new-account-access", "new-account-refresh"))
+        };
+        await using ServiceProvider commandServices = newAccount.Services(store, new StoppedClock(s_now));
+        TaskCompletionSource asked = Signal();
+        store.LockRequested = () => asked.TrySetResult();
+        Task signIn = commandServices.GetRequiredService<HostSignIn>().SignInAsync(Path, newAccount.Browser(), s_wait, cancellationToken);
+        await Task.WhenAny(asked.Task, signIn).WaitAsync(s_wait, cancellationToken);
+        bool waited = !signIn.IsCompleted;
+
+        // Act
+        release.TrySetResult();
+        await Task.WhenAll(renewal, signIn).WaitAsync(s_wait, cancellationToken);
+
+        // Assert
+        await Assert.That((waited, store.Tokens?.AccessToken, store.Tokens?.RefreshToken)).IsEqualTo((true, "new-account-access", "new-account-refresh"));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    public async Task SignOutAsync_StoppedWhileARenewalIsInProgress_KeepsTheSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        HostTokens kept = TestAuthorizationServer.Issued(s_now.AddHours(1));
+        var store = new MemoryHostTokenStore { Tokens = kept };
+        using IDisposable renewal = await store.LockAsync(cancellationToken);
+        using var server = new TestAuthorizationServer();
+        await using ServiceProvider services = server.Services(store);
+        TaskCompletionSource asked = Signal();
+        store.LockRequested = () => asked.TrySetResult();
+        using var stop = new CancellationTokenSource();
+        Task signOut = services.GetRequiredService<HostSignIn>().SignOutAsync(stop.Token);
+        await asked.Task.WaitAsync(s_wait, cancellationToken);
+
+        // Act
+        await stop.CancelAsync();
+
+        // Assert
+        await Assert.That(() => signOut.WaitAsync(s_wait, cancellationToken)).Throws<OperationCanceledException>();
+        await Assert.That(store.Tokens).IsEqualTo(kept);
+    }
+
+    /// <summary>
+    /// The person stops the sign-in after the code was redeemed, while it waits for a renewal to finish. What was kept
+    /// before stays.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    public async Task SignInAsync_StoppedWhileARenewalIsInProgress_KeepsTheFormerSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        HostTokens kept = TestAuthorizationServer.Issued(s_now.AddHours(1)) with { AccessToken = "former-access" };
+        var store = new MemoryHostTokenStore { Tokens = kept };
+        using IDisposable renewal = await store.LockAsync(cancellationToken);
+        using var server = new TestAuthorizationServer();
+        await using ServiceProvider services = server.Services(store);
+        TaskCompletionSource asked = Signal();
+        store.LockRequested = () => asked.TrySetResult();
+        using var stop = new CancellationTokenSource();
+        Task signIn = services.GetRequiredService<HostSignIn>().SignInAsync(Path, server.Browser(), s_wait, stop.Token);
+        await asked.Task.WaitAsync(s_wait, cancellationToken);
+
+        // Act
+        await stop.CancelAsync();
+
+        // Assert
+        await Assert.That(() => signIn.WaitAsync(s_wait, cancellationToken)).Throws<OperationCanceledException>();
+        await Assert.That((store.Tokens, server.Requests.Count(request => request.Form.GetValueOrDefault("grant_type") == "authorization_code")))
+            .IsEqualTo((kept, 1));
+    }
+
+    // Starts a renewal in a running local Epic and holds it inside the token endpoint, with the lock taken, until the
+    // test releases it. Held completes once the renewal is inside the token endpoint; Renewal once it has finished.
+    private static (Task<string?> Renewal, Task Held) HoldRenewal(TestAuthorizationServer server, ServiceProvider services,
+        TaskCompletionSource release, CancellationToken cancellationToken)
+    {
+        TaskCompletionSource entered = Signal();
+        server.BeforeTokenAnswer = async stop =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(stop);
+        };
+        return (services.GetRequiredService<IHostAccessTokens>().CurrentAsync(cancellationToken).AsTask(), entered.Task);
+    }
+
+    private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 }

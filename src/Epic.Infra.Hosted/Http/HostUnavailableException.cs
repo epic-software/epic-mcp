@@ -21,7 +21,13 @@ public enum HostUnavailableReason
     AnswerTooLarge,
 
     /// <summary>The authorization server of the host could not renew the sign-in, so the request was not sent.</summary>
-    SignInUnavailable
+    SignInUnavailable,
+
+    /// <summary>
+    /// The sign-in kept on this PC could not be read or changed now, for example because another program has its file
+    /// open, so the request was not sent.
+    /// </summary>
+    KeptSignInUnavailable
 }
 
 /// <summary>
@@ -64,6 +70,8 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.Redirected => "The host answered with a redirect, which local Epic does not follow.",
         HostUnavailableReason.AnswerTooLarge => "The answer of the host is larger than local Epic accepts.",
         HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so nothing was sent to the host.",
+        HostUnavailableReason.KeptSignInUnavailable =>
+            "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing was sent to the host.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }

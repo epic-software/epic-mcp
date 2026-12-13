@@ -1,3 +1,4 @@
+using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn.Cache;
 using Epic.Mcp.Host.Hosted;
@@ -12,7 +13,10 @@ namespace Epic.UnitTests.Hosted;
 /// </summary>
 public sealed class HostedCommandTests
 {
+    private const string InstallFolder = @"C:\Users\person\AppData\Local\EpicMcp\current\";
+    private const string InstalledProgram = InstallFolder + "Epic.Mcp.Host.exe";
     private static readonly string[] s_signIn = ["sign-in", "--host", "https://epic.test", "--client-id", "client-one"];
+    private static readonly RunningProgram s_program = RunningProgram.Of(InstalledProgram, InstallFolder);
 
     [Test]
     [EpicRequirement("REQ-C10")]
@@ -25,7 +29,8 @@ public sealed class HostedCommandTests
         using var errors = new StringWriter();
 
         // Act
-        int exitCode = await HostedCommand.RunAsync(s_signIn, _ => null, output, errors, server.Browser(), Replace(server, store), cancellationToken);
+        int exitCode = await HostedCommand.RunAsync(s_signIn, s_program, _ => null, output, errors, server.Browser(), Replace(server, store),
+            cancellationToken);
 
         // Assert
         await Assert.That((exitCode, store.Tokens?.AccessToken, $"{errors}")).IsEqualTo((0, TestAuthorizationServer.AccessToken, ""));
@@ -44,7 +49,7 @@ public sealed class HostedCommandTests
         using var errors = new StringWriter();
 
         // Act
-        int exitCode = await HostedCommand.RunAsync(["sign-out", .. s_signIn[1..]], _ => null, output, errors, _ => { }, Replace(server, store),
+        int exitCode = await HostedCommand.RunAsync(["sign-out", .. s_signIn[1..]], s_program, _ => null, output, errors, _ => { }, Replace(server, store),
             cancellationToken);
 
         // Assert
@@ -53,7 +58,9 @@ public sealed class HostedCommandTests
     }
 
     /// <summary>
-    /// A person is told to run the command that the settings carry. That exact line has to work.
+    /// A person is told to run the command that the settings of the server carry. That exact line has to work: its first
+    /// word is the full path of the installed program, which is not on the PATH, and the program signs in to that host
+    /// with the words that follow, as a shell hands them over.
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C11")]
@@ -63,15 +70,115 @@ public sealed class HostedCommandTests
         using var server = new TestAuthorizationServer();
         var store = new MemoryHostTokenStore();
         using var output = new StringWriter();
-        string[] typed = ConnectedIndex.Settings.SignInCommand.Split(' ');
+        HostSettings settings = HostedMode.ReadForServer(ConnectedSettings, s_program, ["index", "workspace"])!;
+        string[] typed = settings.SignInCommand.Split(' ');
 
         // Act
-        int exitCode = await HostedCommand.RunAsync(typed[1..], _ => null, output, TextWriter.Null, server.Browser(), Replace(server, store),
+        int exitCode = await HostedCommand.RunAsync(typed[1..], s_program, _ => null, output, TextWriter.Null, server.Browser(), Replace(server, store),
             cancellationToken);
 
         // Assert
         await Assert.That((typed[0], HostedCommand.Matches(typed[1..]), exitCode, store.Tokens?.Host, store.Tokens?.ClientId))
-            .IsEqualTo(("Epic.Mcp.Host", true, 0, "https://epic.test", "client-one"));
+            .IsEqualTo((InstalledProgram, true, 0, "https://epic.test", "client-one"));
+    }
+
+    /// <summary>
+    /// The line starts with the program that runs. Where its path holds no white space and no character that a shell
+    /// reads, PowerShell and cmd run it as printed, and so does a POSIX shell on Linux. Run by the .NET host, the program
+    /// is the file that the host runs.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(InstalledProgram, InstallFolder,
+        @"C:\Users\person\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe sign-in --host https://epic.test --client-id client-one")]
+    [Arguments("/home/person/.local/share/epic-mcp/current/Epic.Mcp.Host", "/home/person/.local/share/epic-mcp/current/",
+        "/home/person/.local/share/epic-mcp/current/Epic.Mcp.Host sign-in --host https://epic.test --client-id client-one")]
+    [Arguments("C:/Program Files/dotnet/dotnet.exe", "C:/source/epic-mcp/src/Epic.Mcp.Host/bin/Debug/net11.0/",
+        "dotnet C:/source/epic-mcp/src/Epic.Mcp.Host/bin/Debug/net11.0/Epic.Mcp.Host.dll sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(null, "/opt/epic/", "dotnet /opt/epic/Epic.Mcp.Host.dll sign-in --host https://epic.test --client-id client-one")]
+    public async Task SignInLine_ProgramThatEveryShellRunsAsPrinted_StartsWithThatProgram(string? processPath, string baseDirectory, string expected)
+    {
+        // Arrange
+        var program = RunningProgram.Of(processPath, baseDirectory);
+
+        // Act
+        string line = HostedCommand.SignInLine(program, ConnectedIndex.Settings.Address, "client-one");
+
+        // Assert
+        await Assert.That((line, program.Shell)).IsEqualTo((expected, null));
+    }
+
+    /// <summary>
+    /// A quoted path at the start of a line runs in cmd and not in PowerShell, and the call operator of PowerShell fails
+    /// in cmd. A path with white space or a character that a shell reads is therefore written for PowerShell, in single
+    /// quotes in which each single quote is doubled.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(@"C:\Users\A Person\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe",
+        @"& 'C:\Users\A Person\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:\Users\Pat O'Hara\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe",
+        @"& 'C:\Users\Pat O''Hara\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:\Users\R&D\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe",
+        @"& 'C:\Users\R&D\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:\Tools\Epic=Mcp\Epic.Mcp.Host.exe",
+        @"& 'C:\Tools\Epic=Mcp\Epic.Mcp.Host.exe' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments("C:\\Users\\O\u2019Hara\\AppData\\Local\\EpicMcp\\current\\Epic.Mcp.Host.exe",
+        "& 'C:\\Users\\O\u2019\u2019Hara\\AppData\\Local\\EpicMcp\\current\\Epic.Mcp.Host.exe' sign-in --host https://epic.test --client-id client-one")]
+    public async Task SignInLine_ProgramThatNotEveryShellRunsAsPrinted_IsWrittenForPowerShell(string processPath, string expected)
+    {
+        // Arrange
+        var program = RunningProgram.Of(processPath, InstallFolder);
+
+        // Act
+        string line = HostedCommand.SignInLine(program, ConnectedIndex.Settings.Address, "client-one");
+
+        // Assert
+        await Assert.That((line, program.Shell)).IsEqualTo((expected, "PowerShell"));
+    }
+
+    /// <summary>
+    /// Inside double quotes PowerShell still reads <c>$</c> and the backtick, and cmd reads <c>%</c>, so the file that
+    /// the .NET host runs is written for PowerShell too when its path holds white space or a character that a shell reads.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments("/home/person/Epic Sources/bin/",
+        "dotnet '/home/person/Epic Sources/bin/Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:\src\$work\bin\", @"dotnet 'C:\src\$work\bin\Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:\src\100%PATH%\bin\", @"dotnet 'C:\src\100%PATH%\bin\Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
+    [Arguments("C:\\src\\it\u2019s\\bin\\", "dotnet 'C:\\src\\it\u2019\u2019s\\bin\\Epic.Mcp.Host.dll' sign-in --host https://epic.test --client-id client-one")]
+    public async Task SignInLine_DevelopmentBuildWhosePathAShellReads_IsWrittenForPowerShell(string baseDirectory, string expected)
+    {
+        // Arrange
+        var program = RunningProgram.Of(@"C:\Program Files\dotnet\dotnet.exe", baseDirectory);
+
+        // Act
+        string line = HostedCommand.SignInLine(program, ConnectedIndex.Settings.Address, "client-one");
+
+        // Assert
+        await Assert.That((line, program.Shell)).IsEqualTo((expected, "PowerShell"));
+    }
+
+    /// <summary>
+    /// A terminal can hold settings that belong to something else. The workspace limit stops the server that an MCP
+    /// client starts in connected mode, and not the commands.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C24")]
+    public async Task RunAsync_SignInWhileTheWorkspaceLimitIsSet_SignsIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        var store = new MemoryHostTokenStore();
+        Func<string, string?> settings = name => name == "MCP_ALLOWED_WORKSPACES" ? "" : null;
+
+        // Act
+        int exitCode = await HostedCommand.RunAsync(s_signIn, s_program, settings, TextWriter.Null, TextWriter.Null, server.Browser(), Replace(server, store),
+            cancellationToken);
+
+        // Assert
+        await Assert.That((exitCode, store.Tokens?.Host)).IsEqualTo((0, "https://epic.test"));
     }
 
     [Test]
@@ -89,7 +196,7 @@ public sealed class HostedCommandTests
         };
 
         // Act
-        int exitCode = await HostedCommand.RunAsync(["sign-in"], settings, TextWriter.Null, TextWriter.Null, server.Browser(), Replace(server, store),
+        int exitCode = await HostedCommand.RunAsync(["sign-in"], s_program, settings, TextWriter.Null, TextWriter.Null, server.Browser(), Replace(server, store),
             cancellationToken);
 
         // Assert
@@ -114,7 +221,7 @@ public sealed class HostedCommandTests
         using var errors = new StringWriter();
 
         // Act
-        int exitCode = await HostedCommand.RunAsync(line.Split(' '), _ => null, TextWriter.Null, errors, _ => { }, Replace(server, store),
+        int exitCode = await HostedCommand.RunAsync(line.Split(' '), s_program, _ => null, TextWriter.Null, errors, _ => { }, Replace(server, store),
             cancellationToken);
 
         // Assert
@@ -133,7 +240,7 @@ public sealed class HostedCommandTests
         int opened = 0;
 
         // Act
-        int exitCode = await HostedCommand.RunAsync(s_signIn, _ => null, TextWriter.Null, errors, _ => opened++, Replace(server, store),
+        int exitCode = await HostedCommand.RunAsync(s_signIn, s_program, _ => null, TextWriter.Null, errors, _ => opened++, Replace(server, store),
             cancellationToken);
 
         // Assert
@@ -155,6 +262,13 @@ public sealed class HostedCommandTests
         // Assert
         await Assert.That((isCommand, HostedCommand.Matches([]))).IsEqualTo((expected, false));
     }
+
+    private static string? ConnectedSettings(string name) => name switch
+    {
+        "EPIC_HOSTED_URL" => "https://epic.test",
+        "EPIC_HOSTED_CLIENT_ID" => "client-one",
+        _ => null
+    };
 
     private static Action<IServiceCollection> Replace(TestAuthorizationServer server, IHostTokenStore store) => services =>
     {

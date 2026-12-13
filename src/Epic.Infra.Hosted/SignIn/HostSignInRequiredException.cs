@@ -31,7 +31,8 @@ public sealed class HostSignInRequiredException : Exception
     public HostSignInRequiredException(string message, Exception innerException) : base(message, innerException) { }
 
     /// <summary>
-    /// Creates the report for a host. It names the host and the command to run, and holds nothing of a token.
+    /// Creates the report for a host. It names the host, the command to run and, when only one shell runs it as printed,
+    /// that shell. It holds nothing of a token.
     /// </summary>
     /// <param name="settings">What connects local Epic to the host.</param>
     /// <returns>The report.</returns>
@@ -39,6 +40,6 @@ public sealed class HostSignInRequiredException : Exception
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new($"{Opening} Local Epic is connected to {settings.Address} and has no sign-in that the host accepts. "
-            + $"Run this command in a terminal on this PC, then try again: {settings.SignInCommand}");
+            + $"Run this command in {settings.SignInShell ?? "a terminal"} on this PC, then try again: {settings.SignInCommand}");
     }
 }

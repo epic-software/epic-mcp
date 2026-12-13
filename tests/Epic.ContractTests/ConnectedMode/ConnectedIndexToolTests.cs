@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.RateLimiting;
 using Epic.Index;
+using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -450,6 +451,30 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
+    /// The kept sign-in cannot be read now, for example because another program has its file open. The tool says that
+    /// the cause is the sign-in on this PC, so the person does not look for it at the host, and sends nothing.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    public async Task SliceTool_KeptSignInCannotBeReadNow_SaysTheCauseIsOnThisPcAndSendsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var host = new ScriptedHost();
+        var store = new MemoryHostTokenStore
+        {
+            ReadFailure = new HostUnavailableException(HostUnavailableReason.KeptSignInUnavailable, new IOException("The file is in use."))
+        };
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken, store: store);
+
+        // Act
+        CallToolResult result = await server.CallAsync("index_catalog", new { }, cancellationToken);
+
+        // Assert
+        await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, host.Requests.Count)).IsEqualTo(("Unavailable", 0));
+        await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains("The sign-in kept on this PC could not be read or changed now");
+    }
+    /// <summary>
     /// With the token source that the program runs with: no tool works before the person signed in, and after the
     /// sign-in the tool sends the token that the authorization server issued, to the host.
     /// </summary>
@@ -668,7 +693,12 @@ public sealed class ConnectedIndexToolTests : IDisposable
             "index_dossier_save" => new { workspaceId, shortKey = Key, draft = Draft() },
             "index_dossier_upload" => new
             {
-                workspaceId, shortKey = Key, dossierId = s_dossier, uploadRevisionId = s_revision, fileName = "Notes.md", contentText = "# Notes\n"
+                workspaceId,
+                shortKey = Key,
+                dossierId = s_dossier,
+                uploadRevisionId = s_revision,
+                fileName = "Notes.md",
+                contentText = "# Notes\n"
             },
             _ => throw new InvalidOperationException($"No arguments are known for {tool}.")
         };

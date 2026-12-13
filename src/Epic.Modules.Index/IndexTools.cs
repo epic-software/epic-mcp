@@ -139,8 +139,8 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// </summary>
     /// <param name="workspaceId">ID of a workspace of the storage that will keep the index, from the workspaces that index_catalog lists for that storage.</param>
     /// <param name="shortKey">Key for the new index: 1 to 20 lowercase ASCII letters, digits or hyphens, unused in the workspace.</param>
-    /// <param name="title">Display title of the index; must not be blank.</param>
-    /// <param name="description">What the index collects. Omit or pass null for none.</param>
+    /// <param name="title">Display title of the index; must not be blank, at most 200 characters.</param>
+    /// <param name="description">What the index collects, at most 2000 characters. Omit or pass null for none.</param>
     /// <param name="storage">The storage that will keep the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The new index.</returns>
@@ -156,7 +156,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
-    /// <param name="name">Folder name: not blank, no surrounding spaces, no trailing period, no characters a Windows filename forbids, unused in the index without regard to case.</param>
+    /// <param name="name">Folder name: not blank, at most 255 characters, no surrounding spaces, no trailing period, no characters a Windows filename forbids, unused in the index without regard to case.</param>
     /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The new folder.</returns>
@@ -182,11 +182,11 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
     /// <param name="folderId">ID of the destination folder, from index_sources or index_folder_create.</param>
-    /// <param name="fileName">Filename ending in .md, unused in the folder without regard to case, with no characters a Windows filename forbids.</param>
+    /// <param name="fileName">Filename ending in .md, at most 255 characters, unused in the folder without regard to case, with no characters a Windows filename forbids.</param>
     /// <param name="contentText">The Markdown content as text, at most 10 MiB as UTF-8. Give this or contentBase64, not both.</param>
     /// <param name="contentBase64">The file bytes, base64-encoded UTF-8 Markdown of at most 10 MiB. Give this or contentText, not both.</param>
-    /// <param name="title">Document title. Omit or pass null to use the filename without .md.</param>
-    /// <param name="description">Document description. Omit or pass null for none.</param>
+    /// <param name="title">Document title, at most 200 characters. Omit or pass null to use the filename without .md.</param>
+    /// <param name="description">Document description, at most 2000 characters. Omit or pass null for none.</param>
     /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the upload before it commits.</param>
     /// <returns>A receipt and whether this call stored the document.</returns>

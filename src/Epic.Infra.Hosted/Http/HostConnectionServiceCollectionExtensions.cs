@@ -29,7 +29,8 @@ public static class HostConnectionServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(static _ => HostTransport.Create());
         services.TryAddSingleton<IHostTokenStore>(static provider =>
-            new ProtectedHostTokenStore(provider.GetRequiredService<HostSettings>(), ProtectedHostTokenStore.DefaultDirectory));
+            new ProtectedHostTokenStore(provider.GetRequiredService<HostSettings>(), ProtectedHostTokenStore.DefaultDirectory,
+                provider.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton(static provider => new SignInHttp(provider.GetRequiredService<HostTransport>()));
         services.TryAddSingleton(static provider => new TokenEndpoint(provider.GetRequiredService<SignInHttp>()));
         services.TryAddSingleton<IHostAccessTokens>(static provider => new CachedHostAccessTokens(provider.GetRequiredService<HostSettings>(),

@@ -12,14 +12,20 @@ namespace Epic.ContractTests.ConnectedMode;
 /// and lists them through the reference host with the Index operations of connected mode. A list has no bound on the
 /// number of its entries, so only pages keep every answer within what local Epic reads.
 /// </summary>
+/// <remarks>
+/// The entries are written in one transaction, and only the connected read has a deadline, so the load of a full test
+/// run on the setup cannot fail a test.
+/// </remarks>
 [Property("Boundary", "Contract")]
-[Timeout(120_000)]
 public sealed class IndexApiLargeListTests : IDisposable
 {
     private const string Key = "large";
 
     // What local Epic reads of one answer: the largest document and room for a byte order mark.
     private const long MaximumAnswerBytes = MarkdownDocument.MaximumSize + 1024;
+
+    // The operation budget of the suite, which allows for concurrent CI runs.
+    private static readonly TimeSpan s_readBudget = TimeSpan.FromMinutes(1);
 
     // The JSON of the contract writes a character outside ASCII as an escape of six bytes, so this text is the
     // longest an entry can be for its number of characters.
@@ -40,17 +46,16 @@ public sealed class IndexApiLargeListTests : IDisposable
     {
         // Arrange
         (IIndexCatalogs catalogs, IIndexDocuments documents) = await StoreAsync(cancellationToken);
-        for (int number = 0; number < 800; number++)
-        {
-            await catalogs.CreateIndexAsync(CatalogSeed.Workspace, $"k{number:D3}", s_title, s_description, cancellationToken);
-        }
+        await IndexStoreSeed.IndexesAsync(Database, Enumerable.Range(0, 800).Select(number =>
+            KnowledgeIndex.Create(CatalogSeed.Workspace, $"k{number:D3}", s_title, s_description)), cancellationToken);
 
         string stored = JsonSerializer.Serialize(await catalogs.CatalogAsync(cancellationToken), ModuleContract.Json);
         var host = new ReferenceIndexHost(catalogs, documents, ConnectedIndex.Token);
         await using var index = new ConnectedIndex(host);
+        using CancellationTokenSource read = ReadDeadline(cancellationToken);
 
         // Act
-        IndexCatalog listed = await index.Catalogs.CatalogAsync(cancellationToken);
+        IndexCatalog listed = await index.Catalogs.CatalogAsync(read.Token);
 
         // Assert
         await Assert.That(System.Text.Encoding.UTF8.GetByteCount(stored)).IsGreaterThan((int)MaximumAnswerBytes);
@@ -66,18 +71,17 @@ public sealed class IndexApiLargeListTests : IDisposable
         await catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Large", "", cancellationToken);
         IndexFolder folder = await catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
         string name = new('é', MarkdownDocument.MaximumFileNameLength - 6);
-        for (int number = 0; number < 720; number++)
-        {
-            await documents.UploadAsync(new(new Guid($"20000000-0000-0000-0000-{number:D12}"), new(CatalogSeed.Workspace, Key), folder.Id,
-                $"{number:D3}{name}.md", null, s_title, s_description, "# Evidence"), cancellationToken);
-        }
+        await IndexStoreSeed.UploadsAsync(Database, Enumerable.Range(0, 720).Select(number => AdmittedUpload.Create(
+            new(new Guid($"20000000-0000-0000-0000-{number:D12}"), new(CatalogSeed.Workspace, Key), folder.Id,
+                $"{number:D3}{name}.md", null, s_title, s_description, "# Evidence"), new DocumentId($"{number:D8}"))), cancellationToken);
 
         string stored = JsonSerializer.Serialize(await catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken), ModuleContract.Json);
         var host = new ReferenceIndexHost(catalogs, documents, ConnectedIndex.Token);
         await using var index = new ConnectedIndex(host);
+        using CancellationTokenSource read = ReadDeadline(cancellationToken);
 
         // Act
-        IndexSources listed = await index.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken);
+        IndexSources listed = await index.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, read.Token);
 
         // Assert
         await Assert.That(System.Text.Encoding.UTF8.GetByteCount(stored)).IsGreaterThan((int)MaximumAnswerBytes);
@@ -91,5 +95,12 @@ public sealed class IndexApiLargeListTests : IDisposable
         await CatalogSeed.EnsureRepositoryAsync(Database, cancellationToken: cancellationToken);
         var local = new IndexTestApplication(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
         return (local.Catalogs, local.Documents);
+    }
+
+    private static CancellationTokenSource ReadDeadline(CancellationToken cancellationToken)
+    {
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(s_readBudget);
+        return deadline;
     }
 }

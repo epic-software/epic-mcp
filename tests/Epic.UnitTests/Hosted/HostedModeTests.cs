@@ -1,4 +1,5 @@
 using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp.Host.Hosted;
 using Epic.Mcp.Hosting;
 using Epic.Testing;
@@ -6,10 +7,16 @@ using Epic.Testing;
 namespace Epic.UnitTests.Hosted;
 
 /// <summary>
-/// Checks how the two settings of connected mode are read at start.
+/// Checks how the settings of connected mode are read at start.
 /// </summary>
 public sealed class HostedModeTests
 {
+    private const string InstallFolder = @"C:\Users\person\AppData\Local\EpicMcp\current\";
+    private const string InstalledProgram = InstallFolder + "Epic.Mcp.Host.exe";
+    private const string WorkspaceLimit = "20000000-0000-0000-0000-0000000000a1";
+    private static readonly RunningProgram s_program = RunningProgram.Of(InstalledProgram, InstallFolder);
+    private static readonly string[] s_withIndex = ["index", "workspace"];
+
     [Test]
     [EpicRequirement("REQ-C03")]
     [Arguments(null)]
@@ -18,7 +25,7 @@ public sealed class HostedModeTests
     public async Task Read_NoAddress_MeansStandaloneAndIgnoresTheClientId(string? address)
     {
         // Act
-        HostSettings? settings = HostedMode.Read(Variables(address, "client-one"));
+        HostSettings? settings = HostedMode.Read(Variables(address, "client-one"), s_program);
 
         // Assert
         await Assert.That(settings).IsNull();
@@ -29,11 +36,11 @@ public sealed class HostedModeTests
     public async Task Read_AddressAndClientId_GivesBothTrimmedWithTheCommandThatSignsIn()
     {
         // Act
-        HostSettings? settings = HostedMode.Read(Variables(" https://epic.test ", " client-one "));
+        HostSettings? settings = HostedMode.Read(Variables(" https://epic.test ", " client-one "), s_program);
 
         // Assert
-        await Assert.That((settings?.Address.Origin.AbsoluteUri, settings?.ClientId, settings?.SignInCommand))
-            .IsEqualTo(("https://epic.test/", "client-one", "Epic.Mcp.Host sign-in --host https://epic.test --client-id client-one"));
+        await Assert.That((settings?.Address.Origin.AbsoluteUri, settings?.ClientId, settings?.SignInCommand, settings?.SignInShell))
+            .IsEqualTo(("https://epic.test/", "client-one", InstalledProgram + " sign-in --host https://epic.test --client-id client-one", null));
     }
 
     /// <summary>
@@ -49,7 +56,7 @@ public sealed class HostedModeTests
     public async Task Read_ClientIdThatAShellReadsAsMoreThanOneWord_StopsTheStart(string clientId)
     {
         // Act
-        Action act = () => HostedMode.Read(Variables("https://epic.test", clientId));
+        Action act = () => HostedMode.Read(Variables("https://epic.test", clientId), s_program);
 
         // Assert
         ModuleException failure = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
@@ -64,7 +71,7 @@ public sealed class HostedModeTests
     public async Task Read_ClientIdOfTheUsualForms_IsAccepted(string clientId)
     {
         // Act
-        HostSettings? settings = HostedMode.Read(Variables("https://epic.test", clientId));
+        HostSettings? settings = HostedMode.Read(Variables("https://epic.test", clientId), s_program);
 
         // Assert
         await Assert.That(settings?.ClientId).IsEqualTo(clientId);
@@ -80,7 +87,7 @@ public sealed class HostedModeTests
     public async Task Read_UnusableSettings_StopTheStartAndNameTheSetting(string address, string? clientId, string fragment)
     {
         // Act
-        Action act = () => HostedMode.Read(Variables(address, clientId));
+        Action act = () => HostedMode.Read(Variables(address, clientId), s_program);
 
         // Assert
         ModuleException failure = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
@@ -93,17 +100,109 @@ public sealed class HostedModeTests
     public async Task Read_RefusedAddress_IsNotRepeatedInTheMessage()
     {
         // Act
-        Action act = () => HostedMode.Read(Variables("http://person:secret-value@epic.test", "client-one"));
+        Action act = () => HostedMode.Read(Variables("http://person:secret-value@epic.test", "client-one"), s_program);
 
         // Assert
         ModuleException failure = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
         await Assert.That(failure.Message).DoesNotContain("secret-value");
     }
 
+    /// <summary>
+    /// The operator's workspace limit names local workspaces, and the host serves its own. An empty value, which allows
+    /// no workspace, stops the start as well.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C24")]
+    [Arguments(WorkspaceLimit)]
+    [Arguments("")]
+    public async Task ReadForServer_ConnectedWhileTheWorkspaceLimitIsSet_StopsTheStartAndNamesBothSettings(string limit)
+    {
+        // Act
+        Action act = () => HostedMode.ReadForServer(Variables("https://epic.test", "client-one", limit), s_program, s_withIndex);
+
+        // Assert
+        ModuleException failure = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
+        await Assert.That(failure.Code).IsEqualTo("MOD003");
+        await Assert.That(failure.Message).Contains("MCP_ALLOWED_WORKSPACES").And.Contains("EPIC_HOSTED_URL");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C24")]
+    public async Task ReadForServer_ConnectedWithoutTheWorkspaceLimit_GivesTheSettings()
+    {
+        // Act
+        HostSettings? settings = HostedMode.ReadForServer(Variables("https://epic.test", "client-one", null), s_program, s_withIndex);
+
+        // Assert
+        await Assert.That((settings?.Address.Origin.AbsoluteUri, settings?.ClientId)).IsEqualTo(("https://epic.test/", "client-one"));
+    }
+
+    /// <summary>
+    /// Only the Index module reaches the host. A server without it, connected or not, serves local workspaces only,
+    /// which the limit narrows, so it starts.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C24")]
+    [Arguments(WorkspaceLimit)]
+    [Arguments("")]
+    public async Task ReadForServer_ConnectedWithoutTheIndexModuleWhileTheWorkspaceLimitIsSet_GivesTheSettings(string limit)
+    {
+        // Act
+        HostSettings? settings = HostedMode.ReadForServer(Variables("https://epic.test", "client-one", limit), s_program, ["workspace", "designer"]);
+
+        // Assert
+        await Assert.That((settings?.Address.Origin.AbsoluteUri, settings?.ClientId)).IsEqualTo(("https://epic.test/", "client-one"));
+    }
+    /// <summary>
+    /// Standalone, the workspace limit applies to the local workspaces it names, so it does not stop the start.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C24")]
+    [Arguments(null, WorkspaceLimit)]
+    [Arguments(null, "")]
+    [Arguments(" ", WorkspaceLimit)]
+    public async Task ReadForServer_StandaloneWhileTheWorkspaceLimitIsSet_StartsStandalone(string? address, string limit)
+    {
+        // Act
+        HostSettings? settings = HostedMode.ReadForServer(Variables(address, null, limit), s_program, s_withIndex);
+
+        // Assert
+        await Assert.That(settings).IsNull();
+    }
+
+    /// <summary>
+    /// A person who is told to sign in is told the line to run, and the shell when only one shell runs it as printed.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(InstalledProgram,
+        @"Run this command in a terminal on this PC, then try again: C:\Users\person\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe sign-in --host https://epic.test --client-id client-one")]
+    [Arguments(@"C:\Users\A Person\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe",
+        @"Run this command in PowerShell on this PC, then try again: & 'C:\Users\A Person\AppData\Local\EpicMcp\current\Epic.Mcp.Host.exe' sign-in --host https://epic.test --client-id client-one")]
+    public async Task ReadForServer_RunningProgram_TheSignInRequiredReportNamesTheLineAndTheShellThatRunsIt(string processPath, string instruction)
+    {
+        // Arrange
+        var program = RunningProgram.Of(processPath, InstallFolder);
+        HostSettings settings = HostedMode.ReadForServer(Variables("https://epic.test", "client-one", null), program, s_withIndex)!;
+
+        // Act
+        string report = HostSignInRequiredException.For(settings).Message;
+
+        // Assert
+        await Assert.That(report).EndsWith(instruction);
+    }
+
+    // The commands read only the two settings of connected mode, so any other read fails the test.
     private static Func<string, string?> Variables(string? address, string? clientId) => name => name switch
     {
         "EPIC_HOSTED_URL" => address,
         "EPIC_HOSTED_CLIENT_ID" => clientId,
         _ => throw new InvalidOperationException($"Unexpected variable {name}.")
+    };
+
+    private static Func<string, string?> Variables(string? address, string? clientId, string? workspaceLimit) => name => name switch
+    {
+        "MCP_ALLOWED_WORKSPACES" => workspaceLimit,
+        _ => Variables(address, clientId)(name)
     };
 }

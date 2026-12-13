@@ -154,10 +154,10 @@ internal sealed partial class IndexTools
     /// <param name="dossierId">Dossier ID, from index_dossier_list.</param>
     /// <param name="uploadRevisionId">New GUID that names the dossier revision this upload creates. Reuse it only to retry the identical upload.</param>
     /// <param name="folderId">ID of the destination folder, from index_sources. Omit or pass null for the folder named Dossier sources, created when missing.</param>
-    /// <param name="fileName">Filename ending in .md, unused in the folder without regard to case, with no characters a Windows filename forbids.</param>
+    /// <param name="fileName">Filename ending in .md, at most 255 characters, unused in the folder without regard to case, with no characters a Windows filename forbids.</param>
     /// <param name="contentText">The Markdown content as text, at most 10 MiB as UTF-8. Give this or contentBase64, not both.</param>
     /// <param name="contentBase64">The file bytes, base64-encoded UTF-8 Markdown of at most 10 MiB. Give this or contentText, not both.</param>
-    /// <param name="title">Document title. Omit or pass null to use the filename without .md.</param>
+    /// <param name="title">Document title, at most 200 characters. Omit or pass null to use the filename without .md.</param>
     /// <param name="executiveSummary">Executive summary for the dossier. Required when the dossier has none yet; otherwise omit it or pass the current summary unchanged.</param>
     /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the upload before it commits.</param>

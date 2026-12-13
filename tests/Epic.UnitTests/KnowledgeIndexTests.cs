@@ -1,16 +1,17 @@
 using Epic.Index.Domain;
+using Epic.Testing;
 
 namespace Epic.UnitTests;
 
 /// <summary>
 /// The bounds of a new index. A list of indexes is one answer, so what one index adds to it has a limit.
 /// </summary>
-[Property("Requirement", "index-catalog-bounds")]
 public sealed class KnowledgeIndexTests
 {
     private static readonly Guid s_workspace = new("50000000-0000-0000-0000-0000000000b1");
 
     [Test]
+    [EpicRequirement("REQ-C23")]
     [Arguments(KnowledgeIndex.MaximumTitleLength, 0)]
     [Arguments(1, KnowledgeIndex.MaximumDescriptionLength)]
     [Arguments(KnowledgeIndex.MaximumTitleLength, KnowledgeIndex.MaximumDescriptionLength)]
@@ -28,6 +29,7 @@ public sealed class KnowledgeIndexTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C23")]
     [Arguments(KnowledgeIndex.MaximumTitleLength + 1, 0, "title", "Use a title of up to 200 characters.")]
     [Arguments(1, KnowledgeIndex.MaximumDescriptionLength + 1, "description", "Use a description of up to 2000 characters.")]
     public async Task Create_TitleOrDescriptionOverItsBound_IsRefusedWithTheBound(int titleLength, int descriptionLength, string member,
@@ -46,6 +48,7 @@ public sealed class KnowledgeIndexTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C23")]
     public async Task CreateFolder_NameOfTheLongestLength_CreatesTheFolder()
     {
         // Arrange
@@ -60,6 +63,7 @@ public sealed class KnowledgeIndexTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C23")]
     public async Task CreateFolder_NameOverTheBound_IsRefusedWithTheBoundAndAddsNoFolder()
     {
         // Arrange
@@ -77,6 +81,7 @@ public sealed class KnowledgeIndexTests
     /// A folder that was stored before the bound existed stays readable.
     /// </summary>
     [Test]
+    [EpicRequirement("REQ-C23")]
     public async Task Restore_FolderNameLongerThanTheBoundOfANewFolder_KeepsIt()
     {
         // Arrange
@@ -94,6 +99,7 @@ public sealed class KnowledgeIndexTests
     /// An index that was stored before the bounds existed stays readable and usable.
     /// </summary>
     [Test]
+    [EpicRequirement("REQ-C23")]
     public async Task Restore_DescriptionLongerThanTheBoundOfANewIndex_KeepsIt()
     {
         // Arrange

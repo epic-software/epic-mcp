@@ -9,4 +9,8 @@ namespace Epic.Infra.Hosted.Addressing;
 /// The command line that signs the person in to this host, as the program that runs local Epic offers it. A person is
 /// shown it when a sign-in is required.
 /// </param>
-public sealed record HostSettings(HostAddress Address, string ClientId, string SignInCommand);
+/// <param name="SignInShell">
+/// The shell that <paramref name="SignInCommand"/> is written for, such as PowerShell, or <see langword="null"/> when it
+/// runs as typed in any terminal.
+/// </param>
+public sealed record HostSettings(HostAddress Address, string ClientId, string SignInCommand, string? SignInShell = null);

@@ -2,6 +2,9 @@ using Epic.Mcp.Host;
 using Epic.Mcp.Host.Hosted;
 using Epic.Mcp.Hosting;
 
+// The command line that a person is told to run to sign in starts with this program, as it runs now.
+var program = RunningProgram.Of(Environment.ProcessPath, AppContext.BaseDirectory);
+
 // A person runs these in a terminal. They serve no MCP client.
 if (HostedCommand.Matches(args))
 {
@@ -11,7 +14,8 @@ if (HostedCommand.Matches(args))
         pressed.Cancel = true;
         stop.Cancel();
     };
-    return await HostedCommand.RunAsync(args, Environment.GetEnvironmentVariable, Console.Out, Console.Error, SystemBrowser.Open, null, stop.Token);
+    return await HostedCommand.RunAsync(args, program, Environment.GetEnvironmentVariable, Console.Out, Console.Error, SystemBrowser.Open, null,
+        stop.Token);
 }
 
 return await ModuleHost.RunAsync(args, () =>
@@ -33,5 +37,6 @@ return await ModuleHost.RunAsync(args, () =>
 
     // The database path is read here, once, and handed to the modules. No module reads it from the process.
     string databasePath = LocalDatabase.ReadPath(Environment.GetEnvironmentVariable);
-    return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule, databasePath, HostedMode.Read(Environment.GetEnvironmentVariable)));
+    return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule, databasePath,
+        HostedMode.ReadForServer(Environment.GetEnvironmentVariable, program, backend)));
 });

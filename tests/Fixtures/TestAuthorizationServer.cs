@@ -74,6 +74,11 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
     /// </summary>
     internal Func<HttpResponseMessage>? TokenAnswer { get; set; }
 
+    /// <summary>
+    /// Gets or sets what the token endpoint waits for before it answers, to hold a renewal or a redemption in flight.
+    /// </summary>
+    internal Func<CancellationToken, Task>? BeforeTokenAnswer { get; set; }
+
     internal List<SignInRequest> Requests { get; } = [];
 
     /// <summary>
@@ -162,7 +167,17 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
                 """);
         }
 
-        return address == TokenAddress.AbsoluteUri ? TokenAnswer?.Invoke() ?? Tokens(form) : Json(404, "{}");
+        if (address != TokenAddress.AbsoluteUri)
+        {
+            return Json(404, "{}");
+        }
+
+        if (BeforeTokenAnswer is { } wait)
+        {
+            await wait(cancellationToken);
+        }
+
+        return TokenAnswer?.Invoke() ?? Tokens(form);
     }
 
     private HttpResponseMessage Challenge()
@@ -239,16 +254,51 @@ internal sealed class MemoryHostTokenStore : IHostTokenStore
     /// </summary>
     internal Action? WhileWaiting { get; set; }
 
+    /// <summary>
+    /// Gets or sets what happens when a caller asks for the lock, before it waits for it.
+    /// </summary>
+    internal Action? LockRequested { get; set; }
+
+    /// <summary>
+    /// Gets or sets what a write or a removal throws instead, to play a sign-in that cannot be changed on this PC.
+    /// </summary>
+    internal Exception? Failure { get; set; }
+
+    /// <summary>
+    /// Gets or sets what a read throws instead, to play a kept sign-in that cannot be read on this PC now.
+    /// </summary>
+    internal Exception? ReadFailure { get; set; }
+
     public bool CanProtect { get; set; } = true;
 
-    public HostTokens? Read() => Tokens;
+    public Task<HostTokens?> ReadAsync(CancellationToken cancellationToken) =>
+        ReadFailure is null ? Task.FromResult(Tokens) : Task.FromException<HostTokens?>(ReadFailure);
 
-    public void Write(HostTokens tokens) => Tokens = tokens;
+    public Task WriteAsync(HostTokens tokens)
+    {
+        if (Failure is not null)
+        {
+            return Task.FromException(Failure);
+        }
 
-    public void Clear() => Tokens = null;
+        Tokens = tokens;
+        return Task.CompletedTask;
+    }
+
+    public Task ClearAsync()
+    {
+        if (Failure is not null)
+        {
+            return Task.FromException(Failure);
+        }
+
+        Tokens = null;
+        return Task.CompletedTask;
+    }
 
     public async Task<IDisposable> LockAsync(CancellationToken cancellationToken)
     {
+        LockRequested?.Invoke();
         await _gate.WaitAsync(cancellationToken);
         WhileWaiting?.Invoke();
         return new Hold(_gate);

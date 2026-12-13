@@ -13,7 +13,7 @@ Epic does not yet publish a support or response-time commitment. Include your re
 ## Run Epic safely
 
 - Connect the stdio host only to trusted clients. Keep tokens and databases out of source, logs, and support reports.
-- Restrict the host with `MCP_ALLOWED_ACTIONS` and `MCP_ALLOWED_WORKSPACES` when the default access is too broad. A client-supplied workspace ID is not a security boundary.
+- Restrict the host with `MCP_ALLOWED_ACTIONS` and `MCP_ALLOWED_WORKSPACES` when the default access is too broad. A client-supplied workspace ID is not a security boundary. In connected mode (`EPIC_HOSTED_URL`) the workspace limit cannot narrow what the remote host serves, so Epic does not start with the Index module while `MCP_ALLOWED_WORKSPACES` is set, even to an empty value.
 - Keep any optional HTTP UI on loopback with a private `MCP_UI_TOKEN`. Do not expose it through a proxy without a separate security review.
 
 See [deployment safeguards](docs/security-configuration.md) and [provider access](docs/provider-access.md).
