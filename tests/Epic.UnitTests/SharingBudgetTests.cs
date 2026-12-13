@@ -97,6 +97,52 @@ public sealed class SharingBudgetTests
     }
 
     /// <summary>
+    /// A limiter around an authorization that charges an effect itself passes the charge of a typed request on to
+    /// it, before it draws its own budget. So a spent budget of the wrapped one refuses the write, and that refusal
+    /// costs no permit of the outer budget.
+    /// </summary>
+    [Test]
+    public async Task TypedRequest_BudgetOfTheWrappedAuthorizationSpent_RefusesInTheWriteAndDrawsNoOwnPermit()
+    {
+        // Arrange
+        using var wrapped = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: true),
+            new LimiterDouble(granted: true), new LimiterDouble(granted: false, TimeSpan.FromSeconds(3)));
+        var sharing = new LimiterDouble(granted: true);
+        using var subject = new RateLimitedAuthorization(wrapped, new LimiterDouble(granted: true), new LimiterDouble(granted: true), sharing);
+        var check = new CapabilityCheck(Share, "epic://index/target", "index.add_document", 1, InstallationKind.Connected, RequestDoor.ModelTool);
+        subject.Demand(check);
+
+        // Act
+        Action act = () => subject.Charge(check);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ShareBudgetExceededException>();
+        await Assert.That(sharing.Requests).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// A charge that the wrapped authorization accepts draws one permit of its budget and one of the outer budget.
+    /// </summary>
+    [Test]
+    public async Task TypedRequest_BudgetOfTheWrappedAuthorizationLeft_DrawsBothBudgetsOnce()
+    {
+        // Arrange
+        var inner = new LimiterDouble(granted: true);
+        var outer = new LimiterDouble(granted: true);
+        using var wrapped = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: true),
+            new LimiterDouble(granted: true), inner);
+        using var subject = new RateLimitedAuthorization(wrapped, new LimiterDouble(granted: true), new LimiterDouble(granted: true), outer);
+        var check = new CapabilityCheck(Share, "epic://index/target", "index.add_document", 1, InstallationKind.Connected, RequestDoor.ModelTool);
+
+        // Act
+        subject.Demand(check);
+        subject.Charge(check);
+
+        // Assert
+        await Assert.That((inner.Requests, outer.Requests)).IsEqualTo((1, 1));
+    }
+
+    /// <summary>
     /// A spent sharing budget refuses the call and says how long to wait, rounded up to whole seconds.
     /// </summary>
     /// <param name="milliseconds">The wait the limiter reports, or -1 when it reports none.</param>
