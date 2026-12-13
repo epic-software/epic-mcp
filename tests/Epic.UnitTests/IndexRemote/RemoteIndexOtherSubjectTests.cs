@@ -87,6 +87,103 @@ public sealed class RemoteIndexOtherSubjectTests : IDisposable
     }
 
     /// <summary>
+    /// The size of a receipt is the number of bytes of the file. A receipt with another size is of a file that the
+    /// request did not send: one that was cut short, or one counted in characters or in base64.
+    /// </summary>
+    /// <param name="text">The content as text, or <see langword="null"/>.</param>
+    /// <param name="base64">The content as base64, or <see langword="null"/>.</param>
+    /// <param name="size">The size that the receipt names.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("# Evidence", null, 9)]
+    [Arguments("# Evidence", null, 11)]
+    [Arguments("# Evidence", null, 0)]
+    [Arguments("# Evidence", null, -10)]
+    [Arguments("# Café", null, 6)]
+    [Arguments(null, "IyBFdmlkZW5jZQ==", 16)]
+    [Arguments(null, "IyBFdmlkZW5jZQ==", 9)]
+    public async Task UploadAsync_ReceiptOfAnotherSize_LeavesTheOutcomeUnknown(string? text, string? base64, int size,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        _host.Answer(200, ReceiptOf(size));
+        await using ConnectedIndex index = Sut;
+
+        // Act
+        Func<Task> act = () => index.Documents.UploadAsync(Sent(text, base64), cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexCommitUnknownException>();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [Arguments("# Evidence", null, 10)]
+    [Arguments("# Café", null, 7)]
+    [Arguments("", null, 0)]
+    [Arguments(null, "IyBFdmlkZW5jZQ==", 10)]
+    [Arguments(null, "IyBFdmlk\r\nZW5jZQ==", 10)]
+    public async Task UploadAsync_ReceiptOfTheSizeInBytes_ConfirmsTheUpload(string? text, string? base64, int size,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        _host.Answer(200, ReceiptOf(size));
+        await using ConnectedIndex index = Sut;
+
+        // Act
+        UploadResult result = await index.Documents.UploadAsync(Sent(text, base64), cancellationToken);
+
+        // Assert
+        await Assert.That(result.Receipt.Size).IsEqualTo(size);
+    }
+
+    /// <summary>
+    /// A host chooses the ID of an upload, and a caller puts it into an address and into a dossier. A receipt whose ID
+    /// is none leaves the person without a way to the document.
+    /// </summary>
+    /// <param name="documentId">What the receipt names as the ID of the document.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("")]
+    [Arguments("0123ABCD")]
+    [Arguments("0123abcde")]
+    [Arguments("../other")]
+    public async Task UploadAsync_ReceiptWithoutADocumentId_LeavesTheOutcomeUnknown(string documentId, CancellationToken cancellationToken)
+    {
+        // Arrange
+        _host.Answer(200, ReceiptAnswer.Replace("0123abcd", documentId, StringComparison.Ordinal));
+        await using ConnectedIndex index = Sut;
+
+        // Act
+        Func<Task> act = () => index.Documents.UploadAsync(Sent("# Evidence", null), cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexCommitUnknownException>();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("\"0123abcd\"", "\"../other\"")]
+    [Arguments("\"size\":10", "\"size\":-1")]
+    [Arguments("\"size\":10", "\"size\":10485761")]
+    public async Task SourcesAsync_DocumentWithAnIdOrASizeThatNoneHas_IsUnavailable(string named, string answered, CancellationToken cancellationToken)
+    {
+        // Arrange
+        string document = DocumentAnswer.Replace(named, answered, StringComparison.Ordinal);
+        _host.Answer(200, $$"""{"folders":[{{FolderAnswer}}],"documents":[{{document}}],"next":null}""");
+        await using ConnectedIndex index = Sut;
+
+        // Act
+        Func<Task> act = () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
+    }
+
+    /// <summary>
     /// The scope of a folder is checked on the page that holds it, so the pages after it are not asked for. What the
     /// answer holds is not in the failure.
     /// </summary>
@@ -134,4 +231,9 @@ public sealed class RemoteIndexOtherSubjectTests : IDisposable
         // Assert
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
     }
+
+    private static string ReceiptOf(int size) => ReceiptAnswer.Replace("\"size\":10", $"\"size\":{size}", StringComparison.Ordinal);
+
+    private static UploadCommand Sent(string? text, string? base64) =>
+        new(new(Upload), new(s_workspace, "research"), new(Folder), "evidence.md", base64, "Evidence", null, text);
 }

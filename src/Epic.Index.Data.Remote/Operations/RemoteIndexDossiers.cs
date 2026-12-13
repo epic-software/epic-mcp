@@ -43,7 +43,7 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
         IndexRuleException.RequireValue(draft);
         string path = IndexApiPaths.DossierRevision(workspaceId, shortKey, draft.DossierId, draft.RevisionId);
         await api.RequireAsync(IndexContractOperations.SaveDossier, cancellationToken).ConfigureAwait(false);
-        return await api.PutAsync<DossierDraft, DossierEntry>(path, draft, IndexApiCall.Save,
+        return await api.PutAsync<DossierDraft, DossierEntry>(path, draft, IndexApiCall.Save, static _ => true,
             entry => entry.Id == draft.DossierId && entry.RevisionId == draft.RevisionId, DossierRefusals.Save, cancellationToken).ConfigureAwait(false);
     }
 
@@ -54,7 +54,7 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
         string path = IndexApiPaths.DossierUpload(workspaceId, shortKey, dossierId, uploadRevisionId);
         await api.RequireAsync(IndexContractOperations.UploadDossierSource, cancellationToken).ConfigureAwait(false);
         return await api.PutAsync<DossierUploadBody, DossierEntry>(path,
-            new(folderId, fileName, contentText, contentBase64, title, executiveSummary), IndexApiCall.Upload,
+            new(folderId, fileName, contentText, contentBase64, title, executiveSummary), IndexApiCall.Upload, static _ => true,
             entry => entry.Id == dossierId && entry.RevisionId == uploadRevisionId, DossierRefusals.Upload, cancellationToken).ConfigureAwait(false);
     }
 

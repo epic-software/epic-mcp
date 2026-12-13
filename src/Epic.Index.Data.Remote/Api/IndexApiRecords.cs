@@ -67,6 +67,7 @@ internal sealed partial class IndexApi
     /// <param name="path">The path that names the ID.</param>
     /// <param name="body">The values of the write.</param>
     /// <param name="call">The kind of the write, which decides how a refusal is reported.</param>
+    /// <param name="isComplete">Tells whether the record holds every value it needs.</param>
     /// <param name="isAsked">Tells whether the record is about what the request named, by the IDs it carries.</param>
     /// <param name="words">What local Epic says when the host refuses the write or leaves it in doubt.</param>
     /// <param name="cancellationToken">Cancels the write. A write that already left may still be carried out.</param>
@@ -74,8 +75,8 @@ internal sealed partial class IndexApi
     /// <typeparam name="T">The record of the answer.</typeparam>
     /// <returns>The record.</returns>
     /// <exception cref="IndexCommitUnknownException">The write may have been stored, and no usable answer about it came back.</exception>
-    internal async Task<T> PutAsync<TBody, T>(string path, TBody body, IndexApiCall call, Func<T, bool> isAsked, IndexApiRefusals words,
-        CancellationToken cancellationToken) where T : class
+    internal async Task<T> PutAsync<TBody, T>(string path, TBody body, IndexApiCall call, Func<T, bool> isComplete, Func<T, bool> isAsked,
+        IndexApiRefusals words, CancellationToken cancellationToken) where T : class
     {
         (HostConnection connection, SentTokens sent) = Open();
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(body, s_requests);
@@ -83,7 +84,7 @@ internal sealed partial class IndexApi
         {
             HostAnswer answer = await SendAsync(call,
                 () => connection.WriteAsync(HttpMethod.Put, path, json, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
-            return Record(answer, call, sent, static _ => true, isAsked, words);
+            return Record(answer, call, sent, isComplete, isAsked, words);
         }
         catch (IndexCommitUnknownException unknown) when (unknown.Message != words.Unconfirmed)
         {

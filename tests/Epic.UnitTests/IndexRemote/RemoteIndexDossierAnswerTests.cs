@@ -100,6 +100,44 @@ public sealed class RemoteIndexDossierAnswerTests
 
     [Test]
     [EpicRequirement("REQ-C15")]
+    [MethodDataSource(nameof(ReadsThatNameNoDocument))]
+    public async Task Read_AnswerThatNamesADocumentByATextThatIsNoId_IsUnavailable(string operation, string answer, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = DossierWire.Host().Answer(200, answer);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => DossierWire.CallAsync(index, operation, cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.Message).IsEqualTo("The host gave an answer that local Epic cannot use.");
+    }
+
+    /// <summary>
+    /// A document that the host held already has the filename it got there, which can be another one than the request
+    /// names: the same content under the same ID is the same document.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    public async Task AdmitDocumentAsync_DocumentThatWasThereUnderAnotherFilename_IsConfirmed(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var held = new AdmitDocumentResult(DossierWire.DocumentEntry with { OriginalFileName = "first-name.md" }, false);
+        ScriptedHost host = DossierWire.Host().Answer(200, DossierWire.Json(held));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        AdmitDocumentResult admitted = await index.Documents.AdmitDocumentAsync(DossierWire.Admit, cancellationToken);
+
+        // Assert
+        await Assert.That(admitted).IsEqualTo(held);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
     [Arguments("text/markdown", 10)]
     [Arguments("application/octet-stream", (10 * 1024 * 1024) + 1)]
     public async Task ReadOriginalAsync_AnotherMediaTypeOrMoreThanADocumentHolds_IsUnavailable(string mediaType, int size,
@@ -149,8 +187,29 @@ public sealed class RemoteIndexDossierAnswerTests
         (IndexContractOperations.UploadDossierSource, DossierWire.Json(DossierWire.Entry with { Id = DossierWire.Other })),
         (IndexContractOperations.UploadDossierSource, DossierWire.Json(DossierWire.Entry with { RevisionId = DossierWire.Other })),
         (IndexContractOperations.AdmitDocument,
-            DossierWire.Json(new AdmitDocumentResult(DossierWire.DocumentEntry with { Id = "0123abce" }, true)))
+            DossierWire.Json(new AdmitDocumentResult(DossierWire.DocumentEntry with { Id = "0123abce" }, true))),
+        // Other content under the ID, and a document that was stored now under a name that nobody gave it.
+        (IndexContractOperations.AdmitDocument,
+            DossierWire.Json(new AdmitDocumentResult(DossierWire.DocumentEntry with { Size = 11 }, false))),
+        (IndexContractOperations.AdmitDocument,
+            DossierWire.Json(new AdmitDocumentResult(DossierWire.DocumentEntry with { OriginalFileName = "other.md" }, true)))
     ];
+
+    /// <summary>
+    /// Lists, for each place of an answer that names a document, that answer with a text there that is no document ID.
+    /// </summary>
+    /// <returns>The name of the operation and the answer.</returns>
+    public static IEnumerable<(string Operation, string Answer)> ReadsThatNameNoDocument()
+    {
+        static string Named(string answer) => answer.Replace($"\"{DossierWire.Document}\"", "\"../other\"", StringComparison.Ordinal);
+        return
+        [
+            (IndexContractOperations.ReadDossier, Named(DossierWire.Json(DossierWire.Read with { MainPage = DossierWire.PageRead with { Statements = [] } }))),
+            (IndexContractOperations.ReadDossierPage, Named(DossierWire.Json(DossierWire.PageRead))),
+            (IndexContractOperations.ReadDossierDraft, Named(DossierWire.Json(DossierWire.Draft with { Statements = [] }))),
+            (IndexContractOperations.ReadDossierDraft, Named(DossierWire.Json(DossierWire.Draft with { SourceIds = [] })))
+        ];
+    }
 
     /// <summary>
     /// Lists, for each list in an answer to a read, that answer with a null in the list.

@@ -32,7 +32,7 @@ internal sealed class RemoteIndexCatalogs(IndexApi api) : IIndexCatalogs
         CancellationToken cancellationToken)
     {
         IReadOnlyList<IndexSourcesPage> pages = await api.ReadListAsync<IndexSourcesPage>(IndexApiPaths.Sources(workspaceId, shortKey),
-            static page => page.Folders.All(static folder => folder is not null) && page.Documents.All(static document => document is not null),
+            DocumentAnswers.IsComplete,
             page => page.Folders.All(folder => folder.WorkspaceId == workspaceId && folder.IndexKey == shortKey),
             static page => new(page.Folders.Count + page.Documents.Count, page.Next), progress, null, cancellationToken).ConfigureAwait(false);
         var sources = new IndexSources([.. pages.SelectMany(static page => page.Folders)], [.. pages.SelectMany(static page => page.Documents)]);
