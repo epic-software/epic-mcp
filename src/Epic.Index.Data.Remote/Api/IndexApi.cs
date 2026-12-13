@@ -19,6 +19,11 @@ namespace Epic.Index.Data.Remote.Api;
 /// form, and a message it carries is shortened and stripped of control characters before a person or a model sees it.
 /// </para>
 /// <para>
+/// A good answer must also be about what the request named. Each operation says how an answer shows that, and one
+/// that names something else is not the result of the operation: a read fails, and a write has an unknown outcome,
+/// because the host did something and did not say that it was this.
+/// </para>
+/// <para>
 /// A failure answer can repeat the credential it was sent. Its message and its trace ID go on only when they hold
 /// nothing of an access token of the call, and the words of local Epic stand in for them otherwise. Every call
 /// therefore has a connection of its own, over a token source that keeps what it hands out (<see cref="SentTokens"/>).
@@ -91,11 +96,12 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
     /// </remarks>
     /// <param name="path">The path of the list.</param>
     /// <param name="isComplete">Tells whether a page holds every value its record needs.</param>
+    /// <param name="isOfRequest">Tells whether what a complete page holds belongs to what the request named.</param>
     /// <param name="describe">Gives the number of entries of a page and the cursor it names.</param>
     /// <param name="cancellationToken">Cancels the read between and during the pages.</param>
     /// <returns>The pages, in the order the host gave them.</returns>
-    internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, IndexApiPage> describe,
-        CancellationToken cancellationToken) where TPage : class
+    internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, bool> isOfRequest,
+        Func<TPage, IndexApiPage> describe, CancellationToken cancellationToken) where TPage : class
     {
         (HostConnection connection, SentTokens sent) = Open();
         List<TPage> pages = [];
@@ -124,7 +130,7 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
                     new HostAnswerException("The pages of one list are above the limit of local Epic."));
             }
 
-            TPage page = Record(answer, IndexApiCall.Read, sent, isComplete);
+            TPage page = Record(answer, IndexApiCall.Read, sent, isComplete, isOfRequest);
             (int entries, after) = describe(page);
             if (after is not null && (entries == 0 || after.Length is 0 or > MaximumCursorLength || !named.Add(after)))
             {
@@ -170,14 +176,22 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
     /// <summary>
     /// Sends one write and reads the record it answers with.
     /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="path">The path of the request.</param>
+    /// <param name="body">The values of the write.</param>
+    /// <param name="call">The kind of the write.</param>
+    /// <param name="isComplete">Tells whether the record holds every value it needs.</param>
+    /// <param name="isOfRequest">Tells whether a complete record confirms the write that the request named.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The record that confirms the write.</returns>
     internal async Task<T> WriteAsync<TBody, T>(HttpMethod method, string path, TBody body, IndexApiCall call, Func<T, bool> isComplete,
-        CancellationToken cancellationToken) where T : class
+        Func<T, bool> isOfRequest, CancellationToken cancellationToken) where T : class
     {
         (HostConnection connection, SentTokens sent) = Open();
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(body, s_requests);
         HostAnswer answer = await SendAsync(call, () => connection.WriteAsync(method, path, json, MaximumAnswerBytes, cancellationToken))
             .ConfigureAwait(false);
-        return Record(answer, call, sent, isComplete);
+        return Record(answer, call, sent, isComplete, isOfRequest);
     }
 
     // The connection of one call. Its token source keeps the tokens it hands out, so the answer can be held against
@@ -220,7 +234,8 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
         }
     }
 
-    private static T Record<T>(HostAnswer answer, IndexApiCall call, SentTokens sent, Func<T, bool> isComplete) where T : class
+    private static T Record<T>(HostAnswer answer, IndexApiCall call, SentTokens sent, Func<T, bool> isComplete, Func<T, bool> isOfRequest)
+        where T : class
     {
         if (answer.Status != Ok)
         {
@@ -240,7 +255,30 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
             }
         }
 
-        return record is not null && isComplete(record) ? record : throw Unusable(call, typeof(T).Name);
+        if (record is null || !isComplete(record))
+        {
+            throw Unusable(call, typeof(T).Name);
+        }
+
+        return isOfRequest(record)
+            ? record
+            : throw Unrelated(call, "The answer of the host is about another workspace, index, folder or upload than the request named.");
+    }
+
+    /// <summary>
+    /// Makes the failure for a good answer that does not belong to what the request named.
+    /// </summary>
+    /// <param name="call">The kind of the call.</param>
+    /// <param name="found">What was found, for the log. It holds no text of the answer.</param>
+    /// <returns>A failed read, or an unknown outcome after a write.</returns>
+    internal static IndexStorageException Unrelated(IndexApiCall call, string found)
+    {
+        var cause = new HostAnswerException(found);
+        return call == IndexApiCall.Read
+            ? new IndexStorageException("The host answered about something else than this request named, so local Epic does not use the answer.", cause)
+            : new IndexCommitUnknownException(
+                "The host confirmed something else than this write, so local Epic does not know whether the write was stored. Check on the host, "
+                + "or repeat an upload with the same upload ID.", cause);
     }
 
     // After a write, an answer that cannot be read does not say that nothing was stored.
