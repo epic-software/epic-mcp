@@ -1,4 +1,5 @@
 using System.Buffers.Text;
+using System.Security.Cryptography;
 using System.Text;
 using Epic.Index;
 using Epic.Testing;
@@ -7,18 +8,16 @@ namespace Epic.UnitTests.IndexRemote;
 
 /// <summary>
 /// Checks, against a scripted host that repeats the credential it was sent in a good answer, that no operation uses
-/// such an answer: a read fails and a write has an unknown outcome. A text that only looks like it, a sample token that
-/// has the header of every token of the host, is still given.
+/// such an answer: a read fails and a write has an unknown outcome. A text that only looks like it, another token of the
+/// same server, is still given.
 /// </summary>
 public sealed class RemoteIndexRepeatedTokenTests
 {
     private const string Markdown = "text/markdown; charset=utf-8";
 
-    // Three parts, as a JWT has them. The first is the same in every token of one host.
-    private static readonly string s_header = Part("""{"alg":"RS256","typ":"at+jwt","kid":"the-one-key-of-the-host"}""");
-    private static readonly string s_token = Token("ada", 'a');
-    private static readonly string s_renewed = Token("ada, after a renewal", 'b');
-    private static readonly string s_sample = Token("a person in an example", 'c');
+    private static readonly string s_token = Token("ada");
+    private static readonly string s_renewed = Token("ada, after a renewal");
+    private static readonly string s_sample = Token("a person in an example");
     private static readonly Dictionary<string, string> s_tag = new() { ["ETag"] = "\"v1\"" };
 
     [Test]
@@ -66,14 +65,15 @@ public sealed class RemoteIndexRepeatedTokenTests
     }
 
     /// <summary>
-    /// A document that explains tokens shows one, with the header that the token of its reader has too.
+    /// A document that explains the sign-in of a server shows one of its tokens. The token of the reader has the same
+    /// header, and claims that start with the same audience and the same issuer. The signature is another one.
     /// </summary>
     /// <param name="operation">The name of the operation.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C01")]
     [MethodDataSource(nameof(Operations))]
-    public async Task Operation_GoodAnswerWithASampleTokenThatSharesTheHeader_IsUsed(string operation, CancellationToken cancellationToken)
+    public async Task Operation_GoodAnswerWithAnotherTokenOfTheSameServer_IsUsed(string operation, CancellationToken cancellationToken)
     {
         // Arrange
         ScriptedHost host = DossierWire.HostOf(operation)
@@ -88,21 +88,21 @@ public sealed class RemoteIndexRepeatedTokenTests
     }
 
     /// <summary>
-    /// A host can cut a token short. A run of 32 characters of the part behind the header is the token, wherever it
-    /// stands in the text, and a shorter one is not.
+    /// A host can cut a token short. A run of 32 characters of the signature is the token, wherever it stands in the
+    /// text, and a shorter one is not.
     /// </summary>
-    /// <param name="length">The number of characters of the token that the text holds.</param>
+    /// <param name="length">The number of characters of the signature that the text holds.</param>
     /// <param name="refused">Whether the text must be refused.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C08")]
     [Arguments(32, true)]
     [Arguments(31, false)]
-    public async Task ReadMarkdownAsync_PartOfTheTokenBehindItsHeader_CountsFromThirtyTwoCharactersOn(int length, bool refused,
+    public async Task ReadMarkdownAsync_PartOfTheSignature_CountsFromThirtyTwoCharactersOn(int length, bool refused,
         CancellationToken cancellationToken)
     {
         // Arrange
-        string part = s_token.Substring(s_header.Length + 8, length);
+        string part = s_token.Substring(s_token.LastIndexOf('.') + 6, length);
         string[] texts = [.. Enumerable.Range(0, 33).Select(place => $"{new string('#', place)} {part} and so on")];
         var host = new ScriptedHost();
         foreach (string text in texts)
@@ -121,6 +121,46 @@ public sealed class RemoteIndexRepeatedTokenTests
 
         // Assert
         await Assert.That(read).IsEquivalentTo(texts.Select(text => refused ? null : text), CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// What stands before the signature opens nothing without it, and it is what the tokens of a server share. A token
+    /// of another form has no signature that could be told apart: one without a dot counts as a whole, and one with more
+    /// dots, which is encrypted, behind its header.
+    /// </summary>
+    /// <param name="form">The form of the token and the part of it that the text holds.</param>
+    /// <param name="refused">Whether the text must be refused.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    [Arguments("signed, without its signature", false)]
+    [Arguments("without a dot, its start", true)]
+    [Arguments("without a dot, its end", true)]
+    [Arguments("encrypted, its header", false)]
+    [Arguments("encrypted, behind its header", true)]
+    public async Task ReadMarkdownAsync_PartOfATokenOfAnotherForm_CountsWhereNoOtherTokenHasIt(string form, bool refused,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        string header = Part("""{"alg":"dir","enc":"A256GCM","iss":"https://login.test/tenant-one"}""");
+        string opaque = Signature("opaque") + Signature("opaque too");
+        string encrypted = $"{header}..{Signature("iv")[..16]}.{Signature("text")}.{Signature("tag")[..22]}";
+        (string token, string part) = form switch
+        {
+            "signed, without its signature" => (s_token, s_token[..s_token.LastIndexOf('.')]),
+            "without a dot, its start" => (opaque, opaque[..40]),
+            "without a dot, its end" => (opaque, opaque[^40..]),
+            "encrypted, its header" => (encrypted, header),
+            _ => (encrypted, encrypted[^60..])
+        };
+        ScriptedHost host = new ScriptedHost().Answer(200, $"See {part} for an example.", Markdown);
+        await using var index = new ConnectedIndex(host, new FixedHostTokens(token));
+
+        // Act
+        string? read = await ReadOrNullAsync(index, cancellationToken);
+
+        // Assert
+        await Assert.That(read is null).IsEqualTo(refused);
     }
 
     [Test]
@@ -227,13 +267,17 @@ public sealed class RemoteIndexRepeatedTokenTests
         }
     }
 
-    // A token of the host for one person. Behind the header two of these tokens share no run of 32 characters: they
-    // differ from the name of the person on, and each has a signature of one character of its own.
-    private static string Token(string person, char signature)
+    // A signed token of one server for one person, in three parts as a JWT has them. The header and the start of the
+    // claims are the same in every token of that server, and the signature is in no other one.
+    private static string Token(string person)
     {
-        string claims = Part($$"""{"sub":"{{person}}"}""");
-        return $"{s_header}.{claims}.{new string(signature, 43)}";
+        string header = Part("""{"alg":"RS256","typ":"at+jwt","kid":"the-one-key-of-the-server"}""");
+        string claims = Part($$"""{"aud":"api://the-one-host","iss":"https://login.test/tenant-one","sub":"{{person}}"}""");
+        return $"{header}.{claims}.{Signature(person)}";
     }
+
+    // 43 characters that only this text gives.
+    private static string Signature(string signed) => Base64Url.EncodeToString(SHA256.HashData(Encoding.UTF8.GetBytes(signed)));
 
     private static string Part(string json) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(json));
 }

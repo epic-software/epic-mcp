@@ -37,12 +37,20 @@ internal sealed class SentTokens(IHostAccessTokens tokens) : IHostAccessTokens
     internal const int TelltaleLength = 12;
 
     /// <summary>
-    /// The shortest run of characters that counts as the token in a good answer. It is taken from the part of the token
-    /// that is its own: what follows the first dot, or the whole of a token without a dot.
+    /// The shortest run of characters that counts as the token in a good answer. It is taken from the part that no other
+    /// token has: for a token with two dots, as a signed JWT is, the signature behind the last one.
     /// </summary>
     /// <remarks>
-    /// A JWT starts with the same header in every token of a host, up to its first dot. A document that shows a sample
-    /// token shares that part with the token of the person who reads it, and it stays readable.
+    /// <para>
+    /// The header of a JWT is the same in every token of one server, and the claims behind it start with the same values:
+    /// for whom the token is and who issued it. In base64 that is a run of a hundred characters and more. A document that
+    /// shows any token of that server shares it with the token of the person who reads the document, and it stays readable.
+    /// A token that lost its signature opens nothing, so nothing is given away with the parts before it.
+    /// </para>
+    /// <para>
+    /// Any other token counts behind its first dot, because an encrypted one starts with a header as well, and one
+    /// without a dot counts as a whole.
+    /// </para>
     /// </remarks>
     internal const int RepeatedLength = 32;
 
@@ -219,7 +227,10 @@ internal sealed class SentTokens(IHostAccessTokens tokens) : IHostAccessTokens
 
         internal byte[] Bytes { get; } = Encoding.UTF8.GetBytes(text);
 
-        // Where the part starts that only this token has: behind the first dot, or at the start of a token without one.
-        internal int OwnStart { get; } = text.IndexOf('.', StringComparison.Ordinal) + 1;
+        // Where the part starts that no other token has, as RepeatedLength tells it.
+        internal int OwnStart { get; } = StartOfOwn(text);
+
+        private static int StartOfOwn(string text) =>
+            text.AsSpan().Count('.') == 2 ? text.LastIndexOf('.') + 1 : text.IndexOf('.', StringComparison.Ordinal) + 1;
     }
 }
