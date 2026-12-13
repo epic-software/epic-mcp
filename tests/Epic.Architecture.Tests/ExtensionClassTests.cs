@@ -24,6 +24,8 @@ public sealed class ExtensionClassTests
     /// <param name="project">Name of a project that follows the rule.</param>
     [Test]
     [Arguments("Epic.Requests")]
+    [Arguments("Epic.Index")]
+    [Arguments("Epic.Modules.Index")]
     public async Task ExtensionClass_IsNamedAfterTheTypeItExtendsAndAloneInItsFileInTheExtensionsFolder(string project)
     {
         // Arrange
