@@ -48,15 +48,38 @@ function DialogOverlay({
   )
 }
 
+/**
+ * Radix gives the focus back to the trigger of a dialog. A dialog that a page opens by itself has none, and its focus
+ * would be lost. So the content remembers what had the focus when it opened, and gives it back when it closes.
+ */
 function DialogContent({
   className,
   children,
   showCloseButton = true,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
   const locked = React.useContext(DraftInteractionLocked)
+  const opener = React.useRef<Element>(null)
+  function rememberFocus(event: Event) {
+    // Before the handler of the caller, which can move the focus into the dialog.
+    opener.current = document.activeElement
+    onOpenAutoFocus?.(event)
+  }
+  function returnFocus(event: Event) {
+    onCloseAutoFocus?.(event)
+    const element = opener.current
+    opener.current = null
+    if (event.defaultPrevented || !(element instanceof HTMLElement) || !element.isConnected || element === document.body) return
+    // A person who is somewhere else already, which a dialog that is not modal allows, stays there.
+    if (document.activeElement && document.activeElement !== document.body) return
+    element.focus()
+    // An element that cannot take the focus now, such as a disabled button, leaves it to Radix.
+    if (document.activeElement === element) event.preventDefault()
+  }
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -68,6 +91,8 @@ function DialogContent({
           className
         )}
         {...props}
+        onOpenAutoFocus={rememberFocus}
+        onCloseAutoFocus={returnFocus}
       >
         {children}
         {showCloseButton && (

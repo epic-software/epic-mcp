@@ -417,6 +417,27 @@ test("a document whose answer was lost is shown apart from what was left, and a 
   await expect(dialog.getByRole("region", { name: "Will be sent" })).toContainText("Notes.md")
 })
 
+test("a dialog that the page opens gives the focus back to the button that the person used", async ({ page }) => {
+  const things = [thing("folder", "Evidence", "onlyLocal")]
+  await answerLocalCopy(page, { host: held, pc: held, comparisons: [comparison({ index: copy, things, plan: "plan-1", wouldSend: [step("folder", "Evidence")] })] })
+  await page.goto(localPage + encodeURIComponent("/sources"))
+  const app = page.frameLocator("iframe[title=Epic]")
+  for (const [name, title] of [["Publish", "Publish Guide"], ["New folder", "Create folder"]]) {
+    const button = app.getByRole("button", { name, exact: true })
+    const dialog = app.getByRole("dialog", { name: title })
+    await button.click()
+    await dialog.getByRole("button", { name: "Cancel" }).click()
+    await expect(dialog).toHaveCount(0)
+    await expect(button).toBeFocused()
+    // The keyboard opens and closes it too.
+    await button.press("Enter")
+    await expect(dialog).toBeVisible()
+    await dialog.press("Escape")
+    await expect(dialog).toHaveCount(0)
+    await expect(button).toBeFocused()
+  }
+})
+
 test("a new folder is not published yet, and Publish can send it without a refresh", async ({ page }) => {
   const same = thing("index", "GUIDE", "same", { name: "Guide" })
   const calls = await answerLocalCopy(page, {
