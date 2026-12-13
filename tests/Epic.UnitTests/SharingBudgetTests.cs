@@ -190,14 +190,21 @@ public sealed class SharingBudgetTests
     }
 
     /// <summary>
-    /// The production budget lets the burst through, refuses the next sharing call and keeps serving other actions.
+    /// The production budget lets twenty sharing calls through, refuses the next one for three seconds and keeps
+    /// serving other actions.
     /// </summary>
+    /// <remarks>
+    /// The requirement fixes both numbers, so the test states them itself. Read from the constants of production,
+    /// they would follow a change of the budget.
+    /// </remarks>
     [Test]
-    public async Task Demand_ProductionBudget_AllowsTheBurstThenRefusesSharingAlone()
+    public async Task Demand_ProductionBudget_AllowsTwentySharingCallsThenRefusesSharingAlone()
     {
         // Arrange
+        const int AllowedAtOnce = 20;
+        var replenishment = TimeSpan.FromSeconds(3);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null));
-        for (var call = 0; call < RateLimitedAuthorization.ShareBurst; call++)
+        for (var call = 0; call < AllowedAtOnce; call++)
         {
             subject.Demand(Share);
         }
@@ -209,7 +216,7 @@ public sealed class SharingBudgetTests
 
         // Assert
         ShareBudgetExceededException refusal = (await Assert.That(share).ThrowsExactly<ShareBudgetExceededException>())!;
-        await Assert.That(refusal.RetryAfter).IsEqualTo(RateLimitedAuthorization.ShareReplenishment);
+        await Assert.That(refusal.RetryAfter).IsEqualTo(replenishment);
         await Assert.That(write).ThrowsNothing();
         await Assert.That(publish).ThrowsNothing();
     }
