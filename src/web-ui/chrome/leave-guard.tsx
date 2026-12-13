@@ -48,6 +48,15 @@ export function useDraftSignal() {
   return useContext(Drafts)?.page.signal
 }
 
+/**
+ * Says whether the view of the caller is on screen. A view that the person left for another module keeps its state and
+ * still gets its answers. Such an answer must not change the address, because the address is of the module on screen.
+ */
+export function useViewOnScreen() {
+  const view = useContext(Drafts)
+  return useCallback(() => view?.visible() ?? true, [view])
+}
+
 export function DraftMarker({ label, dirty }: { label: string; dirty: boolean }) {
   return dirty ? <span hidden data-epic-draft={label} /> : null
 }

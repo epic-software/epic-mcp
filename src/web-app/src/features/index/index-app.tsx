@@ -1,7 +1,7 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { indexPageContext } from "./model-context"
 import { createToolRead, useToolRead } from "@epic/web-ui/tool-read"
-import { DraftMarker, useDraftSignal, usePageHome, useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
+import { DraftMarker, useDraftSignal, usePageHome, useReportedDraft, useViewOnScreen } from "@epic/web-ui/chrome/leave-guard"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, RefreshCw, Upload } from "lucide-react"
 
@@ -116,7 +116,11 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   const hasRetainedDraft = editingDossier || dossierUploads.size > 0 || uploadRetries.size > 0
   const hasDraft = hasRetainedDraft || Boolean(action)
   const setDraftActive = useReportedDraft("Index", hasDraft)
-  const uploadSignal = useDraftSignal()
+  // Ends when the person discards this page. Every write of the page carries it: what was not sent by then is not sent.
+  const pageSignal = useDraftSignal()
+  const onScreen = useViewOnScreen()
+  const address = useRef(hash)
+  useLayoutEffect(() => { address.current = hash }, [hash])
   useLayoutEffect(() => { onDraftChange(hasDraft) }, [hasDraft, onDraftChange])
   const { key: visibleKey, value: shown, visit } = useDeferredPage(shownKey, { location: route, heldWorkspaceId, requestedWorkspaceId, discoverWorkspace }, {
     hold: editingDossier || Boolean(action), preserve: editingDossier,
@@ -360,21 +364,25 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
     if (busy || !action || (action === "index" && (!workspaceId || (lockedOwner && workspaceId !== lockedOwner)))) return
     const fields = new FormData(event.currentTarget)
     const field = (name: string) => String(fields.get(name) ?? "").trim()
+    // An answer opens a page only for a person who is still where the write started. Back leads elsewhere meanwhile.
+    const stayed = () => onScreen() && address.current === hash
     setBusy(true)
     setActionError("")
     try {
       if (action === "index") {
         const saved = await callIndex("create", {
           workspaceId, shortKey: field("shortKey"), title: field("title"), description: field("description"),
-        })
+        }, pageSignal)
         updateCatalog(current => ({ ...current, indexes: [...current.indexes.filter(item => indexKey(item) !== indexKey(saved)), saved] }))
         setDraftActive(hasRetainedDraft)
-        onCreatedWorkspace(saved.workspaceId)
-        if (saved.workspaceId === scopeId) navigate({ view: "home" })
+        if (stayed()) {
+          onCreatedWorkspace(saved.workspaceId)
+          if (saved.workspaceId === scopeId) navigate({ view: "home" })
+        }
       } else if (index && action === "folder") {
         const saved = await callIndex("createFolder", {
           workspaceId: index.workspaceId, shortKey: index.shortKey, name: field("name"),
-        })
+        }, pageSignal)
         sourceState.rememberFolder(index, saved)
       } else if (index) {
         const key = indexKey(index)
@@ -386,7 +394,9 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
             workspaceId: index.workspaceId, shortKey: index.shortKey, folderId: uploadFolder,
             ...await prepareMarkdownUpload(file), description: "",
           })
-        }, request => callIndex("upload", request))
+        }, request => callIndex("upload", request, pageSignal))
+        // Reading the file takes time, and the person can discard the upload meanwhile. The call then refuses to start.
+        if (pageSignal?.aborted) return
         const retry = attempt.status === "failed" ? attempt.request : undefined
         setUploadRetries(current => {
           const next = new Map(current)
@@ -398,7 +408,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
         const { result, request } = attempt
         setAction(undefined)
         sourceState.rememberUpload({ result, suggestTitle: !request.title })
-        navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: result.receipt.documentId })
+        if (stayed()) navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: result.receipt.documentId })
         await refreshUpload(result.receipt.destination)
         return
       }
@@ -530,7 +540,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
       sidebar={indexRail} workspace={listWorkspace} crumbs={crumbs} actions={actions} catalogFeedback={<>{catalogFeedback}<LocalCopyNotice /></>} fallback={fallback}
       indexes={dossierIndexes} groups={groups} readGroup={retryDossiers} rememberEntry={rememberDossier}
       sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
-      uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={uploadSignal}
+      uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={pageSignal}
       onIndex={(item) => navigate(indexDestination("index", item))}
       refreshSources={refreshSources} sourceErrors={sourceErrors}
       onSources={(item) => navigate(indexDestination("upload", item))} />

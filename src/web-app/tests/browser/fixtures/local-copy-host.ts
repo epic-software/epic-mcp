@@ -23,23 +23,29 @@ interface LocalCopyCase {
   dossierComparisons?: Answer<IndexComparison>[]
   fetches?: Answer<IndexTransfer>[]
   publishes?: Answer<IndexTransfer>[]
+  /** Tools whose answers wait for `releaseAnswers`. Each call is recorded when it arrives. */
+  held?: string[]
 }
 
 interface ToolCall { tool: string; args: Record<string, unknown> }
 
 /**
  * Stands for the two places of a connected installation and for the tools of a local copy. It records every Index call
- * and every launch of a workspace with its arguments. Every other call goes on to the test host.
+ * and every launch of a workspace with its arguments. A place keeps the indexes, the folders and the documents that are
+ * written to it. Every other call goes on to the test host.
  */
 export async function answerLocalCopy(page: Page, config: LocalCopyCase) {
-  await page.addInitScript(({ host, pc, comparisons = [], dossierComparisons = [], fetches = [], publishes = [] }) => {
+  await page.addInitScript(({ host, pc, comparisons = [], dossierComparisons = [], fetches = [], publishes = [], held = [] }) => {
     if (window !== window.top) return
     const calls: ToolCall[] = []
     Object.assign(window, { localCopyCalls: calls })
+    const released = new Promise<void>(resolve => window.addEventListener("release-answers", () => resolve(), { once: true }))
     const next = <T>(answers: T[]): T | undefined => answers.length > 1 ? answers.shift() : answers[0]
 
     function answerOf(tool: string, args: Record<string, unknown>): unknown {
       const place = args.storage === "local" ? pc : host
+      const scope = { workspaceId: String(args.workspaceId), shortKey: String(args.shortKey) }
+      const written = () => { place.sources ??= { folders: [], documents: [] }; return place.sources }
       switch (tool) {
         case "index_catalog": return place.catalog
         case "index_sources": return place.sources ?? { folders: [], documents: [] }
@@ -47,6 +53,24 @@ export async function answerLocalCopy(page: Page, config: LocalCopyCase) {
           const dossiers = place.dossiers ?? []
           return Array.isArray(dossiers) ? { dossiers } : dossiers
         }
+        case "index_create": {
+          const index = { ...scope, title: String(args.title), description: String(args.description) }
+          place.catalog.indexes.push(index)
+          return index
+        }
+        case "index_folder_create": {
+          const folder = { id: "folder-" + String(args.name), workspaceId: scope.workspaceId, indexKey: scope.shortKey, name: String(args.name) }
+          written().folders.push(folder)
+          return folder
+        }
+        case "index_upload": {
+          const originalFileName = String(args.fileName)
+          const document = { id: "7k3m9q2d", folderId: String(args.folderId), title: originalFileName.slice(0, -3), description: "", originalFileName }
+          written().documents.push(document)
+          return { created: true, receipt: { uploadId: args.uploadId, destination: scope, documentId: document.id, folderId: document.folderId,
+            originalFileName, size: atob(String(args.contentBase64)).length } }
+        }
+        case "index_document_read": return { markdown: "Uploaded evidence" }
         case "index_local_copy_compare": return next(typeof args.dossierId === "string" ? dossierComparisons : comparisons)
         case "index_local_copy_fetch": {
           const index = host.catalog.indexes.find(item => item.workspaceId === args.workspaceId && item.shortKey === args.shortKey)
@@ -72,9 +96,16 @@ export async function answerLocalCopy(page: Page, config: LocalCopyCase) {
       calls.push({ tool, args })
       event.stopImmediatePropagation()
       const result = "refused" in answer ? { isError: true, content: [{ type: "text", text: answer.refused }] } : { content: [], structuredContent: answer }
-      ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, result }, { targetOrigin: location.origin })
+      const reply = () => (event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, result }, { targetOrigin: location.origin })
+      if (held.includes(tool)) void released.then(reply)
+      else reply()
     }, true)
   }, config)
   return async (tool: string) => (await page.evaluate(() => (window as unknown as { localCopyCalls: ToolCall[] }).localCopyCalls))
     .filter(call => call.tool === tool).map(call => call.args)
+}
+
+/** Lets the answers go that a case held with `held`. */
+export function releaseAnswers(page: Page) {
+  return page.evaluate(() => { window.dispatchEvent(new Event("release-answers")) })
 }
