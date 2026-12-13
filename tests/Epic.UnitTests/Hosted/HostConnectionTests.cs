@@ -363,8 +363,12 @@ public sealed class HostConnectionTests
     /// sent once more. The real handler is used, because the form in which it reports that timeout is what the transport
     /// has to know.
     /// </summary>
+    /// <remarks>
+    /// The attempts are counted in front of the handler. The connect timeout also runs while a connection waits for a
+    /// thread, so on a busy machine it can end before the connect callback is called.
+    /// </remarks>
     /// <param name="writes">True for a write, false for a read.</param>
-    /// <param name="attempts">The number of connections that are tried.</param>
+    /// <param name="attempts">How often the request is handed to the handler.</param>
     /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C05")]
@@ -373,18 +377,16 @@ public sealed class HostConnectionTests
     public async Task Request_ConnectionThatIsNotMadeInTime_NeverLeft(bool writes, int attempts, CancellationToken cancellationToken)
     {
         // Arrange
-        int connects = 0;
-        var handler = new SocketsHttpHandler
+        var handler = new CountingHandler(new SocketsHttpHandler
         {
             UseProxy = false,
             ConnectTimeout = TimeSpan.FromMilliseconds(50),
-            ConnectCallback = async (_, token) =>
+            ConnectCallback = static async (_, token) =>
             {
-                Interlocked.Increment(ref connects);
                 await Task.Delay(Timeout.InfiniteTimeSpan, token);
                 throw new UnreachableException();
             }
-        };
+        });
         using var transport = new HostTransport(handler, TimeSpan.FromSeconds(30));
         HostConnection connection = Connection(transport, new FixedHostTokens(Token));
 
@@ -395,7 +397,7 @@ public sealed class HostConnectionTests
 
         // Assert
         HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
-        await Assert.That((failure.Reason, failure.RequestMayHaveArrived, Volatile.Read(ref connects)))
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived, handler.Requests))
             .IsEqualTo((HostUnavailableReason.NoConnection, false, attempts));
     }
 
@@ -682,5 +684,18 @@ public sealed class HostConnectionTests
     private sealed class UnseekableStream(byte[] bytes) : MemoryStream(bytes)
     {
         public override bool CanSeek => false;
+    }
+
+    private sealed class CountingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        private int _requests;
+
+        internal int Requests => Volatile.Read(ref _requests);
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref _requests);
+            return base.SendAsync(request, cancellationToken);
+        }
     }
 }
