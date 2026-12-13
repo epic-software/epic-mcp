@@ -99,7 +99,7 @@ public sealed class IndexComparisonTests
         await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md"))
             .IsEqualTo(new PairedThing(PairedKind.Document, First, "adr-0042.md", PairedState.OnlyLocal, Folder: Reports)
             {
-                Details = new("adr-0042", "")
+                Details = new(null, "")
             });
     }
 
@@ -121,7 +121,7 @@ public sealed class IndexComparisonTests
         await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md"))
             .IsEqualTo(new PairedThing(PairedKind.Document, First, "adr-0042.md", PairedState.OnlyOnHost, Folder: Reports)
             {
-                Details = new("adr-0042", "")
+                Details = new(null, "")
             });
     }
 

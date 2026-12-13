@@ -141,7 +141,7 @@ internal static class IndexComparer
         sameName is null
             ? new(PairedKind.Document, document.Id, document.OriginalFileName, state, Folder: folder)
             {
-                Details = new(document.Title, document.Description)
+                Details = new(document.TitleToSend(), document.Description)
             }
             : new(PairedKind.Document, document.Id, document.OriginalFileName, PairedState.Clash, Folder: folder,
                 Note: note(document.OriginalFileName, folder, sameName.Id));

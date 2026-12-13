@@ -70,6 +70,33 @@ public sealed class IndexPublishTests
     }
 
     /// <summary>
+    /// A document that was uploaded without a title is sent with the title that follows from its filename, also when
+    /// that is longer than a title that is given may be.
+    /// </summary>
+    /// <param name="length">The length of the filename without its ending.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(200)]
+    [Arguments(201)]
+    [Arguments(252)]
+    public async Task Publish_ADocumentWithALongFileNameAndNoTitle_SendsIt(int length, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        string stem = new('a', length);
+        places.ThisPc.HasDocument(s_index, First, Reports, stem + ".md", PairedPlaces.Bytes("# ADR 42"));
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Act
+        IndexTransfer transfer = await places.Pairing.PublishAsync(plan, s_allowed, cancellationToken);
+
+        // Assert
+        await Assert.That(transfer.Steps.Select(step => step.Fate)).IsEquivalentTo([TransferFate.Done, TransferFate.Done]);
+        IndexSources onHost = await places.Host.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
+        await Assert.That(onHost.Documents.Single().Title).IsEqualTo(stem);
+    }
+
+    /// <summary>
     /// A publish sends the title and the description that the plan holds. What was saved on this PC after the plan is
     /// not sent under it.
     /// </summary>

@@ -116,10 +116,9 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
     // The bytes as they were uploaded, so that the copy has the size of the original and compares as the same.
     private async Task<TransferStep> BringDocumentAsync(PairedThing thing)
     {
-        IndexDocument? listed = onHost.Documents.FirstOrDefault(document => string.Equals(document.Id, thing.Id, StringComparison.Ordinal));
         byte[] bytes = await host.Documents.ReadOriginalAsync(Workspace, Key, thing.Id, cancellationToken);
         AdmitDocumentResult admitted = await local.Documents.AdmitDocumentAsync(new(comparison.Index, thing.Id, thing.Folder ?? "",
-            thing.Name, listed?.Title, listed?.Description, Convert.ToBase64String(bytes)), cancellationToken);
+            thing.Name, thing.Details?.Title, thing.Details?.Description, Convert.ToBase64String(bytes)), cancellationToken);
         return admitted.Created ? thing.ToStep() : thing.ToStep().AlreadyThere();
     }
 

@@ -84,6 +84,32 @@ public sealed class IndexFetchTests
     }
 
     /// <summary>
+    /// A document that was uploaded without a title is brought with the title that follows from its filename, also when
+    /// that is longer than a title that is given may be.
+    /// </summary>
+    /// <param name="length">The length of the filename without its ending.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(200)]
+    [Arguments(201)]
+    [Arguments(252)]
+    public async Task Fetch_ADocumentWithALongFileNameAndNoTitle_BringsIt(int length, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        string stem = new('a', length);
+        places.Host.HasDocument(s_index, First, Reports, stem + ".md", PairedPlaces.Bytes("# ADR 42"));
+
+        // Act
+        IndexTransfer transfer = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(transfer.Steps.Select(step => step.Fate)).IsEquivalentTo([TransferFate.Done, TransferFate.Done]);
+        IndexSources local = await places.ThisPc.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
+        await Assert.That(local.Documents.Single().Title).IsEqualTo(stem);
+    }
+
+    /// <summary>
     /// A dossier where the host is ahead gets the newest revision of the host as the next local revision, and the
     /// revisions between are not brought.
     /// </summary>
