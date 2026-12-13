@@ -38,7 +38,9 @@ public sealed class ToolBoundaryWholeNumberTests
     [Arguments("""{"count":1,"small":-1}""", "'small' must be between 0 and 255.")]
     [Arguments("""{"count":1,"page":2147483648}""", "'page' must be between 1 and 100.")]
     [Arguments("""{"count":1,"range":{"start":2147483648}}""", "'range.start' must be between -2147483648 and 2147483647.")]
+    [Arguments("""{"count":1,"range":{"Start":2147483648}}""", "'range.start' must be between -2147483648 and 2147483647.")]
     [Arguments("""{"count":1,"ranges":[{"start":1},{"start":2147483648}]}""", "'ranges[1].start' must be between -2147483648 and 2147483647.")]
+    [Arguments("""{"count":1,"ranges":[{"start":1},{"START":2147483648}]}""", "'ranges[1].start' must be between -2147483648 and 2147483647.")]
     [Arguments("""{"count":1,"positions":[1,2147483648]}""", "'positions[1]' must be between -2147483648 and 2147483647.")]
     public async Task CallToolAsync_WholeNumberThatTheParameterCannotHold_IsRejectedBeforeTheToolRuns(string arguments, string expected)
     {
@@ -68,6 +70,7 @@ public sealed class ToolBoundaryWholeNumberTests
     [Arguments("""{"count":-2147483648,"cursor":-9223372036854775808,"small":0}""", int.MinValue, long.MinValue)]
     [Arguments("""{"count":"2147483647","cursor":2147483648}""", int.MaxValue, 2147483648L)]
     [Arguments("""{"count":1,"cursor":2,"range":{"start":2147483647},"ranges":[{"start":1}],"positions":[-2147483648,7]}""", 1, 2L)]
+    [Arguments("""{"count":1,"cursor":2,"range":{"Start":2147483647},"ranges":[{"START":1}]}""", 1, 2L)]
     public async Task CallToolAsync_WholeNumberThatTheParameterHolds_ReachesTheTool(string arguments, int count, long cursor)
     {
         // Arrange

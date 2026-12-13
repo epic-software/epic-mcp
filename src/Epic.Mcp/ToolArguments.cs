@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using ModelContextProtocol;
 
@@ -22,8 +23,16 @@ namespace Epic.Mcp;
 /// tool and reports a number that the parameter, or a member below it, cannot hold. In a nested object it reports a
 /// missing member only when the type that binding reads it into cannot be read without it. It does not enforce the
 /// rest of the <c>required</c> list there or reject unknown members, because binding accepts both and the tool
-/// reports them in its own words. Other schema rules are left to binding and the tool. Stateless and safe for
-/// concurrent use.
+/// reports them in its own words. Other schema rules are left to binding and the tool.
+/// <para>
+/// A name means here what it means to binding. A parameter is found by its own spelling only, so another letter case is
+/// an unknown argument. A member of a nested object is found in any letter case, so every rule above holds for it in any
+/// letter case too, and a problem names it as the schema spells it.
+/// </para>
+/// <para>
+/// JSON takes half of a surrogate pair as an escape. Such text cannot be read, here or by binding, so it is reported
+/// wherever the schema of the tool describes the value. Stateless and safe for concurrent use.
+/// </para>
 /// </remarks>
 public static class ToolArguments
 {
@@ -33,6 +42,13 @@ public static class ToolArguments
     private const int MaxProblems = 8;
 
     private const string ExampleId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+
+    private const string NotText = "that is not valid Unicode, such as half of a surrogate pair.";
+
+    // How binding compares the name of a member of a nested object with the names of the type it reads the object into.
+    // Every comparison of such a name goes through this one, so the check never sees another member than binding does.
+    private static readonly StringComparer s_memberNames =
+        McpJsonUtilities.DefaultOptions.PropertyNameCaseInsensitive ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     /// <summary>
     /// Lists argument shape errors the preflight can identify.
@@ -105,6 +121,12 @@ public static class ToolArguments
             return;
         }
 
+        if (!IsReadable(value))
+        {
+            problems.Add($"'{path}' holds text {NotText}");
+            return;
+        }
+
         if (TryReadTypes(schema, out string[] types, out bool allowsNull))
         {
             string? format = schema.TryGetProperty("format", out JsonElement declared) && declared.ValueKind == JsonValueKind.String
@@ -150,14 +172,7 @@ public static class ToolArguments
         if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties)
             && properties.ValueKind == JsonValueKind.Object)
         {
-            problems.AddRange(RequiredBy(type).Where(name => !value.TryGetProperty(name, out _)).Select(name => $"'{path}.{name}' is required."));
-            foreach (JsonProperty member in value.EnumerateObject())
-            {
-                if (properties.TryGetProperty(member.Name, out JsonElement memberSchema))
-                {
-                    Check(path + "." + member.Name, memberSchema, member.Value, MemberOf(type, member.Name), problems);
-                }
-            }
+            CheckMembers(path, properties, value, type, problems);
         }
         else if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out JsonElement items))
         {
@@ -167,6 +182,84 @@ public static class ToolArguments
             {
                 Check($"{path}[{index++}]", items, item, itemType, problems);
             }
+        }
+    }
+
+    private static void CheckMembers(string path, JsonElement properties, JsonElement value, Type? type, List<string> problems)
+    {
+        (string? Name, JsonElement Value)[] given = [.. value.EnumerateObject().Select(member => (NameOf(member), member.Value))];
+        problems.AddRange(RequiredBy(type).Where(name => !Array.Exists(given, member => s_memberNames.Equals(member.Name, name)))
+            .Select(name => $"'{path}.{name}' is required."));
+        // A member that is given twice, in one spelling or in two, is read twice by binding, so each of them is checked.
+        foreach ((string? name, JsonElement member) in given)
+        {
+            if (problems.Count >= MaxProblems)
+            {
+                return;
+            }
+
+            if (name is null)
+            {
+                problems.Add($"'{path}' has a member with a name {NotText}");
+            }
+            else if (Declared(properties, name) is { } declared)
+            {
+                Check($"{path}.{declared.Name}", declared.Value, member, MemberOf(type, name), problems);
+            }
+        }
+    }
+
+    // The member that a schema declares under a name, or null when it declares none. A name in the spelling of the schema
+    // wins, for a schema that tells two names apart by letter case only.
+    private static JsonProperty? Declared(JsonElement properties, string name)
+    {
+        JsonProperty? found = null;
+        foreach (JsonProperty property in properties.EnumerateObject())
+        {
+            if (property.Name == name)
+            {
+                return property;
+            }
+
+            if (found is null && s_memberNames.Equals(property.Name, name))
+            {
+                found = property;
+            }
+        }
+
+        return found;
+    }
+
+    // The name of a member, or null when its escapes spell no text. The name is decoded only when it is read.
+    private static string? NameOf(JsonProperty member)
+    {
+        try
+        {
+            return member.Name;
+        }
+        catch (InvalidOperationException error) when (error is not ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
+    // Whether a value is no string, or a string that can be decoded. Only an escape can spell half of a surrogate pair, so
+    // a string without one, such as the content of a whole file in base64, is not decoded here.
+    private static bool IsReadable(JsonElement value)
+    {
+        if (value.ValueKind != JsonValueKind.String || JsonMarshal.GetRawUtf8Value(value).IndexOf("\\u"u8) < 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            _ = value.GetString();
+            return true;
+        }
+        catch (InvalidOperationException error) when (error is not ObjectDisposedException)
+        {
+            return false;
         }
     }
 
@@ -239,7 +332,7 @@ public static class ToolArguments
     // The type that binding reads a member of an object into, or null when the type of the object is not known or has no such member.
     private static Type? MemberOf(Type? type, string name) => type is null
         ? null
-        : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).Properties.FirstOrDefault(member => member.Name == name)?.PropertyType;
+        : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).Properties.FirstOrDefault(member => s_memberNames.Equals(member.Name, name))?.PropertyType;
 
     // The members without which binding does not read an object into its type, or none when the type is not known.
     private static IEnumerable<string> RequiredBy(Type? type) => type is null
