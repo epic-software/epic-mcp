@@ -85,7 +85,7 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
             }
         }
 
-        return new(comparison.Index, comparison.DossierId, [.. _run.Steps, .. left], _run.Stopped) 
+        return new(comparison.Index, comparison.DossierId, [.. _run.Steps, .. left], _run.Stopped)
         {
             FellShort = _run.FellShort,
             ComparisonPassed = _run.ComparisonPassed

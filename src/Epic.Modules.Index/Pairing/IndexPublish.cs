@@ -73,7 +73,7 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
             });
         }
 
-        return new(plan.Index, plan.DossierId, [.. _run.Steps, .. plan.WouldLeave], _run.Stopped) 
+        return new(plan.Index, plan.DossierId, [.. _run.Steps, .. plan.WouldLeave], _run.Stopped)
         {
             FellShort = _run.FellShort,
             ComparisonPassed = _run.ComparisonPassed
