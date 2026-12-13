@@ -61,24 +61,19 @@ internal static class NeededOperations
     /// <summary>
     /// Lets a run through when the host offers everything it needs.
     /// </summary>
-    /// <param name="host">The Index operations over the host. A storage that does not state what it offers offers everything.</param>
+    /// <param name="host">The host.</param>
     /// <param name="operations">The operations, by their names in <see cref="IndexContractOperations"/>.</param>
     /// <param name="cancellationToken">Cancels the question.</param>
     /// <returns>A task that completes when the host offers them all.</returns>
     /// <exception cref="Epic.Index.Domain.IndexRuleException">The host does not offer one of them.</exception>
     /// <exception cref="IndexStorageException">The host could not be asked.</exception>
-    internal static async Task RequireAsync(IndexOperations host, IReadOnlyList<string> operations, CancellationToken cancellationToken)
+    internal static async Task RequireAsync(IPlaceReads host, IReadOnlyList<string> operations, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(operations);
-        if (host.Dossiers is not IIndexOffer offer)
-        {
-            return;
-        }
-
         foreach (string operation in operations)
         {
-            await offer.RequireAsync(operation, cancellationToken);
+            await host.RequireAsync(operation, cancellationToken);
         }
     }
 

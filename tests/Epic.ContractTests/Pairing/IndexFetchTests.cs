@@ -212,7 +212,7 @@ public sealed class IndexFetchTests
         var host = new InMemoryPlace();
         host.HasWorkspace(PairedPlaces.Workspace);
         host.HasIndex(s_index);
-        var sut = new IndexPairing(new(thisPc.Operations, host.Operations));
+        var sut = new IndexPairing(thisPc, host);
 
         // Act
         Func<Task> act = () => sut.FetchAsync(s_index, null, false, cancellationToken);

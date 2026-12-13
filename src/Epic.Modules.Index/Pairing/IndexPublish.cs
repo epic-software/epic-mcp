@@ -25,13 +25,16 @@ namespace Epic.Modules.Index.Pairing;
 /// One instance serves one run.
 /// </para>
 /// </remarks>
-/// <param name="local">The Index operations over the database on this PC, which a publish reads.</param>
-/// <param name="host">The Index operations over the host, where a publish writes.</param>
+/// <param name="local">
+/// This PC, which a publish reads. It writes there only the revision that a publish of the person's own version made on
+/// the host.
+/// </param>
+/// <param name="host">The host, where a publish writes.</param>
 /// <param name="plan">The plan to carry out.</param>
 /// <param name="onTheHost">The digests that were found of the documents on the host. A document that was sent adds its own.</param>
 /// <param name="beforeHostWrite">Called before each write to the host; throws when the write is not allowed.</param>
 /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
-internal sealed class IndexPublish(IndexOperations local, IndexOperations host, PublishPlan plan, DocumentDigests onTheHost,
+internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, PublishPlan plan, DocumentDigests onTheHost,
     Action beforeHostWrite, CancellationToken cancellationToken)
 {
     private readonly TransferRun _run = new(PairingTexts.IndexNotMadeOnTheHost, cancellationToken);
@@ -82,7 +85,7 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
 
         try
         {
-            await host.Catalogs.CreateIndexAsync(Workspace, Key, details?.Title ?? step.Name, details?.Description ?? "", cancellationToken);
+            await host.CreateIndexAsync(Workspace, Key, details?.Title ?? step.Name, details?.Description ?? "", cancellationToken);
             return step;
         }
         catch (IndexConflictException)
@@ -101,7 +104,7 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
 
         try
         {
-            await host.Catalogs.CreateFolderAsync(Workspace, Key, step.Name, cancellationToken);
+            await host.CreateFolderAsync(Workspace, Key, step.Name, cancellationToken);
             return step;
         }
         catch (IndexConflictException)
@@ -114,13 +117,13 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
     // The bytes as they were uploaded, under the ID the document has here, so that a dossier names it there as it does here.
     private async Task<TransferStep> SendDocumentAsync(TransferStep step, string folder, ThingDetails? details)
     {
-        byte[] bytes = await local.Documents.ReadOriginalAsync(Workspace, Key, step.Id, cancellationToken);
+        byte[] bytes = await local.ReadOriginalAsync(Workspace, Key, step.Id, cancellationToken);
         if (!_run.MayWriteToHost(beforeHostWrite))
         {
             return step.Left(PairingTexts.RunStopped);
         }
 
-        AdmitDocumentResult admitted = await host.Documents.AdmitDocumentAsync(new(plan.Index, step.Id, folder, step.Name,
+        AdmitDocumentResult admitted = await host.AdmitDocumentAsync(new(plan.Index, step.Id, folder, step.Name,
             details?.Title, details?.Description, Convert.ToBase64String(bytes)), cancellationToken);
 
         // The host answered that it holds these bytes under this ID, so a later comparison need not read them back.
@@ -130,7 +133,7 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
 
     private async Task<TransferStep> SendDossierAsync(TransferStep step, Guid? plannedLocalRevision)
     {
-        DossierDraft draft = await local.Dossiers.EditDossierAsync(Workspace, Key, Guid.Parse(step.Id), cancellationToken);
+        DossierDraft draft = await local.EditDossierAsync(Workspace, Key, Guid.Parse(step.Id), cancellationToken);
         if (step.Revision is not { } revision || draft.RevisionId != plannedLocalRevision)
         {
             return _run.FallShort(step, PairingTexts.ChangedSinceComparison);
@@ -147,7 +150,7 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
         }
 
         DossierDraft sent = draft with { RevisionId = revision, ExpectedRevisionId = step.PreviousRevision };
-        await host.Dossiers.SaveDossierAsync(Workspace, Key, sent, cancellationToken);
+        await host.SaveDossierAsync(Workspace, Key, sent, cancellationToken);
         if (revision != draft.RevisionId)
         {
             await KeepMineAsync(sent with { ExpectedRevisionId = draft.RevisionId });
@@ -164,7 +167,7 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
     {
         try
         {
-            await local.Dossiers.SaveDossierAsync(Workspace, Key, mine, cancellationToken);
+            await local.SaveDossierAsync(Workspace, Key, mine, cancellationToken);
         }
         catch (Exception failure) when (TransferRun.IsRefusalOfOneStep(failure) || TransferRun.IsFailureOfTheStorage(failure))
         {

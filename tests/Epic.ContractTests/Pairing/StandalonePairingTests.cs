@@ -1,6 +1,5 @@
 using Epic.Index;
 using Epic.Index.Domain;
-using Epic.Modules.Index;
 using Epic.Modules.Index.Pairing;
 
 namespace Epic.ContractTests.Pairing;
@@ -62,7 +61,7 @@ public sealed class StandalonePairingTests
         var places = new PairedPlaces(onTheHost: false);
         places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null));
         PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
-        var sut = new IndexPairing(new IndexStorages(places.ThisPc.Operations, connected: null));
+        var sut = new IndexPairing(places.ThisPc, connected: null);
 
         // Act
         Func<Task> act = () => call(sut, plan);

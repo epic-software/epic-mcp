@@ -372,7 +372,7 @@ public sealed class PublishPlanTests
     {
         // Arrange
         PairedPlaces places = WithLocalWork();
-        IndexPairing For(string hostAddress) => new(new(places.ThisPc.Operations, places.Host.Operations, hostAddress));
+        IndexPairing For(string hostAddress) => new(places.ThisPc, places.Host, hostAddress);
 
         // Act
         PublishPlan first = await For("https://one.test").PlanAsync(s_index, null, false, cancellationToken);
@@ -572,7 +572,7 @@ public sealed class PublishPlanTests
         thisPc.HasIndex(s_index);
         thisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
         thisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
-        var sut = new IndexPairing(new(thisPc.Operations, new InMemoryPlace().Operations));
+        var sut = new IndexPairing(thisPc, new InMemoryPlace());
 
         // Act
         PublishPlan plan = await sut.PlanAsync(s_index, null, false, cancellationToken);

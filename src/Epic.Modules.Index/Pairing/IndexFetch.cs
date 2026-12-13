@@ -14,18 +14,19 @@ namespace Epic.Modules.Index.Pairing;
 /// keeps its ID.
 /// </para>
 /// <para>
-/// Every write goes to the local storage. The host is only read. One instance serves one run.
+/// Every write goes to the local storage. The host is only read, and what a fetch gets of it has no write. One instance
+/// serves one run.
 /// </para>
 /// </remarks>
-/// <param name="local">The Index operations over the database on this PC, where a fetch writes.</param>
-/// <param name="host">The Index operations over the host, which a fetch reads.</param>
+/// <param name="local">This PC, where a fetch writes.</param>
+/// <param name="host">The host, which a fetch reads.</param>
 /// <param name="comparison">The comparison of the index, or of one dossier with its sources.</param>
 /// <param name="takeHost">
 /// For the one dossier of the comparison, when it changed in both places: whether the version of the host is saved as
 /// the next local revision.
 /// </param>
 /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
-internal sealed class IndexFetch(IndexOperations local, IndexOperations host, IndexComparison comparison, bool takeHost,
+internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComparison comparison, bool takeHost,
     CancellationToken cancellationToken)
 {
     private readonly TransferRun _run = new(PairingTexts.IndexNotMadeOnThisPc, cancellationToken);
@@ -88,7 +89,7 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
     {
         try
         {
-            await local.Catalogs.CreateIndexAsync(Workspace, Key, thing.Details?.Title ?? thing.Name, thing.Details?.Description ?? "",
+            await local.CreateIndexAsync(Workspace, Key, thing.Details?.Title ?? thing.Name, thing.Details?.Description ?? "",
                 cancellationToken);
             return thing.ToStep();
         }
@@ -103,7 +104,7 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
     {
         try
         {
-            await local.Catalogs.CreateFolderAsync(Workspace, Key, thing.Name, cancellationToken);
+            await local.CreateFolderAsync(Workspace, Key, thing.Name, cancellationToken);
             return thing.ToStep();
         }
         catch (IndexConflictException)
@@ -118,13 +119,13 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
     // comparison would find two documents under one ID.
     private async Task<TransferStep> BringDocumentAsync(PairedThing thing)
     {
-        byte[] bytes = await host.Documents.ReadOriginalAsync(Workspace, Key, thing.Id, cancellationToken);
+        byte[] bytes = await host.ReadOriginalAsync(Workspace, Key, thing.Id, cancellationToken);
         if (thing.Details?.Size is { } listed && listed != bytes.Length)
         {
             return _run.FallShort(thing.ToStep(), PairingTexts.NotArrivedWhole(listed, bytes.Length));
         }
 
-        AdmitDocumentResult admitted = await local.Documents.AdmitDocumentAsync(new(comparison.Index, thing.Id, thing.Folder ?? "",
+        AdmitDocumentResult admitted = await local.AdmitDocumentAsync(new(comparison.Index, thing.Id, thing.Folder ?? "",
             thing.Name, thing.Details?.Title, thing.Details?.Description, Convert.ToBase64String(bytes)), cancellationToken);
         return admitted.Created ? thing.ToStep() : thing.ToStep().AlreadyThere();
     }
@@ -135,7 +136,7 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
     {
         TransferStep step = thing.ToStep(thing.LocalRevision, thing.HostRevision);
         var dossierId = Guid.Parse(thing.Id);
-        DossierDraft draft = await host.Dossiers.EditDossierAsync(Workspace, Key, dossierId, cancellationToken);
+        DossierDraft draft = await host.EditDossierAsync(Workspace, Key, dossierId, cancellationToken);
         if (draft.RevisionId != thing.HostRevision)
         {
             // Its sources are not the ones that were compared, so nothing shows that this PC holds the same content.
@@ -147,7 +148,7 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
             return step.Left(PairingTexts.NamesLeftSources(left));
         }
 
-        await local.Dossiers.SaveDossierAsync(Workspace, Key, draft with { DossierId = dossierId, ExpectedRevisionId = thing.LocalRevision },
+        await local.SaveDossierAsync(Workspace, Key, draft with { DossierId = dossierId, ExpectedRevisionId = thing.LocalRevision },
             cancellationToken);
         return step with { Revision = draft.RevisionId };
     }

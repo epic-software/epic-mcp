@@ -484,7 +484,7 @@ public sealed class IndexComparisonTests
         host.HasIndex(s_index);
         host.HasFolder(s_index, Reports);
         host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null));
-        var sut = new IndexPairing(new(new InMemoryPlace().Operations, host.Operations));
+        var sut = new IndexPairing(new InMemoryPlace(), host);
 
         // Act
         IndexComparison comparison = await sut.CompareAsync(s_index, null, cancellationToken);

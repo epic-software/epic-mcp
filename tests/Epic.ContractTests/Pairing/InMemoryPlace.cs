@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Modules.Index.Pairing;
 
 namespace Epic.ContractTests.Pairing;
 
@@ -18,11 +19,10 @@ namespace Epic.ContractTests.Pairing;
 /// Every write that a caller makes through the operations is counted before it is carried out, also when it is then
 /// refused. One write at a time can be told to fail: as a throttle, as a refusal, or after it stored, as an answer
 /// that was lost. What a test stores to arrange its case is not counted. An operation that the place does not offer is
-/// refused, as the storage of a host refuses it before it sends anything. An operation that the pairing has no use for
-/// is not supported, so a call of one fails the test.
+/// refused, as the storage of a host refuses it before it sends anything.
 /// </para>
 /// </remarks>
-internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDossiers, IIndexOffer
+internal sealed class InMemoryPlace : IPairedPlace
 {
     /// <summary>
     /// What a write that the place throttles is told.
@@ -43,8 +43,6 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     /// What a write is told that the place stored and whose answer was lost.
     /// </summary>
     internal const string AnswerLost = "The host did not confirm whether it stored this.";
-
-    private static readonly IndexSummaries s_summaries = new(new UncalledSummaries(), new UncalledSummaries());
 
     private readonly List<IndexWorkspace> _workspaces = [];
     private readonly Dictionary<IndexDestination, StoredIndex> _indexes = [];
@@ -95,11 +93,6 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
             _served[documentId] = bytes;
         }
     }
-
-    /// <summary>
-    /// Gets the Index operations over this place, as a composition hands them to the pairing.
-    /// </summary>
-    internal IndexOperations Operations => new(this, this, s_summaries, this);
 
     /// <summary>
     /// Makes the write that is the given number of writes away fail as a throttle. The write is counted and stores nothing.
@@ -230,13 +223,6 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
         WriteAsync(IndexContractOperations.CreateFolder, () => AddFolder(workspaceId, shortKey, name), cancellationToken);
 
     /// <inheritdoc/>
-    public Task<UploadResult> UploadAsync(UploadCommand command, CancellationToken cancellationToken) => throw NotCalled();
-
-    /// <inheritdoc/>
-    public Task<string> ReadMarkdownAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
-        throw NotCalled();
-
-    /// <inheritdoc/>
     public Task<byte[]> ReadOriginalAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
         ReadAsync(() =>
         {
@@ -265,11 +251,6 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
         WriteAsync(IndexContractOperations.SaveDossier, () => Save(workspaceId, shortKey, draft), cancellationToken);
 
     /// <inheritdoc/>
-    public Task<DossierEntry> UploadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
-        Guid? folderId, string fileName, string? contentBase64, string? contentText, string? title, string? executiveSummary,
-        CancellationToken cancellationToken) => throw NotCalled();
-
-    /// <inheritdoc/>
     public Task<DossierRead> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId,
         CancellationToken cancellationToken) => ReadAsync(() =>
     {
@@ -283,14 +264,6 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     }, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<DossierPageRead> ReadDossierPageAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId,
-        CancellationToken cancellationToken) => throw NotCalled();
-
-    /// <inheritdoc/>
-    public Task<string> ReadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId,
-        CancellationToken cancellationToken) => throw NotCalled();
-
-    /// <inheritdoc/>
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
         ReadAsync(() =>
         {
@@ -299,10 +272,6 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
             DossierDraft newest = Find(Require(workspaceId, shortKey), dossierId, null);
             return newest with { ExpectedRevisionId = newest.RevisionId };
         }, cancellationToken);
-
-    /// <inheritdoc/>
-    public Task<DossierActivityResult> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence,
-        CancellationToken cancellationToken) => throw NotCalled();
 
     private IndexEntry Create(Guid workspaceId, string shortKey, string title, string description)
     {
@@ -406,8 +375,6 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     private static string Text(DossierDraft draft) => JsonSerializer.Serialize(draft, JsonSerializerOptions.Web);
 
     private static bool SameName(string one, string other) => IndexNameKey.Write(one) == IndexNameKey.Write(other);
-
-    private static NotSupportedException NotCalled() => new("The pairing has no use for this operation.");
 
     // An answer arrives later, as that of a storage over a network does.
     private static async Task<T> ReadAsync<T>(Func<T> read, CancellationToken cancellationToken)

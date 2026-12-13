@@ -1,6 +1,5 @@
 using System.Text;
 using Epic.Index;
-using Epic.Modules.Index;
 using Epic.Modules.Index.Pairing;
 
 namespace Epic.ContractTests.Pairing;
@@ -44,7 +43,7 @@ internal sealed class PairedPlaces
             Host.HasIndex(Index);
         }
 
-        Pairing = new IndexPairing(new IndexStorages(ThisPc.Operations, Host.Operations));
+        Pairing = new IndexPairing(ThisPc, Host);
     }
 
     /// <summary>

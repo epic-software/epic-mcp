@@ -8,9 +8,9 @@ namespace Epic.Modules.Index.Pairing;
 /// <remarks>
 /// One instance serves one comparison: it reads the sources of a dossier once. It is not safe for concurrent use.
 /// </remarks>
-/// <param name="place">The Index operations of the place: this PC or the host.</param>
+/// <param name="place">The place: this PC or the host.</param>
 /// <param name="digests">The digests that were found so far of the documents of that place.</param>
-internal sealed class PlaceReader(IndexOperations place, DocumentDigests digests)
+internal sealed class PlaceReader(IPlaceReads place, DocumentDigests digests)
 {
     private readonly Dictionary<Guid, IReadOnlyList<string>> _sources = [];
 
@@ -25,7 +25,7 @@ internal sealed class PlaceReader(IndexOperations place, DocumentDigests digests
     /// </returns>
     internal async Task<PlaceListing> ListAsync(IndexDestination index, CancellationToken cancellationToken)
     {
-        IndexCatalog catalog = await place.Catalogs.CatalogAsync(cancellationToken);
+        IndexCatalog catalog = await place.CatalogAsync(cancellationToken);
         bool workspace = catalog.Workspaces.Any(listed => listed.Id == index.WorkspaceId);
         IndexEntry? entry = catalog.Indexes.FirstOrDefault(listed =>
             listed.WorkspaceId == index.WorkspaceId && string.Equals(listed.ShortKey, index.ShortKey, StringComparison.Ordinal));
@@ -34,9 +34,9 @@ internal sealed class PlaceReader(IndexOperations place, DocumentDigests digests
             return PlaceListing.WithoutIndex(workspace);
         }
 
-        IndexSources sources = await place.Catalogs.SourcesAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
+        IndexSources sources = await place.SourcesAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
         IReadOnlyList<DossierEntry> dossiers =
-            await place.Dossiers.ListDossiersAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
+            await place.ListDossiersAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
         return new(workspace, entry, sources.Folders, sources.Documents, dossiers);
     }
 
@@ -52,7 +52,7 @@ internal sealed class PlaceReader(IndexOperations place, DocumentDigests digests
     {
         try
         {
-            await place.Dossiers.ReadDossierAsync(index.WorkspaceId, index.ShortKey, dossierId, revisionId, cancellationToken);
+            await place.ReadDossierAsync(index.WorkspaceId, index.ShortKey, dossierId, revisionId, cancellationToken);
             return true;
         }
         catch (IndexNotFoundException)
@@ -86,7 +86,7 @@ internal sealed class PlaceReader(IndexOperations place, DocumentDigests digests
         }
 
         DossierRead saved =
-            await place.Dossiers.ReadDossierAsync(index.WorkspaceId, index.ShortKey, dossier.Id, dossier.RevisionId, cancellationToken);
+            await place.ReadDossierAsync(index.WorkspaceId, index.ShortKey, dossier.Id, dossier.RevisionId, cancellationToken);
         foreach (DossierSource source in saved.Sources)
         {
             digests.Keep(index, source.Id, source.Size, source.Digest);
@@ -122,7 +122,7 @@ internal sealed class PlaceReader(IndexOperations place, DocumentDigests digests
             return known;
         }
 
-        byte[] bytes = await place.Documents.ReadOriginalAsync(index.WorkspaceId, index.ShortKey, document.Id, cancellationToken);
+        byte[] bytes = await place.ReadOriginalAsync(index.WorkspaceId, index.ShortKey, document.Id, cancellationToken);
         if (bytes.Length != document.Size)
         {
             return null;
