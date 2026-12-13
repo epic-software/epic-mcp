@@ -8,6 +8,7 @@ using Epic.Infra.Hosted.Http;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Index.Pairing;
+using Epic.Modules.Index.Publishing;
 using Epic.Modules.Index.Requests;
 using Epic.Requests;
 using Microsoft.Extensions.DependencyInjection;
@@ -95,15 +96,20 @@ public sealed class IndexModule : IMcpModule
         " and save the complete draft with " + IndexTools.DossierSaveName + " and a new revisionId.";
 
     /// <summary>
-    /// Tells a model of a connected installation that it has two sets of indexes and how a call picks one.
+    /// Tells a model of a connected installation that it has two sets of indexes, how a call picks one, and that an
+    /// index of the host can have a copy on this PC whose publishing is the person's decision.
     /// </summary>
+    /// <remarks>
+    /// Clients keep 4,096 characters of the instructions of all modules together. So this text is no longer than the
+    /// one it replaced, which did not yet name the copy.
+    /// </remarks>
     private const string ConnectedInstructions =
-        " This installation is connected to a host and has two separate sets of indexes: the connected indexes on the host, which " +
-        "the people who sign in there share, and the local indexes in the database on this PC, which are the person's own. A read " +
-        "reaches the connected indexes unless its call passes storage local, and every result names the storage that answered. A " +
-        "write must pass storage: connected stores it where everyone who signs in to the host reads it, local keeps it on this PC. " +
-        "Write to connected only what the person wants to share there. Summaries and dossiers exist for local indexes only. " +
-        "Nothing copies an index from one storage to the other.";
+        " This installation is connected to a host. Connected indexes are on the host, shared by everyone who signs in there; " +
+        "local indexes are on this PC, the person's own. A read reaches the connected ones unless it passes storage local; " +
+        "every result names its storage. A write must pass storage: local keeps it on this PC, connected shares it on the host, so " +
+        "pass connected only for what the person wants shared. Summaries exist for local indexes only. " + IndexPublishTools.FetchName +
+        " copies a host index to this PC: change that copy. Publishing is the person's decision: run " + IndexPublishTools.PreviewName +
+        ", show them what it would send, and call " + IndexPublishTools.PublishName + " only when they ask.";
 
     /// <inheritdoc/>
     /// <remarks>
