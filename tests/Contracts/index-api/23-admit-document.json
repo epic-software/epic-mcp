@@ -1,0 +1,40 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/0000000a",
+    "body": {
+      "folder": "Sources",
+      "fileName": "passage.md",
+      "title": "Passage",
+      "contentBase64": "77u/IyBQYXNzYWdlDQpBbiBleGFjdCBwYXNzYWdlLg0K"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "document": {
+        "id": "0000000a",
+        "folderId": "{{folderId}}",
+        "title": "Passage",
+        "description": "",
+        "size": 33,
+        "originalFileName": "passage.md"
+      },
+      "created": true
+    }
+  },
+  "connector": {
+    "result": {
+      "document": {
+        "id": "0000000a",
+        "folderId": "{{folderId}}",
+        "title": "Passage",
+        "description": "",
+        "size": 33,
+        "originalFileName": "passage.md"
+      },
+      "created": true
+    }
+  }
+}

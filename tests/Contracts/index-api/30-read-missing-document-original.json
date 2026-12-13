@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/00000000/original"
+  },
+  "answer": {
+    "status": 404,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD104",
+      "failure": "NotFound",
+      "message": "The document is unavailable in this index.",
+      "writeOutcome": null
+    }
+  },
+  "connector": {
+    "failure": "NotFound",
+    "code": "MOD104",
+    "writeOutcome": null
+  }
+}

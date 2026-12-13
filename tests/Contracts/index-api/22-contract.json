@@ -1,0 +1,31 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/contract"
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "version": 1,
+      "operations": [
+        "catalog",
+        "sources",
+        "createIndex",
+        "createFolder",
+        "upload",
+        "readDocument",
+        "listDossiers",
+        "readDossier",
+        "readDossierPage",
+        "readDossierSource",
+        "readDossierDraft",
+        "readDossierActivity",
+        "saveDossier",
+        "uploadDossierSource",
+        "admitDocument",
+        "readDocumentOriginal"
+      ]
+    }
+  }
+}

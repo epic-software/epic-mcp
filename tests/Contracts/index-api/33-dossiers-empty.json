@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers",
+    "query": {
+      "maxBytes": "4194304"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "dossiers": [],
+      "next": null
+    }
+  },
+  "connector": {
+    "result": []
+  }
+}

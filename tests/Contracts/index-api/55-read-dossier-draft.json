@@ -1,0 +1,118 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/draft"
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "dossierId": "10000000-0000-0000-0000-000000000030",
+      "revisionId": "10000000-0000-0000-0000-000000000033",
+      "expectedRevisionId": "10000000-0000-0000-0000-000000000033",
+      "title": "Contract dossier",
+      "description": "A dossier on a host",
+      "executiveSummary": "One source",
+      "mainPage": {
+        "id": "10000000-0000-0000-0000-000000000034",
+        "title": "Overview",
+        "markdown": "Main body",
+        "embeds": [
+          {
+            "statementRevisionId": "10000000-0000-0000-0000-000000000037",
+            "offset": 4
+          }
+        ]
+      },
+      "subpages": [
+        {
+          "page": {
+            "id": "10000000-0000-0000-0000-000000000035",
+            "title": "Details",
+            "markdown": "Subpage body",
+            "embeds": []
+          },
+          "whenToRead": "For details."
+        }
+      ],
+      "sourceIds": [
+        "{{dossierSourceId}}",
+        "0000000a"
+      ],
+      "statements": [
+        {
+          "id": "10000000-0000-0000-0000-000000000036",
+          "revisionId": "10000000-0000-0000-0000-000000000037",
+          "markdown": " claim",
+          "sources": [
+            {
+              "title": "Passage",
+              "publication": null,
+              "publishedOn": null,
+              "locator": "passage.md",
+              "documentId": "0000000a",
+              "passageLocation": null,
+              "exactPassage": "An exact passage.",
+              "retrievedAt": "2026-12-01T00:00:00+00:00"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "connector": {
+    "result": {
+      "dossierId": "10000000-0000-0000-0000-000000000030",
+      "revisionId": "10000000-0000-0000-0000-000000000033",
+      "expectedRevisionId": "10000000-0000-0000-0000-000000000033",
+      "title": "Contract dossier",
+      "description": "A dossier on a host",
+      "executiveSummary": "One source",
+      "mainPage": {
+        "id": "10000000-0000-0000-0000-000000000034",
+        "title": "Overview",
+        "markdown": "Main body",
+        "embeds": [
+          {
+            "statementRevisionId": "10000000-0000-0000-0000-000000000037",
+            "offset": 4
+          }
+        ]
+      },
+      "subpages": [
+        {
+          "page": {
+            "id": "10000000-0000-0000-0000-000000000035",
+            "title": "Details",
+            "markdown": "Subpage body",
+            "embeds": []
+          },
+          "whenToRead": "For details."
+        }
+      ],
+      "sourceIds": [
+        "{{dossierSourceId}}",
+        "0000000a"
+      ],
+      "statements": [
+        {
+          "id": "10000000-0000-0000-0000-000000000036",
+          "revisionId": "10000000-0000-0000-0000-000000000037",
+          "markdown": " claim",
+          "sources": [
+            {
+              "title": "Passage",
+              "publication": null,
+              "publishedOn": null,
+              "locator": "passage.md",
+              "documentId": "0000000a",
+              "passageLocation": null,
+              "exactPassage": "An exact passage.",
+              "retrievedAt": "2026-12-01T00:00:00+00:00"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/revisions/10000000-0000-0000-0000-000000000032",
+    "body": {
+      "dossierId": "10000000-0000-0000-0000-000000000030",
+      "revisionId": "10000000-0000-0000-0000-000000000032",
+      "expectedRevisionId": "10000000-0000-0000-0000-000000000031",
+      "title": "Contract dossier",
+      "description": "A dossier on a host",
+      "executiveSummary": "One source",
+      "mainPage": {
+        "id": "10000000-0000-0000-0000-000000000034",
+        "title": "Overview",
+        "markdown": "Main body",
+        "embeds": [
+          {
+            "statementRevisionId": "10000000-0000-0000-0000-000000000037",
+            "offset": 4
+          }
+        ]
+      },
+      "subpages": [
+        {
+          "page": {
+            "id": "10000000-0000-0000-0000-000000000035",
+            "title": "Details",
+            "markdown": "Subpage body"
+          },
+          "whenToRead": "For details."
+        }
+      ],
+      "sourceIds": [
+        "0000000a"
+      ],
+      "statements": [
+        {
+          "id": "10000000-0000-0000-0000-000000000036",
+          "revisionId": "10000000-0000-0000-0000-000000000037",
+          "markdown": " claim",
+          "sources": [
+            {
+              "title": "Passage",
+              "locator": "passage.md",
+              "documentId": "0000000a",
+              "exactPassage": "A passage that the source does not hold.",
+              "retrievedAt": "2026-12-01T00:00:00+00:00"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "answer": {
+    "status": 400,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD103",
+      "failure": "Validation",
+      "message": "A cited passage does not match its uploaded source.",
+      "writeOutcome": "Rejected"
+    }
+  },
+  "connector": {
+    "failure": "Validation",
+    "code": "MOD103",
+    "writeOutcome": "Rejected"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/revisions/10000000-0000-0000-0000-000000000031/pages/10000000-0000-0000-0000-000000000035"
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "10000000-0000-0000-0000-000000000035",
+      "revisionId": "{{subpageRevisionId}}",
+      "title": "Details",
+      "markdown": "Subpage body",
+      "statements": []
+    }
+  },
+  "connector": {
+    "result": {
+      "id": "10000000-0000-0000-0000-000000000035",
+      "revisionId": "{{subpageRevisionId}}",
+      "title": "Details",
+      "markdown": "Subpage body",
+      "statements": []
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/uploads/10000000-0000-0000-0000-000000000033",
+    "body": {
+      "fileName": "notes.md",
+      "contentText": "# Notes",
+      "title": "Notes"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "10000000-0000-0000-0000-000000000030",
+      "revisionId": "10000000-0000-0000-0000-000000000033",
+      "title": "Contract dossier",
+      "description": "A dossier on a host"
+    }
+  },
+  "connector": {
+    "result": {
+      "id": "10000000-0000-0000-0000-000000000030",
+      "revisionId": "10000000-0000-0000-0000-000000000033",
+      "title": "Contract dossier",
+      "description": "A dossier on a host"
+    }
+  }
+}

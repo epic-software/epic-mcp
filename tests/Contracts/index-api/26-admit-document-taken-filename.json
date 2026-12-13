@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/0000000b",
+    "body": {
+      "folder": "Sources",
+      "fileName": "evidence.md",
+      "title": "Passage",
+      "contentBase64": "IyBPdGhlciBldmlkZW5jZQ=="
+    }
+  },
+  "answer": {
+    "status": 409,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD105",
+      "failure": "Conflict",
+      "message": "A document with that filename already exists in this folder.",
+      "writeOutcome": "Rejected"
+    }
+  },
+  "connector": {
+    "failure": "Conflict",
+    "code": "MOD105",
+    "writeOutcome": "Rejected"
+  }
+}

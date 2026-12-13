@@ -1,0 +1,68 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/revisions/10000000-0000-0000-0000-000000000032",
+    "body": {
+      "dossierId": "10000000-0000-0000-0000-000000000030",
+      "revisionId": "10000000-0000-0000-0000-000000000031",
+      "expectedRevisionId": null,
+      "title": "Contract dossier",
+      "description": "A dossier on a host",
+      "executiveSummary": "One source",
+      "mainPage": {
+        "id": "10000000-0000-0000-0000-000000000034",
+        "title": "Overview",
+        "markdown": "Main body",
+        "embeds": [
+          {
+            "statementRevisionId": "10000000-0000-0000-0000-000000000037",
+            "offset": 4
+          }
+        ]
+      },
+      "subpages": [
+        {
+          "page": {
+            "id": "10000000-0000-0000-0000-000000000035",
+            "title": "Details",
+            "markdown": "Subpage body",
+            "embeds": null
+          },
+          "whenToRead": "For details."
+        }
+      ],
+      "sourceIds": [
+        "0000000a"
+      ],
+      "statements": [
+        {
+          "id": "10000000-0000-0000-0000-000000000036",
+          "revisionId": "10000000-0000-0000-0000-000000000037",
+          "markdown": " claim",
+          "sources": [
+            {
+              "title": "Passage",
+              "publication": null,
+              "publishedOn": null,
+              "locator": "passage.md",
+              "documentId": "0000000a",
+              "passageLocation": null,
+              "exactPassage": "An exact passage.",
+              "retrievedAt": "2026-12-01T00:00:00+00:00"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "answer": {
+    "status": 400,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD103",
+      "failure": "Validation",
+      "message": "The dossier ID and the revision ID of the address must be those of the draft.",
+      "writeOutcome": "Rejected"
+    }
+  }
+}

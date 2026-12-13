@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/uploads/10000000-0000-0000-0000-000000000033",
+    "body": {
+      "fileName": "notes.md",
+      "contentText": "# Other notes",
+      "title": "Notes"
+    }
+  },
+  "answer": {
+    "status": 409,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD105",
+      "failure": "Conflict",
+      "message": "This dossier revision ID was already used for a different request.",
+      "writeOutcome": "NotCommitted"
+    }
+  },
+  "connector": {
+    "failure": "Conflict",
+    "code": "MOD105",
+    "writeOutcome": "NotCommitted"
+  }
+}

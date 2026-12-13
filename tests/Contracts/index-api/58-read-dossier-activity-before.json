@@ -1,0 +1,47 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/activity",
+    "query": {
+      "before": "2"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "revisions": [
+        {
+          "revisionId": "10000000-0000-0000-0000-000000000031",
+          "sequence": 1,
+          "createdAtUtc": "{{dossierSavedAt}}",
+          "changes": [
+            {
+              "kind": "dossierCreated",
+              "subject": null
+            }
+          ]
+        }
+      ],
+      "nextBeforeSequence": null
+    }
+  },
+  "connector": {
+    "result": {
+      "revisions": [
+        {
+          "revisionId": "10000000-0000-0000-0000-000000000031",
+          "sequence": 1,
+          "createdAtUtc": "{{dossierSavedAt}}",
+          "changes": [
+            {
+              "kind": "dossierCreated",
+              "subject": null
+            }
+          ]
+        }
+      ],
+      "nextBeforeSequence": null
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/0000000b",
+    "body": {
+      "folder": "Absent",
+      "fileName": "other.md",
+      "title": "Passage",
+      "contentBase64": "IyBPdGhlciBldmlkZW5jZQ=="
+    }
+  },
+  "answer": {
+    "status": 404,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD104",
+      "failure": "NotFound",
+      "message": "This index has no folder with that name.",
+      "writeOutcome": "Rejected"
+    }
+  },
+  "connector": {
+    "failure": "NotFound",
+    "code": "MOD104",
+    "writeOutcome": "Rejected"
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000038/revisions/10000000-0000-0000-0000-000000000039",
+    "body": {
+      "dossierId": "10000000-0000-0000-0000-000000000038",
+      "revisionId": "10000000-0000-0000-0000-000000000039",
+      "title": "Second dossier",
+      "description": "",
+      "executiveSummary": "No sources",
+      "mainPage": {
+        "id": "10000000-0000-0000-0000-00000000003a",
+        "title": "Overview",
+        "markdown": "Sample text"
+      },
+      "subpages": [],
+      "sourceIds": []
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "id": "10000000-0000-0000-0000-000000000038",
+      "revisionId": "10000000-0000-0000-0000-000000000039",
+      "title": "Second dossier",
+      "description": ""
+    }
+  },
+  "connector": {
+    "result": {
+      "id": "10000000-0000-0000-0000-000000000038",
+      "revisionId": "10000000-0000-0000-0000-000000000039",
+      "title": "Second dossier",
+      "description": ""
+    }
+  }
+}

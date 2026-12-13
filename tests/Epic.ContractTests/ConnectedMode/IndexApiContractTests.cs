@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Index;
@@ -20,7 +21,7 @@ namespace Epic.ContractTests.ConnectedMode;
 /// </remarks>
 [Property("Boundary", "Contract")]
 [Timeout(120_000)]
-public sealed class IndexApiContractTests : IDisposable
+public sealed partial class IndexApiContractTests : IDisposable
 {
     private const string Key = "wire";
     private static readonly Guid s_upload = new("10000000-0000-0000-0000-000000000021");
@@ -31,6 +32,11 @@ public sealed class IndexApiContractTests : IDisposable
     private static readonly CapabilityAuthorization s_everyAction = new(null);
     private readonly TemporaryDirectory _directory = new();
 
+    // What the steps of the workflow observed, by the name of their fixture, and the placeholder of each value that the
+    // host chose.
+    private readonly JsonObject _observed = [];
+    private readonly Dictionary<string, string> _generated = new(StringComparer.Ordinal);
+
     private string Database => Path.Combine(_directory.Path, "epic.db");
 
     /// <summary>
@@ -39,8 +45,8 @@ public sealed class IndexApiContractTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     /// <summary>
-    /// The whole workflow of the first slice, with its refusals and its lists in pages, exchanges exactly what the
-    /// numbered fixtures record.
+    /// The whole workflow exchanges exactly what the numbered fixtures record: first the first slice with its refusals
+    /// and its lists in pages, then the operations that a host states, on the index that the first part left.
     /// </summary>
     /// <param name="cancellationToken">Cancels the workflow when the test run stops.</param>
     [Test]
@@ -51,51 +57,14 @@ public sealed class IndexApiContractTests : IDisposable
         await TestDatabase.CreateAsync(Database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(Database, cancellationToken: cancellationToken);
         var local = new IndexTestApplication(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
-        var host = new ReferenceIndexHost(local.Catalogs, local.Documents, ConnectedIndex.Token);
+        var host = new ReferenceIndexHost(local.Catalogs, local.Documents, ConnectedIndex.Token, local.Dossiers)
+        {
+            Offered = IndexContractOperations.All
+        };
         await using var index = new ConnectedIndex(host);
         // A page of one byte holds one entry, so a list of two entries arrives in two pages.
         await using var inSmallPages = new ConnectedIndex(host, pageBytes: 1);
-        using var caller = new HttpMessageInvoker(host, disposeHandler: false);
-        var observed = new JsonObject();
-        var generated = new Dictionary<string, string>(StringComparer.Ordinal);
-        async Task<JsonObject> StepAsync<T>(string name, bool writes, Func<Task<T>> call)
-        {
-            JsonObject outcome = await OutcomeAsync(writes, call);
-            IndexApiExchange exchange = host.Exchanges[^1];
-            observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer, ["connector"] = outcome };
-            return outcome;
-        }
-
-        // A list that arrives in pages is one call of local Epic and one exchange a page. Each page is a fixture; what
-        // local Epic makes of the list stands with the last one. The cursor a page names is chosen by the host.
-        async Task PagesAsync<T>(string[] names, string cursor, Func<Task<T>> call)
-        {
-            int before = host.Exchanges.Count;
-            JsonObject outcome = await OutcomeAsync(false, call);
-            IndexApiExchange[] pages = [.. host.Exchanges.Skip(before)];
-            if (pages.Length != names.Length)
-            {
-                throw new InvalidOperationException($"The list arrived in {pages.Length} pages where {names.Length} fixtures are named.");
-            }
-
-            foreach ((string name, IndexApiExchange page) in names.Zip(pages))
-            {
-                observed[name] = new JsonObject { ["request"] = page.Request, ["answer"] = page.Answer };
-            }
-
-            observed[names[^1]]!["connector"] = outcome;
-            generated.Add(pages[0].Answer["body"]!["next"]!.GetValue<string>(), cursor);
-        }
-
-        // A request that local Epic does not send: what a host answers to another caller.
-        async Task OtherCallerAsync(string name, string address)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(new("https://epic.test"), address));
-            request.Headers.Authorization = new("Bearer", ConnectedIndex.Token);
-            using HttpResponseMessage response = await caller.SendAsync(request, cancellationToken);
-            IndexApiExchange exchange = host.Exchanges[^1];
-            observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer };
-        }
+        Task<JsonObject> StepAsync<T>(string name, bool writes, Func<Task<T>> call) => RecordAsync(host, name, writes, call);
 
         UploadCommand Upload(Guid uploadId, Guid folderId, string text) =>
             new(uploadId, new(CatalogSeed.Workspace, Key), folderId, "evidence.md", null, "Evidence", null, text);
@@ -109,7 +78,7 @@ public sealed class IndexApiContractTests : IDisposable
         JsonObject folder = await StepAsync("04-create-folder", true,
             () => index.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources", cancellationToken));
         Guid folderId = folder["result"]!["id"]!.GetValue<Guid>();
-        generated.Add(folderId.ToString("D"), "{{folderId}}");
+        _generated.Add(folderId.ToString("D"), "{{folderId}}");
         await StepAsync("05-create-folder-in-missing-index", true,
             () => index.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, "absent", "Sources", cancellationToken));
         await StepAsync("06-create-folder-invalid-name", true,
@@ -117,7 +86,7 @@ public sealed class IndexApiContractTests : IDisposable
         JsonObject uploaded = await StepAsync("07-upload", true,
             () => index.Documents.UploadAsync(Upload(s_upload, folderId, "# Evidence"), cancellationToken));
         string documentId = uploaded["result"]!["receipt"]!["documentId"]!.GetValue<string>();
-        generated.Add(documentId, "{{documentId}}");
+        _generated.Add(documentId, "{{documentId}}");
         await StepAsync("08-upload-again", true,
             () => index.Documents.UploadAsync(Upload(s_upload, folderId, "# Evidence"), cancellationToken));
         await StepAsync("09-upload-other-content", true,
@@ -132,16 +101,19 @@ public sealed class IndexApiContractTests : IDisposable
         await StepAsync("14-sources-of-missing-index", false,
             () => index.Catalogs.SourcesAsync(CatalogSeed.Workspace, "absent", cancellationToken));
         await StepAsync("15-catalog", false, () => index.Catalogs.CatalogAsync(cancellationToken));
-        await PagesAsync(["16-sources-first-page", "17-sources-last-page"], "{{sourcesCursor}}",
+        await PagesAsync(host, ["16-sources-first-page", "17-sources-last-page"], "{{sourcesCursor}}",
             () => inSmallPages.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken));
-        await PagesAsync(["18-catalog-first-page", "19-catalog-last-page"], "{{catalogCursor}}",
+        await PagesAsync(host, ["18-catalog-first-page", "19-catalog-last-page"], "{{catalogCursor}}",
             () => inSmallPages.Catalogs.CatalogAsync(cancellationToken));
-        await OtherCallerAsync("20-catalog-without-page-size", "/api/index/catalog");
-        await OtherCallerAsync("21-sources-after-unknown-place", $"/api/index/{CatalogSeed.Workspace:D}/{Key}/sources?maxBytes=1&after=nowhere");
+        await OtherCallerAsync(host, "20-catalog-without-page-size", HttpMethod.Get, "/api/index/catalog", null, cancellationToken);
+        await OtherCallerAsync(host, "21-sources-after-unknown-place", HttpMethod.Get,
+            $"/api/index/{CatalogSeed.Workspace:D}/{Key}/sources?maxBytes=1&after=nowhere", null, cancellationToken);
+        await DocumentStepsBeyondTheFirstSliceAsync(host, index, documentId, cancellationToken);
+        await DossierStepsAsync(host, index, inSmallPages, documentId, cancellationToken);
 
         // Assert
         // A cursor may hold an ID, so the longer value gets its placeholder first.
-        JsonObject actual = JsonNode.Parse(generated.OrderByDescending(static pair => pair.Key.Length).Aggregate(observed.ToJsonString(),
+        JsonObject actual = JsonNode.Parse(_generated.OrderByDescending(static pair => pair.Key.Length).Aggregate(_observed.ToJsonString(),
             (text, pair) => text.Replace(pair.Key, pair.Value, StringComparison.Ordinal)))!.AsObject();
         if (Environment.GetEnvironmentVariable("EPIC_REGENERATE_INDEX_API_FIXTURES") == "1")
         {
@@ -216,6 +188,54 @@ public sealed class IndexApiContractTests : IDisposable
     /// <returns>The names of the fixtures, without extension.</returns>
     public static IEnumerable<string> StubFixtures() =>
         Directory.EnumerateFiles(IndexApiExchange.Folder, "stub-*.json").Select(file => Path.GetFileNameWithoutExtension(file)).Order(StringComparer.Ordinal);
+
+    // One call of local Epic and what it exchanged. A call beyond the first slice may ask first what the host offers,
+    // so the exchange of the call is the last one.
+    private async Task<JsonObject> RecordAsync<T>(ReferenceIndexHost host, string name, bool writes, Func<Task<T>> call)
+    {
+        JsonObject outcome = await OutcomeAsync(writes, call);
+        IndexApiExchange exchange = host.Exchanges[^1];
+        _observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer, ["connector"] = outcome };
+        return outcome;
+    }
+
+    // A list that arrives in pages is one call of local Epic and one exchange a page. Each page is a fixture; what
+    // local Epic makes of the list stands with the last one. The cursor a page names is chosen by the host.
+    private async Task PagesAsync<T>(ReferenceIndexHost host, string[] names, string cursor, Func<Task<T>> call)
+    {
+        int before = host.Exchanges.Count;
+        JsonObject outcome = await OutcomeAsync(false, call);
+        IndexApiExchange[] pages = [.. host.Exchanges.Skip(before).Where(static exchange => exchange.Request["query"] is not null)];
+        if (pages.Length != names.Length)
+        {
+            throw new InvalidOperationException($"The list arrived in {pages.Length} pages where {names.Length} fixtures are named.");
+        }
+
+        foreach ((string name, IndexApiExchange page) in names.Zip(pages))
+        {
+            _observed[name] = new JsonObject { ["request"] = page.Request, ["answer"] = page.Answer };
+        }
+
+        _observed[names[^1]]!["connector"] = outcome;
+        _generated.Add(pages[0].Answer["body"]!["next"]!.GetValue<string>(), cursor);
+    }
+
+    // A request that local Epic does not send: what a host answers to another caller.
+    private async Task OtherCallerAsync(ReferenceIndexHost host, string name, HttpMethod method, string address, string? json,
+        CancellationToken cancellationToken)
+    {
+        using var caller = new HttpMessageInvoker(host, disposeHandler: false);
+        using var request = new HttpRequestMessage(method, new Uri(new("https://epic.test"), address));
+        request.Headers.Authorization = new("Bearer", ConnectedIndex.Token);
+        if (json is not null)
+        {
+            request.Content = new StringContent(json, Encoding.UTF8, "application/json");
+        }
+
+        using HttpResponseMessage response = await caller.SendAsync(request, cancellationToken);
+        IndexApiExchange exchange = host.Exchanges[^1];
+        _observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer };
+    }
 
     // What local Epic makes of a call, in the terms every surface of the Index module reports: the result, or the
     // failure kind, its code and whether a write was stored. A throttle that named a time to wait states the seconds.

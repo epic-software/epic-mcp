@@ -1,0 +1,26 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-00000000003f/uploads/10000000-0000-0000-0000-000000000032",
+    "body": {
+      "fileName": "notes.md",
+      "contentText": "# Notes",
+      "title": "Notes"
+    }
+  },
+  "answer": {
+    "status": 404,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD104",
+      "failure": "NotFound",
+      "message": "This dossier is unavailable in the selected index.",
+      "writeOutcome": "NotCommitted"
+    }
+  },
+  "connector": {
+    "failure": "NotFound",
+    "code": "MOD104",
+    "writeOutcome": "NotCommitted"
+  }
+}

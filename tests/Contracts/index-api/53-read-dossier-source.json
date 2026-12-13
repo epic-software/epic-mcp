@@ -1,0 +1,17 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/dossiers/10000000-0000-0000-0000-000000000030/revisions/10000000-0000-0000-0000-000000000031/sources/0000000a"
+  },
+  "answer": {
+    "status": 200,
+    "headers": {
+      "ETag": "\"27CEF4CBD42BB0E69E16A5203D97099D159109AA5F977651D0D58099A692B019\""
+    },
+    "contentType": "text/markdown; charset=utf-8",
+    "text": "# Passage\r\nAn exact passage.\r\n"
+  },
+  "connector": {
+    "result": "# Passage\r\nAn exact passage.\r\n"
+  }
+}

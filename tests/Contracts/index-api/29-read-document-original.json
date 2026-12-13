@@ -1,0 +1,14 @@
+{
+  "request": {
+    "method": "GET",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/0000000a/original"
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/octet-stream",
+    "base64": "77u/IyBQYXNzYWdlDQpBbiBleGFjdCBwYXNzYWdlLg0K"
+  },
+  "connector": {
+    "result": "77u/IyBQYXNzYWdlDQpBbiBleGFjdCBwYXNzYWdlLg0K"
+  }
+}
