@@ -112,6 +112,54 @@ public sealed class IndexListPagesTests
         await Assert.That(broken).IsEmpty();
     }
 
+    /// <summary>
+    /// For every size a caller can ask for and every page of the list, the page is the one a reader of the written
+    /// body would cut: entries are added for as long as the body, with the cursor it then names, stays within the
+    /// size. The catalog has both of its lists, so the pages cross from the indexes to the workspaces.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task Cut_EverySizeAndEveryPageOfACatalog_IsThePageThatFillsTheWrittenBody()
+    {
+        // Arrange
+        IndexEntry[] indexes =
+        [
+            new(s_workspace, "one", "Évidence", "d"), new(s_otherWorkspace, "two", "T", "A \"quoted\" word"), new(s_workspace, "three", "😀", "")
+        ];
+        IndexWorkspace[] workspaces = [new(s_workspace, "lab", "Laboratoire é"), new(s_otherWorkspace, "field", "Field work")];
+        var catalog = new IndexCatalog(workspaces, indexes);
+
+        // Act
+        List<string> differences = Differences(indexes.Length + workspaces.Length,
+            (from, to, next) => Json(new IndexCatalogPage(Part(workspaces, from - indexes.Length, to - indexes.Length), Part(indexes, from, to), next)),
+            request => IndexListPages.Cut(catalog, request) is var page ? (Json(page), page.Next) : default);
+
+        // Assert
+        await Assert.That(differences).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task Cut_EverySizeAndEveryPageOfSources_IsThePageThatFillsTheWrittenBody()
+    {
+        // Arrange
+        IndexDocument[] documents =
+        [
+            new("0123abcd", s_folderOne, "Évidence", "What was seen", 10, "evidence.md"), new("4567efgh", s_folderTwo, "Plan", "", 20, "plan.md"),
+            new("89abijkl", s_folderOne, "😀", "A \"quoted\" word", 30, "é.md")
+        ];
+        IndexFolder[] folders = [new(s_folderOne, s_workspace, "research", "Sources"), new(s_folderTwo, s_workspace, "research", "Notes é")];
+        var sources = new IndexSources(folders, documents);
+
+        // Act
+        List<string> differences = Differences(documents.Length + folders.Length,
+            (from, to, next) => Json(new IndexSourcesPage(Part(folders, from - documents.Length, to - documents.Length), Part(documents, from, to), next)),
+            request => IndexListPages.Cut(sources, request) is var page ? (Json(page), page.Next) : default);
+
+        // Assert
+        await Assert.That(differences).IsEmpty();
+    }
+
     [Test]
     [EpicRequirement("REQ-C16")]
     public async Task Cut_MoreAskedThanTheLargestPage_GivesAFullPageOfTheLargestSize()
@@ -168,6 +216,10 @@ public sealed class IndexListPagesTests
     [Arguments("i.40000000-0000-0000-0000-0000000000a1.absent")]
     [Arguments("i.40000000-0000-0000-0000-0000000000a1")]
     [Arguments("I.40000000-0000-0000-0000-0000000000a1.one")]
+    [Arguments("i.40000000-0000-0000-0000-0000000000A1.one")]
+    [Arguments("i.40000000-0000-0000-0000-0000000000a1.ONE")]
+    [Arguments("W.40000000-0000-0000-0000-0000000000a1")]
+    [Arguments("w.40000000-0000-0000-0000-0000000000A1")]
     [Arguments("w.40000000-0000-0000-0000-0000000000a2")]
     [Arguments("d.0123abcd")]
     [Arguments("f.40000000-0000-0000-0000-0000000000b1")]
@@ -187,6 +239,8 @@ public sealed class IndexListPagesTests
     [Test]
     [EpicRequirement("REQ-C16")]
     [Arguments("d.absent00")]
+    [Arguments("d.0123ABCD")]
+    [Arguments("f.40000000-0000-0000-0000-0000000000B1")]
     [Arguments("f.40000000-0000-0000-0000-0000000000b2")]
     [Arguments("i.40000000-0000-0000-0000-0000000000a1.research")]
     [Arguments("w.40000000-0000-0000-0000-0000000000a1")]
@@ -209,6 +263,54 @@ public sealed class IndexListPagesTests
     private static IndexPageRequest Page(string maxBytes, string? after = null) => IndexPageRequest.Read([maxBytes], after is null ? [] : [after]);
 
     private static int Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web).Length;
+
+    private static string Json<T>(T value) => JsonSerializer.Serialize(value, JsonSerializerOptions.Web);
+
+    // The entries of one list from one place up to another, where the places may lie outside the list.
+    private static T[] Part<T>(T[] entries, int from, int to) => entries[Math.Clamp(from, 0, entries.Length)..Math.Clamp(to, 0, entries.Length)];
+
+    // Walks a list of a number of entries at every size from one byte to one above the whole list, and names each
+    // page that is not the page a reader of the written body would cut. The cursor of each entry is taken from pages
+    // of one byte, so this says nothing about what a cursor looks like.
+    private static List<string> Differences(int total, Func<int, int, string?, string> write,
+        Func<IndexPageRequest, (string Json, string? Next)> cut)
+    {
+        List<string?> cursors = [];
+        string? after = null;
+        for (int place = 0; place < total; place++)
+        {
+            after = cut(Page("1", after)).Next;
+            cursors.Add(after);
+        }
+
+        List<string> differences = cursors[^1] is null ? [] : ["the last page names a next page"];
+        int whole = System.Text.Encoding.UTF8.GetByteCount(write(0, total, null));
+        for (int maxBytes = 1; maxBytes <= whole + 1; maxBytes++)
+        {
+            int start = 0;
+            after = null;
+            while (start < total)
+            {
+                int end = start + 1;
+                while (end < total && System.Text.Encoding.UTF8.GetByteCount(write(start, end + 1, cursors[end])) <= maxBytes)
+                {
+                    end++;
+                }
+
+                (string json, string? next) = cut(Page(maxBytes.ToString(System.Globalization.CultureInfo.InvariantCulture), after));
+                if (json != write(start, end, cursors[end - 1]))
+                {
+                    differences.Add($"at {maxBytes} bytes, the page from entry {start}");
+                    break;
+                }
+
+                start = end;
+                after = next;
+            }
+        }
+
+        return differences;
+    }
 
     private static string Describe(IEnumerable<string> first, IEnumerable<string> second) => $"{string.Join(',', first)}|{string.Join(',', second)}";
 

@@ -13,6 +13,7 @@ namespace Epic.ContractTests.ConnectedMode;
 /// number of its entries, so only pages keep every answer within what local Epic reads.
 /// </summary>
 [Property("Boundary", "Contract")]
+[Timeout(120_000)]
 public sealed class IndexApiLargeListTests : IDisposable
 {
     private const string Key = "large";

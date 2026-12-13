@@ -19,6 +19,10 @@ namespace Epic.Modules.Index.Paging;
 /// workspace in the list, and every document its folder.</para>
 /// <para>A cursor names the list and the identity of the last entry of its page. The next page starts behind that
 /// entry in the list as it is then, so an entry that was created in between shifts nothing.</para>
+/// <para>The caller gives lists in which no two entries have the same identity (an index: workspace and short key;
+/// a workspace, a folder, a document: its ID), compared by ordinal, and gives them in the same order for every
+/// page of one read. The Index operations give such lists. With two entries of one identity the pages after the
+/// second start behind the first, and the list does not end.</para>
 /// </remarks>
 public static class IndexListPages
 {

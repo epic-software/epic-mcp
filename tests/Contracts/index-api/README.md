@@ -31,7 +31,7 @@ Four values are chosen by the host and differ per run:
 | `{{sourcesCursor}}` | `next` in the answer of `16-sources-first-page` |
 | `{{catalogCursor}}` | `next` in the answer of `18-catalog-first-page` |
 
-A replayer puts its own values in place of the placeholders before it sends a later request and before it compares a later answer. A cursor means something to the host alone, so a replayer compares the `next` of a first page only for being text of 1 to 256 characters.
+A replayer puts its own values in place of the placeholders before it sends a later request and before it compares a later answer. A cursor means something to the host alone, so a replayer does not compare the `next` of a first page with a stored value: it takes the text the host gave, which must be there, and sends it back as `after`.
 
 `16-…` to `19-…` ask for pages of one byte (`maxBytes=1`). A page holds at least one entry while entries remain, so each of these pages holds exactly one, whatever the JSON of the host looks like. `20-…` and `21-…` are sent by another caller than local Epic: a list asked for without `maxBytes`, which is what a local Epic from before the lists were paged sends, and a page asked for after a cursor that the host never gave.
 
@@ -43,7 +43,7 @@ A replayer puts its own values in place of the placeholders before it sends a la
 * A failure answer of an operation is the failure record of Epic's tools: `code`, `failure`, `message` and `writeOutcome`. The status follows the failure kind: Validation 400, Forbidden 403, NotFound 404, Conflict 409, Throttled 429, OutcomeUnknown 500, Unavailable 503.
 * An upload is a `PUT` under its upload ID. Sending it again with the same content answers with the same receipt and `created: false`. An upload that is refused after it began (no such index or folder, another upload with its ID or filename) states `writeOutcome: NotCommitted`; one that is refused before (a value that breaks a rule, no such workspace) states `Rejected`. Local Epic passes on what the host states.
 * A document is returned whole as `text/markdown`.
-* A list is answered in pages. A request states the largest body it wants in `maxBytes`, and the answer names the page that follows in `next`, which is null on the last page. Of the two lists of an answer, the one whose entries refer to the other comes first: documents before folders, indexes before workspaces. A request without `maxBytes`, and one with an `after` that the host cannot place, are refused as validation failures.
+* A list is answered in pages. A request states the largest body it wants in `maxBytes`, and the answer names the page that follows in `next`, which is null on the last page. A host may give a smaller page than was asked for; the fixtures ask for 4 MiB where a list of a few hundred bytes is to come in one page. Of the two lists of an answer, the one whose entries refer to the other comes first: documents before folders, indexes before workspaces. A request without `maxBytes`, and one with an `after` that the host cannot place, are refused as validation failures.
 * Local Epic ignores a member it does not know, so a host may add members. A member that is missing or null where a record needs a value makes the answer unusable.
 * The contract has no version marker. One is added when a second version exists.
 

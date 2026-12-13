@@ -16,6 +16,8 @@ public sealed class RemoteIndexPagingTests
     private const string Catalog = "https://epic.test/api/index/catalog";
     private const string Workspace = """{"id":"40000000-0000-0000-0000-0000000000a1","code":"lab","name":"Laboratory"}""";
     private const string TenMebibytes = "10485760";
+    private const string Folder = """{"id":"40000000-0000-0000-0000-0000000000a2","workspaceId":"40000000-0000-0000-0000-0000000000a1","indexKey":"research","name":"Sources"}""";
+    private const string Document = """{"id":"0123abcd","folderId":"40000000-0000-0000-0000-0000000000a2","title":"Evidence","description":"What was seen","size":10,"originalFileName":"evidence.md"}""";
     private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000a1");
 
     [Test]
@@ -60,11 +62,9 @@ public sealed class RemoteIndexPagingTests
 
     [Test]
     [EpicRequirement("REQ-C16")]
-    public async Task SourcesAsync_AnswerInTwoPages_JoinsDocumentsAndFoldersAndAsksUnderTheIndex(CancellationToken cancellationToken)
+    public async Task SourcesAsync_AnswerInTwoPages_JoinsDocumentsAndFolders(CancellationToken cancellationToken)
     {
         // Arrange
-        const string Folder = """{"id":"40000000-0000-0000-0000-0000000000a2","workspaceId":"40000000-0000-0000-0000-0000000000a1","indexKey":"research","name":"Sources"}""";
-        const string Document = """{"id":"0123abcd","folderId":"40000000-0000-0000-0000-0000000000a2","title":"Evidence","description":"What was seen","size":10,"originalFileName":"evidence.md"}""";
         ScriptedHost host = new ScriptedHost()
             .Answer(200, $$"""{"folders":[],"documents":[{{Document}}],"next":"d.0123abcd"}""")
             .Answer(200, $$"""{"folders":[{{Folder}}],"documents":[]}""");
@@ -76,9 +76,148 @@ public sealed class RemoteIndexPagingTests
         // Assert
         await Assert.That(JsonSerializer.Serialize(sources, JsonSerializerOptions.Web))
             .IsEqualTo($$"""{"folders":[{{Folder}}],"documents":[{{Document}}]}""");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task SourcesAsync_AnswerInTwoPages_AsksForBothPagesUnderTheIndex(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Answer(200, $$"""{"folders":[],"documents":[{{Document}}],"next":"d.0123abcd"}""")
+            .Answer(200, $$"""{"folders":[{{Folder}}],"documents":[]}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        await index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
         await Assert.That(host.Requests.Select(static request => request.Address.PathAndQuery)).IsEquivalentTo([
             "/api/index/40000000-0000-0000-0000-0000000000a1/research/sources?maxBytes=4194304",
             "/api/index/40000000-0000-0000-0000-0000000000a1/research/sources?maxBytes=4194304&after=d.0123abcd"]);
+    }
+
+    /// <summary>
+    /// A page counts as holding an entry whichever of its two lists holds it, so a page of workspaces alone or of
+    /// folders alone that names a next page is followed.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task CatalogAsync_PageOfWorkspacesAloneThatNamesANextPage_IsFollowed(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, CatalogPage(Workspace, "", "\"c1\"")).Answer(200, CatalogPage("", Entry("one"), "null"));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexCatalog catalog = await index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        await Assert.That((catalog.Workspaces.Count, catalog.Indexes.Count, host.Requests.Count)).IsEqualTo((1, 1, 2));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task SourcesAsync_PageOfFoldersAloneThatNamesANextPage_IsFollowed(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Answer(200, $$"""{"folders":[{{Folder}}],"documents":[],"next":"c1"}""")
+            .Answer(200, $$"""{"folders":[],"documents":[{{Document}}],"next":null}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexSources sources = await index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        await Assert.That((sources.Folders.Count, sources.Documents.Count, host.Requests.Count)).IsEqualTo((1, 1, 2));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("""{"folders":[null],"documents":[]}""")]
+    [Arguments("""{"folders":[],"documents":[null]}""")]
+    [Arguments("""{"folders":[],"documents":[null],"next":"c1"}""")]
+    public async Task SourcesAsync_PageWithAnEntryThatIsNull_IsUnavailable(string page, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, page);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
+    }
+
+    /// <summary>
+    /// A host that names a cursor it named before would lead local Epic round the same pages for as long as their
+    /// sizes allow. It is not followed.
+    /// </summary>
+    /// <param name="cursors">The cursors that the pages name, in order.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("c1,c1")]
+    [Arguments("c1,c2,c3,c1")]
+    public async Task CatalogAsync_PageThatNamesACursorThatAnEarlierPageNamed_IsUnavailableAndNothingMoreIsAsked(string cursors,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        string[] named = cursors.Split(',');
+        var host = new ScriptedHost();
+        foreach (string cursor in named.Append("c9").Append("c10"))
+        {
+            host.Answer(200, CatalogPage("", Entry("one"), $"\"{cursor}\""));
+        }
+
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
+        await Assert.That(host.Requests.Count).IsEqualTo(named.Length);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task CatalogAsync_ListInAsManyPagesAsLocalEpicFollows_IsRead(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = SmallPages(withNext: 999, last: true);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexCatalog catalog = await index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        await Assert.That((catalog.Indexes.Count, host.Requests.Count)).IsEqualTo((1000, 1000));
+    }
+
+    /// <summary>
+    /// Small pages with a new cursor each stay far below the bound on the bytes of a list, so the number of pages
+    /// has a bound of its own.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task CatalogAsync_ListInMorePagesThanLocalEpicFollows_IsUnavailableAndTheHostIsNotAskedFurther(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = SmallPages(withNext: 1005, last: false);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.Message).Contains("1000 pages");
+        await Assert.That(host.Requests.Count).IsEqualTo(1000);
     }
 
     [Test]
@@ -214,6 +353,18 @@ public sealed class RemoteIndexPagingTests
     private static string CatalogPage(string workspaces, string indexes, string next) =>
         $$"""{"workspaces":[{{workspaces}}],"indexes":[{{indexes}}],"next":{{next}}}""";
 
+    // Pages of one index each, every page with a cursor of its own.
+    private static ScriptedHost SmallPages(int withNext, bool last)
+    {
+        var host = new ScriptedHost();
+        for (int number = 0; number < withNext; number++)
+        {
+            host.Answer(200, CatalogPage("", Entry("one"), $"\"c{number}\""));
+        }
+
+        return last ? host.Answer(200, CatalogPage("", Entry("one"), "null")) : host;
+    }
+
     // Pages of 10 MiB each, one index a page, filled up with the white space that JSON allows. Ten of them are 100 MiB.
     private static ScriptedHost PagesOfTenMebibytes(int withNext, bool last)
     {
@@ -227,11 +378,11 @@ public sealed class RemoteIndexPagingTests
             return page;
         }
 
-        byte[] more = Page("\"c1\"");
         var host = new ScriptedHost();
         for (int number = 0; number < withNext; number++)
         {
-            host.Answer(200, more, "application/json; charset=utf-8");
+            // Every page names a cursor of its own, as a host does that moves on through its list.
+            host.Answer(200, Page($"\"c{number}\""), "application/json; charset=utf-8");
         }
 
         return last ? host.Answer(200, Page("null"), "application/json; charset=utf-8") : host;

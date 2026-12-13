@@ -88,6 +88,7 @@ public sealed class RemoteIndexAnswerTests
     [Arguments("""{"workspaces":[]}""", "application/json")]
     [Arguments("""{"workspaces":null,"indexes":[]}""", "application/json")]
     [Arguments("""{"workspaces":[null],"indexes":[]}""", "application/json")]
+    [Arguments("""{"workspaces":[],"indexes":[null]}""", "application/json")]
     [Arguments("""{"workspaces":[],"indexes":[{"workspaceId":"not-an-id","shortKey":"k","title":"t","description":"d"}]}""", "application/json")]
     [Arguments("""{"workspaces":[],"indexes":[{"workspaceId":"40000000-0000-0000-0000-0000000000a1","shortKey":null,"title":"t","description":"d"}]}""", "application/json")]
     [Arguments("""{"workspaces":[],"indexes":[]""", "application/json")]

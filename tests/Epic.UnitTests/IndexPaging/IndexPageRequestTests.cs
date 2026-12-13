@@ -111,15 +111,25 @@ public sealed class IndexPageRequestTests
 
     [Test]
     [EpicRequirement("REQ-C16")]
-    public async Task Read_CursorGivenTwiceOrWithoutAValue_IsRefused()
+    public async Task Read_CursorGivenTwice_IsRefused()
     {
         // Act
-        Action twice = () => IndexPageRequest.Read(["64"], ["c", "c"]);
-        Action without = () => IndexPageRequest.Read(["64"], [null]);
+        Action act = () => IndexPageRequest.Read(["64"], ["c", "c"]);
 
         // Assert
-        IndexRuleException first = (await Assert.That(twice).ThrowsExactly<IndexRuleException>())!;
-        IndexRuleException second = (await Assert.That(without).ThrowsExactly<IndexRuleException>())!;
-        await Assert.That((first.Member, second.Member)).IsEqualTo(("after", "after"));
+        IndexRuleException refusal = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(refusal.Member).IsEqualTo("after");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task Read_CursorWithoutAValue_IsRefused()
+    {
+        // Act
+        Action act = () => IndexPageRequest.Read(["64"], [null]);
+
+        // Assert
+        IndexRuleException refusal = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(refusal.Member).IsEqualTo("after");
     }
 }

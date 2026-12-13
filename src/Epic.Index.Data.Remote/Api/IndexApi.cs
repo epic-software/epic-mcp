@@ -32,6 +32,11 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
     /// </summary>
     internal const long MaximumListBytes = 100L * Mebibyte;
 
+    /// <summary>
+    /// The most pages of one list that local Epic follows. A host with pages of 4 MiB needs 25 for the largest list.
+    /// </summary>
+    internal const int MaximumListPages = 1000;
+
     private const int Mebibyte = 1024 * 1024;
     private const int MaximumCursorLength = 256;
     private const string MaxBytesParameter = "maxBytes";
@@ -66,7 +71,10 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
     /// <remarks>
     /// Every page is one answer of the host and is untrusted like any other. A host that does not end its list is
     /// not read without end: a page must hold an entry to name a next page, its cursor must be one that local Epic
-    /// sends back, and the pages together stay within <see cref="MaximumListBytes"/>.
+    /// sends back and that no earlier page of this read named, the pages together stay within
+    /// <see cref="MaximumListBytes"/>, and there are at most <see cref="MaximumListPages"/> of them. The bytes count
+    /// the answers that are used: an answer that is given up before the one repeat of a read is not counted, so what
+    /// a host can make local Epic receive for one list is bounded by the number of pages and not by that sum.
     /// </remarks>
     /// <param name="path">The path of the list.</param>
     /// <param name="isComplete">Tells whether a page holds every value its record needs.</param>
@@ -77,10 +85,18 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
         CancellationToken cancellationToken) where TPage : class
     {
         List<TPage> pages = [];
+        HashSet<string> named = new(StringComparer.Ordinal);
         long read = 0;
         string? after = null;
         do
         {
+            if (pages.Count == MaximumListPages)
+            {
+                throw new IndexStorageException(
+                    $"The host holds a list in more pages than local Epic follows: more than {MaximumListPages} pages.",
+                    new HostAnswerException("The pages of one list are more than local Epic follows."));
+            }
+
             KeyValuePair<string, string>[] query = after is null
                 ? [new(MaxBytesParameter, _pageBytes)]
                 : [new(MaxBytesParameter, _pageBytes), new(AfterParameter, after)];
@@ -96,7 +112,7 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
 
             TPage page = Record(answer, IndexApiCall.Read, isComplete);
             (int entries, after) = describe(page);
-            if (after is not null && (entries == 0 || after.Length is 0 or > MaximumCursorLength))
+            if (after is not null && (entries == 0 || after.Length is 0 or > MaximumCursorLength || !named.Add(after)))
             {
                 throw Unusable(IndexApiCall.Read, "a page that can be followed");
             }

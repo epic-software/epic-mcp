@@ -19,6 +19,7 @@ namespace Epic.ContractTests.ConnectedMode;
 /// fixtures whose names start with <c>stub-</c> are written by hand: a caller cannot make a host give those answers.
 /// </remarks>
 [Property("Boundary", "Contract")]
+[Timeout(120_000)]
 public sealed class IndexApiContractTests : IDisposable
 {
     private const string Key = "wire";
