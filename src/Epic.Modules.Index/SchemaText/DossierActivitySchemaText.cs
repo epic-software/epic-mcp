@@ -4,7 +4,7 @@ using Epic.Mcp;
 namespace Epic.Modules.Index.SchemaText;
 
 /// <summary>
-/// Holds what a model reads for the members of the records in <c>Epic.Index/DossierActivity.cs</c>.
+/// Holds what a model reads for the members of the records in <c>Epic.Index/Dossiers/DossierActivity.cs</c>.
 /// </summary>
 internal static class DossierActivitySchemaText
 {
