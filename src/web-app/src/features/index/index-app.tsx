@@ -76,7 +76,8 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   const readVisit = useRef<ReadVisit>(null)
   const sourcesVisit = useRef<SourcesVisit>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const { groups, read: readDossiers, remember: rememberDossier } = useIndexDossiers(callIndex)
+  // A host may not offer dossiers. Its pages find out with one read, and after a refusal they ask for no more lists.
+  const { groups, read: readDossiers, remember: rememberDossier } = useIndexDossiers(callIndex, gateway.named === "connected")
 
   const catalogRead = useToolRead(["index_catalog"], signal => callIndex("catalog", {}, signal), {
     keepLastOn: error => error.kind === "transport" || error.code === "MOD101" || error.code === "MOD107",

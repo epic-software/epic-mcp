@@ -219,6 +219,9 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     return total + (group?.state === "ready" ? group.dossiers.length : 0)
   }, 0)
 
+  // A host that offers no dossiers says so for all its indexes at once, so the page shows that message once and not in each list.
+  const unavailable = indexes.map(index => groups.get(indexKey(index))).find(group => group?.state === "unavailable")
+
   return <IndexLayout sidebar={sidebar} actions={actions} crumbs={crumbs}>
     {catalogFeedback}
     {workspace ? <section aria-label={workspace.name + " dossiers"}>
@@ -233,6 +236,9 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
           {indexes.some(index => groups.get(indexKey(index))?.state === "ready") &&
             <span className="shrink-0 text-xs text-muted-foreground">{count} {count === 1 ? "dossier" : "dossiers"}</span>}
         </div>
+        {unavailable && <div className="border-b px-5 py-4">
+          <Alert variant="destructive" role="alert"><AlertDescription>{unavailable.message}</AlertDescription></Alert>
+        </div>}
         {indexes.map(index => {
           const group = groups.get(indexKey(index))
           const visible = group?.state === "ready" ? group.dossiers.filter(({ title, description }) =>
@@ -252,7 +258,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
               : group.state === "failed" ? <div className="space-y-3 border-b px-5 py-4">
                 <Alert variant="destructive" role="alert"><AlertDescription>{group.error}</AlertDescription></Alert>
                 <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => readGroup(index)}>Try again</Button>
-              </div> : visible.length ? <ul>{visible.map((entry) => <li key={entry.id} className="border-b">
+              </div> : group.state === "unavailable" ? null : visible.length ? <ul>{visible.map((entry) => <li key={entry.id} className="border-b">
               <Button type="button" variant="ghost" disabled={busy} onClick={() => void open(index, entry)}
                 className="h-auto w-full justify-start gap-3 rounded-none px-5 py-3.5 text-start whitespace-normal">
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground">
