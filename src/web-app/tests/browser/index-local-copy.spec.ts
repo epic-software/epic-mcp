@@ -1,6 +1,6 @@
 import { expect, type FrameLocator } from "@playwright/test"
 import { test } from "./fixtures/test"
-import { answerLocalCopy } from "./fixtures/local-copy-host"
+import { answerLocalCopy, releaseAnswers } from "./fixtures/local-copy-host"
 import { comparison, step, thing, transfer } from "../index-local-copy-fixtures"
 
 // A connected installation has each index in two places. The page of the host gets a local copy of an index, and the
@@ -63,6 +63,37 @@ test("Work on a local copy brings the index to this PC, opens it there and names
   await arrival.getByRole("button", { name: "Close this message" }).click()
   await expect(arrival).toHaveCount(0)
 })
+
+for (const exit of [
+  { name: "Cancel", leave: (app: FrameLocator) => app.getByRole("dialog").getByRole("button", { name: "Cancel" }).click(), address: "#/index/workspace-1/GUIDE" },
+  { name: "Escape", leave: (app: FrameLocator) => app.getByRole("dialog").press("Escape"), address: "#/index/workspace-1/GUIDE" },
+  { name: "Back", leave: (app: FrameLocator) => app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back()), address: "#/index" },
+]) {
+  test(`Work on a local copy writes nothing to this PC after ${exit.name} while it compares`, async ({ page }) => {
+    const calls = await answerLocalCopy(page, {
+      host: held, pc: empty, comparisons: [comparison({ index: copy, onThisPc: false })],
+      fetches: [transfer({ index: copy, steps: [step("index", "Guide")] })], held: ["index_local_copy_compare"],
+    })
+    await page.goto("/epic-app.html?guide&connected&initial=research")
+    const app = page.frameLocator("iframe[title=Epic]")
+    await rail(app).getByRole("button", { name: "Guide", exact: true }).click()
+    await expect.poll(() => hash(app)).toBe("#/index/workspace-1/GUIDE")
+    await app.getByRole("button", { name: "Work on a local copy" }).click()
+    await expect(app.getByRole("dialog")).toContainText("Comparing this PC with the host…")
+
+    await exit.leave(app)
+    await expect(app.getByRole("dialog")).toHaveCount(0)
+    await releaseAnswers(page)
+    // A read that the person starts is sent after whatever the late answer would have started.
+    const reads = (await calls("index_catalog")).length
+    await app.getByRole("button", { name: "Refresh Index", exact: true }).click()
+    await expect.poll(async () => (await calls("index_catalog")).length).toBeGreaterThan(reads)
+
+    expect(await calls("index_local_copy_compare")).toEqual([copy])
+    expect(await calls("index_local_copy_fetch")).toEqual([])
+    expect(await hash(app)).toBe(exit.address)
+  })
+}
 
 test("a workspace of the host joins this PC only after the person agrees, and the copy opens without selecting it", async ({ page }) => {
   const handbook = { workspaceId: shared.id, shortKey: "handbook", title: "Handbook", description: "" }

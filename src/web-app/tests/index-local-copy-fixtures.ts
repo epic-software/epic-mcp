@@ -23,6 +23,13 @@ export function transfer(rest: Partial<IndexTransfer> = {}): IndexTransfer {
   return { index, dossierId: null, steps: [], complete: true, stopped: null, requiresConfirmation: false, question: null, ...rest }
 }
 
+/** An answer that a test gives later, for a call that the person can leave behind. */
+export function later<T>() {
+  let settle: (value: T) => void = () => {}
+  const promise = new Promise<T>(resolve => { settle = resolve })
+  return { promise, give: (value: T) => settle(value) }
+}
+
 /** Answers a tool from a list, one answer for each call, and keeps what each call was given. */
 export function answering<A extends unknown[], R>(...answers: (R | Error | Promise<R>)[]) {
   const calls: A[] = []

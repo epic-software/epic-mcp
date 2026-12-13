@@ -3,15 +3,15 @@ import { test } from "node:test"
 import { createArrivals } from "../src/features/index/local-copy/arrivals.ts"
 import { createFetchFlow } from "../src/features/index/local-copy/fetch-flow.ts"
 import type { CompareRequest, FetchRequest, IndexComparison, IndexTransfer } from "../src/features/index/local-copy/local-copy.ts"
-import { answering, comparison, index, step, transfer } from "./index-local-copy-fixtures.ts"
+import { answering, comparison, index, later, step, transfer } from "./index-local-copy-fixtures.ts"
 
 function fetching({ comparisons = [], results = [], request = index, joins }: {
-  comparisons?: (IndexComparison | Error)[]
-  results?: (IndexTransfer | Error)[]
+  comparisons?: (IndexComparison | Error | Promise<IndexComparison>)[]
+  results?: (IndexTransfer | Error | Promise<IndexTransfer>)[]
   request?: FetchRequest
-  joins?: (string | Error)[]
+  joins?: (string | Error | Promise<string>)[]
 }) {
-  const compare = answering<[CompareRequest], IndexComparison>(...comparisons)
+  const compare = answering<[CompareRequest, AbortSignal?], IndexComparison>(...comparisons)
   const fetch = answering<[FetchRequest], IndexTransfer>(...results)
   const join = joins && answering<[], string>(...joins)
   const fetched: { result: IndexTransfer; holdsIndex: boolean }[] = []
@@ -23,7 +23,7 @@ test("an index whose workspace is on this PC is fetched at once", async () => {
   const result = transfer({ steps: [step("index", "guide"), step("document", "one")] })
   const { flow, compares, fetches, fetched } = fetching({ comparisons: [comparison({ onThisPc: false })], results: [result] })
   await flow.start()
-  assert.deepEqual(compares, [[index]])
+  assert.deepEqual(compares.map(([request]) => request), [index])
   assert.deepEqual(fetches, [[index]])
   assert.deepEqual(fetched, [{ result, holdsIndex: true }])
   assert.deepEqual(flow.getSnapshot(), { phase: "done", result, holdsIndex: true })
@@ -76,6 +76,45 @@ test("a comparison that failed is tried again before anything is fetched", async
   assert.deepEqual(flow.getSnapshot(), { phase: "failed", error: "Nobody is signed in.", from: "compare" })
   await flow.retry()
   assert.deepEqual([compares.length, fetches.length], [2, 1])
+})
+
+test("a run that the person cancels while it compares fetches nothing when the comparison still answers", async () => {
+  const answer = later<IndexComparison>()
+  const { flow, compares, fetches, fetched } = fetching({ comparisons: [answer.promise], results: [transfer()] })
+  const started = flow.start()
+  assert.equal(flow.cancel(), true)
+  // The comparison reads the host, so it is stopped as well.
+  assert.equal(compares[0][1]?.aborted, true)
+  answer.give(comparison({ onThisPc: false }))
+  await started
+  assert.deepEqual([fetches, fetched], [[], []])
+})
+
+test("a run that the person leaves while the workspace is added fetches nothing after it", async () => {
+  const joining = later<string>()
+  const { flow, fetches, joined } = fetching({
+    comparisons: [comparison({ onThisPc: false, workspaceOnThisPc: false })], results: [transfer()], joins: [joining.promise],
+  })
+  await flow.start()
+  const proceeding = flow.proceed()
+  assert.deepEqual(flow.getSnapshot(), { phase: "join", busy: true })
+  assert.equal(flow.cancel(), true)
+  joining.give("joined")
+  await proceeding
+  assert.deepEqual([joined.length, fetches.length], [1, 0])
+})
+
+test("a fetch that was sent cannot be cancelled and still tells what it did", async () => {
+  const answer = later<IndexTransfer>()
+  const { flow, fetched } = fetching({ comparisons: [comparison()], results: [answer.promise], request: { ...index, dossierId: "brief", takeHost: true } })
+  const taking = flow.proceed()
+  assert.equal(flow.getSnapshot().phase, "fetching")
+  assert.equal(flow.cancel(), false)
+  const result = transfer({ dossierId: "brief", steps: [step("dossier", "brief")] })
+  answer.give(result)
+  await taking
+  assert.deepEqual(flow.getSnapshot(), { phase: "done", result, holdsIndex: true })
+  assert.equal(fetched.length, 1)
 })
 
 test("the version of the host replaces a dossier only after the person's yes to that dossier", async () => {

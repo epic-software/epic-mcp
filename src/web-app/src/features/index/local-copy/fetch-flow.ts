@@ -26,6 +26,7 @@ export function createFetchFlow({ tools, request, join, onFetched }: {
 }) {
   const state = createCell<FetchState>(request.takeHost ? { phase: "confirm" } : { phase: "comparing" })
   let run = 0
+  let comparing: AbortController | undefined
   // A dossier is taken into an index that this PC holds already.
   let onThisPc = Boolean(request.takeHost)
 
@@ -50,9 +51,11 @@ export function createFetchFlow({ tools, request, join, onFetched }: {
       return
     }
     const mine = ++run
+    const reading = new AbortController()
+    comparing = reading
     state.set({ phase: "comparing" })
     try {
-      const comparison = await tools.compare({ workspaceId: request.workspaceId, shortKey: request.shortKey })
+      const comparison = await tools.compare({ workspaceId: request.workspaceId, shortKey: request.shortKey }, reading.signal)
       if (mine !== run) return
       onThisPc = comparison.onThisPc
       if (comparison.workspaceOnThisPc) await fetch()
@@ -81,6 +84,17 @@ export function createFetchFlow({ tools, request, join, onFetched }: {
         return
       }
       if (mine === run) await fetch()
+    },
+    /**
+     * Ends the run when the person cancels or leaves the page. A comparison or a join that still answers then starts
+     * no fetch. A fetch that was sent cannot be recalled: it goes on, and its state waits for the answer.
+     * @returns Whether the run ended. False while a fetch is on its way.
+     */
+    cancel(): boolean {
+      if (state.get().phase === "fetching") return false
+      run++
+      comparing?.abort()
+      return true
     },
     /** Tries the step that failed again. */
     retry() {

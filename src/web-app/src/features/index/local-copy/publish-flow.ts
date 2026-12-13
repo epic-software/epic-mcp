@@ -21,12 +21,15 @@ type PublishState =
 export function createPublishFlow(tools: Pick<LocalCopyTools, "compare" | "publish">, request: CompareRequest, onSettled: () => void) {
   const state = createCell<PublishState>({ phase: "comparing" })
   let run = 0
+  let comparing: AbortController | undefined
 
   async function compare(replaced: boolean) {
     const mine = ++run
+    const reading = new AbortController()
+    comparing = reading
     state.set({ phase: "comparing" })
     try {
-      const comparison = await tools.compare(request)
+      const comparison = await tools.compare(request, reading.signal)
       if (mine === run) state.set({ phase: "review", comparison, replaced })
     } catch (failure) {
       if (mine === run) state.set({ phase: "failed", error: failureMessage(failure, "Could not compare this index with the host.") })
@@ -63,6 +66,17 @@ export function createPublishFlow(tools: Pick<LocalCopyTools, "compare" | "publi
     start: () => compare(false),
     /** Sends the list under review. The call is the person's yes to that list. */
     publish,
+    /**
+     * Ends the run when the person cancels or leaves the page. A publish that was sent cannot be recalled: it goes on,
+     * and its state waits for the answer.
+     * @returns Whether the run ended. False while a publish is on its way.
+     */
+    cancel(): boolean {
+      if (state.get().phase === "publishing") return false
+      run++
+      comparing?.abort()
+      return true
+    },
   }
 }
 

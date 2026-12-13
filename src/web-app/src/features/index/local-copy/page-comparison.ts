@@ -43,8 +43,13 @@ export function createPageComparison(tools: Pick<LocalCopyTools, "compare">) {
   return {
     subscribe: state.subscribe,
     getSnapshot: state.get,
-    /** Compares again: after a fetch or a publish, or when the person asks. */
+    /** Compares again when the person asks. */
     compare,
+    /** Compares again after a fetch or a publish of an index. A page that went on to another index keeps the comparison it has. */
+    async settled(index: IndexScope) {
+      const current = state.get()
+      if ("index" in current && indexKey(current.index) === indexKey(index)) await compare(index)
+    },
     /**
      * Called with what the page shows of the index. Compares when the index was not compared yet, and again when the
      * page shows something the comparison does not know, because then this PC changed after it. One unknown thing

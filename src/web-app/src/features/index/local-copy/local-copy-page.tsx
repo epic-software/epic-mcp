@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import type { DossierEntry } from "../dossier-model"
 import { indexDocuments, indexKey, type IndexLocation, type IndexScope, type IndexSources, type KnowledgeIndex, type NamedStorage, type Workspace } from "../index-navigation"
@@ -66,9 +66,10 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
   const arrival = useSyncExternalStore(arrivals.subscribe, arrivals.getSnapshot)
   const marks = useMemo(() => localCopyMarks(lastComparison(comparison)), [comparison])
   const [dialog, setDialog] = useState<OpenDialog>()
-  // The fetch whose dialog is on screen. One that the person left behind finishes, and does not take them to another page.
+  // The run of the dialog on screen.
+  const openRun = useRef<OpenDialog["flow"]>(null)
+  // The fetch that opens the local copy when it is done. One that the person left behind finishes, and does not take them to another page.
   const shownFetch = useRef<FetchFlow>(null)
-  useEffect(() => () => { shownFetch.current = null }, [])
 
   const local = storage === "local"
   const { phase } = comparison
@@ -78,23 +79,41 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
   }, [index, local, pageComparison, phase, shown])
 
   const shownKey = location.view === "home" ? undefined : indexKey(location)
+  // The person leaves this page when the address names another index, when another storage, workspace or module takes the
+  // screen, and when Epic is opened again. A run that sent nothing by then ends with its dialog. A fetch or a publish
+  // that is on its way keeps its dialog, so the person still reads what it did.
+  // biome-ignore lint/correctness/useExhaustiveDependencies(shownKey): Each index has a page of its own to leave.
+  useLayoutEffect(() => () => {
+    shownFetch.current = null
+    if (!openRun.current?.cancel()) return
+    openRun.current = null
+    setDialog(undefined)
+  }, [shownKey])
   useEffect(() => {
     if (local && arrival && indexKey(arrival.index) !== shownKey) arrivals.dismiss()
   }, [arrival, arrivals, local, shownKey])
 
+  function open(next: OpenDialog) {
+    openRun.current?.cancel()
+    openRun.current = next.flow
+    setDialog(next)
+  }
+
   function close() {
+    openRun.current?.cancel()
+    openRun.current = null
     shownFetch.current = null
     setDialog(undefined)
   }
 
   function settled(target: IndexScope) {
-    void pageComparison.compare(target)
+    void pageComparison.settled(target)
     onChanged(target)
   }
 
   function openPublish(target: KnowledgeIndex, title: string, choice?: Pick<CompareRequest, "dossierId" | "publishMine">) {
     const flow = createPublishFlow(tools, { workspaceId: target.workspaceId, shortKey: target.shortKey, ...choice }, () => settled(target))
-    setDialog({ kind: "publish", title, flow })
+    open({ kind: "publish", title, flow })
     void flow.start()
   }
 
@@ -112,13 +131,13 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
       onFetched(result, holdsIndex) { if (holdsIndex && shownFetch.current === flow) openCopy(result) },
     })
     shownFetch.current = flow
-    setDialog({ kind: "fetch", title: `Work on a local copy of ${target.title}`, flow,
+    open({ kind: "fetch", title: `Work on a local copy of ${target.title}`, flow,
       description: "Epic brings what is only on the host to this PC and opens it there. Nobody sees your changes until you publish them." })
     void flow.start()
   }
 
   function openTakeHost(target: KnowledgeIndex, dossier: PairedThing) {
-    setDialog({ kind: "take-host", title: `Take the version of the host for ${dossier.name}`,
+    open({ kind: "take-host", title: `Take the version of the host for ${dossier.name}`,
       description: "Epic saves the version of the host as the next revision of this dossier on this PC. Your version stays readable as an earlier revision.",
       flow: createFetchFlow({
         tools,

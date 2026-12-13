@@ -59,6 +59,22 @@ test("another index starts without the marks of the one before, and a late answe
   assert.equal(lastComparison(store.getSnapshot()), second)
 })
 
+test("a publish that ends after the page went on to another index leaves the marks of that index alone", async () => {
+  const second = comparison({ index: other })
+  const { store, calls } = page(comparison(), second, comparison())
+  store.show(index, {})
+  await settle()
+  store.show(other, {})
+  await settle()
+
+  await store.settled(index)
+  assert.equal(calls.length, 2)
+  assert.equal(lastComparison(store.getSnapshot()), second)
+
+  await store.settled(other)
+  assert.deepEqual(calls[2][0], other)
+})
+
 test("a comparison that failed keeps the last marks, waits for the person and can be tried again", async () => {
   const first = comparison()
   const { store, calls } = page(first, new Error("The host is not reachable."), comparison())
