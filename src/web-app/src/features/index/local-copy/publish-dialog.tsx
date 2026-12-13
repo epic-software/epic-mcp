@@ -5,11 +5,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import type { PublishFlow } from "./publish-flow"
 import { TransferReport, TransferSteps } from "./transfer-report"
 
-/** Shows what a publish would send and what it would leave, and sends it after the person said yes to that list. */
+/**
+ * Shows what a publish would send and what it would leave, and publishes it when the person asks for it. When the server
+ * answers with a question, the dialog shows that question as it came and waits for the person's yes to it.
+ */
 export function PublishDialog({ title, flow, onClose }: { title: string; flow: PublishFlow; onClose: () => void }) {
   const state = useSyncExternalStore(flow.subscribe, flow.getSnapshot)
   const busy = state.phase === "publishing"
-  const listed = state.phase === "review" || state.phase === "publishing" ? state.comparison : undefined
+  const listed = state.phase === "review" || state.phase === "asking" || state.phase === "publishing" ? state.comparison : undefined
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose() }}>
     <DialogContent className="index-dialog-content" showCloseButton={!busy}>
       <DialogHeader>
@@ -27,13 +30,18 @@ export function PublishDialog({ title, flow, onClose }: { title: string; flow: P
         <TransferSteps title="Will be sent" steps={listed.wouldSend} />
         <TransferSteps title="Will be left as it is" steps={listed.wouldLeave} />
       </div>}
+      {state.phase === "asking" && <Alert role="alert"><AlertDescription>
+        <p className="wrap-anywhere text-foreground">{state.question}</p>
+        <p>Nothing was sent yet.</p>
+      </AlertDescription></Alert>}
       {state.phase === "done" && <TransferReport result={state.result} done="Sent" alreadyThere="Already on the host"
         nothing="There was nothing to send." rest="What is listed as sent is on the host. Publish again to send the rest." />}
       {busy && <p role="status" className="text-sm text-muted-foreground">Publishing… Your client may ask you to confirm.</p>}
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{listed?.plan ? "Cancel" : "Close"}</Button>
         {state.phase === "failed" && <Button type="button" onClick={() => void flow.start()}>Try again</Button>}
-        {listed?.plan && <Button type="button" disabled={busy} onClick={() => void flow.publish()}>{busy ? "Publishing…" : "Publish"}</Button>}
+        {state.phase === "asking" && <Button key="confirm" type="button" onClick={() => void flow.confirm()}>Yes, publish</Button>}
+        {listed?.plan && state.phase !== "asking" && <Button key="publish" type="button" disabled={busy} onClick={() => void flow.publish()}>{busy ? "Publishing…" : "Publish"}</Button>}
         {state.phase === "done" && state.result.stopped !== null && <Button type="button" onClick={() => void flow.start()}>Publish the rest</Button>}
       </DialogFooter>
     </DialogContent>

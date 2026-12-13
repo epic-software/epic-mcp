@@ -41,23 +41,59 @@ test("a publish shows its list first and sends nothing before the person confirm
   assert.equal(settled.count, 1)
 })
 
-test("a client that cannot ask gets the yes the person gave in the dialog, for the same plan", async () => {
-  const asked = transfer({ complete: false, requiresConfirmation: true, question: "Publish 1 dossier?" })
+const asking = (question: string | null) => transfer({ complete: false, requiresConfirmation: true, question })
+
+test("the question of the server waits for a yes of its own, and that yes sends the same plan", async () => {
   const result = transfer({ steps: [step("dossier", "brief")] })
-  const { flow, publishes } = publishing({ comparisons: [planned("plan-1")], results: [asked, result] })
+  const { flow, publishes, settled } = publishing({ comparisons: [planned("plan-1")], results: [asking("Publish 1 dossier to the host?"), result] })
   await flow.start()
+  // A yes before there is a question answers nothing.
+  await flow.confirm()
+  assert.deepEqual(publishes, [])
+
   await flow.publish()
+  assert.deepEqual(flow.getSnapshot(), { phase: "asking", comparison: planned("plan-1"), question: "Publish 1 dossier to the host?" })
+  assert.deepEqual(publishes, [["plan-1"]])
+  // Nothing was sent, so the page has nothing to compare again. Another click on Publish is no yes to the question either.
+  await flow.publish()
+  assert.deepEqual([publishes.length, settled.count], [1, 0])
+
+  await flow.confirm()
   assert.deepEqual(publishes, [["plan-1"], ["plan-1", true]])
-  assert.equal(flow.getSnapshot().phase, "done")
+  assert.deepEqual(flow.getSnapshot(), { phase: "done", result })
 })
 
-test("a server that keeps asking is reported and not asked a third time", async () => {
-  const asked = transfer({ complete: false, requiresConfirmation: true, question: "Publish 1 dossier?" })
-  const { flow, publishes } = publishing({ comparisons: [planned("plan-1")], results: [asked, asked] })
+test("a server that asks again gets no answer from the app, and one without a question sends nothing", async () => {
+  const { flow, publishes } = publishing({ comparisons: [planned("plan-1")], results: [asking("First question?"), asking("Second question?"), asking(null)] })
   await flow.start()
   await flow.publish()
+  await flow.confirm()
+  assert.deepEqual(flow.getSnapshot(), { phase: "asking", comparison: planned("plan-1"), question: "Second question?" })
   assert.equal(publishes.length, 2)
+
+  await flow.confirm()
   assert.match(reviewed(flow).error ?? "", /Nothing was sent/)
+})
+
+test("a person who leaves the question unanswered sends nothing", async () => {
+  const { flow, publishes } = publishing({ comparisons: [planned("plan-1")], results: [asking("Publish 1 dossier to the host?")] })
+  await flow.start()
+  await flow.publish()
+  assert.equal(flow.cancel(), true)
+  assert.deepEqual(publishes, [["plan-1"]])
+})
+
+test("a plan that changed while the question was open brings the new list, which is asked about again", async () => {
+  const { flow, publishes } = publishing({ comparisons: [planned("plan-1"), planned("plan-2")],
+    results: [asking("Publish plan 1?"), refusal("plan"), asking("Publish plan 2?")] })
+  await flow.start()
+  await flow.publish()
+  await flow.confirm()
+  assert.deepEqual([reviewed(flow).comparison.plan, reviewed(flow).replaced], ["plan-2", true])
+
+  await flow.publish()
+  assert.deepEqual(publishes, [["plan-1"], ["plan-1", true], ["plan-2"]])
+  assert.equal(flow.getSnapshot().phase, "asking")
 })
 
 test("a plan that no longer matches brings the new list, and only that list can be confirmed next", async () => {

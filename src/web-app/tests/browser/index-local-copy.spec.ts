@@ -184,16 +184,17 @@ test("the link to the host opens the index in its own workspace, and the start p
   }
 })
 
-test("the local page marks what is not published, and Publish sends only the list the person confirmed", async ({ page }) => {
+test("the local page marks what is not published, and Publish sends only after the person's yes to the question of the server", async ({ page }) => {
   const things = [thing("index", "GUIDE", "same", { name: "Guide" }), thing("dossier", briefId, "onlyLocal", { name: "Brief", localRevision: brief.revisionId })]
   const planned = comparison({ index: copy, things, plan: "plan-1",
     wouldSend: [{ ...step("dossier", briefId), name: "Brief" }], wouldLeave: [step("dossier", "Handbook", "left", "The host is ahead. Fetch first.")] })
+  const question = "Publish 1 dossier from the index \"Guide\" (GUIDE) to the host? Dossier: Brief. Not sent: 1 dossier. Everyone who signs in to the host can read what is sent."
   const published = comparison({ index: copy, things: things.map(item => ({ ...item, state: "same", hostRevision: item.localRevision })) })
   const calls = await answerLocalCopy(page, {
     host: held, pc: { ...held, dossiers: [brief] },
     // The page compares, the dialog compares, and the page compares again after the publish.
     comparisons: [planned, planned, published],
-    publishes: [transfer({ index: copy, complete: false, requiresConfirmation: true, question: "Publish 1 dossier?" }),
+    publishes: [transfer({ index: copy, complete: false, requiresConfirmation: true, question }),
       transfer({ index: copy, steps: [{ ...step("dossier", briefId), name: "Brief" }] })],
   })
   await page.goto(localPage)
@@ -209,12 +210,39 @@ test("the local page marks what is not published, and Publish sends only the lis
   expect(await calls("index_local_copy_publish")).toEqual([])
 
   await dialog.getByRole("button", { name: "Publish", exact: true }).click()
+  await expect(dialog.getByRole("alert")).toContainText(question)
+  await expect(dialog.getByRole("alert")).toContainText("Nothing was sent yet.")
+  // The click on Publish asked the server. The server's question gets an answer of its own.
+  await expect(dialog.getByRole("button", { name: "Publish", exact: true })).toHaveCount(0)
+  expect(await calls("index_local_copy_publish")).toEqual([{ plan: "plan-1" }])
+
+  await dialog.getByRole("button", { name: "Yes, publish" }).click()
   await expect(dialog.getByRole("region", { name: "Sent" })).toContainText("Brief")
   expect(await calls("index_local_copy_publish")).toEqual([{ plan: "plan-1" }, { plan: "plan-1", confirmed: true }])
   await dialog.getByRole("button", { name: "Close" }).first().click()
   await expect(notice(app)).toContainText("Everything on this PC is published.")
   await expect(row).not.toContainText("Not published")
   await expect(app.getByRole("button", { name: "Publish", exact: true })).toBeDisabled()
+})
+
+test("Cancel at the question of the server sends nothing", async ({ page }) => {
+  const things = [thing("dossier", briefId, "onlyLocal", { name: "Brief", localRevision: brief.revisionId })]
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: { ...held, dossiers: [brief] },
+    comparisons: [comparison({ index: copy, things, plan: "plan-1", wouldSend: [{ ...step("dossier", briefId), name: "Brief" }] })],
+    publishes: [transfer({ index: copy, complete: false, requiresConfirmation: true, question: "Publish 1 dossier to the host?" })],
+  })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Publish", exact: true }).click()
+  const dialog = app.getByRole("dialog", { name: "Publish Guide" })
+  await dialog.getByRole("button", { name: "Publish", exact: true }).click()
+  await expect(dialog.getByRole("alert")).toContainText("Publish 1 dossier to the host?")
+
+  await dialog.getByRole("button", { name: "Cancel" }).click()
+  await expect(app.getByRole("dialog")).toHaveCount(0)
+  expect(await calls("index_local_copy_publish")).toEqual([{ plan: "plan-1" }])
+  await expect(app.getByRole("button", { name: "Publish", exact: true })).toBeEnabled()
 })
 
 test("a new folder is not published yet, and Publish can send it without a refresh", async ({ page }) => {
