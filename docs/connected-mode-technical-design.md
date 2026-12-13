@@ -650,12 +650,12 @@ Sign-in is measured here against the rules that the MCP specification gives a cl
 
 **After the release.** DEC-C09, and what the scope of this document excludes: dossiers and summaries on a host, and the Workspace, Reviews and Designer modules. The day a host offers summaries, the three tools without a storage need the argument (4.6), and DEC-C18 says when that day is. A local copy with sync stays excluded.
 
-**Not part of connected mode.** The same comparison found four points that every installation has. They are listed so that they are not lost. Each is one change and needs no design.
+**Not part of connected mode.** The same comparison found four points that every installation has. Three were built on 2026-12-13. The fourth, the size of the list of tools, is open: what to cut is not decided.
 
-* A resource in a workspace that is not registered is answered with error code -32603, where the 2026-07-28 revision names -32602 for a resource that is not found (`IndexResources`, `ReviewsToolPolicy`; source 10).
+* A read of an Index resource that does not exist was answered with error code -32603, where the 2026-07-28 revision names -32602 for a resource that is not found (source 10). Built: a resource read that fails as not found is answered with -32602 (`ResourceFailures`). A client of an older revision, where the code was -32002, gets -32602 as well, which is what the SDK asks of new code. Every other failure of a read keeps -32603. The finding named `ReviewsToolPolicy` too, and that did not hold: neither resource of Reviews fails as not found, and the retained reviews of a workspace that is not registered are read without a failure. Reviews follows the same rule, and no test reaches it there.
 * The list of tools is 183 KB for the 38 tools that a client without MCP Apps gets from the Workspace, Index, Reviews and Workspace catalog modules. 107 KB of it are output schemas (measured on 2026-12-13).
-* The result of `server/discover` has a lifetime of zero, where the lists have five minutes (`FixedPrimitiveLists`).
-* No test holds the order of the list of tools, which the 2026-07-28 revision asks to be the same every time (source 11). It was the same in two runs on 2026-12-13.
+* The result of `server/discover` had a lifetime of zero, where the lists have five minutes. Built: it has the lifetime of the lists (`FixedPrimitiveLists.KeepDiscovery`). What it states is set before the transport starts, as the lists are: the protocol versions, the capabilities and the instructions.
+* No test held the order of the list of tools, which the 2026-07-28 revision asks to be the same every time (source 11). Built: a test lists the tools of two servers of the full composition and compares the names in their order (`CompositionToolSurfaceTests`). The SDK lists tools in the order they were added, so the test holds that Epic adds them in one order. Both servers run in one process. No test compares two processes: two runs of the host on 2026-12-13 listed the tools in the same order.
 
 ## 8. References and sources
 

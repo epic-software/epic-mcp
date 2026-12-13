@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.IO.Pipelines;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Threading.RateLimiting;
 using Epic.Mcp;
@@ -89,6 +90,26 @@ public sealed class EpicServerTests
         await Assert.That(tools.CacheScope).IsEqualTo(CacheScope.Private);
         await Assert.That(resources.TimeToLive).IsEqualTo(TimeSpan.FromMinutes(5));
         await Assert.That(resources.CacheScope).IsEqualTo(CacheScope.Private);
+    }
+
+    /// <summary>
+    /// What discovery states is fixed after startup, as the lists are, so its result may be kept as long.
+    /// </summary>
+    [Test, Property("Requirement", "mcp-fixed-lists")]
+    public async Task Discover_PerRequestRevision_MayBeKeptAsLongAsAList()
+    {
+        // Arrange
+        await using ProbeHost host = await Sut(PerRequest);
+
+        // Act
+        JsonRpcResponse response = await host.Client.SendRequestAsync(
+            new JsonRpcRequest { Id = new RequestId("discover-probe"), Method = RequestMethods.ServerDiscover });
+        JsonObject result = response.Result!.AsObject();
+
+        // Assert
+        await Assert.That(result["supportedVersions"]!.AsArray().Select(version => version!.GetValue<string>())).Contains(PerRequest);
+        await Assert.That(result["ttlMs"]!.GetValue<long>()).IsEqualTo(300_000L);
+        await Assert.That(result["cacheScope"]!.GetValue<string>()).IsEqualTo("private");
     }
 
     /// <summary>

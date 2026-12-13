@@ -72,5 +72,5 @@ internal sealed class IndexResources(IndexReads reads, IndexStorages storages, I
     private ValueTask<string> ReadAsync<T>(Func<Task<T>> query) where T : IThirdPartyTextResult =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read],
             async () => StorageNamedResult.Json(await query(), storages.OfRead(null)).GetRawText(),
-            (failure, _) => throw new McpException(failure.Message));
+            (failure, _) => throw ResourceFailures.ToException(failure));
 }

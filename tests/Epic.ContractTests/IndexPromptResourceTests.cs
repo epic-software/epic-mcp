@@ -140,6 +140,40 @@ public sealed class IndexPromptResourceTests : IDisposable
         await Assert.That(async () => await denied.Client.ReadResourceAsync(uri, cancellationToken: cancellationToken)).Throws<McpException>();
     }
 
+    /// <summary>
+    /// A read of what does not exist is reported as a resource that is not found, with the code of invalid
+    /// parameters. A read that is refused keeps the code that the SDK gives an exception that names none.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the session when the test run stops.</param>
+    [Test]
+    public async Task Templates_ReadOfWhatDoesNotExist_IsReportedAsInvalidParameters(CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication app = await ArrangeAsync();
+        await using Session session = await Session.StartAsync(app, new CapabilityAuthorization(null), cancellationToken);
+        await using Session denied = await Session.StartAsync(app, new CapabilityAuthorization("index.write"), cancellationToken);
+        string inNoWorkspace = $"epic://index/{Guid.NewGuid():D}/{Index}/dossiers/{Guid.NewGuid():D}";
+        string inNoIndex = $"epic://index/{s_workspace:D}/absent/dossiers/{Guid.NewGuid():D}";
+        string noDossier = $"epic://index/{s_workspace:D}/{Index}/dossiers/{Guid.NewGuid():D}";
+
+        // Act
+        McpErrorCode unregistered = await CodeOfAsync(session, inNoWorkspace, cancellationToken);
+        McpErrorCode absentIndex = await CodeOfAsync(session, inNoIndex, cancellationToken);
+        McpErrorCode absentDossier = await CodeOfAsync(session, noDossier, cancellationToken);
+        McpErrorCode refused = await CodeOfAsync(denied, noDossier, cancellationToken);
+
+        // Assert
+        await Assert.That((unregistered, absentIndex, absentDossier))
+            .IsEqualTo((McpErrorCode.InvalidParams, McpErrorCode.InvalidParams, McpErrorCode.InvalidParams));
+        await Assert.That(refused).IsEqualTo(McpErrorCode.InternalError);
+    }
+
+    private static async Task<McpErrorCode> CodeOfAsync(Session session, string uri, CancellationToken cancellationToken)
+    {
+        Func<Task> read = () => session.Client.ReadResourceAsync(uri, cancellationToken: cancellationToken).AsTask();
+        return (await Assert.That(read).ThrowsExactly<McpProtocolException>())!.ErrorCode;
+    }
+
     private async Task<IndexTestApplication> ArrangeAsync()
     {
         await Epic.Testing.TestDatabase.CreateAsync(Database);

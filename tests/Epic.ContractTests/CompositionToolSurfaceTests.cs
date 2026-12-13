@@ -115,6 +115,30 @@ public sealed partial class CompositionToolSurfaceTests
             .IsEquivalentTo(withApps.Select(tool => tool.Name).Except(appOnly, StringComparer.Ordinal).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
     }
 
+    /// <summary>
+    /// Two servers of the same composition list the same tools in the same order, so a client that keeps a list
+    /// meets no change where there is none.
+    /// </summary>
+    /// <remarks>
+    /// The SDK lists tools in the order they were added. This holds that Epic adds them in one order. Both servers
+    /// run in this process, so the test does not show that another process lists them in that order too.
+    /// </remarks>
+    /// <param name="apps">True to list as a client that declares MCP Apps support.</param>
+    /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ListAsync_TwoServersOfTheSameComposition_ListTheSameNamesInTheSameOrder(bool apps, CancellationToken cancellationToken)
+    {
+        // Act
+        IReadOnlyList<Tool> first = await ToolSurface.ListAsync(Compose(), apps, cancellationToken);
+        IReadOnlyList<Tool> second = await ToolSurface.ListAsync(Compose(), apps, cancellationToken);
+
+        // Assert
+        await Assert.That(first).IsNotEmpty();
+        await Assert.That(string.Join('\n', second.Select(tool => tool.Name))).IsEqualTo(string.Join('\n', first.Select(tool => tool.Name)));
+    }
+
     // Every module the release knows, selected together and attached to the apps they contribute to, as the host does.
     private static IReadOnlyList<IMcpModule> Compose() =>
         ModuleComposition.Create([.. ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path).Select(registration => registration.Id)], ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path));

@@ -36,7 +36,8 @@ public static class FixedPrimitiveLists
     private static readonly string[] s_listedPrimitives = ["tools", "resources", "prompts"];
 
     /// <summary>
-    /// Withdraws the change notifications from the advertised capabilities and adds cache hints to the list results.
+    /// Withdraws the change notifications from the advertised capabilities and adds cache hints to the list results
+    /// and to the result of <c>server/discover</c>.
     /// </summary>
     /// <param name="server">Host-owned SDK builder; modules may register their primitives before or after this call.</param>
     /// <returns>The builder provided in <paramref name="server"/>.</returns>
@@ -49,6 +50,7 @@ public static class FixedPrimitiveLists
                 if (context.JsonRpcMessage is JsonRpcResponse { Result: JsonObject result })
                 {
                     WithdrawChangeNotifications(result);
+                    KeepDiscovery(result);
                 }
 
                 return next(context, cancellationToken);
@@ -92,6 +94,27 @@ public static class FixedPrimitiveLists
             }
         }
     }
+
+    /// <summary>
+    /// Gives the result of <c>server/discover</c> the lifetime of the lists and leaves every other result alone.
+    /// </summary>
+    /// <remarks>
+    /// The result states the protocol versions, the capabilities and the instructions of this host. All three are
+    /// set before the transport starts, as the lists are, so a client may keep them as long. The SDK builds this
+    /// result itself and sends a lifetime of zero, so the answer is corrected on its way out, as the capabilities
+    /// are. A result that carries no lifetime gets none, and the cache scope stays the private one of the SDK.
+    /// </remarks>
+    /// <param name="result">The result object of one outgoing JSON-RPC response.</param>
+    public static void KeepDiscovery(JsonObject result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.ContainsKey("supportedVersions") && result.ContainsKey("capabilities") && result.ContainsKey(LifetimeMember))
+        {
+            result[LifetimeMember] = (long)TimeToLive.TotalMilliseconds;
+        }
+    }
+
+    private const string LifetimeMember = "ttlMs";
 
     private static T Cacheable<T>(T result) where T : ICacheableResult
     {

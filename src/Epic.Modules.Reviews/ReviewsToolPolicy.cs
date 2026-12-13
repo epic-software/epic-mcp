@@ -57,7 +57,7 @@ internal static class ReviewsToolPolicy
     /// Runs an MCP resource read, where the protocol reports failure as an exception.
     /// </summary>
     internal static ValueTask<T> ReadResourceAsync<T>(ICapabilityAuthorization authorization, string action, Func<ValueTask<T>> operation) =>
-        s_envelope.RunAsync(authorization, [action], operation, (failure, cause) => throw new McpException(failure.Message, cause));
+        s_envelope.RunAsync(authorization, [action], operation, (failure, cause) => throw ResourceFailures.ToException(failure, cause));
 
     /// <summary>
     /// Demands every listed capability in order, then runs an operation and returns its value as a tool result.
