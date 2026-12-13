@@ -88,6 +88,13 @@ internal static class PairingTexts
     internal const string RunStopped = "The run stopped before this step.";
 
     /// <summary>
+    /// What is known of a step that was sent and whose answer was lost. What the storage itself said is the failure that
+    /// stopped the run.
+    /// </summary>
+    internal const string AnswerLost =
+        "It was sent and the answer was lost, so it may or may not be stored: compare the two places again to find out.";
+
+    /// <summary>
     /// Why a publish leaves a dossier whose newest local revision is not the one the plan names.
     /// </summary>
     internal const string ChangedSinceComparison = "It changed on this PC since the comparison, so compare again.";

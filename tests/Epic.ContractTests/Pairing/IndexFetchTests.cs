@@ -556,6 +556,35 @@ public sealed class IndexFetchTests
     }
 
     /// <summary>
+    /// When the local storage does not know whether it stored a document, the document is reported as unconfirmed and
+    /// what follows as left. The next fetch finds what is there.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Fetch_WhoseLocalWriteIsNotConfirmed_ReportsItAsUnconfirmed(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.ThisPc.LoseAnswerOfWrite(2);
+
+        // Act
+        IndexTransfer stopped = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+        IndexTransfer again = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(stopped.Steps.Select(step => (step.Name, step.Fate, step.Reason))).IsEquivalentTo(new[]
+        {
+            (Reports, TransferFate.Done, (string?)null),
+            ("adr-0042.md", TransferFate.Unconfirmed, (string?)PairingTexts.AnswerLost),
+            ("Hosted MCP", TransferFate.Left, (string?)PairingTexts.RunStopped)
+        }, CollectionOrdering.Matching);
+        await Assert.That(stopped.Stopped).IsTypeOf<IndexCommitUnknownException>();
+        await Assert.That(again.Steps.Select(step => (step.Name, step.Fate))).IsEquivalentTo(new[] { ("Hosted MCP", TransferFate.Done) });
+    }
+
+    /// <summary>
     /// A fetch that is cancelled throws the cancellation. It is not reported as a run that stopped.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>

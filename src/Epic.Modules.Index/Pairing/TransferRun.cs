@@ -19,6 +19,10 @@ namespace Epic.Modules.Index.Pairing;
 /// Nothing is undone. Cancellation is thrown.
 /// </para>
 /// <para>
+/// A storage that does not know whether it stored the last thing stops the run as well. That thing is neither stored nor
+/// left as far as anybody knows, so it is reported as <see cref="TransferFate.Unconfirmed"/>.
+/// </para>
+/// <para>
 /// One instance serves one run and is not safe for concurrent use.
 /// </para>
 /// </remarks>
@@ -160,6 +164,11 @@ internal sealed class TransferRun(string indexLeft, CancellationToken cancellati
         catch (Exception refusal) when (IsRefusalOfOneStep(refusal))
         {
             return FallShort(step, refusal.Message);
+        }
+        catch (IndexCommitUnknownException lost)
+        {
+            Stopped = lost;
+            return step.Unconfirmed(PairingTexts.AnswerLost);
         }
         catch (Exception failure) when (IsFailureOfTheStorage(failure))
         {

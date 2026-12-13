@@ -498,15 +498,15 @@ public sealed class IndexPublishTests
         // Assert
         await Assert.That(transfer.Stopped).IsTypeOf<IndexCommitUnknownException>();
         await Assert.That(transfer.Steps).IsEquivalentTo(
-            [new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left, InMemoryPlace.AnswerLost, s_three)]);
+            [new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Unconfirmed, PairingTexts.AnswerLost, s_three)]);
         await Assert.That(localWrites).IsEqualTo(0);
         await Assert.That((next.WouldSend.Count, places.Host.Writes)).IsEqualTo((0, 1));
         await Assert.That(places.Host.RevisionsOf(s_index, s_dossier)).IsEquivalentTo([s_one, s_three, mine], CollectionOrdering.Matching);
     }
 
     /// <summary>
-    /// When the host stored a document and its answer was lost, the run stops there. A new plan finds the document on
-    /// the host and sends only the rest.
+    /// When the host stored a document and its answer was lost, the run stops there. The document is reported as
+    /// unconfirmed and not as left, with how to find out. A new plan finds it on the host and sends only the rest.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
@@ -524,10 +524,12 @@ public sealed class IndexPublishTests
 
         // Assert
         await Assert.That(stopped.Stopped).IsTypeOf<IndexCommitUnknownException>();
+        await Assert.That(stopped.Stopped!.Message).IsEqualTo(InMemoryPlace.AnswerLost);
         await Assert.That(stopped.Steps.Select(step => (step.Name, step.Fate, step.Reason))).IsEquivalentTo(new[]
         {
             (Reports, TransferFate.Done, (string?)null),
-            ("adr-0042.md", TransferFate.Left, (string?)InMemoryPlace.AnswerLost),
+            ("adr-0042.md", TransferFate.Unconfirmed,
+                (string?)"It was sent and the answer was lost, so it may or may not be stored: compare the two places again to find out."),
             ("adr-0043.md", TransferFate.Left, (string?)PairingTexts.RunStopped),
             ("Hosted MCP", TransferFate.Left, (string?)PairingTexts.RunStopped)
         }, CollectionOrdering.Matching);

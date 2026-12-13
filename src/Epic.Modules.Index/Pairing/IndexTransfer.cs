@@ -7,7 +7,8 @@ namespace Epic.Modules.Index.Pairing;
 /// </summary>
 /// <remarks>
 /// A run goes in the order folders, documents, dossiers, and nothing it stored is undone. A run that could not go on
-/// keeps what it stored, reports the rest as left and names what stopped it.
+/// keeps what it stored, reports the rest as left and names what stopped it. A thing that was sent and whose answer was
+/// lost is neither stored nor left: it is the last one that was sent, and it is reported as unconfirmed.
 /// </remarks>
 /// <param name="Index">The index the run was for.</param>
 /// <param name="DossierId">The one dossier the run was for, or <see langword="null"/> for the whole index.</param>
@@ -16,7 +17,7 @@ namespace Epic.Modules.Index.Pairing;
 internal sealed record IndexTransfer(IndexDestination Index, Guid? DossierId, IReadOnlyList<TransferStep> Steps, Exception? Stopped = null)
 {
     /// <summary>
-    /// Gets whether this run stored at least one thing.
+    /// Gets whether this run stored at least one thing. One that is unconfirmed does not count.
     /// </summary>
     public bool StoredSomething => Steps.Any(step => step.Fate == TransferFate.Done);
 
