@@ -3,6 +3,7 @@
   <Import Project="../TestProject.props" />
   <ItemGroup>
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
+    <Compile Include="../Fixtures/NoDatabase.cs" Link="Fixtures/NoDatabase.cs" />
     <ProjectReference Include="../../src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />

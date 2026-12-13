@@ -29,6 +29,75 @@ test("the Index gateway calls its own MCP tools and sends the summary request th
   assert.deepEqual(await gateway.requestSummary(input), { requestId: "request-42", delivery: "accepted" })
 })
 
+test("a gateway names its storage in every call but the one that is found by a request ID", async () => {
+  const sent: { name: string; arguments?: Record<string, unknown> }[] = []
+  const results: Record<string, unknown> = {
+    index_catalog: { workspaces: [], indexes: [] },
+    index_sources: { folders: [], documents: [] },
+    index_dossier_list: { dossiers: [] },
+    index_document_read: { markdown: "first", window: { nextOffset: 5 } },
+    index_document_summary_status: { completed: false, title: "Evidence", description: "" },
+  }
+  const bridge = {
+    getHostCapabilities: () => ({}),
+    async openLink() { assert.fail("Opened a link during an Index request.") },
+    async sendMessage() { assert.fail("Sent a message during an Index request.") },
+    async callServerTool(params: { name: string; arguments?: Record<string, unknown> }) {
+      sent.push(params)
+      // The second part of a document ends it.
+      const result = params.name === "index_document_read" && params.arguments?.offset ? { markdown: " second", window: { nextOffset: null } } : results[params.name]
+      return { content: [], structuredContent: result as Record<string, unknown> }
+    },
+  }
+  const index = { workspaceId: "team", shortKey: "research" }
+  const read = { ...index, documentId: "abcdefgh" }
+  // A page of the local storage names it. An own page names the host in a connected installation, and nothing in a
+  // standalone one.
+  const pages = [
+    { storage: "local", connected: true, sends: "local" },
+    { storage: "local", connected: false, sends: "local" },
+    { storage: undefined, connected: true, sends: "connected" },
+    { storage: undefined, connected: false, sends: undefined },
+  ] as const
+  for (const { storage, connected, sends } of pages) {
+    sent.length = 0
+    const gateway = createIndexGateway(bridge, storage, connected)
+    const named = sends ? { storage: sends } : {}
+    assert.equal(gateway.storage, storage)
+    assert.equal(gateway.named, sends)
+    await gateway.call("catalog", {})
+    await gateway.call("sources", index)
+    await gateway.call("dossiers", index)
+    assert.equal((await gateway.call("read", read)).markdown, "first second")
+    await gateway.call("summaryStatus", { requestId: "request-42" })
+    assert.deepEqual(sent, [
+      { name: "index_catalog", arguments: { ...named } },
+      { name: "index_sources", arguments: { ...index, ...named } },
+      { name: "index_dossier_list", arguments: { ...index, ...named } },
+      { name: "index_document_read", arguments: { ...read, ...named } },
+      { name: "index_document_read", arguments: { ...read, offset: 5, ...named } },
+      { name: "index_document_summary_status", arguments: { requestId: "request-42" } },
+    ], `${storage ?? "own"} page, ${connected ? "connected" : "standalone"}`)
+  }
+})
+
+test("an own page of a connected installation names the host in a write", async () => {
+  const sent: { name: string; arguments?: Record<string, unknown> }[] = []
+  const gateway = createIndexGateway({
+    getHostCapabilities: () => ({}),
+    async openLink() { assert.fail("Opened a link during a write.") },
+    async sendMessage() { assert.fail("Sent a message during a write.") },
+    async callServerTool(params) {
+      sent.push(params)
+      return { content: [], structuredContent: { id: "folder-1", workspaceId: "team", indexKey: "research", name: "Sources", storage: "connected" } }
+    },
+  }, undefined, true)
+
+  await gateway.call("createFolder", { workspaceId: "team", shortKey: "research", name: "Sources" })
+
+  assert.deepEqual(sent, [{ name: "index_folder_create", arguments: { workspaceId: "team", shortKey: "research", name: "Sources", storage: "connected" } }])
+})
+
 test("a host without conversation messages cannot reserve a summary request", async () => {
   const gateway = createIndexGateway({
     getHostCapabilities: () => ({}),

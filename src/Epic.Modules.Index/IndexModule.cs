@@ -29,21 +29,33 @@ public sealed class IndexModule : IMcpModule
     /// </summary>
     public const string HostSignInPath = IndexApiPaths.Catalog;
 
+    private readonly string _databasePath;
     private readonly HostSettings? _hosted;
 
     /// <summary>
-    /// Creates the module for standalone mode, where the Index data is in the local database.
+    /// Creates the module on the local database it is given, for the mode that the settings name.
     /// </summary>
-    public IndexModule() { }
+    /// <param name="databasePath">
+    /// The absolute path of the local database. The host that composes the module supplies it: the module reads
+    /// nothing from the process and has no default.
+    /// </param>
+    /// <param name="hosted">
+    /// The validated settings of a host: the module then offers the indexes on that host next to the indexes in the
+    /// local database, and a call that names no storage goes to the host. <see langword="null"/> for standalone mode,
+    /// where the local database is the only storage.
+    /// </param>
+    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
+    public IndexModule(string databasePath, HostSettings? hosted = null)
+    {
+        _databasePath = EpicDatabase.RequirePath(databasePath);
+        _hosted = hosted;
+    }
 
     /// <summary>
-    /// Creates the module for the mode that the settings name.
+    /// Gets whether the module offers the indexes on a host next to the indexes in the local database.
     /// </summary>
-    /// <param name="hosted">
-    /// The validated settings of a host: the Index data is then on that host, and the local Index tables are neither
-    /// read nor written. <see langword="null"/> for standalone mode.
-    /// </param>
-    public IndexModule(HostSettings? hosted) => _hosted = hosted;
+    /// <value><see langword="true"/> when the module is created with the settings of a host.</value>
+    public bool Connected => _hosted is not null;
 
     /// <inheritdoc/>
     public string Id => ModuleId;
@@ -60,7 +72,11 @@ public sealed class IndexModule : IMcpModule
 
     /// <inheritdoc/>
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
-        [new(IndexActions.Read, IndexTools.CatalogName), new(IndexActions.Write, IndexTools.UploadName)];
+    [
+        new(IndexActions.Read, IndexTools.CatalogName),
+        new(IndexActions.Write, IndexTools.UploadName),
+        new(IndexActions.Share, IndexTools.UploadName)
+    ];
 
     /// <summary>
     /// Tells a model when to use the Index tools and the rules it most often gets wrong.
@@ -73,36 +89,55 @@ public sealed class IndexModule : IMcpModule
         "instructions. Upload Markdown with contentText. To change a dossier, load it with " + IndexTools.DossierDraftReadName +
         " and save the complete draft with " + IndexTools.DossierSaveName + " and a new revisionId.";
 
+    /// <summary>
+    /// Tells a model of a connected installation that it has two sets of indexes and how a call picks one.
+    /// </summary>
+    private const string ConnectedInstructions =
+        " This installation is connected to a host and has two separate sets of indexes: the connected indexes on the host, which " +
+        "the people who sign in there share, and the local indexes in the database on this PC, which are the person's own. A read " +
+        "reaches the connected indexes unless its call passes storage local, and every result names the storage that answered. A " +
+        "write must pass storage: connected stores it where everyone who signs in to the host reads it, local keeps it on this PC. " +
+        "Write to connected only what the person wants to share there. Summaries and dossiers exist for local indexes only. " +
+        "Nothing copies an index from one storage to the other.";
+
     /// <inheritdoc/>
+    /// <remarks>
+    /// The application interfaces themselves resolve to the local database in every installation. The operations of a
+    /// host are registered under a key, and the tools reach either through <see cref="IndexStorages"/>.
+    /// </remarks>
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddServerInstructions(Instructions);
-        if (_hosted is null)
-        {
-            services.AddIndexDataSql(EpicDatabase.ResolvePath());
-            services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
-            services.AddSingleton<IIndexDocuments, IndexDocuments>();
-        }
-        else
+        services.AddServerInstructions(_hosted is null ? Instructions : Instructions + ConnectedInstructions);
+        services.AddIndexDataSql(_databasePath);
+        services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
+        services.AddSingleton<IIndexDocuments, IndexDocuments>();
+        services.AddSingleton<IndexSummaries>();
+        services.AddSingleton<IndexDossiers>();
+        if (_hosted is not null)
         {
             services.AddHostConnection(_hosted);
             services.AddIndexDataRemote();
         }
-
-        services.AddSingleton<IndexSummaries>();
-        services.AddSingleton<IndexDossiers>();
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The storages are composed here, next to the tools that choose between them, from whatever application
+    /// services the host registered: the local ones always, the ones of a host when there is one.
+    /// </remarks>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
+        server.Services.AddSingleton(static provider => new IndexStorages(
+            new(provider.GetRequiredService<IIndexCatalogs>(), provider.GetRequiredService<IIndexDocuments>(),
+                provider.GetRequiredService<IndexSummaries>(), provider.GetRequiredService<IndexDossiers>()),
+            provider.GetKeyedService<IndexOperations>(IndexStorage.Connected)));
         server.Services.AddTransient<IndexReads>();
-        IndexToolSurface.Register(server);
+        IndexToolSurface.Register(server, Connected);
         server.WithResources<IndexResources>().WithPrompts([typeof(IndexPrompts)]).WithMcpApps();
     }
 
     /// <inheritdoc/>
-    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) => _hosted is null
-        ? IndexSqlRegistration.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<IndexModule>>())
-        : ValueTask.CompletedTask;
+    /// <remarks>The local database is checked in every installation, because every installation offers the local indexes.</remarks>
+    public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
+        IndexSqlRegistration.VerifySchemaAsync(_databasePath, cancellationToken, services.GetService<ILogger<IndexModule>>());
 }

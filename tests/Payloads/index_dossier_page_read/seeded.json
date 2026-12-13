@@ -11,5 +11,6 @@
     "nextOffset": null,
     "truncation": null
   },
-  "statements": []
+  "statements": [],
+  "storage": "local"
 }

@@ -15,7 +15,7 @@ namespace Epic.UnitTests;
 [Property("Requirement", "finding-comment-publication")]
 public sealed class FindingCommentToolTests
 {
-    private ReviewsModule Sut { get; } = new();
+    private ReviewsModule Sut { get; } = new(NoDatabase.Path);
 
     /// <summary>
     /// The registered app tool must preserve explicit scope, text, source coordinates and cancellation through the application boundary.

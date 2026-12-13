@@ -16,7 +16,7 @@ namespace Epic.UnitTests;
 [Property("Requirement", "finding-issue-publication")]
 public sealed class FindingIssueToolTests
 {
-    private ReviewsModule Sut { get; } = new();
+    private ReviewsModule Sut { get; } = new(NoDatabase.Path);
 
     /// <summary>
     /// The registered app tool must carry scope, exact title and text, the confirmed visibility and

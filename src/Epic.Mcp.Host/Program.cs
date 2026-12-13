@@ -30,5 +30,8 @@ return await ModuleHost.RunAsync(args, () =>
         .Distinct(StringComparer.Ordinal)
         .ToArray();
     var defaultModule = Environment.GetEnvironmentVariable("MCP_DEFAULT_MODULE")?.Trim();
-    return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule, HostedMode.Read(Environment.GetEnvironmentVariable)));
+
+    // The database path is read here, once, and handed to the modules. No module reads it from the process.
+    string databasePath = LocalDatabase.ReadPath(Environment.GetEnvironmentVariable);
+    return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule, databasePath, HostedMode.Read(Environment.GetEnvironmentVariable)));
 });

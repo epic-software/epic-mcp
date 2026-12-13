@@ -3,6 +3,7 @@
   <Import Project="../TestProject.props" />
   <ItemGroup>
     <Compile Include="../Fixtures/FixedProviderCredentials.cs" Link="Fixtures/FixedProviderCredentials.cs" />
+    <Compile Include="../Fixtures/NoDatabase.cs" Link="Fixtures/NoDatabase.cs" />
     <PackageReference Include="TUnit.Mocks" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <Compile Include="../Fixtures/WebPayload.cs" Link="Fixtures/WebPayload.cs" />

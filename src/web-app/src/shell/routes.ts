@@ -16,9 +16,12 @@ export function resolvePage(view: EpicView, hash: string): Resolution | undefine
 }
 
 export function pageNavigation(view: EpicView, hash: string) {
-  return view.features.flatMap(feature => feature.enabled ? feature.pages.flatMap(({ nav }) => nav ? [nav] : []) : [])
+  const entries = view.features.flatMap(feature => feature.enabled ? feature.pages.flatMap(({ nav }) => nav ? [nav] : []) : [])
     .sort((left, right) => left.order - right.order)
-    .map(nav => ({ ...nav, active: hash === nav.href || hash.startsWith(nav.href + "/") }))
+  // One entry can lie under another, as the local Index pages lie under the Index home. The deepest one that holds the page is the active one.
+  const holding = entries.filter(nav => hash === nav.href || hash.startsWith(nav.href + "/"))
+  const deepest = Math.max(...holding.map(nav => nav.href.length))
+  return entries.map(nav => ({ ...nav, active: holding.includes(nav) && nav.href.length === deepest }))
 }
 
 export function pageSection(view: EpicView, page?: EpicPage): PageSection | undefined {

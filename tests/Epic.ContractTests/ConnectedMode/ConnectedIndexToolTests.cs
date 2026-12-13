@@ -1,8 +1,11 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Threading.RateLimiting;
 using Epic.Index;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
+using Epic.Mcp.Host;
 using Epic.Modules.Index;
 using Epic.Testing;
 using Epic.UnitTests;
@@ -14,16 +17,25 @@ using ModelContextProtocol.Protocol;
 namespace Epic.ContractTests.ConnectedMode;
 
 /// <summary>
-/// Calls the Index tools through the MCP pipeline with the module in connected mode: the six tools of the first
-/// slice give the results of standalone mode, every other tool is refused, and neither the token nor text of an
-/// unusable answer reaches a result or the log.
+/// Calls the Index tools through the MCP pipeline with the module of a connected installation: for the connected
+/// storage the six tools of the first slice give the results of standalone mode and every other tool that names an
+/// index is refused, for the local storage every tool works on the local database and asks nothing of the host, and
+/// neither the token nor text of an unusable answer reaches a result or the log. A write says where it goes: without
+/// a storage it is refused, for the host it needs the sharing action and draws on the sharing budget, and every
+/// result of a tool that takes a storage names the storage that answered.
 /// </summary>
 [Property("Boundary", "Contract")]
 public sealed class ConnectedIndexToolTests : IDisposable
 {
     private const string Key = "wire";
     private const string NotAvailable =
-        "This Index operation is not available in connected mode yet. Summaries and dossiers work only when local Epic is not connected to a host.";
+        "This Index operation is not available for connected indexes yet. Summaries and dossiers work for local indexes only.";
+    private const string NotConnected =
+        "This installation is not connected to a host, so it has no connected indexes. Omit storage or pass local.";
+    private const string NamesNoStorage =
+        "This installation keeps indexes in two places, so a write must say where it goes. Pass storage connected for the host, " +
+        "where everyone who signs in reads what is stored, or storage local for the database on this PC. Nothing was stored.";
+    private const string Connected = "connected";
     private const string RenewedToken = "access-token-two";
     private const string HostOnlyText = "text-only-the-host-knows";
     private static readonly string[] s_slice =
@@ -37,6 +49,8 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
     private string Database => Path.Combine(_directory.Path, "epic.db");
 
+    private string LocalDatabase => Path.Combine(_directory.Path, "local.db");
+
     /// <summary>
     /// Releases the database directory.
     /// </summary>
@@ -44,6 +58,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
     /// <summary>
     /// The six tools of the first slice return, in connected mode, the payloads that are stored for standalone mode.
+    /// One member differs: a result of the host names the connected storage, where a stored payload names the local one.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
@@ -53,14 +68,17 @@ public sealed class ConnectedIndexToolTests : IDisposable
         // Arrange
         ReferenceIndexHost host = await HostAsync(cancellationToken);
         await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken);
-        var generated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // The stored payloads name the local storage, which answers in standalone mode. The storage of each result is
+        // checked on its own below, and then read as the stored one.
+        var generated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [Connected] = "local" };
         JsonElement Normalized(JsonElement value) => WebPayload.Normalize(value, generated);
 
         // Act
         CallToolResult created = await server.CallAsync("index_create",
-            new { workspaceId = CatalogSeed.Workspace, shortKey = Key, title = "Wire contracts", description = "Frontend examples" }, cancellationToken);
+            new { workspaceId = CatalogSeed.Workspace, shortKey = Key, title = "Wire contracts", description = "Frontend examples", storage = Connected },
+            cancellationToken);
         CallToolResult folder = await server.CallAsync("index_folder_create",
-            new { workspaceId = CatalogSeed.Workspace, shortKey = Key, name = "Sources" }, cancellationToken);
+            new { workspaceId = CatalogSeed.Workspace, shortKey = Key, name = "Sources", storage = Connected }, cancellationToken);
         Guid folderId = folder.StructuredContent!.Value.GetProperty("id").GetGuid();
         generated.Add(folderId.ToString("D"), "10000000-0000-0000-0000-000000000026");
         CallToolResult uploaded = await server.CallAsync("index_upload", new
@@ -72,7 +90,8 @@ public sealed class ConnectedIndexToolTests : IDisposable
             fileName = "evidence.md",
             contentBase64 = Convert.ToBase64String(Encoding.UTF8.GetBytes("# Evidence")),
             title = "Evidence",
-            description = (string?)null
+            description = (string?)null,
+            storage = Connected
         }, cancellationToken);
         string documentId = uploaded.StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
         generated.Add(documentId, "doc-0001");
@@ -82,6 +101,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
         CallToolResult sources = await server.CallAsync("index_sources", new { workspaceId = CatalogSeed.Workspace, shortKey = Key }, cancellationToken);
 
         // Assert
+        await Assert.That(string.Join(',', new[] { created, folder, uploaded, read, catalog, sources }.Select(StorageOf).Distinct())).IsEqualTo(Connected);
         await WebPayload.MatchAsync("index_create", "seeded", created, cancellationToken, Normalized);
         await WebPayload.MatchAsync("index_folder_create", "seeded", folder, cancellationToken, Normalized);
         await WebPayload.MatchAsync("index_upload", "seeded", uploaded, cancellationToken, Normalized);
@@ -91,21 +111,24 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
-    /// A tool outside the first slice is refused with the message of connected mode, and nothing is asked of the host.
+    /// A tool outside the first slice is refused for a connected index with the message of the connected storage,
+    /// whether the call names that storage or, for a read, leaves it out. Nothing is asked of the host, and the local
+    /// database is not opened: the server of this test has none, so opening it would fail in another way.
     /// </summary>
     /// <param name="tool">The name of the tool.</param>
+    /// <param name="named">Whether the call names the connected storage.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C06")]
-    [MethodDataSource(nameof(ToolsOutsideTheSlice))]
-    public async Task ToolOutsideTheSlice_Connected_IsRefusedWithoutAskingTheHost(string tool, CancellationToken cancellationToken)
+    [MethodDataSource(nameof(RefusedCalls))]
+    public async Task ToolOutsideTheSlice_ForAConnectedIndex_IsRefusedWithoutAskingTheHost(string tool, bool named, CancellationToken cancellationToken)
     {
         // Arrange
         ReferenceIndexHost host = await HostAsync(cancellationToken);
         await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken);
 
         // Act
-        CallToolResult result = await server.CallAsync(tool, ArgumentsOutsideTheSlice(tool), cancellationToken);
+        CallToolResult result = await server.CallAsync(tool, ArgumentsOutsideTheSlice(tool, named ? "connected" : null), cancellationToken);
 
         // Assert
         await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, ConnectedIndexServer.MessageOf(result), host.Exchanges.Count))
@@ -113,7 +136,184 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
-    /// The refusal test names every Index tool that is not in the first slice.
+    /// In a connected installation a write that names no storage is refused as invalid input, also a write that the
+    /// connected storage does not offer. The message says which storages to pass. Nothing is stored on this PC and
+    /// nothing is asked of the host.
+    /// </summary>
+    /// <param name="tool">The name of the tool.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C19")]
+    [MethodDataSource(nameof(ToolsThatWrite))]
+    public async Task Write_ConnectedWithoutAStorage_IsRefusedAndAsksNothingOfTheHost(string tool, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
+            localDatabase: await LocalDatabaseAsync(cancellationToken));
+
+        // Act
+        CallToolResult result = await server.CallAsync(tool, WriteArguments(tool, null), cancellationToken);
+        CallToolResult localCatalog = await server.CallAsync("index_catalog", new { storage = "local" }, cancellationToken);
+
+        // Assert
+        (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(result);
+        await Assert.That((kind, writeOutcome, ConnectedIndexServer.MessageOf(result), host.Exchanges.Count, IndexKeys(localCatalog)))
+            .IsEqualTo(("Validation", "Rejected", NamesNoStorage, 0, ""));
+    }
+
+    /// <summary>
+    /// The result of a tool that takes a storage names the storage that answered: the host for a read that names none
+    /// or names it, the local database for a call that names that, and the local database in an installation without
+    /// a host. The text block of a result holds the same JSON as its structured content.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C21")]
+    public async Task Result_OfAToolThatTakesAStorage_NamesTheStorageThatAnswered(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
+            localDatabase: await LocalDatabaseAsync(cancellationToken));
+        IndexTestApplication.IndexToolCalls standalone =
+            new IndexTestApplication(new IndexTestStore(LocalDatabase, new SqliteWorkspaceCatalogQueryService(LocalDatabase)))
+                .Tools(new CapabilityAuthorization(null));
+
+        // Act
+        CallToolResult own = await server.CallAsync("index_catalog", new { }, cancellationToken);
+        CallToolResult named = await server.CallAsync("index_catalog", new { storage = Connected }, cancellationToken);
+        CallToolResult local = await server.CallAsync("index_catalog", new { storage = "local" }, cancellationToken);
+        CallToolResult written = await server.CallAsync("index_create",
+            new { workspaceId = CatalogSeed.Workspace, shortKey = Key, title = "Own notes", storage = "local" }, cancellationToken);
+        CallToolResult alone = standalone.Call("index_catalog", new { });
+
+        // Assert
+        await Assert.That((StorageOf(own), StorageOf(named), StorageOf(local), StorageOf(written), StorageOf(alone)))
+            .IsEqualTo((Connected, Connected, "local", "local", "local"));
+        await Assert.That(new[] { own, local, written, alone }.All(result => JsonNode.DeepEquals(
+            JsonNode.Parse(result.Content.OfType<TextContentBlock>().Single().Text), JsonNode.Parse(result.StructuredContent!.Value.GetRawText())))).IsTrue();
+    }
+
+    /// <summary>
+    /// The tools of a connected installation and of a standalone one have the same names, inputs and outputs. They
+    /// differ in one hint: a tool that takes a storage declares the open world when the installation is connected. In
+    /// both modes the output of such a tool declares the member that names the storage, and no other tool does.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the listings when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C02")]
+    [EpicRequirement("REQ-C20")]
+    [EpicRequirement("REQ-C21")]
+    public async Task Tools_OfBothModes_DifferOnlyInTheOpenWorldHintOfTheToolsThatTakeAStorage(CancellationToken cancellationToken)
+    {
+        // Arrange
+        static string Contract(Tool tool) => tool.Name + tool.InputSchema.GetRawText() + tool.OutputSchema?.GetRawText();
+        static bool TakesStorage(Tool tool) => tool.InputSchema.GetProperty("properties").TryGetProperty("storage", out _);
+        static bool NamesStorage(Tool tool) => tool.OutputSchema is { } schema
+            && schema.GetProperty("properties").TryGetProperty("storage", out JsonElement member)
+            && member.GetProperty("enum").EnumerateArray().Select(name => name.GetString()).SequenceEqual([Connected, "local"])
+            && schema.GetProperty("required").EnumerateArray().Any(name => name.GetString() == "storage");
+
+        // Act
+        IReadOnlyList<Tool> standalone = await ToolSurface.ListAsync(new IndexModule(NoDatabase.Path), cancellationToken: cancellationToken);
+        IReadOnlyList<Tool> connected = await ToolSurface.ListAsync(new IndexModule(NoDatabase.Path, ConnectedIndex.Settings),
+            cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That(connected.Select(Contract)).IsEquivalentTo(standalone.Select(Contract));
+        await Assert.That(standalone.Count(TakesStorage)).IsEqualTo(15);
+        await Assert.That(standalone.Select(tool => (TakesStorage(tool), NamesStorage(tool), tool.Annotations?.OpenWorldHint)).Distinct())
+            .IsEquivalentTo([(true, true, (bool?)false), (false, false, (bool?)false)]);
+        await Assert.That(connected.Select(tool => (TakesStorage(tool), NamesStorage(tool), tool.Annotations?.OpenWorldHint)).Distinct())
+            .IsEquivalentTo([(true, true, (bool?)true), (false, false, (bool?)false)]);
+    }
+
+    /// <summary>
+    /// A PC whose allow-list leaves out the sharing action writes to its local indexes only: a write for the host is
+    /// forbidden and is not sent, the same write for the local storage works, and a read of the host works.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C22")]
+    public async Task Write_ForTheHostWithoutTheSharingAction_IsForbiddenAndTheLocalWriteWorks(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
+            localDatabase: await LocalDatabaseAsync(cancellationToken), authorization: new CapabilityAuthorization("index.read,index.write"));
+        Guid workspaceId = CatalogSeed.Workspace;
+
+        // Act
+        CallToolResult shared = await server.CallAsync("index_create", new { workspaceId, shortKey = Key, title = "Wire contracts", storage = Connected }, cancellationToken);
+        int askedOfTheHost = host.Exchanges.Count;
+        CallToolResult own = await server.CallAsync("index_create", new { workspaceId, shortKey = Key, title = "Own notes", storage = "local" }, cancellationToken);
+        CallToolResult read = await server.CallAsync("index_catalog", new { }, cancellationToken);
+
+        // Assert
+        (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(shared);
+        await Assert.That((kind, writeOutcome, askedOfTheHost, ConnectedIndexServer.FailureOf(own).Kind, ConnectedIndexServer.FailureOf(read).Kind, IndexKeys(read)))
+            .IsEqualTo(("Forbidden", "Rejected", 0, null, null, ""));
+    }
+
+    /// <summary>
+    /// With the sharing budget spent, a write for the host is refused as throttled with the time to wait and is not
+    /// sent. A write for the local storage does not draw on that budget and still works.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C22")]
+    public async Task Write_ForTheHostWithTheSharingBudgetSpent_IsThrottledAndTheLocalWriteWorks(CancellationToken cancellationToken)
+    {
+        // Arrange
+        static TokenBucketRateLimiter Budget(int calls) => new(new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = calls, TokensPerPeriod = 1, ReplenishmentPeriod = TimeSpan.FromHours(1), QueueLimit = 0, AutoReplenishment = false
+        });
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization(null), Budget(100), Budget(100), sharing: Budget(1));
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
+            localDatabase: await LocalDatabaseAsync(cancellationToken), authorization: authorization);
+        Guid workspaceId = CatalogSeed.Workspace;
+
+        // Act
+        CallToolResult first = await server.CallAsync("index_create", new { workspaceId, shortKey = Key, title = "Wire contracts", storage = Connected }, cancellationToken);
+        int askedOfTheHost = host.Exchanges.Count;
+        CallToolResult second = await server.CallAsync("index_folder_create", new { workspaceId, shortKey = Key, name = "Sources", storage = Connected }, cancellationToken);
+        CallToolResult own = await server.CallAsync("index_create", new { workspaceId, shortKey = Key, title = "Own notes", storage = "local" }, cancellationToken);
+
+        // Assert
+        (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(second);
+        await Assert.That((ConnectedIndexServer.FailureOf(first).Kind, kind, writeOutcome, host.Exchanges.Count - askedOfTheHost, ConnectedIndexServer.FailureOf(own).Kind))
+            .IsEqualTo((null, "Throttled", "Rejected", 0, null));
+        await Assert.That(ConnectedIndexServer.MessageOf(second)).StartsWith("Sharing limit reached. Nothing was stored. Wait ");
+    }
+
+    /// <summary>
+    /// A tool that takes a summary request ID and no index answers from the local storage, the only one that issues
+    /// such a request: an ID that the local database does not hold is not found, and nothing is asked of the host.
+    /// </summary>
+    /// <param name="tool">The name of the tool.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C17")]
+    [MethodDataSource(nameof(ToolsKeyedByARequest))]
+    public async Task ToolKeyedByARequest_Connected_AnswersFromTheLocalStorage(string tool, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
+            localDatabase: await LocalDatabaseAsync(cancellationToken));
+
+        // Act
+        CallToolResult result = await server.CallAsync(tool, ArgumentsOutsideTheSlice(tool, null), cancellationToken);
+
+        // Assert
+        await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, host.Exchanges.Count)).IsEqualTo(("NotFound", 0));
+    }
+
+    /// <summary>
+    /// The two tests above name every Index tool that is not in the first slice.
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
@@ -127,7 +327,77 @@ public sealed class ConnectedIndexToolTests : IDisposable
         IList<McpClientTool> tools = await server.Client.ListToolsAsync(cancellationToken: cancellationToken);
 
         // Assert
-        await Assert.That(tools.Select(tool => tool.Name).Except(s_slice)).IsEquivalentTo(ToolsOutsideTheSlice());
+        await Assert.That(tools.Select(tool => tool.Name).Except(s_slice))
+            .IsEquivalentTo(ToolsRefusedForAConnectedIndex().Concat(ToolsKeyedByARequest()));
+    }
+
+    /// <summary>
+    /// In a connected installation a call that passes storage local works on the local database: the index, the
+    /// folder, the document, a summary request and a dossier list all succeed there, and nothing is asked of the host.
+    /// The same index is not on the host: the catalog without a storage, which is the host's, does not list it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C17")]
+    public async Task Tools_ConnectedWithStorageLocal_WorkOnTheLocalDatabaseAndAskNothingOfTheHost(CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Local = "local";
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
+            localDatabase: await LocalDatabaseAsync(cancellationToken));
+        Guid workspaceId = CatalogSeed.Workspace;
+
+        // Act
+        CallToolResult created = await server.CallAsync("index_create",
+            new { workspaceId, shortKey = Key, title = "Own notes", storage = Local }, cancellationToken);
+        CallToolResult folder = await server.CallAsync("index_folder_create",
+            new { workspaceId, shortKey = Key, name = "Sources", storage = Local }, cancellationToken);
+        Guid folderId = folder.StructuredContent!.Value.GetProperty("id").GetGuid();
+        CallToolResult uploaded = await server.CallAsync("index_upload", new
+        {
+            uploadId = s_upload, workspaceId, shortKey = Key, folderId, fileName = "evidence.md", contentText = "# Evidence", storage = Local
+        }, cancellationToken);
+        string documentId = uploaded.StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
+        CallToolResult[] rest =
+        [
+            await server.CallAsync("index_document_read", new { workspaceId, shortKey = Key, documentId, storage = Local }, cancellationToken),
+            await server.CallAsync("index_sources", new { workspaceId, shortKey = Key, storage = Local }, cancellationToken),
+            await server.CallAsync("index_document_summary_request",
+                new { workspaceId, shortKey = Key, documentId, suggestTitle = false, storage = Local }, cancellationToken),
+            await server.CallAsync("index_dossier_list", new { workspaceId, shortKey = Key, storage = Local }, cancellationToken)
+        ];
+        CallToolResult localCatalog = await server.CallAsync("index_catalog", new { storage = Local }, cancellationToken);
+        int askedOfTheHost = host.Exchanges.Count;
+        CallToolResult hostCatalog = await server.CallAsync("index_catalog", new { }, cancellationToken);
+
+        // Assert
+        CallToolResult[] results = [created, folder, uploaded, .. rest, localCatalog, hostCatalog];
+        await Assert.That(results.Select(result => ConnectedIndexServer.FailureOf(result).Kind ?? "none").Distinct()).IsEquivalentTo(["none"]);
+        await Assert.That((askedOfTheHost, host.Exchanges.Count, IndexKeys(localCatalog), IndexKeys(hostCatalog)))
+            .IsEqualTo((0, 1, Key, ""));
+    }
+
+    /// <summary>
+    /// An installation without a host refuses a call that names the connected storage, and says what to pass instead.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C03")]
+    [EpicRequirement("REQ-C17")]
+    public async Task Tool_StandaloneWithStorageConnected_IsRefusedAsInvalidInput()
+    {
+        // Arrange
+        await TestDatabase.CreateAsync(Database);
+        IndexTestApplication.IndexToolCalls tools = new IndexTestApplication(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)))
+            .Tools(new CapabilityAuthorization(null));
+
+        // Act
+        CallToolResult refused = tools.Call("index_catalog", new { storage = "connected" });
+        CallToolResult own = tools.Call("index_catalog", new { storage = "local" });
+
+        // Assert
+        await Assert.That((ConnectedIndexServer.FailureOf(refused).Kind, ConnectedIndexServer.MessageOf(refused), ConnectedIndexServer.FailureOf(own).Kind))
+            .IsEqualTo(("Validation", NotConnected, null));
     }
 
     /// <summary>
@@ -150,18 +420,9 @@ public sealed class ConnectedIndexToolTests : IDisposable
         ReferenceIndexHost host = await HostAsync(cancellationToken);
         host.Stopped = true;
         await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken);
-        object arguments = tool switch
-        {
-            "index_catalog" => new { },
-            "index_sources" => new { workspaceId = CatalogSeed.Workspace, shortKey = Key },
-            "index_document_read" => new { workspaceId = CatalogSeed.Workspace, shortKey = Key, documentId = "0123abcd" },
-            "index_create" => new { workspaceId = CatalogSeed.Workspace, shortKey = Key, title = "Wire contracts" },
-            "index_folder_create" => new { workspaceId = CatalogSeed.Workspace, shortKey = Key, name = "Sources" },
-            _ => new { uploadId = s_upload, workspaceId = CatalogSeed.Workspace, shortKey = Key, folderId = s_page, fileName = "evidence.md", contentText = "# Evidence" }
-        };
 
         // Act
-        CallToolResult result = await server.CallAsync(tool, arguments, cancellationToken);
+        CallToolResult result = await server.CallAsync(tool, SliceArguments(tool, writeOutcome is null ? null : Connected), cancellationToken);
 
         // Assert
         await Assert.That(ConnectedIndexServer.FailureOf(result)).IsEqualTo(("Unavailable", "MOD101", writeOutcome));
@@ -257,7 +518,8 @@ public sealed class ConnectedIndexToolTests : IDisposable
             await server.CallAsync("index_sources", scope, cancellationToken),
             await server.CallAsync("index_upload", new
             {
-                uploadId = s_upload, workspaceId = CatalogSeed.Workspace, shortKey = Key, folderId = s_page, fileName = "evidence.md", contentText = "# Evidence"
+                uploadId = s_upload, workspaceId = CatalogSeed.Workspace, shortKey = Key, folderId = s_page, fileName = "evidence.md", contentText = "# Evidence",
+                storage = Connected
             }, cancellationToken),
             await server.CallAsync("index_catalog", new { }, cancellationToken),
             await server.CallAsync("index_document_read", new { workspaceId = CatalogSeed.Workspace, shortKey = Key, documentId = "0123abcd" }, cancellationToken)
@@ -304,50 +566,97 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
-    /// In connected mode the module registers nothing that opens the local database, so the local Index tables are
-    /// neither read nor written. In standalone mode it registers the local store and nothing of connected mode.
+    /// Every installation registers the local store, because every installation offers the local indexes. Only a
+    /// connected one registers anything of a host, so an installation without the setting composes what it did before.
     /// </summary>
-    /// <param name="connected">Whether the module is composed for connected mode.</param>
-    /// <param name="expected">The storage assembly whose services are registered.</param>
-    /// <param name="absent">The storage assembly whose services are not registered.</param>
+    /// <param name="connected">Whether the module is composed for a connected installation.</param>
     [Test]
     [EpicRequirement("REQ-C03")]
-    [EpicRequirement("REQ-C06")]
-    [Arguments(true, "Epic.Index.Data.Remote", "Epic.Index.Data.Sql")]
-    [Arguments(false, "Epic.Index.Data.Sql", "Epic.Index.Data.Remote")]
-    public async Task ConfigureServices_ForAMode_RegistersTheStorageOfThatModeOnly(bool connected, string expected, string absent)
+    [EpicRequirement("REQ-C17")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ConfigureServices_ForAnInstallation_RegistersTheHostOnlyWhenConnected(bool connected)
     {
         // Arrange
         var services = new ServiceCollection();
-        var module = new IndexModule(connected ? ConnectedIndex.Settings : null);
+        var module = new IndexModule(NoDatabase.Path, connected ? ConnectedIndex.Settings : null);
 
         // Act
         module.ConfigureServices(services);
 
         // Assert
         string[] assemblies = [.. services
-            .SelectMany(service => new[] { service.ServiceType, service.ImplementationType, service.ImplementationInstance?.GetType() }
+            .SelectMany(service => new[]
+                {
+                    service.ServiceType,
+                    service.IsKeyedService ? service.KeyedImplementationType : service.ImplementationType,
+                    (service.IsKeyedService ? service.KeyedImplementationInstance : service.ImplementationInstance)?.GetType()
+                }
                 .Concat(service.ServiceType.GenericTypeArguments))
             .OfType<Type>().Select(type => type.Assembly.GetName().Name!).Distinct()];
-        await Assert.That(assemblies).Contains(expected).And.DoesNotContain(absent);
-        await Assert.That(assemblies.Any(name => name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal))).IsEqualTo(!connected);
+        await Assert.That(assemblies).Contains("Epic.Index.Data.Sql");
+        await Assert.That((assemblies.Contains("Epic.Index.Data.Remote"), assemblies.Contains("Epic.Infra.Hosted"),
+                services.Any(service => service.IsKeyedService && Equals(service.ServiceKey, IndexStorage.Connected))))
+            .IsEqualTo((connected, connected, connected));
     }
 
     /// <summary>
-    /// Lists the Index tools that connected mode does not offer yet.
+    /// Lists the Index tools that name an index and that the connected storage does not offer yet.
     /// </summary>
     /// <returns>The names of the tools.</returns>
-    public static IEnumerable<string> ToolsOutsideTheSlice() =>
+    public static IEnumerable<string> ToolsRefusedForAConnectedIndex() =>
     [
-        "index_document_summary_request", "index_document_summary_read", "index_document_summary_save", "index_document_summary_status",
+        "index_document_summary_request",
         "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read", "index_dossier_draft_read",
         "index_dossier_save", "index_dossier_upload", "index_dossier_activity"
     ];
 
-    private static object ArgumentsOutsideTheSlice(string tool)
+    /// <summary>
+    /// Lists the Index tools that take a summary request ID and no index.
+    /// </summary>
+    /// <returns>The names of the tools.</returns>
+    public static IEnumerable<string> ToolsKeyedByARequest() =>
+        ["index_document_summary_read", "index_document_summary_save", "index_document_summary_status"];
+
+    /// <summary>
+    /// Lists the Index tools that write and take a storage: three of the first slice and three that the connected
+    /// storage does not offer.
+    /// </summary>
+    /// <returns>The names of the tools.</returns>
+    public static IEnumerable<string> ToolsThatWrite() =>
+        ["index_create", "index_folder_create", "index_upload", "index_document_summary_request", "index_dossier_save", "index_dossier_upload"];
+
+    /// <summary>
+    /// Lists each refused tool naming the connected storage and, for a read, once more leaving the storage out. A
+    /// write that leaves it out is refused before its storage is chosen.
+    /// </summary>
+    /// <returns>The name of the tool and whether the call names the storage.</returns>
+    public static IEnumerable<(string Tool, bool Named)> RefusedCalls() =>
+        ToolsRefusedForAConnectedIndex().SelectMany(tool => ToolsThatWrite().Contains(tool) ? new[] { (tool, true) } : [(tool, true), (tool, false)]);
+
+    private static Dictionary<string, object?> WriteArguments(string tool, string? storage) =>
+        s_slice.Contains(tool) ? SliceArguments(tool, storage) : ArgumentsOutsideTheSlice(tool, storage);
+
+    private static Dictionary<string, object?> SliceArguments(string tool, string? storage)
     {
         Guid workspaceId = CatalogSeed.Workspace;
-        return tool switch
+        object arguments = tool switch
+        {
+            "index_catalog" => new { },
+            "index_sources" => new { workspaceId, shortKey = Key },
+            "index_document_read" => new { workspaceId, shortKey = Key, documentId = "0123abcd" },
+            "index_create" => new { workspaceId, shortKey = Key, title = "Wire contracts" },
+            "index_folder_create" => new { workspaceId, shortKey = Key, name = "Sources" },
+            "index_upload" => new { uploadId = s_upload, workspaceId, shortKey = Key, folderId = s_page, fileName = "evidence.md", contentText = "# Evidence" },
+            _ => throw new InvalidOperationException($"No arguments are known for {tool}.")
+        };
+        return Members(arguments, storage);
+    }
+
+    private static Dictionary<string, object?> ArgumentsOutsideTheSlice(string tool, string? storage)
+    {
+        Guid workspaceId = CatalogSeed.Workspace;
+        object arguments = tool switch
         {
             "index_document_summary_request" => new { workspaceId, shortKey = Key, documentId = "0123abcd", suggestTitle = true },
             "index_document_summary_read" or "index_document_summary_status" => new { requestId = s_request },
@@ -363,7 +672,29 @@ public sealed class ConnectedIndexToolTests : IDisposable
             },
             _ => throw new InvalidOperationException($"No arguments are known for {tool}.")
         };
+        return Members(arguments, storage);
     }
+
+    // The members of an object as tool arguments, with the storage when the call names one.
+    private static Dictionary<string, object?> Members(object arguments, string? storage)
+    {
+        var members = JsonSerializer.SerializeToElement(arguments, ModuleContract.Json).EnumerateObject()
+            .ToDictionary(member => member.Name, member => (object?)member.Value);
+        if (storage is not null)
+        {
+            members.Add("storage", storage);
+        }
+
+        return members;
+    }
+
+    // The storage that a result names, or null when it names none.
+    private static string? StorageOf(CallToolResult result) =>
+        result.StructuredContent is { } content && content.TryGetProperty("storage", out JsonElement storage) ? storage.GetString() : null;
+
+    // The short keys of the indexes that a catalog result lists, joined in the order of the result.
+    private static string IndexKeys(CallToolResult catalog) =>
+        string.Join(',', catalog.StructuredContent!.Value.GetProperty("indexes").EnumerateArray().Select(index => index.GetProperty("shortKey").GetString()));
 
     // A main page that embeds one statement citing a document, and one subpage.
     private static DossierDraft Draft()
@@ -379,6 +710,14 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
     private static string Text(FailureLogCapture.Entry entry) =>
         $"{entry.Category} {entry.Message} {entry.Cause} {string.Join(' ', entry.Scope.Select(field => $"{field.Key}={field.Value}"))}";
+
+    // The database of the local storage, seeded with the same workspace as the host and no index.
+    private async Task<string> LocalDatabaseAsync(CancellationToken cancellationToken)
+    {
+        await TestDatabase.CreateAsync(LocalDatabase, cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(LocalDatabase, cancellationToken: cancellationToken);
+        return LocalDatabase;
+    }
 
     // A host that keeps its Index data in a database of its own, seeded with one workspace.
     private async Task<ReferenceIndexHost> HostAsync(CancellationToken cancellationToken)

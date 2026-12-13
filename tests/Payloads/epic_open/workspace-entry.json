@@ -42,5 +42,6 @@
     "selectionSource": "thread"
   },
   "reviewsAvailable": true,
-  "canLinkWorkspaces": true
+  "canLinkWorkspaces": true,
+  "indexConnected": false
 }

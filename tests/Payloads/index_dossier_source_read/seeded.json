@@ -7,5 +7,6 @@
     "totalLength": 10,
     "nextOffset": null,
     "truncation": null
-  }
+  },
+  "storage": "local"
 }

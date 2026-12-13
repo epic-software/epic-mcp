@@ -51,7 +51,7 @@ public sealed partial class CapabilityActionTests
     public async Task DeclaredCapabilities_MatchTheModuleActionConstants()
     {
         // Arrange
-        IReadOnlyList<IMcpModule> modules = ModuleComposition.Create(ModuleCatalog.Registrations.Select(registration => registration.Id).ToArray(), ModuleCatalog.Registrations);
+        IReadOnlyList<IMcpModule> modules = ModuleComposition.Create(ModuleCatalog.Registrations(NoDatabase.Path).Select(registration => registration.Id).ToArray(), ModuleCatalog.Registrations(NoDatabase.Path));
 
         var constants = modules.Select(module => module.GetType().Assembly).Append(typeof(WorkspaceActions).Assembly).Distinct()
             .SelectMany(assembly => assembly.GetTypes())

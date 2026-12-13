@@ -27,6 +27,41 @@ test("an open document gives the model the arguments of the document tools", () 
   ].join("\n"))
 })
 
+test("a page of the local storage gives the model the storage with the index, the document and the dossier", () => {
+  const location = { view: "sources", workspaceId: "team", shortKey: "research", documentId: "first" } as const
+  const part = indexPageContext({ location, workspace, index: research, document: report, storage: "local" })
+
+  assert.deepEqual(part, {
+    view: "Local document",
+    items: [
+      { kind: "workspace", title: "Team", ids: { workspaceId: "team" } },
+      { kind: "index", title: "Research", ids: { workspaceId: "team", shortKey: "research", storage: "local" } },
+      { kind: "document", title: "First report", ids: { documentId: "first", storage: "local" } },
+    ],
+  })
+  assert.equal(indexPageContext({ location: { view: "home" }, storage: "local" }).view, "Local dashboard")
+  assert.deepEqual(dossierContext({ index: research, dossier: { id: "d1", revisionId: "r7", title: "Pricing dossier" } }, "local")!.items![0].ids,
+    { workspaceId: "team", shortKey: "research", dossierId: "d1", revisionId: "r7", storage: "local" })
+  assert.deepEqual(dossierContext({ index: research, editing: true }, "local")!.items![0].ids,
+    { workspaceId: "team", shortKey: "research", storage: "local" })
+})
+
+test("an own page of a connected installation gives the model the host as storage and keeps the name of its view", () => {
+  const location = { view: "sources", workspaceId: "team", shortKey: "research", documentId: "first" } as const
+  const part = indexPageContext({ location, workspace, index: research, document: report, storage: "connected" })
+
+  assert.deepEqual(part, {
+    view: "Document",
+    items: [
+      { kind: "workspace", title: "Team", ids: { workspaceId: "team" } },
+      { kind: "index", title: "Research", ids: { workspaceId: "team", shortKey: "research", storage: "connected" } },
+      { kind: "document", title: "First report", ids: { documentId: "first", storage: "connected" } },
+    ],
+  })
+  assert.deepEqual(dossierContext({ index: research, dossier: { id: "d1", revisionId: "r7", title: "Pricing dossier" } }, "connected")!.items![0].ids,
+    { workspaceId: "team", shortKey: "research", dossierId: "d1", revisionId: "r7", storage: "connected" })
+})
+
 test("each Index location names its view and only what is open there", () => {
   assert.deepEqual(indexPageContext({ location: { view: "home" } }), { view: "Dashboard", items: [] })
   assert.deepEqual(indexPageContext({ location: { view: "home" }, workspace }).items,

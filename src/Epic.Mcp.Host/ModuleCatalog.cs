@@ -17,14 +17,19 @@ public static class ModuleCatalog
     /// <summary>
     /// Orders dependencies before consumers without runtime discovery or a graph resolver.
     /// </summary>
-    public static IReadOnlyList<ModuleRegistration> Registrations { get; } = ForApp(["workspace"], null);
+    /// <param name="databasePath">
+    /// The absolute path of the database that every module with storage is composed on. The program resolves it
+    /// once at start; no module reads it from the process.
+    /// </param>
+    /// <returns>The registrations of the release, with the default app configuration of a standalone installation.</returns>
+    public static IReadOnlyList<ModuleRegistration> Registrations(string databasePath) => ForApp(["workspace"], null, databasePath);
 
-    internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule, HostSettings? hosted = null) => Array.AsReadOnly<ModuleRegistration>(
+    internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule, string databasePath, HostSettings? hosted = null) => Array.AsReadOnly<ModuleRegistration>(
     [
-        new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(enabled, defaultModule)),
-        new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule(hosted)),
+        new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(databasePath, enabled, defaultModule, indexConnected: hosted is not null)),
+        new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule(databasePath, hosted)),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
-        new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule()),
-        new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule())
+        new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule(databasePath)),
+        new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule(databasePath))
     ]);
 }

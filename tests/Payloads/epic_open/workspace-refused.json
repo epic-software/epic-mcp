@@ -10,5 +10,6 @@
   "selectionSource": null,
   "catalogError": null,
   "reviewsAvailable": false,
-  "canLinkWorkspaces": false
+  "canLinkWorkspaces": false,
+  "indexConnected": false
 }

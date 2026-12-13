@@ -39,7 +39,7 @@ internal sealed class GitHubTestApi : HttpMessageHandler
         var services = new ServiceCollection();
         services.AddSingleton(clock ?? TimeProvider.System);
         services.AddSingleton<IProviderCredentials>(new FixedProviderCredentials(token ?? (() => "test-secret")));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         services.UseScriptedProvider(ProviderEndpoint.GitHub, () => new BorrowedHandler(this));
         ServiceProvider provider = services.BuildServiceProvider();
         var connector = GitHubConnector.Create(provider.GetRequiredService<GitHubTransport>(),

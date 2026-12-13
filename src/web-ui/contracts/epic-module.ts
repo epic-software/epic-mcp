@@ -104,8 +104,11 @@ export interface ResolvedPage {
   render(context: PageContext): ReactNode
 }
 
-/** A host capability a feature needs. The shell maps each one to its availability. */
-export type FeatureRequirement = "reviews"
+/**
+ * A host capability a feature needs. The shell maps each one to its availability. `connectedIndex` holds in an
+ * installation that is connected to a host, where Index has the indexes on the host next to the ones on this PC.
+ */
+export type FeatureRequirement = "reviews" | "connectedIndex"
 
 export interface EpicFeature {
   view: ViewId
@@ -119,6 +122,11 @@ export interface EpicFeature {
   /** Provides state to every page of the feature's view, so it survives navigation between those pages. */
   Scope?: ComponentType<{ context: PageContext; hash: string; location: unknown; children: ReactNode }>
   pages: readonly EpicPage[]
+}
+
+/** An entry in the top navigation for a page that another feature of the same view serves. It resolves no address itself. */
+export function navigationEntry(nav: NonNullable<EpicPage["nav"]>): EpicPage {
+  return { nav, resolve: () => undefined }
 }
 
 export function page<P extends Route>(route: P, options: Omit<EpicPage, "resolve">,

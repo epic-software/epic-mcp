@@ -118,6 +118,8 @@ public sealed class LayeringTests
     /// <remarks>
     /// <c>Epic.Infra.Hosted</c> is named beside the contracts: the host reads the two settings of connected mode once
     /// at start, validates the address with that project and hands the result to the modules. It registers nothing of it.
+    /// <c>Epic.Infra.Sqlite</c> is named for the same reason: the host reads the database path once at start, resolves
+    /// it with that project and hands the result to the modules. It opens no database and registers no storage.
     /// </remarks>
     [Test]
     public async Task Host_ReferencesModuleEntryPointsRatherThanTheirAdapters()
@@ -132,7 +134,7 @@ public sealed class LayeringTests
         {
             await Assert.That(dependency.StartsWith("Epic.Modules.", StringComparison.Ordinal)
                 || dependency.EndsWith(".Contracts", StringComparison.Ordinal)
-                || dependency is "Epic.Mcp" or "Epic.Mcp.Hosting" or "Epic.Configuration" or "Epic.Infra.Hosted").IsTrue().Because($"The host references adapter {dependency} instead of composing its module.");
+                || dependency is "Epic.Mcp" or "Epic.Mcp.Hosting" or "Epic.Configuration" or "Epic.Infra.Hosted" or "Epic.Infra.Sqlite").IsTrue().Because($"The host references adapter {dependency} instead of composing its module.");
         }
     }
 
@@ -306,6 +308,35 @@ public sealed class LayeringTests
             await Assert.That(matches).IsEquivalentTo(expected).Because(name);
         }
     }
+
+    /// <summary>
+    /// Keeps the database path a setting that a program reads once at its entry point and hands to what it composes.
+    /// A module or an adapter that read it from the process, or fell back to the user's default database, would
+    /// make every other host set a process variable to be safe.
+    /// </summary>
+    [Test]
+    public async Task DatabasePath_IsChosenByEntryPointsOnly()
+    {
+        // Arrange
+        string host = Path.Combine("Epic.Mcp.Host", "LocalDatabase.cs");
+        string designTime = Path.Combine("Epic.Database.Migrations", "EpicDbContextFactory.cs");
+        string maintenance = Path.Combine("Epic.Database.Migrations", "Program.cs");
+        string policy = Path.Combine("Epic.Infra.Sqlite", "EpicDatabase.cs");
+
+        // Act
+        string[] readers = [.. SourceFilesThatContain("EPIC_DATABASE", "EpicDatabase.PathVariable")];
+        string[] defaults = [.. SourceFilesThatContain("EpicDatabase.ResolvePath(")];
+
+        // Assert
+        await Assert.That(readers).IsEquivalentTo([host, designTime, policy]);
+        await Assert.That(defaults).IsEquivalentTo([host, designTime, maintenance]);
+    }
+
+    // The source files, relative to the source folder, that hold at least one of the texts.
+    private static IEnumerable<string> SourceFilesThatContain(params string[] texts) =>
+        ProviderSourceFiles()
+            .Where(file => File.ReadAllText(file) is string source && texts.Any(text => source.Contains(text, StringComparison.Ordinal)))
+            .Select(file => Path.GetRelativePath(Path.Combine(Sut, "src"), file));
 
     /// <summary>
     /// Leaves creating a credential, and every value derived from its token, to provider access code. A grant

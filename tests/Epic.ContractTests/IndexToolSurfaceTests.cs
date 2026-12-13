@@ -17,7 +17,7 @@ public sealed class IndexToolSurfaceTests
     public async Task ProblemsAsync_IndexModule_ReportsNothing(CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new IndexModule();
+        var module = new IndexModule(Epic.Testing.NoDatabase.Path);
 
         // Act
         IReadOnlyList<string> actual = await ToolSurface.ProblemsAsync(module, cancellationToken: cancellationToken);

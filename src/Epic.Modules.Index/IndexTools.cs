@@ -19,13 +19,22 @@ namespace Epic.Modules.Index;
 /// visibility is declared by <see cref="IndexToolSurface"/>.
 /// </para>
 /// <para>
+/// A tool that names an index takes the storage that keeps it and asks <see cref="IndexStorages"/> for the operations
+/// of that storage inside its envelope, so a storage that the installation does not have is refused as invalid input.
+/// A tool that takes a summary request ID and no index uses the local storage, the only one that issues such a request.
+/// </para>
+/// <para>
+/// A tool that takes a storage names in its result the storage that answered, through <see cref="StorageNamedResult"/>.
+/// A write goes through <see cref="Admit"/> first: a connected installation refuses a write that names no storage,
+/// and a write for the host demands <see cref="IndexActions.Share"/> next to <see cref="IndexActions.Write"/>.
+/// </para>
+/// <para>
 /// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of a
 /// method into the input schema, where a model reads it. The description attribute on a method stays the text a
 /// model reads for the tool itself.
 /// </para>
 /// </remarks>
-internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocuments documents, IndexSummaries summaries, IndexDossiers dossiers,
-    ICapabilityAuthorization authorization, IndexReads reads)
+internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuthorization authorization, IndexReads reads)
 {
     /// <summary>
     /// Names the catalog operation used when the Index route opens.
@@ -85,6 +94,7 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
     /// <param name="documentId">Document ID, eight lowercase characters, from index_sources or an upload receipt.</param>
     /// <param name="offset">Character position to start reading at.</param>
     /// <param name="limit">Most characters to return.</param>
+    /// <param name="storage">The storage that keeps the index, or null for the installation's own.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>One window of the Markdown, framed as third-party text.</returns>
     [McpServerTool(Name = ReadName, Title = "Read an Index document", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -93,31 +103,36 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
     public partial ValueTask<CallToolResult> Read(Guid workspaceId, string shortKey, string documentId,
         [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
         [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
-        CancellationToken cancellationToken = default) =>
-        ReadAsync(() => reads.DocumentAsync(workspaceId, shortKey, documentId, offset, limit, cancellationToken));
+        [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
+        ReadAsync(storage, () => reads.DocumentAsync(storage, workspaceId, shortKey, documentId, offset, limit, cancellationToken));
 
     /// <summary>
     /// Lists registered workspaces and indexes for navigation.
     /// </summary>
+    /// <param name="storage">The storage to list, or null for the installation's own.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The workspaces and their indexes.</returns>
     [McpServerTool(Name = CatalogName, Title = "List workspaces and indexes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(IndexCatalog))]
     [Description("Lists Epic workspaces and their knowledge indexes. Use a workspace ID and an index short key with index_sources to list folders and documents.")]
-    public partial ValueTask<CallToolResult> Catalog(CancellationToken cancellationToken) => ReadAsync(() => catalogs.CatalogAsync(cancellationToken));
+    public partial ValueTask<CallToolResult> Catalog([Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null,
+        CancellationToken cancellationToken = default) =>
+        ReadAsync(storage, () => storages.For(storage).Catalogs.CatalogAsync(cancellationToken));
 
     /// <summary>
     /// Lists folders and current document metadata in the selected index.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
+    /// <param name="storage">The storage that keeps the index, or null for the installation's own.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The folders and document metadata.</returns>
     [McpServerTool(Name = SourcesName, Title = "List folders and documents of an index", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSources))]
     [Description("Lists the folders and the uploaded documents of one Epic knowledge index, with each document's ID, title, description and size. Read a document with index_document_read.")]
-    public partial ValueTask<CallToolResult> Sources(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
-        ReadAsync(() => catalogs.SourcesAsync(workspaceId, shortKey, cancellationToken));
+    public partial ValueTask<CallToolResult> Sources(Guid workspaceId, string shortKey,
+        [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
+        ReadAsync(storage, () => storages.For(storage).Catalogs.SourcesAsync(workspaceId, shortKey, cancellationToken));
 
     /// <summary>
     /// Starts an index in an existing workspace.
@@ -126,14 +141,15 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
     /// <param name="shortKey">Key for the new index: 1 to 20 lowercase ASCII letters, digits or hyphens, unused in the workspace.</param>
     /// <param name="title">Display title of the index; must not be blank.</param>
     /// <param name="description">What the index collects. Omit or pass null for none.</param>
+    /// <param name="storage">The storage that will keep the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The new index.</returns>
     [McpServerTool(Name = CreateName, Title = "Create a knowledge index", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(IndexEntry))]
     [Description("Creates a knowledge index in a registered Epic workspace. Fails when the workspace already has an index with that key.")]
     public partial ValueTask<CallToolResult> Create(Guid workspaceId, string shortKey, string title, string? description = null,
-        CancellationToken cancellationToken = default) =>
-        WriteAsync(() => catalogs.CreateIndexAsync(workspaceId, shortKey, title, description ?? "", cancellationToken));
+        [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
+        WriteAsync(storage, () => storages.For(storage).Catalogs.CreateIndexAsync(workspaceId, shortKey, title, description ?? "", cancellationToken));
 
     /// <summary>
     /// Creates a flat upload destination within an index.
@@ -141,13 +157,15 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
     /// <param name="name">Folder name: not blank, no surrounding spaces, no trailing period, no characters a Windows filename forbids, unused in the index without regard to case.</param>
+    /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The new folder.</returns>
     [McpServerTool(Name = FolderName, Title = "Create a folder in an index", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(IndexFolder))]
     [Description("Creates a folder in an Epic knowledge index. Documents are uploaded into a folder. Fails when the index already has a folder with that name.")]
-    public partial ValueTask<CallToolResult> CreateFolder(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken = default) =>
-        WriteAsync(() => catalogs.CreateFolderAsync(workspaceId, shortKey, name, cancellationToken));
+    public partial ValueTask<CallToolResult> CreateFolder(Guid workspaceId, string shortKey, string name,
+        [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
+        WriteAsync(storage, () => storages.For(storage).Catalogs.CreateFolderAsync(workspaceId, shortKey, name, cancellationToken));
 
     /// <summary>
     /// Acknowledges one UTF-8 Markdown upload without presenting old metadata as current.
@@ -169,6 +187,7 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
     /// <param name="contentBase64">The file bytes, base64-encoded UTF-8 Markdown of at most 10 MiB. Give this or contentText, not both.</param>
     /// <param name="title">Document title. Omit or pass null to use the filename without .md.</param>
     /// <param name="description">Document description. Omit or pass null for none.</param>
+    /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the upload before it commits.</param>
     /// <returns>A receipt and whether this call stored the document.</returns>
     [McpServerTool(Name = UploadName, Title = "Upload a Markdown document", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
@@ -176,9 +195,9 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
     [Description("Uploads one Markdown file to a folder of an Epic knowledge index. Pass the Markdown as contentText; contentBase64 is for the original bytes of a file. Reuse the upload ID only for an identical retry. Returns a receipt; read index_sources for current metadata.")]
     public partial ValueTask<CallToolResult> Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
         string? contentText = null, string? contentBase64 = null, string? title = null, string? description = null,
-        CancellationToken cancellationToken = default) =>
-        WriteAsync(() => documents.UploadAsync(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
-            cancellationToken));
+        [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
+        WriteAsync(storage, () => storages.For(storage).Documents.UploadAsync(
+            new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText), cancellationToken));
 
     /// <summary>
     /// Reads only the document bound to the request and requires Index read access.
@@ -195,7 +214,7 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
         [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
         [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
         CancellationToken cancellationToken = default) =>
-        ReadAsync(async () => DocumentTextResult.Read(await summaries.ReadSummaryAsync(requestId, cancellationToken), offset, limit));
+        ReadAsync(async () => DocumentTextResult.Read(await storages.Local.Summaries.ReadSummaryAsync(requestId, cancellationToken), offset, limit));
 
     /// <summary>
     /// Prepares a document reference for handoff to the conversation.
@@ -204,15 +223,16 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
     /// <param name="shortKey">Key of the index within the workspace.</param>
     /// <param name="documentId">Document ID of the document to summarize.</param>
     /// <param name="suggestTitle">True to let the saved summary also replace the document title.</param>
+    /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the source check before the reservation is written.</param>
     /// <returns>The reservation.</returns>
     [McpServerTool(Name = RequestSummaryName, Title = "Request a document summary", ReadOnly = false, Destructive = false, Idempotent = false,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSummaryReservation))]
     [Description("Reserves an Index summary request for a stored Markdown document. A new request replaces an earlier pending request for the same document.")]
     public partial ValueTask<CallToolResult> RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
-        CancellationToken cancellationToken) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write, IndexActions.Read], writes: true, async () =>
-            ToolResults.Ok(await summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken)));
+        [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
+        WriteAsync([IndexActions.Write, IndexActions.Read], storage, () =>
+            storages.For(storage).Summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken));
 
     /// <summary>
     /// Reports whether an agent completed the requested summary.
@@ -224,7 +244,7 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSummaryStatus))]
     [Description("Checks whether a requested Index summary has been saved.")]
     public partial ValueTask<CallToolResult> SummaryStatus(Guid requestId, CancellationToken cancellationToken) =>
-        ReadAsync(() => summaries.SummaryStatusAsync(requestId, cancellationToken));
+        ReadAsync(() => storages.Local.Summaries.SummaryStatusAsync(requestId, cancellationToken));
 
     /// <summary>
     /// Saves the summary against a completed document in the selected index.
@@ -242,14 +262,61 @@ internal sealed partial class IndexTools(IIndexCatalogs catalogs, IIndexDocument
         UseStructuredContent = true, OutputSchemaType = typeof(IndexDocumentSummary))]
     [Description("Completes a pending Epic Index summary request with one to three short summary sentences, which replace the document description. Use the request ID from the Index conversation message. Supply a suggested title only when requested; it replaces the document title.")]
     public partial CallToolResult SaveSummary(Guid requestId, string[] sentences, string? suggestedTitle = null) =>
-        RunWrite(() => summaries.SaveSummary(requestId, sentences, suggestedTitle));
+        RunWrite(() => storages.Local.Summaries.SaveSummary(requestId, sentences, suggestedTitle));
 
+    // A tool that takes a request ID and no index names no storage, so its result names none either.
     private CallToolResult RunWrite<T>(Func<T> operation) =>
         IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, operation);
 
-    private ValueTask<CallToolResult> WriteAsync<T>(Func<Task<T>> operation) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write], writes: true, async () => ToolResults.Ok(await operation()));
+    private CallToolResult RunWrite<T>(IndexStorage? storage, Func<T> operation) =>
+        IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, () =>
+        {
+            IndexStorage written = Admit(storage);
+            return StorageNamedResult.Ok(operation(), written);
+        });
+
+    private ValueTask<CallToolResult> WriteAsync<T>(IndexStorage? storage, Func<Task<T>> operation) =>
+        WriteAsync([IndexActions.Write], storage, operation);
+
+    private ValueTask<CallToolResult> WriteAsync<T>(string[] actions, IndexStorage? storage, Func<Task<T>> operation) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, actions, writes: true, async () =>
+        {
+            IndexStorage written = Admit(storage);
+            return StorageNamedResult.Ok(await operation(), written);
+        });
 
     private ValueTask<CallToolResult> ReadAsync<T>(Func<Task<T>> operation) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () => ToolResults.Ok(await operation()));
+
+    private ValueTask<CallToolResult> ReadAsync<T>(IndexStorage? storage, Func<Task<T>> operation) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () =>
+        {
+            IndexStorage read = storages.OfRead(storage);
+            return StorageNamedResult.Ok(await operation(), read);
+        });
+
+    /// <summary>
+    /// Lets a write through to the storage that its call names.
+    /// </summary>
+    /// <remarks>
+    /// Called inside the envelope of the tool, after the envelope has demanded <see cref="IndexActions.Write"/>, so a
+    /// refusal is classified like every other one. A write for the host also demands <see cref="IndexActions.Share"/>:
+    /// the installation may leave that action out, and the host program gives it a budget of its own.
+    /// </remarks>
+    /// <param name="storage">The storage that the call names, or <see langword="null"/> when it names none.</param>
+    /// <returns>The storage that the write goes to.</returns>
+    /// <exception cref="IndexRuleException">
+    /// The call names a storage that this installation does not have, or it names none on a connected installation.
+    /// </exception>
+    /// <exception cref="CapabilityDeniedException">The write is for the host and the installation does not allow that.</exception>
+    private IndexStorage Admit(IndexStorage? storage)
+    {
+        IndexStorage written = storages.OfWrite(storage);
+        if (written == IndexStorage.Connected)
+        {
+            authorization.Demand(IndexActions.Share);
+        }
+
+        return written;
+    }
 }

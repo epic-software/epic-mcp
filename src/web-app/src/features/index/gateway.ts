@@ -1,6 +1,6 @@
 import { createToolClient, openExternalLink, ToolError, type LinkBridge, type MessageBridge, type ToolBridge } from "@epic/web-ui/tools"
 import type { DossierDraft, DossierScope } from "./dossier-model.ts"
-import type { IndexScope } from "./index-navigation.ts"
+import type { IndexScope, IndexStorage, NamedStorage } from "./index-navigation.ts"
 import type { UploadRequest } from "./upload-attempt.ts"
 import { indexParsers, type IndexResults } from "./index-payloads.ts"
 
@@ -50,14 +50,25 @@ const names = {
 export const indexToolParsers = Object.fromEntries((Object.keys(names) as (keyof IndexResults)[])
   .map(operation => [names[operation], indexParsers[operation]]))
 
-export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge) {
+// A summary request is found by its ID alone. Only the local storage issues one, so its tools take no storage.
+const requestKeyed: ReadonlySet<keyof IndexResults> = new Set(["summaryStatus"])
+
+/**
+ * The Index tools as the pages call them. With a storage, every call that names an index, and the catalog, asks for
+ * that storage. A page of the installation's own storage names the host in a connected installation, where the server
+ * refuses a write that names no storage. In a standalone installation it names none, and the server answers from its
+ * only storage, as it did before storages existed.
+ */
+export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge, storage?: IndexStorage, connected = false) {
+  const named: NamedStorage | undefined = storage ?? (connected ? "connected" : undefined)
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
   const client = createToolClient(app)
 
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
   // here, by name, instead of somewhere in a component.
   async function call<K extends keyof IndexResults>(operation: K, args: IndexRequests[NoInfer<K>], signal?: AbortSignal): Promise<IndexResults[K]> {
-    const parsed = await client.call(names[operation], args, indexParsers[operation], { signal }).catch((failure: unknown) => {
+    const sent = named && !requestKeyed.has(operation) ? { ...args, storage: named } : args
+    const parsed = await client.call(names[operation], sent, indexParsers[operation], { signal }).catch((failure: unknown) => {
       if (operation === "dossierSave" && failure instanceof ToolError && failure.writeOutcome === "Rejected")
         throw new DossierWriteRejected(failure.message, { cause: failure })
       throw failure
@@ -118,7 +129,7 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge)
     return { requestId, delivery }
   }
 
-  return { call, requestSummary, canMessage, openExternalLink: (url: string) => openExternalLink(app, url) }
+  return { call, requestSummary, canMessage, storage, named, openExternalLink: (url: string) => openExternalLink(app, url) }
 }
 
 export type IndexGateway = ReturnType<typeof createIndexGateway>

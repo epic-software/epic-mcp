@@ -20,7 +20,7 @@ namespace Epic.UnitTests;
 [Property("Requirement", "reviews-tool-failures")]
 public sealed class ReviewsToolFailureTests
 {
-    private ReviewsModule Sut { get; } = new();
+    private ReviewsModule Sut { get; } = new(NoDatabase.Path);
 
     private const string FlagMessage = "Flag registration outcome is uncertain. Retry with the same Flag ID.";
     private static readonly Guid Workspace = new("10000000-0000-0000-0000-0000000000bb");
@@ -279,12 +279,12 @@ public sealed class ReviewsToolFailureTests
         await Assert.That(findings.Calls).IsEquivalentTo(new[] { expected }, CollectionOrdering.Matching);
     }
 
-    private static ModuleCapability Capability(string action) => new ReviewsModule().Capabilities.Single(item => item.Action == action);
+    private static ModuleCapability Capability(string action) => new ReviewsModule(NoDatabase.Path).Capabilities.Single(item => item.Action == action);
 
     private static ServiceProvider ActionServices(Findings findings)
     {
         var services = new ServiceCollection();
-        new ReviewsModule().ConfigureServices(services);
+        new ReviewsModule(NoDatabase.Path).ConfigureServices(services);
         // The last registration wins, so the action handler receives the recording use case.
         services.AddSingleton<IFindingService>(findings);
         services.AddSingleton<ICapabilityAuthorization>(new Authorization());
@@ -297,7 +297,7 @@ public sealed class ReviewsToolFailureTests
     private Task<CallToolResult> RegisterFlagAsync(Exception failure, Authorization? authorization = null)
     {
         var request = new RegisterFlag("flag-1", Workspace, Guid.NewGuid(), "Title", "Description", "Raiser", "4f8a2c17cfc14e1dad44cf103ebc2edc19c74207", new EvidencePayload(new("Author")), Branch: "main");
-        return RegisteredTools.InvokeAsync(new ReviewsModule(), services =>
+        return RegisteredTools.InvokeAsync(new ReviewsModule(NoDatabase.Path), services =>
         {
             services.AddSingleton<IFlagRegistrationService>(new Flags(failure));
             services.AddSingleton<ICapabilityAuthorization>(authorization ?? new Authorization());

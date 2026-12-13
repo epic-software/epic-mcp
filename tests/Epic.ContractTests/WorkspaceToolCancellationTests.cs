@@ -18,7 +18,7 @@ namespace Epic.ContractTests;
 [Property("Requirement", "workspace-setup")]
 public sealed class WorkspaceToolCancellationTests
 {
-    private static WorkspaceModule Sut => new();
+    private static WorkspaceModule Sut => new(NoDatabase.Path);
 
     [Test]
     public async Task Launch_FailedReadback_KeepsTheSameDraftAvailableForRecovery(CancellationToken cancellationToken)

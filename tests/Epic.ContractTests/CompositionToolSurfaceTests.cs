@@ -117,7 +117,7 @@ public sealed partial class CompositionToolSurfaceTests
 
     // Every module the release knows, selected together and attached to the apps they contribute to, as the host does.
     private static IReadOnlyList<IMcpModule> Compose() =>
-        ModuleComposition.Create([.. ModuleCatalog.Registrations.Select(registration => registration.Id)], ModuleCatalog.Registrations);
+        ModuleComposition.Create([.. ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path).Select(registration => registration.Id)], ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path));
 
     private static string[] Duplicates(IEnumerable<string> names) =>
         [.. names.GroupBy(name => name, StringComparer.Ordinal).Where(group => group.Count() > 1).Select(group => group.Key).Order(StringComparer.Ordinal)];

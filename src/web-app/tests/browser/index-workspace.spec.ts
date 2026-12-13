@@ -276,6 +276,109 @@ test("Refresh Index reloads the open source document", { tag: "@requirement:epic
   await expect(app.getByText("Uploaded evidence", { exact: true })).toBeVisible()
 })
 
+type StorageCatalog = { workspaces: { id: string; code: string; name: string }[]; indexes: { workspaceId: string; shortKey: string; title: string; description: string }[] }
+
+// Answers the Index reads of the local storage with an index of this PC, and records which storage each read named.
+// With a catalog for the host, every other read is answered with it; without one the test host answers them.
+async function answerLocalStorage(page: Page, host?: StorageCatalog) {
+  await page.addInitScript(hostCatalog => {
+    if (window !== window.top) return
+    const reads: string[] = []
+    Object.assign(window, { storageReads: reads })
+    const local: StorageCatalog = {
+      workspaces: [{ id: "workspace-1", code: "RSH", name: "Research" }],
+      indexes: [{ workspaceId: "workspace-1", shortKey: "notes", title: "Own notes", description: "" }],
+    }
+    window.addEventListener("message", event => {
+      const request = event.data as { jsonrpc?: string; id?: number; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } }
+      const name = request?.params?.name
+      if (request?.jsonrpc !== "2.0" || request.method !== "tools/call" || !name?.startsWith("index_")) return
+      const storage = request.params?.arguments?.storage
+      reads.push(name + ":" + (typeof storage === "string" ? storage : "own"))
+      const catalog = storage === "local" ? local : hostCatalog
+      if (!catalog) return
+      event.stopImmediatePropagation()
+      const structuredContent = name === "index_catalog" ? catalog
+        : name === "index_dossier_list" ? { dossiers: [] } : { folders: [], documents: [] }
+      ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, result: { content: [], structuredContent } }, { targetOrigin: location.origin })
+    }, true)
+  }, host)
+  return () => page.evaluate(() => (window as unknown as { storageReads: string[] }).storageReads)
+}
+
+test("a connected installation shows the indexes of the host and the local ones on pages of their own", async ({ page }) => {
+  const reads = await answerLocalStorage(page)
+  await page.goto("/epic-app.html?guide&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const hash = appHash(page)
+  const pages = app.getByRole("navigation", { name: "Epic pages" })
+  const rail = app.getByRole("navigation", { name: "Indexes", exact: true })
+
+  // The launch opens the indexes of the host, and each of its reads names the connected storage.
+  await expect(pages.getByRole("link")).toHaveText(["Connected indexes", "Local indexes"])
+  await expect(pages.getByRole("link", { name: "Connected indexes" })).toHaveAttribute("aria-current", "page")
+  await expect(rail.getByRole("button", { name: "Guide", exact: true })).toBeVisible()
+  expect((await reads()).length).toBeGreaterThan(0)
+  expect((await reads()).filter(read => !read.endsWith(":connected"))).toEqual([])
+
+  await pages.getByRole("link", { name: "Local indexes" }).click()
+  await expect.poll(hash).toBe("#/index/local")
+  await expect(pages.getByRole("link", { name: "Local indexes" })).toHaveAttribute("aria-current", "page")
+  await expect(pages.getByRole("link", { name: "Connected indexes" })).not.toHaveAttribute("aria-current", "page")
+  await expect(rail.getByRole("button", { name: "Own notes", exact: true })).toBeVisible()
+  await expect(rail.getByRole("button", { name: "Guide", exact: true })).toHaveCount(0)
+
+  // An index of the local storage keeps its storage in the address, and so do its sources.
+  await rail.getByRole("button", { name: "Own notes", exact: true }).click()
+  await expect.poll(hash).toBe("#/index/local/workspace-1/notes")
+  await app.getByRole("button", { name: "Sources", exact: true }).click()
+  await expect.poll(hash).toBe("#/index/local/workspace-1/notes/sources")
+  await expect(pages.getByRole("link", { name: "Local indexes" })).toHaveAttribute("aria-current", "page")
+  const local = (await reads()).filter(read => read.endsWith(":local")).map(read => read.split(":")[0])
+  expect(new Set(local)).toEqual(new Set(["index_catalog", "index_dossier_list", "index_sources"]))
+
+  await pages.getByRole("link", { name: "Connected indexes" }).click()
+  await expect.poll(hash).toBe("#/index")
+  await expect(rail.getByRole("button", { name: "Guide", exact: true })).toBeVisible()
+  await expect(rail.getByRole("button", { name: "Own notes", exact: true })).toHaveCount(0)
+})
+
+test("the Connected indexes page starts at a workspace of the host when the host does not have the one selected on this PC", async ({ page }) => {
+  await answerLocalStorage(page, {
+    workspaces: [{ id: "host-1", code: "SHR", name: "Shared team" }, { id: "host-2", code: "PRT", name: "Partners" }],
+    indexes: [{ workspaceId: "host-1", shortKey: "handbook", title: "Handbook", description: "" }],
+  })
+  // The launch selects Research, a workspace of this PC that the host does not know.
+  await page.goto("/epic-app.html?guide&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const pages = app.getByRole("navigation", { name: "Epic pages" })
+  const rail = app.getByRole("navigation", { name: "Indexes", exact: true })
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+
+  await expect(rail.getByRole("button", { name: "Handbook", exact: true })).toBeVisible()
+  await expect(picker).toHaveText("Shared team")
+  await expect(app.getByText("The requested workspace is unavailable.")).toHaveCount(0)
+
+  // The Local indexes page follows the selection of this PC.
+  await pages.getByRole("link", { name: "Local indexes" }).click()
+  await expect(rail.getByRole("button", { name: "Own notes", exact: true })).toBeVisible()
+  await expect(picker).toHaveText("Research")
+
+  await pages.getByRole("link", { name: "Connected indexes" }).click()
+  await expect(rail.getByRole("button", { name: "Handbook", exact: true })).toBeVisible()
+  await expect(picker).toHaveText("Shared team")
+})
+
+test("an installation without a host has no Connected indexes and Local indexes entries", async ({ page }) => {
+  const reads = await answerLocalStorage(page)
+  await page.goto("/epic-app.html?guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+
+  await expect(app.getByRole("navigation", { name: "Indexes", exact: true }).getByRole("button", { name: "Guide", exact: true })).toBeVisible()
+  await expect(app.getByRole("navigation", { name: "Epic pages" })).toHaveCount(0)
+  expect((await reads()).filter(read => !read.endsWith(":own"))).toEqual([])
+})
+
 test("Back to an index of the previous workspace keeps the selected workspace and finds no index", async ({ page }) => {
   await page.goto("/epic-app.html?guide&collisionIndex&dossier&initial=research")
   const app = page.frameLocator("iframe[title=Epic]")

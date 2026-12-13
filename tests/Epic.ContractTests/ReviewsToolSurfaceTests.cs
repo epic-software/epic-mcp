@@ -19,7 +19,7 @@ public sealed class ReviewsToolSurfaceTests
     public async Task ProblemsAsync_ReviewsModule_ReportsNothing(CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new ReviewsModule();
+        var module = new ReviewsModule(Epic.Testing.NoDatabase.Path);
         module.AttachToApp(WorkspaceModule.AppUri);
 
         // Act

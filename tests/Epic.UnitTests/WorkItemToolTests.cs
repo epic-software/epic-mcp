@@ -165,7 +165,7 @@ public sealed class WorkItemToolTests
     private sealed record WorkItemCall(IWorkItemReportService Source, ICapabilityAuthorization Authorization)
     {
         internal Task<CallToolResult> Read(int workItemId, CancellationToken token) =>
-            RegisteredTools.InvokeAsync(new WorkspaceModule(), services =>
+            RegisteredTools.InvokeAsync(new WorkspaceModule(NoDatabase.Path), services =>
             {
                 services.AddSingleton(new WorkItemReports(Source));
                 services.AddSingleton(Authorization);

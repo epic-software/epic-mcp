@@ -29,5 +29,6 @@
       "size": 10,
       "digest": "11BE4BB661121856C2F79F3EEEEBB433CF66844A65CDCD7CCFB1A0245C46D49F"
     }
-  ]
+  ],
+  "storage": "local"
 }

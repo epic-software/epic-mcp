@@ -2,5 +2,6 @@
   "id": "10000000-0000-0000-0000-000000000026",
   "workspaceId": "10000000-0000-0000-0000-000000000010",
   "indexKey": "wire",
-  "name": "Sources"
+  "name": "Sources",
+  "storage": "local"
 }

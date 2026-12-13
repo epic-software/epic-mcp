@@ -13,5 +13,6 @@
       "title": "Wire contracts",
       "description": "Frontend examples"
     }
-  ]
+  ],
+  "storage": "local"
 }

@@ -168,7 +168,7 @@ public sealed class ReviewsToolResultTests
 
     private static ReviewsModule Module()
     {
-        var module = new ReviewsModule();
+        var module = new ReviewsModule(NoDatabase.Path);
         module.AttachToApp(WorkspaceModule.AppUri);
         return module;
     }

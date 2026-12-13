@@ -124,7 +124,7 @@ public sealed class DesignerTests
     public async Task RequirementList_McpReturnsAnObjectWithRequirementRows()
     {
         // Arrange
-        await using WireFixture fixture = await WireFixture.StartAsync(new DesignerModule());
+        await using WireFixture fixture = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path));
         var workspace = new WorkspaceModel(s_workspace, WorkspaceCatalogScope.OrganizationId, "designer-wire", "Designer wire fixture");
         var paths = new Dictionary<Guid, (string Path, string? ShortName)>();
 
@@ -1121,7 +1121,7 @@ public sealed class DesignerTests
         DomainDetail domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation);
 
         // Act
-        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(), services =>
+        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(NoDatabase.Path), services =>
         {
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
             services.AddSingleton(app.Definitions);
@@ -1152,7 +1152,7 @@ public sealed class DesignerTests
         // Arrange
         var registrations = new ServiceCollection();
         registrations.AddLogging();
-        new DesignerModule().ConfigureMcp(registrations.AddMcpServer());
+        new DesignerModule(NoDatabase.Path).ConfigureMcp(registrations.AddMcpServer());
         using ServiceProvider services = registrations.BuildServiceProvider();
         McpServerOptions options = services.GetRequiredService<IOptions<McpServerOptions>>().Value;
 
@@ -1197,7 +1197,7 @@ public sealed class DesignerTests
         }
 
         Task<CallToolResult> Call(string name, object arguments) =>
-            RegisteredTools.InvokeAsync(new DesignerModule(), services =>
+            RegisteredTools.InvokeAsync(new DesignerModule(NoDatabase.Path), services =>
             {
                 services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
                 services.AddWorkspacePersistence(databasePath, WorkspaceAccess.Only(s_workspace));
@@ -2022,7 +2022,7 @@ public sealed class DesignerTests
         return source;
     }
 
-    private static Task<InMemoryMcpSession> StartToolsAsync(Fixture app) => InMemoryMcpSession.StartAsync(new DesignerModule(), services =>
+    private static Task<InMemoryMcpSession> StartToolsAsync(Fixture app) => InMemoryMcpSession.StartAsync(new DesignerModule(NoDatabase.Path), services =>
     {
         services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
         services.AddHostActor();

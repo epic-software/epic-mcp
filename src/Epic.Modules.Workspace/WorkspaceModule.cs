@@ -19,21 +19,39 @@ namespace Epic.Modules.Workspace;
 /// </summary>
 public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
 {
+    private readonly string _databasePath;
     private readonly EpicAppModules _appModules;
 
     /// <summary>
-    /// Creates the Workspace module with its default standalone app configuration.
+    /// Creates the Workspace module on the database it is given, with its default standalone app configuration.
     /// </summary>
-    public WorkspaceModule() : this([ModuleId], null)
+    /// <param name="databasePath">
+    /// The absolute path of the database. The host that composes the module supplies it: the module reads no
+    /// database path from the process and has no default.
+    /// </param>
+    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
+    public WorkspaceModule(string databasePath) : this(databasePath, [ModuleId], null)
     {
     }
 
     /// <summary>
-    /// Creates the Workspace module with the host's visible app modules.
+    /// Creates the Workspace module on the database it is given, with the host's visible app modules.
     /// </summary>
-    public WorkspaceModule(string[] enabledAppModules, string? defaultAppModule)
+    /// <param name="databasePath">
+    /// The absolute path of the database. The host that composes the module supplies it: the module reads no
+    /// database path from the process and has no default.
+    /// </param>
+    /// <param name="enabledAppModules">The views this host enables, in switcher order.</param>
+    /// <param name="defaultAppModule">The view that opens when a launch names none, or <see langword="null"/> for the first enabled view.</param>
+    /// <param name="indexConnected">
+    /// Whether the Index module offers the indexes on a host next to the local ones. The launch tells the view, so
+    /// the Index view can show a page for each.
+    /// </param>
+    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
+    public WorkspaceModule(string databasePath, string[] enabledAppModules, string? defaultAppModule, bool indexConnected = false)
     {
-        _appModules = new(enabledAppModules, defaultAppModule);
+        _databasePath = EpicDatabase.RequirePath(databasePath);
+        _appModules = new(enabledAppModules, defaultAppModule, indexConnected);
     }
 
     private const string ToolSelectionInstructions =
@@ -79,7 +97,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddSingleton(_appModules);
-        services.AddWorkspacePersistence(EpicDatabase.ResolvePath(), WorkspaceAccess.FromEnvironment());
+        services.AddWorkspacePersistence(_databasePath, WorkspaceAccess.FromEnvironment());
         services.AddServerInstructions(ToolSelectionInstructions);
         services.AddSingleton<ConfigurationCatalog>();
         services.AddSingleton<WorkItemReports>();
@@ -95,7 +113,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
         // Workspace owns the checkout binding and the provider adapters that verify an origin for it.
         services.TryAddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
         services.TryAddSingleton<IWorkspaceHostedCommitVerifier, WorkspaceHostedCommitVerifier>();
-        services.AddProviderAccess(EpicDatabase.ResolvePath());
+        services.AddProviderAccess(_databasePath);
     }
 
     /// <summary>
@@ -140,9 +158,9 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         WorkspaceProviders.VerifyCredentialScopes(services, services.GetService<ILogger<WorkspaceModule>>());
-        await SqliteSettingsSchemaService.VerifyReadyAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
+        await SqliteSettingsSchemaService.VerifyReadyAsync(_databasePath, cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
         await services.GetRequiredService<ConfigurationCatalog>().InitializeAsync(cancellationToken);
-        await WorkspacePersistence.VerifySchemaAsync(EpicDatabase.ResolvePath(), cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
+        await WorkspacePersistence.VerifySchemaAsync(_databasePath, cancellationToken, services.GetService<ILogger<WorkspaceModule>>());
         IWorkspaceCatalogQueryService catalog = services.GetRequiredService<IWorkspaceCatalogQueryService>();
         CheckoutOperations operations = services.GetRequiredService<CheckoutOperations>();
         ILogger<WorkspaceModule>? logger = services.GetService<ILogger<WorkspaceModule>>();

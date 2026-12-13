@@ -90,7 +90,7 @@ public sealed class DesignerProviderTests
         services.ConfigureHttpClientDefaults(builder => builder.ConfigureHttpClient(client =>
             client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "ambient-credential")));
         services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{approved:D}=https://github.com", _ => secret));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         services.UseScriptedProvider(ProviderEndpoint.GitHub, () => endpoint);
         using ServiceProvider provider = services.BuildServiceProvider();
         PullRequestProviderRegistration reviews = provider.GetServices<PullRequestProviderRegistration>()
@@ -164,7 +164,7 @@ public sealed class DesignerProviderTests
         var services = new ServiceCollection();
         services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{workspace:D}={organization}", _ => token));
         services.AddSingleton<IAdoSettingsService>(new WorkItemSettings(organization));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         services.UseScriptedProvider(ProviderEndpoint.AzureDevOps, () => endpoint);
         using ServiceProvider provider = services.BuildServiceProvider();
         var connection = new WorkspaceProviderConnection(Guid.NewGuid(), workspace, "AzureDevOps", organization);
@@ -195,7 +195,7 @@ public sealed class DesignerProviderTests
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(log));
         services.AddSingleton<IProviderCredentials>(new ProviderCredentials(null, _ => null));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         using var endpoint = new CallbackHandler((HttpRequestMessage _) => Task.FromException<HttpResponseMessage>(
             new HttpRequestException(sentinel, null, HttpStatusCode.ProxyAuthenticationRequired)));
         services.UseScriptedProvider(ProviderEndpoint.AzureDevOps, () => endpoint);
@@ -1145,7 +1145,7 @@ public sealed class ProviderCompositionTests
         var services = new ServiceCollection();
         services.ConfigureHttpClientDefaults(builder => builder.AddStandardResilienceHandler());
         services.AddSingleton<IProviderCredentials>(new ProviderCredentials(null, _ => "synthetic-token"));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         services.UseScriptedProvider(ProviderEndpoint.GitHub, () => endpoint);
         using ServiceProvider provider = services.BuildServiceProvider();
         IRepositoryIssueService issue = provider.GetServices<IssueProviderRegistration>().Single().Issues;
@@ -1167,7 +1167,7 @@ public sealed class ProviderCompositionTests
         var services = new ServiceCollection();
         services.AddSingleton<IProviderCredentials>(new ProviderCredentials(null, _ => token));
         services.AddSingleton<IAdoSettingsService>(new DesignerProviderTests.WorkItemSettings(new Uri("https://dev.azure.com/northwind")));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         using ServiceProvider provider = services.BuildServiceProvider();
         IConfigurationOwner page = provider.GetServices<IConfigurationOwner>().Single(owner => owner is AdoSettingsPageService);
 
@@ -1184,7 +1184,7 @@ public sealed class ProviderCompositionTests
         var log = new DesignerProviderTests.CapturedProviderLog();
         var services = new ServiceCollection();
         services.AddSingleton<IProviderCredentials>(_ => throw new InvalidOperationException(sentinel));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         using ServiceProvider provider = services.BuildServiceProvider();
 
         await Assert.That(() => WorkspaceProviders.VerifyCredentialScopes(provider, log)).ThrowsExactly<InvalidOperationException>();
@@ -1282,7 +1282,7 @@ public sealed class ProviderCompositionTests
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.SetMinimumLevel(LogLevel.Trace).AddProvider(log));
         services.AddSingleton<IProviderCredentials>(new ProviderCredentials($"{workspace:D}=https://github.com", _ => token));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         services.UseScriptedProvider(ProviderEndpoint.GitHub, () => endpoint);
         return services.BuildServiceProvider();
     }

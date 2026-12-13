@@ -311,10 +311,13 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
         public bool ReviewsAvailable { get; init; }
 
         public bool CanLinkWorkspaces { get; init; }
+
+        public bool IndexConnected { get; init; }
     }
 
-    private CallToolResult LaunchResult(EpicLaunch launch, string summary) =>
-        ToolResults.Ok<object>(launch with { ReviewsAvailable = ReviewsAvailable, CanLinkWorkspaces = CanLinkWorkspaces }, summary);
+    private CallToolResult LaunchResult(EpicLaunch launch, string summary) => ToolResults.Ok<object>(
+        launch with { ReviewsAvailable = ReviewsAvailable, CanLinkWorkspaces = CanLinkWorkspaces, IndexConnected = appModules?.IndexConnected == true },
+        summary);
 
     // No Epic view is enabled.
     private sealed record NoViewLaunch(string[] EnabledModules) : EpicLaunch(EnabledModules, null);
@@ -450,4 +453,4 @@ internal sealed record RepositoryFolderArgument(
     internal WorkspaceRepositoryInput ToInput() => new(Path, Name, ShortKey);
 }
 
-internal sealed record EpicAppModules(string[] Enabled, string? Default);
+internal sealed record EpicAppModules(string[] Enabled, string? Default, bool IndexConnected = false);

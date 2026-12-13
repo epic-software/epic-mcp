@@ -40,7 +40,18 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         "In a Flag, separate observations from inferences, use null for evidence you do not have and never invent results or sources. " +
         "After a lost response, repeat a write with the same flag ID or operation key and the same payload.";
 
+    private readonly string _databasePath;
     private string? _appResourceUri;
+
+    /// <summary>
+    /// Creates the Reviews module on the database it is given.
+    /// </summary>
+    /// <param name="databasePath">
+    /// The absolute path of the database. The host that composes the module supplies it: the module reads
+    /// nothing from the process and has no default.
+    /// </param>
+    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
+    public ReviewsModule(string databasePath) => _databasePath = EpicDatabase.RequirePath(databasePath);
 
     /// <inheritdoc />
     public string Id => ModuleId;
@@ -80,9 +91,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services)
     {
-        var storage = new ReviewsStorageOptions(EpicDatabase.ResolvePath());
-        services.AddSingleton(storage);
-        services.AddReviewsCore(storage.DatabasePath);
+        services.AddReviewsCore(_databasePath);
         services.AddSingleton<IModuleActions, FindingActions>();
         services.AddHostActor();
         services.TryAddSingleton<IGitOriginQueryService, GitOriginQueryService>();
@@ -113,18 +122,11 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         _ = services.GetRequiredService<ReviewProviderDependency>();
-        string databasePath = services.GetRequiredService<ReviewsStorageOptions>().DatabasePath;
         ILogger<ReviewsModule>? logger = services.GetService<ILogger<ReviewsModule>>();
-        await SqliteSettingsSchemaService.VerifyReadyAsync(databasePath, cancellationToken, logger);
-        await ReviewsPersistence.VerifySchemaAsync(databasePath, cancellationToken, logger);
+        await SqliteSettingsSchemaService.VerifyReadyAsync(_databasePath, cancellationToken, logger);
+        await ReviewsPersistence.VerifySchemaAsync(_databasePath, cancellationToken, logger);
     }
 }
-
-/// <summary>
-/// Carries the database file the module was composed against from registration to initialization.
-/// </summary>
-/// <param name="DatabasePath">The absolute SQLite database file path, resolved once.</param>
-internal sealed record ReviewsStorageOptions(string DatabasePath);
 
 /// <summary>
 /// Validates that Reviews was composed with provider access without activating provider factories.

@@ -2,7 +2,16 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { routeView } from "@epic/web-ui/router"
 import { indexDestination, indexDocuments, indexView, sourceView, type IndexCatalog, type IndexLocation } from "../src/features/index/index-navigation.ts"
-import { indexHref, indexPages } from "../src/features/index/routes.ts"
+import { connectedIndexPages, indexHref, indexPages, indexStorage } from "../src/features/index/routes.ts"
+import { pageNavigation, resolvePage, type EpicView } from "../src/shell/routes.ts"
+
+// The Index view as the registry composes it: what a connected installation adds comes first, so its addresses resolve first.
+function composedIndexView(connected: boolean): EpicView {
+  return { id: "index", title: "Index", home: "#/index", features: [
+    { view: "index", requires: "connectedIndex", enabled: connected, pages: connectedIndexPages(() => null) },
+    { view: "index", title: "Index", home: "#/index", enabled: true, pages: indexPages(() => null) },
+  ] }
+}
 
 const research = { workspaceId: "team", shortKey: "research", title: "Research", description: "" }
 const operations = { ...research, shortKey: "operations", title: "Operations" }
@@ -98,6 +107,56 @@ test("Index locations of the scoped workspace round-trip through the Index route
   }
   assert.equal(matchIndexRoute("#/index/research"), undefined)
   assert.equal(matchIndexRoute("#/designer/research"), undefined)
+})
+
+test("Index locations of the local storage round-trip through the local routes and name their storage", () => {
+  const samples = ["#/index/local", "#/index/local/team/research", "#/index/local/team/research/sources", "#/index/local/team/research/sources/a%2Fb"]
+  const pages = connectedIndexPages(() => null)
+  // One entry for the indexes on the host, which serves no address, and the four local pages.
+  assert.equal(pages.length, samples.length + 1)
+  for (const hash of samples) {
+    const location = pages.find(page => page.resolve(hash))?.resolve(hash)?.location as IndexLocation | undefined
+    assert.ok(location, hash)
+    assert.equal(routeView(hash), "index", hash)
+    assert.equal(indexStorage(hash), "local", hash)
+    assert.equal(indexHref(location, "local"), hash)
+    assert.equal(indexStorage(indexHref(location)), undefined, hash)
+  }
+  // A workspace or an index whose name starts with the word is not the local storage.
+  assert.equal(indexStorage("#/index/locality/research"), undefined)
+  assert.equal(indexStorage("#/index"), undefined)
+})
+
+test("a connected installation shows a Connected and a Local entry, and only the page that is open is active", () => {
+  const connected = composedIndexView(true)
+  const standalone = composedIndexView(false)
+  const entries = (hash: string) => pageNavigation(connected, hash).map(entry => [entry.label, entry.href, entry.active])
+
+  assert.deepEqual(pageNavigation(standalone, "#/index"), [])
+  assert.deepEqual(entries("#/index"), [["Connected indexes", "#/index", true], ["Local indexes", "#/index/local", false]])
+  assert.deepEqual(entries("#/index/team/research/sources"), [["Connected indexes", "#/index", true], ["Local indexes", "#/index/local", false]])
+  assert.deepEqual(entries("#/index/local"), [["Connected indexes", "#/index", false], ["Local indexes", "#/index/local", true]])
+  assert.deepEqual(entries("#/index/local/team/research"), [["Connected indexes", "#/index", false], ["Local indexes", "#/index/local", true]])
+})
+
+test("an address of the local storage opens a local page, also for an index whose key reads like a route", () => {
+  const connected = composedIndexView(true)
+  const standalone = composedIndexView(false)
+  const opened = (hash: string) => {
+    const resolved = resolvePage(connected, hash)
+    return resolved && { location: resolved.location, requires: resolved.feature.requires, enabled: resolved.feature.enabled }
+  }
+
+  assert.deepEqual(opened("#/index"), { location: { view: "home" }, requires: undefined, enabled: true })
+  assert.deepEqual(opened("#/index/local"), { location: { view: "home" }, requires: "connectedIndex", enabled: true })
+  // The index "sources" of workspace "team" in the local storage, not the sources of an index "team" in a workspace "local".
+  assert.deepEqual(opened("#/index/local/team/sources"),
+    { location: { view: "index", workspaceId: "team", shortKey: "sources" }, requires: "connectedIndex", enabled: true })
+  assert.deepEqual(opened("#/index/team/research"),
+    { location: { view: "index", workspaceId: "team", shortKey: "research" }, requires: undefined, enabled: true })
+  // An installation without a host has no local page apart from its own pages, and says what is missing.
+  assert.equal(resolvePage(standalone, "#/index/local")?.feature.enabled, false)
+  assert.equal(resolvePage(standalone, "#/index")?.feature.enabled, true)
 })
 
 test("a routed key the selected workspace does not own keeps that workspace and opens no index", () => {

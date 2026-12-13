@@ -20,7 +20,7 @@ public sealed class WorkspaceToolSurfaceTests
     public async Task ProblemsAsync_WorkspaceModule_ReportsNothing(CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new WorkspaceModule();
+        var module = new WorkspaceModule(Epic.Testing.NoDatabase.Path);
 
         // Act
         IReadOnlyList<string> actual = await ToolSurface.ProblemsAsync(module, cancellationToken: cancellationToken);
@@ -37,7 +37,7 @@ public sealed class WorkspaceToolSurfaceTests
     public async Task ListAsync_WorkspaceModule_DeclaresTheValueSetsOfItsChoices(CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new WorkspaceModule();
+        var module = new WorkspaceModule(Epic.Testing.NoDatabase.Path);
 
         // Act
         IReadOnlyList<Tool> actual = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
@@ -70,7 +70,7 @@ public sealed class WorkspaceToolSurfaceTests
     {
         // Arrange
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
-        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(new WorkspaceModule(), cancellationToken: cancellationToken);
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(new WorkspaceModule(Epic.Testing.NoDatabase.Path), cancellationToken: cancellationToken);
         Guid workspace = WorkspaceWire.Workspace;
         Guid repository = WorkspaceWire.Repository;
         object context = WorkspaceWire.Context("surface");

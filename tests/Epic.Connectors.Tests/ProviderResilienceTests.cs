@@ -409,7 +409,7 @@ public sealed class ProviderResilienceTests
         var services = new ServiceCollection();
         services.AddSingleton(clock);
         services.AddSingleton<IProviderCredentials>(new FixedProviderCredentials(() => "synthetic-token"));
-        new WorkspaceModule().ConfigureServices(services);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(services);
         services.UseScriptedProvider(gitHub ? ProviderEndpoint.GitHub : ProviderEndpoint.AzureDevOps, () => endpoint);
         return services.BuildServiceProvider();
     }

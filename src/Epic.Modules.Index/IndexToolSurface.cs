@@ -11,6 +11,13 @@ namespace Epic.Modules.Index;
 /// <summary>
 /// Declares which Index tools the model and the app view may call, apart from the tools themselves.
 /// </summary>
+/// <remarks>
+/// A tool that takes a storage gets two things here that its attribute cannot state. Its output schema declares the
+/// member that names the storage of a result (<see cref="StorageNamedResult"/>). And in a connected installation it
+/// declares the open world: its call can send a document to a host that other people read, or return text that
+/// other people wrote there. The hint belongs to the tool and not to the call, so it also holds for a call that
+/// passes the local storage. Names, inputs and outputs are the same in both modes.
+/// </remarks>
 internal static class IndexToolSurface
 {
     private static readonly ToolMethod[] Tools =
@@ -43,7 +50,10 @@ internal static class IndexToolSurface
     /// <summary>
     /// Registers the Index tools with their declared app and model visibility.
     /// </summary>
-    internal static void Register(IMcpServerBuilder server) => server.WithTools(Tools.Select(Create));
+    /// <param name="server">The server builder to add the tools to.</param>
+    /// <param name="connected">Whether the installation offers the indexes on a host next to its local ones.</param>
+    internal static void Register(IMcpServerBuilder server, bool connected) =>
+        server.WithTools(Tools.Select(tool => Create(tool, connected)));
 
     private static ToolMethod AppOnly(string methodName) => Describe(methodName, [McpUiToolVisibility.App]);
 
@@ -53,10 +63,10 @@ internal static class IndexToolSurface
             ?? throw new InvalidOperationException($"Missing Index tool method '{methodName}'.");
         var name = method.GetCustomAttribute<McpServerToolAttribute>()?.Name
             ?? throw new InvalidOperationException($"Index tool '{methodName}' must declare its wire name.");
-        return new(method, name, visibility);
+        return new(method, name, visibility, method.GetParameters().Any(parameter => parameter.ParameterType == typeof(IndexStorage?)));
     }
 
-    private static McpServerTool Create(ToolMethod registration)
+    private static McpServerTool Create(ToolMethod registration, bool connected)
     {
         var tool = McpServerTool.Create(registration.Method,
             context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!),
@@ -66,8 +76,17 @@ internal static class IndexToolSurface
             McpApps.SetAppUi(tool, new() { Visibility = visibility });
         }
 
+        if (registration.TakesStorage)
+        {
+            StorageNamedResult.Declare(tool.ProtocolTool);
+            if (connected)
+            {
+                (tool.ProtocolTool.Annotations ??= new()).OpenWorldHint = true;
+            }
+        }
+
         return tool;
     }
 
-    private sealed record ToolMethod(MethodInfo Method, string Name, string[]? Visibility);
+    private sealed record ToolMethod(MethodInfo Method, string Name, string[]? Visibility, bool TakesStorage);
 }

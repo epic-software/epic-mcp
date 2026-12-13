@@ -182,7 +182,7 @@ public sealed class CompositionTests
             await Assert.That(response.StatusCode == HttpStatusCode.OK).IsTrue().Because($"HTTP action '{action}' returned {response.StatusCode}.");
         }
 
-        foreach (var action in new[] { "workspace.read", "workspace.write", "workspace.checkout", "index.read", "index.write" })
+        foreach (var action in new[] { "workspace.read", "workspace.write", "workspace.checkout", "index.read", "index.write", "index.share" })
         {
             using HttpResponseMessage response = await server.ActionAsync(action, new { });
             await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.NotFound);

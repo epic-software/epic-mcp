@@ -458,7 +458,7 @@ public sealed class WorkspaceStorageContractTests : IDisposable
         }
 
         await using ServiceProvider faulted = services.BuildServiceProvider();
-        var module = new WorkspaceModule();
+        var module = new WorkspaceModule(NoDatabase.Path);
         object arguments = launch
             ? new { draftId = draft, name = "Draft", repositories = Array.Empty<WorkspaceRepositoryInput>() }
             : unlink ? new { context, scope = "thread" }

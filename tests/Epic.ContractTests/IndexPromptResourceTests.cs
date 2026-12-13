@@ -171,7 +171,7 @@ public sealed class IndexPromptResourceTests : IDisposable
                 .WithToolBoundary();
             builder.Services.AddSingleton<IIndexCatalogs>(app.Catalogs).AddSingleton<IIndexDocuments>(app.Documents).AddSingleton(app.Summaries).AddSingleton(app.Dossiers)
                 .AddSingleton(authorization);
-            new IndexModule().ConfigureMcp(mcp);
+            new IndexModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
             IHost host = builder.Build();
             await host.StartAsync(cancellationToken);
             McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),

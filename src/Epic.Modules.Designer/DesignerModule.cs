@@ -20,6 +20,18 @@ public sealed class DesignerModule : IMcpModule
     /// </summary>
     public const string ModuleId = "designer";
 
+    private readonly string _databasePath;
+
+    /// <summary>
+    /// Creates the Designer module on the database it is given.
+    /// </summary>
+    /// <param name="databasePath">
+    /// The absolute path of the database. The host that composes the module supplies it: the module reads
+    /// nothing from the process and has no default.
+    /// </param>
+    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
+    public DesignerModule(string databasePath) => _databasePath = EpicDatabase.RequirePath(databasePath);
+
     /// <inheritdoc />
     public string Id => ModuleId;
 
@@ -54,7 +66,7 @@ public sealed class DesignerModule : IMcpModule
         DesignerEvidenceTools.GitCodeInspectName + " and pass its previewId to " + DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
 
     /// <inheritdoc />
-    public void ConfigureServices(IServiceCollection services) => ConfigureServices(services, EpicDatabase.ResolvePath());
+    public void ConfigureServices(IServiceCollection services) => ConfigureServices(services, _databasePath);
 
     /// <summary>
     /// Lets the host and isolated fixtures share the same registrations against their own database.
@@ -96,5 +108,5 @@ public sealed class DesignerModule : IMcpModule
 
     /// <inheritdoc />
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        DesignerPersistence.VerifySchemaAsync(EpicDatabase.ResolvePath(), services.GetService<ILogger<DesignerModule>>(), cancellationToken);
+        DesignerPersistence.VerifySchemaAsync(_databasePath, services.GetService<ILogger<DesignerModule>>(), cancellationToken);
 }

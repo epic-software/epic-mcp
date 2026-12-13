@@ -12,5 +12,6 @@
       ]
     }
   ],
-  "nextBeforeSequence": null
+  "nextBeforeSequence": null,
+  "storage": "local"
 }

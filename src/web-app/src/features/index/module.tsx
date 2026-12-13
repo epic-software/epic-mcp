@@ -3,8 +3,8 @@ import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
 import { createIndexGateway } from "./gateway"
 import { IndexDiagramRenderer, IndexLinkOpener } from "./index-markdown"
 import { IndexApp } from "./index-app"
-import { indexHome, indexHref, indexPages } from "./routes"
-import { indexWorkspace, type IndexLocation } from "./index-navigation"
+import { connectedIndexPages, indexHome, indexHref, indexPages, indexStorage } from "./routes"
+import { indexWorkspace, type IndexLocation, type IndexStorage } from "./index-navigation"
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href, navigateHash } from "@epic/web-ui/router"
 import { RegisterViewPicker } from "../../lib/view-picker"
@@ -23,15 +23,33 @@ type IndexScope = {
 }
 const IndexWorkspace = createContext<IndexScope | undefined>(undefined)
 
-function IndexWorkspaceScope({ context, children }: { context: PageContext; children: ReactNode }) {
+/** True in a connected installation. The feature that provides it is enabled only there. */
+const ConnectedInstallation = createContext(false)
+
+function ConnectedIndexScope({ children }: { children: ReactNode }) {
+  return <ConnectedInstallation.Provider value>{children}</ConnectedInstallation.Provider>
+}
+
+// Each storage has its own workspaces, selection and drafts, so the scope starts again when the address names another storage.
+function IndexWorkspaceScope({ context, hash, children }: { context: PageContext; hash: string; children: ReactNode }) {
+  const storage = indexStorage(hash)
+  return <IndexStorageScope key={storage ?? "own"} context={context} storage={storage}>{children}</IndexStorageScope>
+}
+
+function IndexStorageScope({ context, storage, children }: { context: PageContext; storage?: IndexStorage; children: ReactNode }) {
   const register = useContext(RegisterViewPicker)
+  // The own storage of a connected installation is the host, which has workspaces of its own and no launch catalog.
+  const hosted = useContext(ConnectedInstallation) && !storage
   const [catalog, setCatalog] = useState<WorkspaceIdentity[]>([])
   const [override, setOverride] = useState<string>()
   const [hasDraft, setHasDraft] = useState(false)
   const [lastSelection, setLastSelection] = useState<{ workspaceId: string; requestedId?: string; discoverWorkspace: boolean }>()
   const { active, workspace: shared, workspaces: sharedCatalog, selectWorkspace, leavePage } = context
-  const requested = override ?? shared?.id ?? context.requestedWorkspaceId
-  const discoverWorkspace = !context.hasLaunchCatalog
+  const selectedOnThisPc = shared?.id ?? context.requestedWorkspaceId
+  // The selection on this PC is followed on the host only when the host has that workspace too.
+  const followed = hosted && !catalog.some(item => item.id === selectedOnThisPc) ? undefined : selectedOnThisPc
+  const requested = override ?? followed
+  const discoverWorkspace = hosted || !context.hasLaunchCatalog
   const candidate = indexWorkspace(catalog, requested, discoverWorkspace)
   // Holding a draft pins the resolved workspace and retains the request that opened its route.
   if (!hasDraft && (lastSelection?.workspaceId !== candidate?.id || (candidate &&
@@ -47,9 +65,9 @@ function IndexWorkspaceScope({ context, children }: { context: PageContext; chil
   const openLocally = useCallback((id?: string) => {
     current.current.leavePage(() => {
       setOverride(id)
-      navigateHash(home, true)
+      navigateHash(indexHref({ view: "home" }, storage), true)
     })
-  }, [])
+  }, [storage])
 
   useLayoutEffect(() => {
     if (!active || !register) return
@@ -74,7 +92,8 @@ function IndexWorkspaceScope({ context, children }: { context: PageContext; chil
   return <IndexWorkspace.Provider value={{
     requestedWorkspaceId: held ? lastSelection?.requestedId : requested, heldWorkspaceId: held?.id,
     discoverWorkspace: held ? lastSelection?.discoverWorkspace ?? discoverWorkspace : discoverWorkspace, preferredOwner, fixedOwner,
-    unavailable: context.workspaceUnavailable || (requested !== undefined && !workspace),
+    // A launch that named a workspace this PC does not have says nothing about the workspaces of the host.
+    unavailable: (!hosted && context.workspaceUnavailable) || (requested !== undefined && !workspace),
     setCatalog, setHasDraft, openCreatedOwner: id => {
       if (id === workspace?.id) { if (id !== shared?.id) setOverride(id) }
       else openLocally(id)
@@ -84,7 +103,9 @@ function IndexWorkspaceScope({ context, children }: { context: PageContext; chil
 function IndexPage({ context, route, hash }: { context: PageContext; route: IndexLocation; hash: string }) {
   const scope = useContext(IndexWorkspace)
   const app = context.services.bridge
-  const gateway = useMemo(() => createIndexGateway(app), [app])
+  const storage = indexStorage(hash)
+  const connected = useContext(ConnectedInstallation)
+  const gateway = useMemo(() => createIndexGateway(app, storage, connected), [app, storage, connected])
   const renderDiagram = useMemo(() => createMermaidRenderer(app), [app])
   if (!scope) throw new Error("Index requires a workspace scope.")
   return <IndexDiagramRenderer.Provider value={renderDiagram}>
@@ -94,7 +115,7 @@ function IndexPage({ context, route, hash }: { context: PageContext; route: Inde
         preferredOwner={scope.preferredOwner} fixedOwner={scope.fixedOwner}
         workspaceUnavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}
         onCreatedWorkspace={scope.openCreatedOwner} route={route} hash={hash}
-        onRoute={location => navigateHash(indexHref(location))} />
+        onRoute={location => navigateHash(indexHref(location, storage))} />
     </IndexLinkOpener.Provider>
   </IndexDiagramRenderer.Provider>
 }
@@ -103,4 +124,10 @@ const render = (route: IndexLocation, context: PageContext, hash: string) => <In
 export const indexFeature: EpicFeature = {
   view: "index", title: "Index", home, Scope: IndexWorkspaceScope,
   pages: indexPages(render),
+}
+
+/** What a connected installation adds to Index: the indexes on the host and the indexes on this PC each get an entry in the top navigation. */
+export const connectedIndexFeature: EpicFeature = {
+  view: "index", requires: "connectedIndex", Scope: ConnectedIndexScope,
+  pages: connectedIndexPages(render),
 }

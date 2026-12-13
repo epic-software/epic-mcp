@@ -8,5 +8,6 @@
   "workspaceId": null,
   "selectionSource": null,
   "reviewsAvailable": false,
-  "canLinkWorkspaces": false
+  "canLinkWorkspaces": false,
+  "indexConnected": false
 }

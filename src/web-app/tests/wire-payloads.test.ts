@@ -85,6 +85,7 @@ const launchReaders: Readers<EpicLaunch> = {
   workspaces: launch => launch.workspaces,
   reviewsAvailable: launch => launch.reviewsAvailable,
   canLinkWorkspaces: launch => launch.canLinkWorkspaces,
+  indexConnected: launch => launch.indexConnected,
 }
 
 // A workspace as the shell keeps it: identity and repositories, which launch identities leave out.
@@ -140,6 +141,13 @@ test("launch fixtures keep every value the shell reads", async t => {
       await t.test(name, () => check(JSON.parse(readFileSync(new URL(example, directory), "utf8")), name))
     }
   }
+})
+
+test("a launch says whether the installation is connected, and a server that does not say so has no host", () => {
+  const launch = { module: "index", enabledModules: ["index"], reviewsAvailable: false, canLinkWorkspaces: false }
+  assert.equal(readEpicLaunch({ ...launch, indexConnected: true })?.indexConnected, true)
+  assert.equal(readEpicLaunch({ ...launch, indexConnected: false })?.indexConnected, false)
+  assert.equal(readEpicLaunch(launch)?.indexConnected, false)
 })
 
 test("launch parsing rejects unsupported view identifiers", () => {

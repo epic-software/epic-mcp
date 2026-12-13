@@ -18,5 +18,6 @@
   ],
   "catalogError": null,
   "reviewsAvailable": false,
-  "canLinkWorkspaces": true
+  "canLinkWorkspaces": true,
+  "indexConnected": false
 }

@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Epic.Testing;
 
 /// <summary>
-/// The Index operations of connected mode as production registers them, over a host that a test supplies.
+/// The Index operations of the connected storage as production registers them, over a host that a test supplies.
 /// </summary>
 internal sealed class ConnectedIndex : IAsyncDisposable
 {
@@ -56,9 +56,11 @@ internal sealed class ConnectedIndex : IAsyncDisposable
         new(HostAddress.TryCreate("https://epic.test", out HostAddress? address, out _) ? address : throw new InvalidOperationException(),
             "client-one", SignInCommand);
 
-    internal IIndexCatalogs Catalogs => _services.GetRequiredService<IIndexCatalogs>();
+    internal IIndexCatalogs Catalogs => Operations.Catalogs;
 
-    internal IIndexDocuments Documents => _services.GetRequiredService<IIndexDocuments>();
+    internal IIndexDocuments Documents => Operations.Documents;
+
+    private IndexOperations Operations => _services.GetRequiredKeyedService<IndexOperations>(IndexStorage.Connected);
 
     /// <summary>
     /// Puts a test's transport and token source where production would create its own.

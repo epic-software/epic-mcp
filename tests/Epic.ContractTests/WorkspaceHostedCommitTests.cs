@@ -452,7 +452,7 @@ public sealed class WorkspaceHostedCommitTests
             }
         };
 
-        CallToolResult result = await RegisteredTools.InvokeAsync(new ReviewsModule(), services =>
+        CallToolResult result = await RegisteredTools.InvokeAsync(new ReviewsModule(NoDatabase.Path), services =>
         {
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
             services.AddSingleton(arranged.Catalog);
@@ -532,7 +532,7 @@ public sealed class WorkspaceHostedCommitTests
         codeAvailable = false;
         int setupRequests = arranged.Requests.Count;
 
-        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(), arranged.ConfigureDesigner, "designer_checkout_bind",
+        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
             new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
 
         await Assert.That(result.IsError).IsTrue();
@@ -563,7 +563,7 @@ public sealed class WorkspaceHostedCommitTests
         Guid sourceId = await RegisterHostedSourceAsync(arranged, token);
         origin = arranged.Origin;
 
-        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(), arranged.ConfigureDesigner, "designer_checkout_bind",
+        CallToolResult result = await RegisteredTools.InvokeAsync(new DesignerModule(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
             new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
 
         await Assert.That(result.IsError).IsTrue();
@@ -900,7 +900,7 @@ public sealed class WorkspaceHostedCommitTests
 
     private static async Task<Guid> RegisterHostedSourceAsync(Arrangement arranged, CancellationToken token)
     {
-        var designer = new DesignerModule();
+        var designer = new DesignerModule(NoDatabase.Path);
         JsonElement provider = await InvokeToolAsync(designer, arranged.ConfigureDesigner, "designer_provider_register",
             new { request = new { WorkspaceId = CatalogSeed.Workspace, Provider = "github", ServiceUrl = s_gitHubEndpoint } }, token);
         JsonElement source = await InvokeToolAsync(designer, arranged.ConfigureDesigner, "designer_git_source_register",
@@ -919,13 +919,13 @@ public sealed class WorkspaceHostedCommitTests
     private static async Task BindAndRaiseAsync(Arrangement arranged, CancellationToken token)
     {
         Guid sourceId = await RegisterHostedSourceAsync(arranged, token);
-        JsonElement bound = await InvokeToolAsync(new DesignerModule(), arranged.ConfigureDesigner, "designer_checkout_bind",
+        JsonElement bound = await InvokeToolAsync(new DesignerModule(NoDatabase.Path), arranged.ConfigureDesigner, "designer_checkout_bind",
             new { WorkspaceId = CatalogSeed.Workspace, RepositoryId = CatalogSeed.Repository, SourceId = sourceId }, token);
         await Assert.That(bound.GetProperty("saved").GetBoolean()).IsTrue();
         await Assert.That(arranged.ReadPinnedIdentity()).IsEqualTo(s_pinned);
 
         arranged.Origin.ExpectRegistrationCancellation();
-        JsonElement flag = await InvokeToolAsync(new ReviewsModule(), arranged.ConfigureReviews, "reviews_flag_register",
+        JsonElement flag = await InvokeToolAsync(new ReviewsModule(NoDatabase.Path), arranged.ConfigureReviews, "reviews_flag_register",
             new
             {
                 request = new
@@ -946,8 +946,8 @@ public sealed class WorkspaceHostedCommitTests
 
     private static Task<JsonElement> ReadReviewsAsync(Arrangement arranged, string tool, object arguments, CancellationToken token)
     {
-        var reviews = new ReviewsModule();
-        reviews.AttachToApp(new WorkspaceModule().AppResourceUri);
+        var reviews = new ReviewsModule(NoDatabase.Path);
+        reviews.AttachToApp(new WorkspaceModule(NoDatabase.Path).AppResourceUri);
         return InvokeToolAsync(reviews, arranged.ConfigureReviews, tool, arguments, token);
     }
 
@@ -1012,7 +1012,7 @@ public sealed class WorkspaceHostedCommitTests
             registrations.AddSingleton(commitReader);
         }
 
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(registrations);
         registrations.AddSingleton(storage.GetRequiredService<IWorkspaceHostedRemoteStore>());
         registrations.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnections>());
         registrations.AddSingleton(storage.GetRequiredService<IWorkspaceProviderConnectionReader>());

@@ -19,7 +19,7 @@ namespace Epic.ContractTests;
 [Property("Requirement", "labs-workspace-pull-requests")]
 public sealed class PullRequestQueryServiceTests
 {
-    private ReviewsModule Sut { get; } = new ReviewsModule();
+    private ReviewsModule Sut { get; } = new ReviewsModule(NoDatabase.Path);
 
     [Test, Property("Requirement", "github-pull-requests")]
     public async Task ReviewsModule_RoutesGitHubWithoutReadingAzureDevOpsSettings()
@@ -28,7 +28,7 @@ public sealed class PullRequestQueryServiceTests
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IAdoSettingsService>(new ForbiddenAdoSettings());
         registrations.AddSingleton<IProviderCredentials>(new FixedProviderCredentials(() => null));
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
@@ -46,7 +46,7 @@ public sealed class PullRequestQueryServiceTests
     {
         // Arrange
         var registrations = new ServiceCollection();
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
 
@@ -141,7 +141,7 @@ public sealed class PullRequestQueryServiceTests
         var registrations = new ServiceCollection();
         var provider = new AlternateProvider();
         registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
@@ -181,7 +181,7 @@ public sealed class PullRequestQueryServiceTests
             registrations.AddSingleton(new PullRequestProviderRegistration(origin => origin == AlternateProvider.Origin, provider, provider));
         }
 
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         IPullRequestQueryService source = services.GetRequiredService<IPullRequestQueryService>();
@@ -210,7 +210,7 @@ public sealed class PullRequestQueryServiceTests
     {
         // Arrange
         var registrations = new ServiceCollection();
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
 
         // Act
@@ -228,7 +228,7 @@ public sealed class PullRequestQueryServiceTests
     public async Task ReviewsModule_ResolvesBothRoutersWhenAnIssueFactoryRequiresPrQueries()
     {
         var registrations = new ServiceCollection();
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(NoDatabase.Path).ConfigureServices(registrations);
         Sut.ConfigureServices(registrations);
         registrations.AddSingleton(provider =>
         {

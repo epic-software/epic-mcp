@@ -40,7 +40,7 @@ public sealed class IndexToolTests : IDisposable
     {
         // Arrange
         IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
-        var declared = (await ToolSurface.ListAsync(new IndexModule(), cancellationToken: cancellationToken))
+        var declared = (await ToolSurface.ListAsync(new IndexModule(Epic.Testing.NoDatabase.Path), cancellationToken: cancellationToken))
             .ToDictionary(tool => tool.Name);
         var results = new List<(string Name, CallToolResult Result)>();
         CallToolResult Call(string name, object arguments)

@@ -1,5 +1,6 @@
 using System.IO.Pipelines;
 using System.Text.Json;
+using Epic.Index;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Infra.Hosted.SignIn.Cache;
@@ -8,6 +9,7 @@ using Epic.Mcp.Host;
 using Epic.Modules.Index;
 using Epic.Testing;
 using Epic.UnitTests;
+using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -18,8 +20,8 @@ using ModelContextProtocol.Server;
 namespace Epic.ContractTests.ConnectedMode;
 
 /// <summary>
-/// The Index module in connected mode behind the real MCP pipeline, with a host that a test supplies and a log that
-/// the test can read.
+/// The Index module of a connected installation behind the real MCP pipeline, with a host that a test supplies, a
+/// local database that a test may supply and a log that the test can read.
 /// </summary>
 internal sealed class ConnectedIndexServer : IAsyncDisposable
 {
@@ -54,17 +56,22 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="tokens">The token source. Without one, a fixed token is used, unless <paramref name="store"/> is given.</param>
     /// <param name="store">The kept sign-in. With one, the server uses the token source that the program runs with.</param>
+    /// <param name="localDatabase">
+    /// The prepared database of the local storage. Without one, the local storage names a database that does not
+    /// exist, which a test of the connected storage never opens.
+    /// </param>
+    /// <param name="authorization">What the installation allows and how fast. Without one, every action is allowed and nothing is limited.</param>
     internal static async Task<ConnectedIndexServer> StartAsync(HttpMessageHandler remote, CancellationToken cancellationToken,
-        IHostAccessTokens? tokens = null, IHostTokenStore? store = null)
+        IHostAccessTokens? tokens = null, IHostTokenStore? store = null, string? localDatabase = null, ICapabilityAuthorization? authorization = null)
     {
-        var module = new IndexModule(ConnectedIndex.Settings);
+        var module = new IndexModule(NoDatabase.Path, ConnectedIndex.Settings);
         var log = new FailureLogCapture();
         var transport = new HostTransport(remote, TimeSpan.FromSeconds(30));
         var input = new Pipe();
         var output = new Pipe();
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddProvider(log);
-        builder.Services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+        builder.Services.AddSingleton(authorization ?? new CapabilityAuthorization(null));
         if (store is null)
         {
             ConnectedIndex.Register(builder.Services, transport, tokens ?? new FixedHostTokens(ConnectedIndex.Token));
@@ -77,9 +84,16 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
         IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
             .WithToolBoundary().WithAppResourceBoundary();
         module.ConfigureServices(builder.Services);
+        // The local storage is the database of the test, as the standalone tests supply it. The module's own
+        // initialization checks the database of this PC, which a test does not have; the process tests cover it.
+        string database = localDatabase ?? Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "epic.db");
+        var local = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database)));
+        builder.Services.AddSingleton<IIndexCatalogs>(local.Catalogs);
+        builder.Services.AddSingleton<IIndexDocuments>(local.Documents);
+        builder.Services.AddSingleton(local.Summaries);
+        builder.Services.AddSingleton(local.Dossiers);
         module.ConfigureMcp(mcp);
         IHost host = builder.Build();
-        await module.InitializeAsync(host.Services, cancellationToken);
         await host.StartAsync(cancellationToken);
         // The client declares MCP Apps support, as the Epic app view does, so the tools that only the view may call are offered.
         ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(

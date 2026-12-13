@@ -15,5 +15,6 @@
   "sourceIds": [
     "doc-0001"
   ],
-  "statements": []
+  "statements": [],
+  "storage": "local"
 }

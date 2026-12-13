@@ -61,7 +61,7 @@ public sealed class WorkspaceRepositoryWireTests
             [connection.Id.ToString("D")] = "10000000-0000-0000-0000-000000000050",
             [$"{connection.Id:N}:42"] = "10000000000000000000000000000050:42"
         };
-        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(new WorkspaceModule(), cancellationToken: cancellationToken);
+        IReadOnlyList<Tool> tools = await ToolSurface.ListAsync(new WorkspaceModule(NoDatabase.Path), cancellationToken: cancellationToken);
         var checkedTools = new HashSet<string>(StringComparer.Ordinal);
         int worktreeNumber = 0;
 

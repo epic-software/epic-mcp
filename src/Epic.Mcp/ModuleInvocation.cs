@@ -77,7 +77,7 @@ public sealed class ModuleInvocation(string deniedMessage, Func<Exception, Modul
     {
         OperationCanceledException => null,
         CapabilityDeniedException => new(ModuleFailure.Forbidden, deniedMessage, error),
-        OperationBudgetExceededException or PublishBudgetExceededException =>
+        OperationBudgetExceededException or PublishBudgetExceededException or ShareBudgetExceededException =>
             new(ModuleFailure.Throttled, error.Message) { WriteOutcome = WriteOutcome.Rejected },
         _ => classify(error)
     };

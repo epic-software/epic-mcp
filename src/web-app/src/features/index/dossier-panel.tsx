@@ -62,7 +62,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     dossier: draft.value.expectedRevisionId ? {
       id: draft.value.dossierId, revisionId: draft.value.expectedRevisionId, title: draft.value.title,
     } : undefined,
-  } : opened && { index: opened.index, dossier: opened.view.dossier }))
+  } : opened && { index: opened.index, dossier: opened.view.dossier }, gateway.named))
   const hasOpenDossier = Boolean(opened || draft || busy)
   useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])

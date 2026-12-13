@@ -6,5 +6,6 @@
       "name": "Fixture workspace"
     }
   ],
-  "indexes": []
+  "indexes": [],
+  "storage": "local"
 }

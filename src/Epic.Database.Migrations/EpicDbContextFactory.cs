@@ -11,7 +11,12 @@ namespace Epic.Database.Migrations;
 public sealed class EpicDbContextFactory : IDesignTimeDbContextFactory<EpicDbContext>
 {
     /// <inheritdoc/>
-    public EpicDbContext CreateDbContext(string[] args) => Create(EpicDatabase.ResolvePath(args.SingleOrDefault()));
+    /// <remarks>
+    /// The design-time tooling is an entry point of its own: without a path argument it takes the path from
+    /// <see cref="EpicDatabase.PathVariable"/>, and without that the user's default database.
+    /// </remarks>
+    public EpicDbContext CreateDbContext(string[] args) =>
+        Create(EpicDatabase.ResolvePath(args.SingleOrDefault() ?? Environment.GetEnvironmentVariable(EpicDatabase.PathVariable)));
 
     /// <summary>
     /// Opens independent units of work with the same settings as the module.

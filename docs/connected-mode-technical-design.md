@@ -2,12 +2,12 @@
 
 | | |
 | --- | --- |
-| Document | Technical design of connected mode: local Epic keeps its Index data on a host and reaches it over HTTPS. |
+| Document | Technical design of connected mode: local Epic keeps Index data on a host and reaches it over HTTPS, next to the indexes it keeps on the PC. |
 | Feature | Connected mode, first module: Index |
-| Status | CP1, CP2, CP3 and CP5 are built and checked inside the tests: against a stub host, a reference host and a test authorization server. CP4 is proposed. Nothing is checked against a real host or a real authorization server. |
-| Date | 2026-12-13 00:43 (UTC+01:00) |
-| Scope | Included: six Index operations against a host, the HTTP contract a host must offer, sign-in from a PC, the settings, the changes to existing projects. Excluded: the host itself, dossiers and summaries, the Workspace, Reviews and Designer modules, a local copy with sync. |
-| Code | `src/Epic.Index`, `src/Epic.Index.Data.Remote`, `src/Epic.Infra.Hosted`, `src/Epic.Modules.Index`, `src/Epic.Mcp.Host`, `tests/Contracts/index-api`, `tests/Epic.ContractTests/ConnectedMode`, `tests/Epic.UnitTests/Hosted`, `tests/Epic.UnitTests/IndexPaging`, `tests/Epic.UnitTests/IndexRemote`, `tests/Epic.Architecture.Tests`, `tests/Payloads` |
+| Status | CP1, CP2, CP3, CP5, CP6 and CP7 are built and checked inside the tests: against a stub host, a reference host, a test authorization server and, for the view, a test host in a browser. CP4 is proposed. Nothing is checked against a real host or a real authorization server. CP8 and CP9 are proposed, with two open decisions (7.3). |
+| Date | 2026-12-13 04:41 (UTC+01:00) |
+| Scope | Included: six Index operations against a host, the HTTP contract a host must offer, sign-in from a PC, the settings, the local indexes beside the connected ones with a page for each in the Index view, the changes to existing projects. Excluded: the host itself, dossiers and summaries on a host, the Workspace, Reviews and Designer modules, a local copy with sync. |
+| Code | `src/Epic.Index`, `src/Epic.Index.Data.Remote`, `src/Epic.Infra.Hosted`, `src/Epic.Modules.Index`, `src/Epic.Modules.Workspace`, `src/Epic.Mcp.Host`, `src/web-app/src/features/index`, `src/web-app/src/shell`, `tests/Contracts/index-api`, `tests/Epic.ContractTests/ConnectedMode`, `tests/Epic.UnitTests/Hosted`, `tests/Epic.UnitTests/IndexPaging`, `tests/Epic.UnitTests/IndexRemote`, `tests/Epic.Architecture.Tests`, `tests/Payloads` |
 | Baseline | `main` at `c068629` (2026-12-11). .NET SDK 11.0.100, target `net11.0`, `ModelContextProtocol` 2.4.1. |
 
 ## 1. Purpose and executive summary
@@ -16,7 +16,7 @@
 
 ### 1.1 Executive summary
 
-Local Epic today keeps everything in one SQLite file on one PC. Connected mode adds a second way to run it: with a host address configured, the Index tools send their work to that host over HTTPS, and the local Index tables are left alone. Without the setting, Epic behaves exactly as it does now.
+Local Epic today keeps everything in one SQLite file on one PC. Connected mode adds a second place for Index data: with a host address configured, the Index tools send their work to that host over HTTPS. The indexes in the SQLite file stay where they are, and a call reaches them only when it names the local storage. A write says where it goes: a connected installation refuses one that names no storage. The Index view shows the two as Connected indexes and Local indexes. Without the setting, Epic behaves exactly as it does now.
 
 The cut sits just below the tools. The Index tools call two application classes, `IndexCatalogs` and `IndexDocuments`. This design puts an interface in front of each and adds a second implementation that calls the host. Tool names, inputs, outputs and failure kinds stay the same, because the remote implementation raises the same exceptions the local one raises.
 
@@ -28,7 +28,9 @@ The most important failure boundary is the token on the PC. It is the first secr
 | --- | --- | --- |
 | Shared Index data from local Epic | Remote implementations of the Index application operations | No fallback to local Index data when the host is unreachable |
 | The same tools in both modes | The cut is below the tools, and failures come back as the existing exceptions | The stored payloads under `tests/Payloads` are replayed in both modes |
-| No change without the setting | Composition chooses SQLite or remote at start | The existing test suite passes unchanged |
+| No change without the setting | Composition adds the host at start only when the setting is there | The existing test suite passes unchanged |
+| Shared and personal indexes side by side | Each Index tool takes the storage it works on | A call for one storage neither reads nor writes the other |
+| Nothing is shared by accident | A write names its storage, and a write to the host needs an action and a budget of its own | A write without a storage is refused before anything is stored or sent |
 | Sign-in that knows no provider | The host's metadata names the authorization server | The token is sent to the configured host only and is never logged or returned |
 
 ### 1.2 Core concepts and design status
@@ -37,10 +39,12 @@ The most important failure boundary is the token on the PC. It is the first secr
   * **Host**: a server that offers the contract in chapter 4. Its implementation is outside this repository.
   * **Standalone mode**: local Epic as at the baseline, with its own SQLite data.
   * **Connected mode**: local Epic with a host address configured.
+  * **Storage**: where an index is kept. A connected installation has two: `connected`, the host, and `local`, the SQLite file on the PC. A standalone installation has only `local`.
+  * **Connected index**, **local index**: an index of that storage. Nothing copies an index from one storage to the other.
   * **The slice**: the six Index operations in 4.1.
   * **Application operations**: the public methods of `IndexCatalogs` and `IndexDocuments`.
   * **Sign-in command**: a command the person runs once on the PC to sign in at the host's authorization server: `Epic.Mcp.Host sign-in`.
-* Design status: CP1, CP2, CP3 and CP5 are built (7.1). CP4 is proposed. Statements about existing code were read at the baseline and carry a file reference.
+* Design status: CP1, CP2, CP3, CP5, CP6 and CP7 are built (7.1). CP4, CP8 and CP9 are proposed, and DEC-C17 and DEC-C18 are open (7.3). Statements about existing code were read at the baseline and carry a file reference.
 * Contract authority: this document owns the requirements, the HTTP contract and the decisions of connected mode. The tool contracts are owned by the code in `src/Epic.Modules.Index`.
 * Evidence qualification: **Built** exists at the baseline. **Proposed** is asked for here. **Unknown** has a gate that names when it must be settled.
 
@@ -51,11 +55,11 @@ The most important failure boundary is the token on the PC. It is the first secr
 | ID | Category | Observable requirement |
 | --- | --- | --- |
 | REQ-C01 | Functional | In connected mode a signed-in person lists indexes, lists sources, creates an index and a folder, uploads a document and reads it, all against the host. |
-| REQ-C02 | Architecture | Names, inputs and outputs of the Index tools are the same in standalone and connected mode. |
+| REQ-C02 | Architecture | Names, inputs and outputs of the Index tools are the same in standalone and connected mode. One hint differs (REQ-C20). |
 | REQ-C03 | Architecture | Without a host address, local Epic behaves as at the baseline. |
-| REQ-C04 | Failure | When the host cannot be reached, an Index operation reports that. It never answers from local Index data. |
+| REQ-C04 | Failure | When the host cannot be reached, an Index operation on a connected index reports that. It never answers from local Index data. |
 | REQ-C05 | Failure | An upload repeated with the same upload ID and content returns the same receipt. A write whose answer is lost is reported as outcome unknown. |
-| REQ-C06 | Architecture | In connected mode an Index operation outside the slice is refused with a clear message. None reads or writes local Index tables. |
+| REQ-C06 | Architecture | For a connected index an Index operation outside the slice is refused with a clear message. Such a call neither reads nor writes local Index tables. |
 | REQ-C07 | Security | A host address that is not HTTPS stops local Epic at start with a clear message. |
 | REQ-C08 | Security | The access token is sent only to the configured host. It never appears in a log line, a tool result, an error message or the model's context. A redirect to another origin is not followed. |
 | REQ-C09 | Security | Tokens at rest are protected by the operating system for the current user. No token is written to the database, a configuration file or the environment. |
@@ -66,31 +70,44 @@ The most important failure boundary is the token on the PC. It is the first secr
 | REQ-C14 | Security | The connector sends no value that the host must own: the acting person, the upload fingerprint, a document ID, a timestamp. |
 | REQ-C15 | Security | An answer from the host is treated as untrusted input: it has a size limit, it is validated against the expected shape, and document text from it stays marked as third-party text. |
 | REQ-C16 | Functional | In connected mode a list is read whole however many entries it has: the host answers it in pages, and no page is larger than local Epic asked for, unless one entry alone is. |
+| REQ-C17 | Functional | A connected installation offers its local indexes next to the connected ones. The catalog and every Index tool that names an index take a storage, `connected` or `local`. A read that names none reaches the host, and a write names its storage (REQ-C19). A call for one storage neither reads nor writes the other. |
+| REQ-C18 | Functional | In a connected installation the Index view has two entries in its top navigation, Connected indexes and Local indexes, and each shows the indexes of that storage. Without a host the view has neither entry. |
+| REQ-C19 | Security | In a connected installation a write of an Index tool names its storage. A write that names none is refused as invalid input with the two storages to pass, before anything is stored or asked of the host. A standalone installation has one storage, and its writes need none. |
+| REQ-C20 | Functional | In a connected installation every Index tool that takes a storage declares that it reaches the open world. In a standalone installation no Index tool does. |
+| REQ-C21 | Functional | The result of an Index tool that takes a storage names the storage that answered, in both modes, and the output schema of the tool declares that member. The two Index resources name it too. |
+| REQ-C22 | Security | A write to the host needs the action `index.share` next to `index.write` and draws on a budget of its own: 20 writes at once, then one every 3 seconds. A refusal for either comes before the host is asked and says that nothing was stored. A write to the local storage needs neither. |
 
 ### 2.2 Scenario inventory
 
 | ID | Trigger and precondition | Expected behaviour | Failure or boundary case | Requirements |
 | --- | --- | --- | --- | --- |
 | SC-C01 | Local Epic starts without a host address | Baseline behaviour | A host address with `http:`: Epic does not start | REQ-C03, REQ-C07 |
-| SC-C02 | A signed-in person uploads a document in connected mode | A receipt with a document ID; nothing new in the local database | The host is stopped: unavailable; nothing is stored locally | REQ-C01, REQ-C04 |
+| SC-C02 | A signed-in person uploads a document to the connected storage | A receipt with a document ID; nothing new in the local database | The host is stopped: unavailable; nothing is stored locally | REQ-C01, REQ-C04 |
 | SC-C03 | The same upload is sent again | The same receipt, `Created` is false | The same upload ID with other content: conflict | REQ-C05 |
 | SC-C04 | The connection drops after the host stored an upload | Outcome unknown; the repeat settles it | An index or folder creation with a lost answer: the repeat answers conflict, which tells the person it was stored | REQ-C05 |
-| SC-C05 | A person asks for a dossier list in connected mode | Refused with "not available in connected mode yet" | None | REQ-C06 |
+| SC-C05 | A person asks for the dossier list of a connected index | Refused with "not available for connected indexes yet" | None | REQ-C06 |
 | SC-C06 | A person who never signed in calls an Index tool | "Sign-in required" with the command | The refresh fails after the sign-in expired: the same answer | REQ-C11 |
 | SC-C07 | The person runs the sign-in command | The browser opens at the authorization server from the host's metadata; the token cache is written | The metadata names a resource on another origin than the configured address: sign-in stops before the browser opens | REQ-C09, REQ-C10 |
 | SC-C08 | The host answers a request with a redirect to another origin | The request fails as unavailable; the token is not sent again | The host answers 401 to a cached token: one silent refresh, then sign-in required | REQ-C08, REQ-C11 |
 | SC-C09 | The host answers with a body above the limit or of the wrong shape | Unavailable, with a logged reason that contains no body text | None | REQ-C15 |
 | SC-C10 | An index holds more documents of the longest size than fit in one answer, and a person lists its sources | Every document and folder is listed | The host keeps naming a next page: unavailable once the pages together pass the bound on their bytes or on their number, or at once when a cursor comes back | REQ-C15, REQ-C16 |
+| SC-C11 | In a connected installation a call passes `storage: local` to create an index, upload a document and read it | The local database holds them. Nothing is asked of the host, and the catalog of the host does not list the index | An installation without a host gets `storage: connected`: refused as invalid input, with what to pass instead | REQ-C03, REQ-C17 |
+| SC-C12 | A person opens Index in a connected installation and chooses Local indexes in the top navigation | The indexes of the PC are listed, and every address under that page keeps the storage | An installation without a host: neither entry is shown | REQ-C18 |
+| SC-C13 | In a connected installation a call writes with an Index tool and names no storage | Refused as invalid input with the two storages to pass. Nothing is stored on the PC and nothing is asked of the host | The same call in a standalone installation: stored in the local database, as before | REQ-C03, REQ-C19 |
+| SC-C14 | A person works with both sets of indexes and reads the catalog of each | Each result names the storage that answered, `connected` or `local` | A read that names no storage: `connected` in a connected installation, `local` in a standalone one | REQ-C17, REQ-C21 |
+| SC-C15 | The allow-list of a PC leaves out `index.share`, and a call creates an index with `storage: connected` | Forbidden. Nothing is asked of the host. The same call with `storage: local` creates the index | The budget for writes to the host is spent: throttled, with the time to wait. A write to the local storage still works | REQ-C22 |
+| SC-C16 | A client lists the tools of a connected installation | The fifteen Index tools that take a storage declare the open world. Names, inputs and outputs are those of a standalone installation | A standalone installation: no Index tool declares it | REQ-C02, REQ-C20 |
 
 ## 3. System at a glance
 
 ### 3.1 Key processes
 
 * *Local host (built).* `Epic.Mcp.Host` composes the modules and serves them over stdio. The MCP client starts it.
-* *Index tools (built).* `IndexTools` in `Epic.Modules.Index` checks the action (`index.read` or `index.write`), calls an application operation and maps failures through `IndexFailures.Classify`.
+* *Index tools (built).* `IndexTools` in `Epic.Modules.Index` checks the action (`index.read` or `index.write`, and `index.share` for a write to the host), calls an application operation and maps failures through `IndexFailures.Classify`.
 * *Index application operations (built).* `IndexCatalogs` and `IndexDocuments` in `Epic.Index` validate input and call the store ports.
 * *SQLite Index store (built).* `Epic.Index.Data.Sql`.
 * *Remote Index operations (built).* `Epic.Index.Data.Remote`: implementations of the application operations that call the host.
+* *Storage selection (built).* `IndexStorages` in `Epic.Modules.Index` gives a tool the application operations of the storage that its call names.
 * *Host connection (built).* `Epic.Infra.Hosted`: one place that knows the host address, creates the HTTP client and supplies the access token.
 * *Sign-in command (built).* `Epic.Mcp.Host sign-in`: signs the person in and writes the token cache.
 
@@ -128,6 +145,8 @@ flowchart TB
   signin -. "write" .-> cache
 ```
 
+In a connected installation both paths out of the tools exist. The storage of a call picks one (REQ-C17).
+
 ### 3.3 Dependency graph
 
 ```mermaid
@@ -161,18 +180,21 @@ The project names follow the repository: `.Data.` marks an adapter of one module
 
 | Component | Responsibility | State owned | Allowed dependencies |
 | --- | --- | --- | --- |
-| `Epic.Index` (built, changed) | Index rules. Gains one interface per application class in the slice | None | As at the baseline |
-| `Epic.Modules.Index` (built, changed) | Chooses SQLite or remote at composition. Three write tools become asynchronous | None | As at the baseline, plus `Epic.Index.Data.Remote` |
+| `Epic.Index` (built, changed) | Index rules. Gains one interface per application class in the slice, the names of the storages and the record that holds the operations of one storage | None | As at the baseline |
+| `Epic.Modules.Index` (built, changed) | Registers the local operations always and the remote ones when a host is configured. Gives each tool the operations of the storage that its call names. Three write tools become asynchronous | None | As at the baseline, plus `Epic.Index.Data.Remote` |
+| `Epic.Modules.Workspace` (built, changed) | Tells the view at launch whether the installation is connected: `indexConnected` in the result of `epic_open` | None | As at the baseline |
+| Index view in `src/web-app` (built, changed) | Shows Connected indexes and Local indexes in a connected installation, and sends the storage with every call of a local page | None | As at the baseline |
 | `Epic.Index.Data.Remote` (built) | Calls the Index API and maps answers to the results and exceptions of `Epic.Index`. Refuses the operations outside the slice | None | `Epic.Index`, `Epic.Index.Domain`, `Epic.Infra.Hosted` |
 | `Epic.Infra.Hosted` (built) | The validated host address, the one HTTP client, the sign-in (discovery, code flow, token endpoint), the kept sign-in and the access token it supplies | The kept sign-in | `HttpClient`; no project; one package, the data protection of the Windows account |
 | Sign-in command (built) | `sign-in` and `sign-out` of the program `Epic.Mcp.Host`: reads the options, opens the browser, prints the outcome. The work is in `Epic.Infra.Hosted` | None | `Epic.Infra.Hosted`, `Epic.Modules.Index` for the path that starts the sign-in |
-| `Epic.Index.Data.Sql` (built, unchanged) | Stores Index data in standalone mode | The Index tables | As at the baseline |
+| `Epic.Index.Data.Sql` (built, unchanged) | Stores the local indexes, in standalone and in connected mode | The Index tables | As at the baseline |
 
 * Reuse decision: the tools, the failure classification, the result records and the exceptions are reused as they are. Only the implementation behind the application operations is new.
 * Trust boundaries:
   * Local Epic to the host: the host is the authority. It validates every request again and owns the values named in REQ-C14.
   * The host to local Epic: answers are untrusted input (REQ-C15).
   * The model to the token: the model never sees it. The token lives below the tools.
+  * The model to the host: a model writes to the host only with a call that names the host (REQ-C19), and only while the installation allows the action and the budget lasts (REQ-C22). The rule checks the argument and not the intent. What a model passes on purpose is guarded by the approval that the client asks for the call, and the tool says there that it reaches outside the installation (REQ-C20).
 * Existing rules that apply:
   * `LayeringTests.FeatureProjects_DoNotDependOnAdaptersOrOtherFeatureImplementations` and `IndexModuleTests.FeatureProject_DoesNotBuildTheFrontendOrReferenceTheMcpSdk` keep `Epic.Index` free of adapters and of the MCP SDK.
   * `LayeringTests.HttpClientAndPrimaryHandlers_BelongToProviderTransportFactories` scans every source file under `src` and allows an HTTP client only in the provider transport. A client for the host fails that test as it stands. The test now names one more factory, `HostTransport.CreatePrimaryHandler` in `Epic.Infra.Hosted`, the only other place that creates a client.
@@ -183,11 +205,11 @@ The project names follow the repository: `.Data.` marks an adapter of one module
 
 Upload in connected mode (SC-C02):
 
-1. Claude calls `index_upload` on local Epic with a new upload ID.
-2. The tool checks `index.write` and calls the upload operation, which is the remote implementation.
+1. Claude calls `index_upload` on local Epic with a new upload ID and `storage: connected`.
+2. The tool checks `index.write`, and `index.share` because the call names the host. It calls the upload operation of that storage, the remote implementation.
 3. The remote implementation asks the host connection for a client. The connection attaches the access token from the cache and refreshes it first when it is about to expire.
 4. The host validates the token, applies its own rules and stores the document. It answers with the receipt.
-5. The remote implementation validates the answer and returns the receipt. The tool returns the same result as in standalone mode.
+5. The remote implementation validates the answer and returns the receipt. The tool returns the same result as in standalone mode, with `connected` as its storage.
 6. Failure path: when no answer arrives, the remote implementation raises the outcome-unknown failure. The person repeats the upload with the same upload ID.
 
 ## 4. Interaction contracts
@@ -336,11 +358,75 @@ Built in CP2.
 * `Epic.Modules.Index`:
   * `IndexTools` and `IndexReads` take the interfaces where they take the concrete classes at the baseline (`IndexTools.cs:27`, `IndexReads.cs:10`).
   * The tool methods `Create`, `CreateFolder` and `Upload` return a task (`IndexTools.cs:134`, `148`, `176`). The wire contract does not change.
-  * `IndexModule.ConfigureServices` registers the SQLite-backed or the remote operations. `IndexModule.InitializeAsync` checks the SQLite schema only in standalone mode.
-* The classes outside the slice, `IndexSummaries` and `IndexDossiers`, keep their constructors. In connected mode their store ports get implementations that refuse every call with the message of SC-C05 (DEC-C06).
+  * `IndexModule.ConfigureServices` registers the SQLite-backed operations in every installation, and the remote operations under a key when a host is configured. `IndexModule.InitializeAsync` checks the SQLite schema in every installation. Until CP6 a connected installation registered and checked nothing of SQLite.
+  * `IndexTools` and `IndexReads` take `IndexStorages` where they took the interfaces, and ask it inside the envelope of the tool for the operations of the storage that the call names (4.6).
+* The classes outside the slice, `IndexSummaries` and `IndexDossiers`, keep their constructors. For the connected storage their store ports get implementations that refuse every call with the message of SC-C05 (DEC-C06).
 * The SQLite-backed operations stay synchronous inside and return completed tasks.
-* No tool is added, removed or renamed. No tool changes its visibility.
+* No tool is added, removed or renamed. No tool changes its visibility. Fifteen tools gain one optional argument, `storage`, in both modes (4.6).
+* With CP7 the result of those fifteen tools gains the member `storage`, in both modes, and the Index module declares a third action, `index.share`. `RateLimitedAuthorization` in the host project holds a second small budget next to the one for publishing (4.6).
+* `Epic.Modules.Workspace`: every launch result of `epic_open` gains the member `indexConnected`. The host project passes the fact to the module as it passes the enabled views (`ModuleCatalog.cs`). It is not a capability: nothing can allow or deny it.
 * `Epic.Mcp` and `Epic.Mcp.Hosting`: `WithToolBoundary` and `AddEpicServer` have a second form for a host that serves several people, which takes a function that describes the cause of a failure. The message of a failure is written for the caller and may repeat what the caller sent, and so may the text of its cause. With the second form the boundary logs every failed tool call itself and without such text: a classified failure with its code and kind (event 3103), any other failure as unclassified (event 3104), each with the described cause and with neither a message nor an exception. The scope of a call then names the tool only when it is registered and the request ID only when it is a number. A failure that no tool classified is handed to the SDK as one that holds only the description; a failure of the protocol is handed on as it is, because the SDK gives its message to the client. What the boundary does not control: the SDK logs for itself, at warnings and errors, a call of a tool that does not exist with the name the client sent, the message of a failure of the protocol, and a resource that cannot be read with its address. A host that must keep those out of its log turns the log categories of the SDK off, and loses no failed tool call by that. Local Epic keeps the first form and event 3101, where the person who reads the log is the person who sent the text.
+
+### 4.6 Two storages in one installation
+
+Built in CP6 (REQ-C17, REQ-C18, DEC-C14). The rule for a write, the hint, the storage in a result and the action for a write to the host are built in CP7 (REQ-C19 to REQ-C22, DEC-C15, DEC-C16).
+
+**The argument.** `storage` is optional and takes `connected` or `local`. For a read, left out or null means the installation's own storage: the host when one is configured, the SQLite file otherwise. So a read from before CP6 means what it meant. For a write that holds in a standalone installation only. A connected installation refuses a write that names no storage (see "A write" below).
+
+| Tools | Storage |
+| --- | --- |
+| `index_catalog`, `index_sources`, `index_create`, `index_folder_create`, `index_upload`, `index_document_read` | The one the call names. Both storages serve them |
+| `index_document_summary_request` and the eight dossier tools | The one the call names. The connected storage refuses them (SC-C05) |
+| `index_document_summary_read`, `index_document_summary_status`, `index_document_summary_save` | No argument. They take a request ID and no index, and only the local storage issues a request |
+| The two resources of a document and of a dossier | No argument: an address names no storage, so they read the installation's own |
+
+* An installation without a host refuses `connected` as a validation failure that says to leave the argument out or to pass `local`. The enum is the same in both modes, so the tool contract does not depend on a setting (REQ-C02).
+* The storage is chosen inside the envelope of the tool, so the refusal is classified like every other one.
+* The local storage needs no host and no sign-in: a call for it works while the host is down or nobody is signed in.
+* The server instructions of a connected installation tell a model that it has two sets of indexes, that a read reaches the connected ones unless it passes `local`, that every result names the storage that answered, that a write must pass a storage, and that it writes to the host only what the person wants to share there. They also say that summaries and dossiers exist for local indexes only.
+
+**A write.** Six of the fifteen tools write: `index_create`, `index_folder_create`, `index_upload`, `index_document_summary_request`, `index_dossier_upload` and `index_dossier_save`.
+
+| Installation | A write that names no storage | A write that names `connected` | A write that names `local` |
+| --- | --- | --- | --- |
+| Standalone | Stored in the local database | Refused: no host is configured | Stored in the local database |
+| Connected | Refused: the write must say where it goes | Needs `index.share` and draws on the budget for writes to the host | Stored in the local database |
+
+* The refusal is a validation failure with the write outcome Rejected. It names the two storages and says that nothing was stored (`IndexStorages.OfWrite`). The rule is checked inside the envelope of the tool and before the storage is chosen, so the three writes that the host does not serve (SC-C05) get this refusal too when they name no storage.
+* The schema keeps the argument optional in both modes (REQ-C02). The description of the argument says that a connected installation refuses a write without it.
+* A write to the host demands `index.share` after `index.write` (`IndexTools.Admit`). The module declares the action in every installation, so an allow-list may name it before a host is configured. A PC whose allow-list leaves it out writes to its local indexes only and still reads the host.
+* The budget belongs to the action, as the budget for publishing belongs to `reviews.publish` (`RateLimitedAuthorization.SharingActions`): 20 writes at once, then one every 3 seconds. A refusal is reported as throttled, with the time to wait and the write outcome Rejected.
+
+**The result.** The structured content of the fifteen tools ends with the member `storage`: the storage that answered, `connected` or `local`. The text block holds the same JSON, and the output schema declares the member as required (`StorageNamedResult`). A standalone installation says `local`. The two resources name it as the read tools do. The three tools that take a request ID name none.
+
+**The hint.** In a connected installation the fifteen tools declare the open world (`IndexToolSurface`, DEC-C16). The hint belongs to the tool and not to the call, so it also holds for a call that passes `local`. The three tools that take a request ID reach the local database only and keep the hint of a standalone installation.
+
+**The view.** `epic_open` says in `indexConnected` whether a host is configured. The web app treats it as it treats `reviewsAvailable`: a feature of the Index view that is enabled only then. A launch result without the member, from an older server, is read as not connected.
+
+| Address | Page |
+| --- | --- |
+| `#/index` and the addresses under it, as before | The installation's own storage. In a connected installation the entry Connected indexes points here |
+| `#/index/local`, `#/index/local/{workspaceId}/{shortKey}`, `…/sources`, `…/sources/{documentId}` | The local storage of a connected installation, behind the entry Local indexes |
+
+* A local page sends `storage: local` with every call except the status of a summary request. In a connected installation the pages of the installation's own storage send `storage: connected` in the same way, so their writes pass the rule of REQ-C19. In a standalone installation those pages send no storage, so that view sends what it sent before.
+* The local addresses are resolved first. No workspace has the ID `local`, so such an address never names a connected index, also when a local index has the key `sources`.
+* Each storage has its own workspaces, selection and drafts in the view. Going from one entry to the other starts the Index page again, after the shell has asked about an unsaved draft, as it does on every page change.
+* On the Connected indexes page the workspace selected on the PC is followed only when the host has a workspace with that ID. Otherwise the page starts at the first workspace of the host. The Local indexes page follows the selection of the PC, as the Index view of a standalone installation does.
+* What the view tells a model about an open index, document or dossier names the storage on every page of a connected installation, so a tool call for "this index" reaches the index on screen.
+* An installation without a host that is given a local address says to connect Epic to a host. Its own addresses show its local indexes, as before.
+
+Limits of CP6:
+
+* Nothing copies or moves an index between the storages.
+* The Local indexes page needs a local workspace before an index can be created, as standalone mode does. The workspaces of the two storages are still not connected (DEC-C09).
+* A summary request made from a local page is saved through the tools that take no storage. That is correct only because the connected storage issues no request. The day a host offers summaries, those three tools need the argument too.
+
+Limits of CP7:
+
+* The rule for a write checks that a storage is named. It cannot check that the person wanted it. A model that passes `connected` writes to the host, within the action, the budget and the approval of the client.
+* An allow-list written before CP7 that names `index.write` and not `index.share` stops every write to the host until the action is added. Reads are not affected. `docs/security-configuration.md` says so.
+* The budget counts the writes of one local Epic. A host keeps its own limits for a person who runs several.
+* A hint is advice to a client, which must not trust it unless it trusts the server (source 11). It guards nothing by itself.
 
 ## 5. State and failure
 
@@ -349,13 +435,13 @@ Built in CP2.
 | State | Owner | Lifetime |
 | --- | --- | --- |
 | Index data in connected mode | The host | The host's concern |
-| Local Index tables | Local Epic's SQLite file | Untouched in connected mode. Used again when the setting is removed. |
+| Local Index tables | Local Epic's SQLite file | In connected mode read and written only by a call that names the local storage. A call without a storage does not touch them. Without the setting they are the only storage. |
 | Kept sign-in (token cache) | `Epic.Infra.Hosted`, in the local application data of the person: one file per host and client ID, encrypted for the Windows account | Written by `sign-in`. Renewed by every running local Epic of that person, one at a time. Removed by `sign-out`, and when the authorization server refuses the refresh token. |
 | Access token in memory | The local host process | For one request. The kept sign-in is read again for the next one, so a sign-in or a renewal by another process is used at once. |
 
-* Connected local Epic keeps no Index state.
-* Switching modes moves no data. A document uploaded in standalone mode is not on the host, and the reverse.
-* Workspaces are not connected. `index_catalog` returns the host's workspaces, and `workspace_catalog` keeps returning the local ones. An Index operation works for a workspace ID that the host knows. This is a known limit of the first module and is visible to the person (DEC-C09).
+* Connected local Epic keeps no copy of a connected index.
+* Switching modes moves no data. A document uploaded in standalone mode is not on the host, and the reverse. After the setting is added, the indexes from standalone mode are the local indexes.
+* Workspaces are not connected. `index_catalog` returns the host's workspaces, or the local ones when it is called with `storage: local`, and `workspace_catalog` keeps returning the local ones. An Index operation works for a workspace ID that the host knows. This is a known limit of the first module and is visible to the person (DEC-C09).
 
 ### 5.2 Failure behaviour
 
@@ -363,6 +449,11 @@ Built in CP2.
 | --- | --- |
 | Host unreachable when local Epic starts | Local Epic starts. Index operations report unavailable when called. |
 | Host unreachable during a read | Unavailable. No local data is returned. |
+| Host unreachable or nobody signed in, and the call names the local storage | The call works. The local storage asks nothing of the host. |
+| A call names the connected storage in an installation without a host | Validation failure that says to leave the storage out or to pass `local`. Nothing is read. |
+| A write names no storage in a connected installation | Validation failure that says to pass `connected` or `local`. Nothing is stored and nothing is asked of the host. |
+| A write names the host and the allow-list leaves out `index.share` | Forbidden, as every action that the allow-list leaves out. Nothing is asked of the host. |
+| A write names the host and the budget for such writes is spent | Throttled, with the time to wait. Nothing is asked of the host. |
 | No answer to a write | Outcome unknown. The person repeats an upload with the same upload ID. |
 | Token cache missing, unreadable or expired without a refresh | Sign-in required, with the command to run. |
 | 401 with a token from the cache | One silent refresh and one repeat of the request, also for a write, because a request refused with 401 was not carried out. Then sign-in required. |
@@ -389,6 +480,11 @@ Built in CP2.
 | DEC-C11 | Whether the sign-in names the resource to the authorization server (RFC 8707) | Decided in CP3: it does not | Confirm in CP4 |
 | DEC-C12 | Who asks for a sign-in that can be renewed | Decided after CP3: local Epic, when the authorization server offers it | Confirm in CP4 |
 | DEC-C13 | How the two lists of the contract are paged | Decided by the owner on 2026-12-13, as proposed: pages of a size in bytes that local Epic asks for, continued with a cursor | Resolved |
+| DEC-C14 | How a connected installation offers its local indexes | The owner asked on 2026-12-13 for both in one view, as Connected indexes and Local indexes. Built in CP6 with a storage argument on the tools. The mechanism is to be confirmed by the owner. | Confirm |
+| DEC-C15 | Whether a write that names no storage reaches the host | Decided by the owner on 2026-12-13, as proposed: a connected installation refuses such a write and says which storages to pass. A read keeps the default. Built in CP7. | Resolved |
+| DEC-C16 | Whether the hints of a tool may differ between standalone and connected mode | Decided by the owner on 2026-12-13, as proposed: the hints may differ. Names, inputs and outputs stay the same. Built in CP7. | Resolved |
+| DEC-C17 | Whether a person can sign in through the MCP client | Open. Reopens DEC-C04. Proposed on 2026-12-13: yes, where the client can show a sign-in page, with the command as the fallback. | Before CP9 |
+| DEC-C18 | Whether a host states what it offers before connected mode is released | Open. Revisits DEC-C08. Proposed on 2026-12-13: yes, in one answer that local Epic reads. | Before CP8 |
 
 Rationale and consequences:
 
@@ -397,7 +493,7 @@ Rationale and consequences:
 * **DEC-C03.** The proposal was the generic client in `ModelContextProtocol.Core` 2.4.1, with another library as the fallback, and no hand-written flow. CP3 found: `ClientOAuthProvider` is internal in that package. Public are only its options, `ITokenCache` and `TokenContainer`, and they take effect only inside the MCP client transport. Using it would mean opening an MCP session to the host for every sign-in and every renewal, against DEC-C02. The fallback was weighed and not taken: the client libraries that were considered are built for OpenID Connect sign-in with an ID token, know neither the protected-resource metadata of RFC 9728 nor the checks of REQ-C10, and would put a third-party dependency on the path of a secret in an open-source connector. What local Epic needs is small and fully specified by RFCs: one metadata chain, one authorization request with PKCE, one loopback answer, two calls to a token endpoint. It is written in `Epic.Infra.Hosted` (`SignIn/Discovery`, `SignIn/Flow`), about 500 lines, behind `IHostAccessTokens`, and every check of REQ-C10 has a test with a planted fault behind it. Local Epic validates no token: an access token is opaque to it, and the host validates it. Consequence: this code is security-sensitive and owned here. It can be replaced behind the same interface when a library fits. This reverses a statement of the proposal, so the owner confirms or overturns it. *Opinion.*
 * **DEC-C04.** The MCP client starts the local host without a console and without a person watching it, so that process must not open a browser or wait for one. A command the person runs is explicit and can be repeated. As built, the command is not a program of its own: `Epic.Mcp.Host sign-in` and `Epic.Mcp.Host sign-out` are handled before anything is composed, serve no MCP client and end. Consequence: nothing is added to the installation, and the command always matches the installed version. It is not a tool, so a model cannot start a sign-in.
 * **DEC-C05.** This is the first secret Epic stores itself. `docs/secure-pat.md` gives the present rule: tokens come from the operating system's credential store through a launcher, and Epic stores none. A refresh token cannot follow that rule, because it changes while Epic runs. Windows has a built-in protection for the current user. What to use on macOS and Linux without a new native dependency is Unknown. Consequence: connected mode is Windows-only until that is settled, and the command says so on other systems. As built: the file is encrypted with the data protection of the Windows account (DPAPI) through `System.Security.Cryptography.ProtectedData`, the one package of `Epic.Infra.Hosted`. Another account on the PC and a copy of the file elsewhere cannot read it. A program that runs as the same person can, as it can read everything else of that person. The host and the client ID are inside the protected content, and a sign-in is never returned for another host, so changing the configured address cannot send a token there.
-* **DEC-C06.** `IndexSummaries` and `IndexDossiers` are constructed from store ports (`IndexSummaries.cs:8`, `IndexDossiers.cs:11`). Giving those ports refusing implementations in connected mode needs no change to the classes or the tools, and guarantees that nothing reads the local tables. The message comes back as a validation failure through the existing classification. The alternative, hiding the tools in connected mode, would make the tool list depend on a setting, and the view's calls to those tools would fail as unknown tools instead of with a message. *Opinion.*
+* **DEC-C06.** `IndexSummaries` and `IndexDossiers` are constructed from store ports (`IndexSummaries.cs:8`, `IndexDossiers.cs:11`). Giving those ports refusing implementations for the connected storage needs no change to the classes or the tools, and guarantees that such a call reads no local table. The message comes back as a validation failure through the existing classification. The alternative, hiding the tools in connected mode, would make the tool list depend on a setting, and the view's calls to those tools would fail as unknown tools instead of with a message. *Opinion.*
 * **DEC-C07.** A repeated read is harmless. A repeated create is not: the second attempt answers conflict and hides what happened. Uploads are safe to repeat, but the person decides, because the tool already tells them how. As built: a read is repeated once after a failed connection, a lost answer or status 502, 503 or 504. The one exception for writes is a 401: the request is sent once more with a renewed token, because a request refused with 401 was not carried out.
 * **DEC-C08.** Options were a version segment in the path, a header, or none until a second version exists. With one host and one connector, a marker would describe nothing. The contract is made tolerant instead: local Epic ignores a member it does not know, so a host can add members without a new version. A change that removes or renames a member needs a marker, and adding one then is itself an additive change (a new path prefix). *Opinion.*
 * **DEC-C09.** The Workspace module stays local in this design. Connecting it is a design of its own.
@@ -410,6 +506,21 @@ Rationale and consequences:
   3. *How local Epic assembles a list.* Proposed: below the application interface, in `RemoteIndexCatalogs`, so the tools and their results do not change (REQ-C02). Alternative: pages up to the tools. That changes two tool contracts in both modes and is a change of its own.
   4. *An older side.* Proposed: `maxBytes` is required, and a request without it is refused with a message. Alternative: answer such a request with the whole list, as today. That keeps an older local Epic working, and it keeps the answer without a bound on the host for anyone who leaves the parameter out. Not weighed further: answering it with the first page, because an older local Epic would show a shortened list and not say so.
   5. *The end of a list.* Proposed: a bound of 100 MiB on the pages of one list together, and the two checks of a cursor. Without the bound, a host that keeps naming a `next` keeps local Epic reading until the call is cancelled, against REQ-C15. Alternative: no bound on the total, as standalone mode has none.
+* **DEC-C14.** The owner asked for two entries in the Index view: Connected indexes, and Local indexes for the person's own indexes that no host shares. A view can only call tools, so the choice had to reach the tools. Three ways were weighed.
+  1. *A second registration of Epic without the setting.* Nothing to build. The two sets never meet in one view, and the person switches servers where they wanted to switch pages.
+  2. *A switch that the installation remembers.* One call then changes what every later call means, also for a model that did not make the switch.
+  3. *An argument on each call.* Built: `storage`, optional, with the host as the default of a connected installation. A call says where it works, nothing is remembered, and a call without the argument behaves as before.
+
+  Consequences: fifteen tools gain an argument, in both modes, so REQ-C02 still holds. The module registers the SQLite store in connected mode too. CP2 had left it out, and that absence was the proof of REQ-C06. The proof is now a test of the call (CHK-C06). *Opinion.*
+* **DEC-C15.** Until CP7 a call that named no storage got the host, a read and a write alike (DEC-C14). The trust boundaries of 3.4 named the host, its answers and the token. They did not name the model as a writer. A model that has read a file on the PC can pass it to `index_upload`, and without a storage the document goes to everyone who shares the host. Nobody chose that for this document. Three ways were weighed.
+  1. *Keep the default.* Nothing to build. The only guard is the approval that a client asks for a tool call, and the tool says there that it reaches nothing outside the installation (DEC-C16).
+  2. *A write names its storage.* Chosen. A connected installation refuses a write without a storage as a validation failure that says to pass `connected` or `local`, as an installation without a host refuses `connected` today (4.6). That holds for `index_create`, `index_folder_create` and `index_upload`, which the host serves. It also holds for the summary request and the two dossier writes, which the host refuses today (SC-C05): their refusal then names `local`, which works. A read keeps the default. The schema stays the same in both modes (REQ-C02).
+  3. *Ask the person.* A write to the host asks through the client, as `workspace_context_link` does (`PersonConfirmation`). It is the strongest guard, and it stops every upload of a batch, also the ones the person asked for.
+
+  Consequences: REQ-C17 changed, and REQ-C19 holds the rule. A read that names no storage reaches the host, and a write that names none is refused. In a connected installation the pages of the installation's own storage send `storage: connected` with every call, where they sent none before (4.6). They send it with their reads too, so one page does not follow two rules. A standalone installation is not affected, because it has one storage. A model that leaves the storage out learns the rule from the refusal, and nothing was stored. *Opinion.*
+* **DEC-C16.** Until CP7 every Index tool declared that it reaches nothing outside the installation (`OpenWorld = false`, read from the tool list of a connected installation on 2026-12-13). In a connected installation that was not true: `index_upload` sends a document to a host that other people read, and a read returns text that other people wrote. The hint says whether a tool may reach an open world of external entities, and a tool that declares nothing counts as open (source 11). REQ-C02 names the names, inputs and outputs of the tools, and not their hints. DEC-C06 kept the list of tools independent of the setting, because the calls of the view would otherwise fail as unknown tools. A hint that differs breaks no call. Three ways were weighed: false in both modes, as it was, which is wrong when connected; true in both modes, which is wrong for a standalone installation, whose Index tools reach nothing outside the PC; and one value per mode. Chosen: the Index tools that take a storage declare the open world in a connected installation (REQ-C20). The hint belongs to the tool and not to the call, so it also holds for a call that passes `local`. Consequence: a hint is advice. A client must treat it as untrusted unless it trusts the server (source 11), so it guards nothing by itself. The guards are DEC-C15 and the action and budget of REQ-C22. `docs/designer-mcp-research-insights.md` gives the Designer tools the same rule. *Opinion.*
+* **DEC-C17.** DEC-C04 chose a command because the process that an MCP client starts has no person watching it. It names as a consequence that a model cannot start a sign-in. It did not weigh elicitation. MCP has an elicitation that carries an address: the client must show the whole address to the person and must not open it without consent (source 12). On the 2026-07-28 revision a tool asks for it in an input-required result and is called again afterwards (source 10). `PersonConfirmation` already works that way for a yes or no question, and the types of SDK 2.4.1 hold the address (`ElicitRequestParams.Mode` and `Url`, `InputRequest.ForElicitation`; read from the package on 2026-12-13, not run). What stays: the local host opens no browser (REQ-C11), the checks of REQ-C10 run before the address is given, and the model sees no token (REQ-C08). What changes: a tool call of a model can put a sign-in question in front of the person, who can decline it. And the local host listens on the loopback address between two tool calls, where the command listens inside one run. A client that declares no such elicitation gets the answer of SC-C06, as today. Unknown: which clients declare it. Gate: the start of CP9. Without this, a person who uses Epic inside a desktop client leaves it for a terminal at the first Index call and after every sign-in that ends. *Opinion.*
+* **DEC-C18.** DEC-C08 lets a host add members to an answer without a marker. It says nothing about operations. Which operations a host offers is compiled into local Epic: the store ports outside the slice refuse every call (DEC-C06). A host that starts to offer dossiers is still refused by every local Epic that was built before. A host also cannot tell which local Epic calls it: a request carries no `User-Agent` (`HostConnection.SendOnceAsync`). Paging showed the cost once: a local Epic from before it is refused by a host with paging, with a message that says to update (4.2). Proposed: one answer of the host that states the version of the contract and the operations it offers. Local Epic reads it and refuses an operation that the host does not state, with the message of SC-C05. A host without that answer is taken as a host of the six operations of the slice, so the present host keeps working. Consequences: the contract has its marker from the first release on, so a later change that removes or renames a member has a number to raise. The three summary tools without a storage (4.6) get their date: the first host that states summaries. The alternative is to stay with DEC-C08 until a second version exists. That is less to build now, and it puts the first marker into a contract that is already released. Connected mode is not released (4.2), so adding the answer now breaks nobody. *Opinion.*
 
 ## 7. Implementation boundaries and acceptance
 
@@ -422,21 +533,27 @@ Rationale and consequences:
 | CP3 | The OAuth client, the token cache and the sign-in command, against a test authorization server | No | Built |
 | CP4 | The scenarios against a real host | Yes | Proposed |
 | CP5 | Paging of the two lists: the answer records, the function that cuts a page, the remote operations that join the pages, the fixtures. It does not wait for CP4. | No | Built |
+| CP6 | Two storages in one installation: the storage argument of the Index tools, the launch member, the Connected indexes and Local indexes pages of the view. It does not wait for CP4. | No | Built |
+| CP7 | A safe boundary for writes: a write names its storage (DEC-C15), the open-world hint of the Index tools in a connected installation (DEC-C16), an action and a budget for writes to the host, the storage in the result of a call. It does not wait for CP4. | No | Built |
+| CP8 | A contract that can grow: the host states what it offers (DEC-C18), a throttled answer keeps its kind and its time to wait, a document is not fetched whole for every part, a list in pages gets a time limit and reports progress. Built against the reference host, as CP5 was. | No | Proposed |
+| CP9 | Sign-in in the client (DEC-C17), a sign-out that tells the authorization server, a new sign-in for a scope that is missing, the kept sign-in on macOS and Linux (DEC-C05). Built against the test authorization server, as CP3 was. | No | Proposed |
 
 CP4 starts from here: a host that serves the contract of chapter 4, a client registration at its authorization server, and the scenarios by hand. The points that only a real authorization server settles are DEC-C10, DEC-C11 and DEC-C12: whether it issues a refresh token for the request that local Epic makes.
 
 CP1 can merge on its own. It is checked by the tests that exist.
+
+CP7, CP8 and CP9 come from the comparison of 2026-12-13. Their order and what each holds are in 7.3. CP7 is built, and 4.6 says how.
 
 ### 7.2 Requirement to check
 
 | Requirement | Source boundary | Phase | Check |
 | --- | --- | --- | --- |
 | REQ-C01 | `Epic.Index.Data.Remote` | CP2, CP4 | CHK-C01, local: the fixtures against a stub; external: SC-C02 by hand |
-| REQ-C02 | `Epic.Modules.Index` | CP1, CP2 | CHK-C02, local: the stored payloads of the six tools replayed in both modes |
-| REQ-C03 | `Epic.Mcp.Host`, `Epic.Modules.Index` | CP1 | CHK-C03, local: the existing default suite without the setting |
+| REQ-C02 | `Epic.Modules.Index` | CP1, CP2, CP7 | CHK-C02, local: the stored payloads of the six tools replayed in both modes, where one member differs, the storage that answered; the tools of both modes listed over the wire and compared by name, input and output |
+| REQ-C03 | `Epic.Mcp.Host`, `Epic.Modules.Index` | CP1, CP6 | CHK-C03, local: the existing default suite without the setting; the module registers nothing of a host; a call that names the connected storage is refused |
 | REQ-C04 | `Epic.Index.Data.Remote` | CP2 | CHK-C04, local: a stub that refuses connections; the local Index tables are compared before and after |
 | REQ-C05 | `Epic.Index.Data.Remote` | CP2 | CHK-C05, local: SC-C03 and SC-C04 against a stub |
-| REQ-C06 | `Epic.Index.Data.Remote` | CP2 | CHK-C06, local: every Index tool outside the slice in connected mode; the local tables are compared before and after |
+| REQ-C06 | `Epic.Index.Data.Remote`, `Epic.Modules.Index` | CP2, CP6 | CHK-C06, local: every Index tool outside the slice that names an index, with the connected storage named and, for a read, once more with none, against a server whose local database does not exist, so a call that opened it would fail in another way |
 | REQ-C07 | `Epic.Mcp.Host` | CP2 | CHK-C07, local: SC-C01 |
 | REQ-C08 | `Epic.Infra.Hosted` | CP2 | CHK-C08, local: SC-C08; the log and every tool result of a full run are searched for the test token |
 | REQ-C09 | `Epic.Infra.Hosted` | CP3 | CHK-C09, local: the cache file does not contain the test token in clear text; the database and the environment are searched |
@@ -447,9 +564,83 @@ CP1 can merge on its own. It is checked by the tests that exist.
 | REQ-C14 | `Epic.Index.Data.Remote` | CP2 | CHK-C14, local: the requests a stub records are searched for the forbidden fields |
 | REQ-C15 | `Epic.Index.Data.Remote` | CP2 | CHK-C15, local: SC-C09 |
 | REQ-C16 | `Epic.Index.Data.Remote`, `Epic.Modules.Index` | CP5 | CHK-C16, local: SC-C10 against the reference host, with 800 indexes and 720 documents of the longest size, each list larger than one answer (`IndexApiLargeListTests`); the fixtures with two pages; every page of both lists at every size a caller can ask for, against the body as it is written (`IndexListPagesTests`); a host that does not end its list (`RemoteIndexPagingTests`) |
+| REQ-C17 | `Epic.Modules.Index` | CP6 | CHK-C17, local: SC-C11 against the reference host and a local database of the test (`ConnectedIndexToolTests`): the writes are answered from the local database, the host is asked nothing, and the catalog of the host does not list the index; the three tools that take a request ID answer from the local database |
+| REQ-C18 | `src/web-app` | CP6 | CHK-C18, local: SC-C12 in a browser against the test host of the web app (`index-workspace.spec.ts`); the addresses, the two entries and the calls of a local page in the unit tests of the web app. Not checked: the view inside a desktop client against a real host |
+| REQ-C19 | `Epic.Modules.Index`, `src/web-app` | CP7 | CHK-C19, local: SC-C13 for each of the six tools that write, against the reference host and a local database (`ConnectedIndexToolTests`): invalid input, the write outcome Rejected, the two storages in the message, no index in the local catalog and nothing asked of the host. The standalone half is the existing suite, whose writes name no storage. The own pages of the view name the host in a connected installation and nothing in a standalone one (`index-gateway.test.ts`, `index-workspace.spec.ts`) |
+| REQ-C20 | `Epic.Modules.Index` | CP7 | CHK-C20, local: SC-C16 (`ConnectedIndexToolTests`): fifteen tools take a storage, and exactly those declare the open world in connected mode and none in standalone mode. Not checked: what a client does with the hint |
+| REQ-C21 | `Epic.Modules.Index` | CP7 | CHK-C21, local: SC-C14 against the reference host and a local database; the output schema of the fifteen tools in the listing of CHK-C20; the stored payloads, which name `local`; a resource compared with the result of its read tool (`IndexPromptResourceTests`) |
+| REQ-C22 | `Epic.Modules.Index`, `Epic.Mcp.Host` | CP7 | CHK-C22, local: SC-C15 against the reference host, with an allow-list without the action and with a spent budget (`ConnectedIndexToolTests`); the budget alone, with the numbers of production (`SharingBudgetTests`); the action with a budget is a constant of a module (`PublishingActionTests`). Not checked: a write to a real host |
 
 * A check marked local proves behaviour against a stub or a test server. It proves nothing about a real host or a real authorization server. Only CP4 does.
 * Nothing is merged that changes the default suite's result without the setting.
+
+### 7.3 Roadmap after CP6
+
+On 2026-12-13 the implementation was compared with the 2026-07-28 revision of the MCP specification (sources 9 to 12) and read for what can go wrong between a local Epic and a host. This section orders what that found, together with what this document had already left open. Each point that is not a decision says which of the two it is. A proposed phase gets its requirements and its checks when it is taken up.
+
+**The order.** Connected mode is not released (4.2). Until the first release, a change of the HTTP contract or of the inputs of a tool breaks nobody. After it, each such change needs the marker of DEC-C08. So everything that changes a contract comes before the release.
+
+| Order | Work | Changes a contract |
+| --- | --- | --- |
+| 1 | Corrections without a phase | No |
+| 2 | CP7: a safe boundary for writes. Built | The Index tools |
+| 3 | CP4: the scenarios against a real host, with the additions below | No |
+| 4 | CP8: a contract that can grow | The HTTP contract |
+| 5 | CP9: sign-in in the client | No |
+| 6 | The first release of connected mode. The marker of the contract starts here (DEC-C18) | No |
+| 7 | After the release: workspaces that line up, dossiers and summaries on a host, the other modules | Additions only |
+
+CP7 did not wait for CP4, as CP5 and CP6 did not. CP8 and CP9 can run in either order.
+
+**Corrections without a phase.**
+
+* A host that throttles answers 429 with the kind Throttled (`tests/Contracts/index-api/README.md`). Local Epic raises `IndexStorageException` for it (4.2), which a tool reports as unavailable (`IndexFailures.Classify`). The kind is lost. Decided in CP2, new as a cost.
+* The text of the `workspaceId` argument of `index_create` names `workspace_catalog` as a place to find the ID (`IndexTools.cs`). In a connected installation that tool lists the workspaces of the PC, which the host does not know (DEC-C09). New.
+* A request to the host names local Epic and its version in `User-Agent`. A host may ignore it. New.
+* A host offers an MCP endpoint next to the Index API (DEC-C02). `docs/client-setup.md` does not say what a person gets who registers that endpoint next to a connected local Epic. A host that names its Index tools as local Epic does shows a model every Index tool twice, and no name says which of the two reaches what. Unknown: the names of the tools of a host, which is outside this repository. Gate: CP4. New.
+
+**CP7: a safe boundary for writes.** Built on 2026-12-13. How it works is in 4.6, and what it leaves open is under "Limits of CP7" there.
+
+* DEC-C15 and DEC-C16, decided by the owner on 2026-12-13 (REQ-C19, REQ-C20).
+* A write to the host drew only on the general budget of 500 calls a second. The small budget for publishing holds `reviews.publish` alone (`RateLimitedAuthorization.PublishingActions`), and an upload to a host is also a write in a person's name that other people read. Built: a write to the host needs the action `index.share` and draws on a budget of its own (REQ-C22). The action was not in the proposal. It came with the budget, which belongs to an action, and it lets one PC be kept from writing to the host at all.
+* No result of an Index tool named the storage that answered. Built: every result of a tool that takes a storage does, in both modes, so a model that works with both sets of indexes can tell them apart (REQ-C21).
+
+**CP4: added to what 7.1 names.**
+
+Sign-in is measured here against the rules that the MCP specification gives a client (source 9). The specification writes them for a client that calls an MCP server. Local Epic calls the Index API beside it, so the rules bind it by choice and not by conformance. They are the measure because the Index API and the MCP endpoint of a host can share one protected resource (4.3).
+
+| Rule of the specification | Local Epic | Where this document stands |
+| --- | --- | --- |
+| A client must name the resource in the authorization request and the token request (RFC 8707) | Sends none | DEC-C11, to confirm in CP4. Try the parameter against the real authorization server and record its answer |
+| A client must refuse an authorization server that lists no PKCE method | Accepts it and sends S256 | Decided in 4.3, without a gate. Keep it as a recorded exception for the server that needs it, or drop it |
+| A client should ask for the scopes of the challenge, and only without them for all of `scopes_supported` | Asks for all of `scopes_supported` | Decided in 4.3, new as a deviation. Read the `scope` of the challenge when a host sends one |
+| A client must look for the metadata at the well-known path when the challenge names none | Reads the challenge only | Decided in 4.3: the contract makes a host name its metadata in the challenge, so the fallback would never run. No change proposed |
+
+* Which trace headers a request to the host carries is decided nowhere. `HostTransport.CreatePrimaryHandler` sets no propagator, so the default of .NET applies when a person turns tracing on (the telemetry settings in `docs/security-configuration.md`). REQ-C14 lists what local Epic does not send, and these headers are not on it. Unknown: what leaves. Gate: CP4, by reading the requests that the real host receives. Proposed: the trace ID crosses, so one call can be followed from the client to the host. Baggage does not, because a client chooses its content. New.
+* The view inside a desktop client against a real host, which CHK-C18 leaves unchecked (7.2). Known, now with a place.
+
+**CP8: a contract that can grow.**
+
+* DEC-C18.
+* The answer to a throttled request carries the time to wait, and local Epic passes it on, as the budget for publishing does (`PublishBudgetExceededException`). New.
+* `index_document_read` returns one part of a document, and for each part local Epic fetches the whole text from the host: OP-C06 returns the whole text and the tool layer cuts it (4.2, `RemoteIndexDocuments.ReadMarkdownAsync`). A part holds 20,000 characters by default and at most 50,000 (`TextWindow`). A document of the largest size, 10 MiB of ASCII, is fetched more than 500 times when it is read to its end with the default part. Decided in CP2, new as a cost. Proposed: the host says whether the text changed since the last fetch, or the contract takes the offset and the limit. Which of the two is for CP8 to settle.
+* The time of a list read has no bound of its own (limits of the paging, 4.2). Proposed: one limit for the whole read, and progress to the client while the pages arrive. A known limit, now with a place.
+
+**CP9: sign-in in the client.**
+
+* DEC-C17.
+* `sign-out` removes the kept sign-in and does not tell the authorization server (`HostSignIn.SignOut`, 5.1), so the refresh token stays valid there until it ends. Proposed: revoke it when the authorization server names a revocation endpoint (source 13). New.
+* Every 403 is reported as not authorized (4.2). A 403 that says a scope is missing could lead to a new sign-in that asks for it next to the scopes the person already gave (source 9). New.
+* The kept sign-in on macOS and Linux (DEC-C05, Unknown since CP3). `docs/secure-pat.md` names the store of each system for a token that a launcher reads: the Keychain and the Secret Service. Whether a refresh token, which changes while Epic runs, can be kept there without a native dependency is still the question of DEC-C05. Open, now with a place.
+
+**After the release.** DEC-C09, and what the scope of this document excludes: dossiers and summaries on a host, and the Workspace, Reviews and Designer modules. The day a host offers summaries, the three tools without a storage need the argument (4.6), and DEC-C18 says when that day is. A local copy with sync stays excluded.
+
+**Not part of connected mode.** The same comparison found four points that every installation has. They are listed so that they are not lost. Each is one change and needs no design.
+
+* A resource in a workspace that is not registered is answered with error code -32603, where the 2026-07-28 revision names -32602 for a resource that is not found (`IndexResources`, `ReviewsToolPolicy`; source 10).
+* The list of tools is 183 KB for the 38 tools that a client without MCP Apps gets from the Workspace, Index, Reviews and Workspace catalog modules. 107 KB of it are output schemas (measured on 2026-12-13).
+* The result of `server/discover` has a lifetime of zero, where the lists have five minutes (`FixedPrimitiveLists`).
+* No test holds the order of the list of tools, which the 2026-07-28 revision asks to be the same every time (source 11). It was the same in two runs on 2026-12-13.
 
 ## 8. References and sources
 
@@ -469,3 +660,8 @@ CP1 can merge on its own. It is checked by the tests that exist.
 6. RFC 9207, OAuth 2.0 Authorization Server Issuer Identification; IETF. Supports: the check of `iss` in 4.3.
 7. RFC 8707, Resource Indicators for OAuth 2.0; IETF. Supports: DEC-C11.
 8. OpenID Connect Core 1.0, section 11, Offline Access; OpenID Foundation. Supports: the scope `offline_access` in DEC-C12.
+9. MCP specification, revision 2026-07-28, Authorization, with its pages on authorization server discovery and security considerations; modelcontextprotocol.io; read 2026-12-13. Supports: the four rules for a client and the new sign-in for a missing scope in 7.3.
+10. MCP specification, revision 2026-07-28, Changelog; modelcontextprotocol.io; read 2026-12-13. Supports: the input-required result in DEC-C17 and the error code of a resource that is not found in 7.3.
+11. MCP specification, revision 2026-07-28, Tools, and `ToolAnnotations` in the schema of that revision; modelcontextprotocol.io; read 2026-12-13. Supports: what the open-world hint says and how far a client trusts it in DEC-C16, and the order of the list of tools in 7.3.
+12. MCP specification, revision 2026-07-28, Elicitation; modelcontextprotocol.io; read 2026-12-13. Supports: the elicitation with an address in DEC-C17.
+13. RFC 7009, OAuth 2.0 Token Revocation; IETF. Supports: the revocation proposed for CP9 in 7.3.

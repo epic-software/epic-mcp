@@ -26,7 +26,8 @@ export function EpicShell({ launch, scopes, bridge, displayControl }: {
   bridge: EpicBridge
   displayControl?: ReactNode
 }) {
-  const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable }), [launch.enabledModules, launch.reviewsAvailable])
+  const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable, connectedIndex: launch.indexConnected }),
+    [launch.enabledModules, launch.reviewsAvailable, launch.indexConnected])
   if (!launch.module || !views.length) return <p className="p-6" role="status">
     No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, or a comma-separated combination, then restart Epic.
   </p>
@@ -178,7 +179,11 @@ function FeatureScopes({ features, context, hash, resolution, children }: {
   return Scope && feature.enabled ? <Scope context={context} hash={hash} location={resolution?.feature === feature ? resolution.location : undefined}>{inner}</Scope> : inner
 }
 
-const requiredModules: Record<FeatureRequirement, string> = { reviews: "Reviews" }
+// What a person does to get the pages of a feature whose requirement the host does not meet.
+const requirementSteps: Record<FeatureRequirement, string> = {
+  reviews: "Enable the Reviews module",
+  connectedIndex: "Connect Epic to a host",
+}
 
 function RenderView({ view, resolution: resolved, context }: { view: EpicView; resolution?: Resolution; context: PageContext }) {
   const navigate = useContext(PageNavigation)
@@ -186,8 +191,8 @@ function RenderView({ view, resolution: resolved, context }: { view: EpicView; r
     <p className="p-6">Page not found. <a className="underline" href={view.home} onClick={followPage(navigate, view.home)}>Go to {view.title} home</a></p>
   </Page>
   const { enabled, requires } = resolved.feature
-  if (!enabled && requires) return <Page title={`Enable the ${requiredModules[requires]} module`}>
-    <p className="p-6">Enable the {requiredModules[requires]} module to open this page.</p>
+  if (!enabled && requires) return <Page title={requirementSteps[requires]}>
+    <p className="p-6">{requirementSteps[requires]} to open this page.</p>
   </Page>
   if (!context.workspace && resolved.page.missingWorkspace) return resolved.page.missingWorkspace(context)
   if (!context.workspace && resolved.page.needsWorkspace) return <Page title={view.title}><div className="p-6"><WorkspaceUnavailable context={context} workspaceError={context.workspaceError} retry={context.retryWorkspace} /></div></Page>

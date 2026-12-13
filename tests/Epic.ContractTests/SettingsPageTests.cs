@@ -104,12 +104,12 @@ public sealed class SettingsPageTests : IDisposable
         registrations.AddSingleton<IConfigurationStorage>(Sut);
         if (includeReviews && reviewsFirst)
         {
-            new ReviewsModule().ConfigureServices(registrations);
+            new ReviewsModule(Epic.Testing.NoDatabase.Path).ConfigureServices(registrations);
         }
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(Epic.Testing.NoDatabase.Path).ConfigureServices(registrations);
         if (includeReviews && !reviewsFirst)
         {
-            new ReviewsModule().ConfigureServices(registrations);
+            new ReviewsModule(Epic.Testing.NoDatabase.Path).ConfigureServices(registrations);
         }
         using ServiceProvider services = registrations.BuildServiceProvider();
         IConfigurationOwner[] owners = services.GetServices<IConfigurationOwner>().ToArray();
@@ -145,7 +145,7 @@ public sealed class SettingsPageTests : IDisposable
         var registrations = new ServiceCollection();
         registrations.AddSingleton<IConfigurationStorage>(Sut);
         registrations.AddSingleton<IAdoSettingsService>(new RejectingAdoSettings());
-        new WorkspaceModule().ConfigureServices(registrations);
+        new WorkspaceModule(Epic.Testing.NoDatabase.Path).ConfigureServices(registrations);
         using ServiceProvider services = registrations.BuildServiceProvider();
         var tools = new SettingsTools(services.GetRequiredService<ConfigurationCatalog>(), new CapabilityAuthorization(null));
 

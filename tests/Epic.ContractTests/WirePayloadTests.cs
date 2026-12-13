@@ -20,7 +20,7 @@ namespace Epic.ContractTests;
 [Property("Requirement", "frontend-wire-payloads")]
 public sealed class WirePayloadTests
 {
-    private static DesignerModule Sut => new();
+    private static DesignerModule Sut => new(NoDatabase.Path);
 
     [Test]
     public async Task DesignerRead_EmptyDefinitionsAndProviders_UseTheFrontendWireContract(CancellationToken cancellationToken)

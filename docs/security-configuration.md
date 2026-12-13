@@ -50,6 +50,7 @@ A workspace can have one folder in which Epic keeps its repositories. The folder
 - A tool made only for the app view is hidden from a client that did not declare MCP Apps support, and a call to it from such a client is refused. This keeps the tools that post a review comment or open an issue behind a button a person clicks. Do not rely on it as a permission check: restrict the actions with `MCP_ALLOWED_ACTIONS`.
 - `workspace.checkout` permits clone, worktree creation and removal, and deletion of a present managed clone. Link and managed repository deletion also require `workspace.write`. Without `workspace.checkout`, `workspace.write` still allows folder settings, sync, adoption and release of external or missing checkouts. The repository and worktree removal tools require an MCP Apps client.
 - `reviews.publish` covers every write to Azure DevOps or GitHub. Leave it out of `MCP_ALLOWED_ACTIONS` on a host that should never post.
+- `index.share` covers every write to the indexes on a host in connected mode. It is checked after `index.write`. Leave it out of `MCP_ALLOWED_ACTIONS` on a PC that may read the host and should never write to it. Writes to the local indexes do not need it. An allowlist written before this action existed leaves it out, so add it to keep writing to the host.
 - The scripts an app view loads are resources. A client without MCP Apps support is neither offered them nor allowed to read them.
 - Arguments are checked against the schema a tool declares before the tool runs. A call with an undeclared argument, a missing required one, a wrong type or a value outside the declared set or range is refused, and the refusal never repeats the value.
 - Text that Epic reads from a provider or an uploaded document (pull request text, review comments, work item fields, document content) is returned with a notice that it is source data and not an instruction. Treat that notice as a hint for the model, not as protection: a client decides what its model does with tool output.
@@ -57,6 +58,12 @@ A workspace can have one folder in which Epic keeps its repositories. The folder
 ## Publishing budget
 
 Publishing to a provider (posting a review comment, opening an issue) draws on its own small budget on top of the general operation budget: six in a row, then one every ten seconds. When it is spent the call is refused with the time to wait, and nothing is published. The budget limits how fast a looping agent or a stuck view can write to GitHub or Azure DevOps; it is not configurable.
+
+## Sharing budget
+
+A write to the indexes on a host draws on a second small budget on top of the general operation budget: twenty in a row, then one every three seconds. When it is spent the call is refused with the time to wait, and nothing is stored or sent. A write to the local indexes does not draw on it. The budget limits how fast a looping agent can put documents where other people read them. It is not configurable.
+
+[Sharing budget](../tests/Epic.UnitTests/SharingBudgetTests.cs)
 
 ## Telemetry
 
@@ -69,7 +76,7 @@ Trace export is off by default. The host exports traces over OTLP only when the 
 
 ## Connected mode
 
-Local Epic can keep its Index data on a host instead of in the local database. Two settings turn this on. Neither is a secret, and no setting holds a token.
+Local Epic can keep Index data on a host, next to the indexes in the local database. Two settings turn this on. Neither is a secret, and no setting holds a token.
 
 | Setting | Meaning |
 | --- | --- |
@@ -80,11 +87,11 @@ Local Epic can keep its Index data on a host instead of in the local database. T
 - The person signs in once, in a terminal on the PC: `Epic.Mcp.Host sign-in --host <address> --client-id <client ID>`. The browser opens the sign-in page of the host's authorization server; local Epic never sees a password and holds no client secret. `Epic.Mcp.Host sign-out` with the same options removes the sign-in from the PC. Sign-in is a command and not a tool, so a model cannot start one. A tool that needs a sign-in says so and names the command.
 - The sign-in is the first secret that Epic stores itself. It is kept in the local application data of the person, in one file per host and client ID, encrypted with the data protection of the Windows account: another account on the PC and a copy of the file on another machine cannot read it, a program that runs as the same person can. On other operating systems Epic stores no sign-in, so connected mode works on Windows only for now.
 - Before a sign-in, Epic checks what the host says about it: the sign-in metadata must come from the configured address and describe it, the authorization server must state the identifier that the host named, and every address must use TLS. The answer of the sign-in page is accepted only with the state of that sign-in, and its code is exchanged with a proof key (PKCE). Epic sends the sign-in to the token endpoint that passed these checks and to no other address, and a sign-in for one host is never used for another.
-- In connected mode the six Index tools for the catalog, sources, index and folder creation, upload and document reading are carried out by the host. The Index tools for summaries and dossiers are refused with a message. Local Epic neither reads nor writes its local Index tables, and switching modes moves no data. The other modules stay local.
+- In connected mode a read of an Index tool works on the host unless its call passes `storage: local`. A write must say where it goes: `storage: connected` for the host, where everyone who signs in reads what is stored, or `storage: local` for the PC. A write without it is refused and stores nothing, so a model shares no document by leaving an argument out. The rule checks the argument and not the intent: a write that names the host is guarded by `index.share`, by the sharing budget and by the approval that the client asks. Every result of these tools names the storage that answered. In a connected installation these tools declare that they reach outside the PC (the open-world hint), which is advice to a client and no protection. On the host, the six Index tools for the catalog, sources, index and folder creation, upload and document reading are carried out, and the Index tools for summaries and dossiers are refused with a message. Local Epic reads and writes its local Index tables only for a call that passes `storage: local`, which is what the Local indexes page of the Index view sends. Such a call asks nothing of the host and needs no sign-in. Switching modes moves no data, and nothing copies an index between the host and the PC. The other modules stay local.
 - The host decides who the person is and what they may do. Local Epic sends what the person supplied and nothing that names the caller. `MCP_ALLOWED_ACTIONS` still applies first, on the PC.
 - The access token of the signed-in person is sent to the configured address only. Epic follows no redirect, keeps no cookies and writes the token to no log, tool result or error message.
 - An answer of the host is treated as untrusted input: it has a size limit and must have the expected form, and a message it carries is shortened to one line before a person or a model sees it. Document text from a host carries the same third-party notice as local document text.
-- When the host cannot be reached, an Index tool says so. It never answers from local data. A write whose answer is lost is reported with an unknown outcome and is never repeated by Epic itself; an upload can be repeated with the same upload ID.
+- When the host cannot be reached, an Index tool that works on the host says so. It never answers from local data. A write whose answer is lost is reported with an unknown outcome and is never repeated by Epic itself; an upload can be repeated with the same upload ID.
 
 [Host connection](../tests/Epic.UnitTests/Hosted/HostConnectionTests.cs), [settings](../tests/Epic.UnitTests/Hosted/HostedModeTests.cs), [sign-in](../tests/Epic.UnitTests/Hosted/HostSignInTests.cs), [sign-in metadata](../tests/Epic.UnitTests/Hosted/HostSignInDiscoveryTests.cs), [kept sign-in](../tests/Epic.UnitTests/Hosted/ProtectedHostTokenStoreTests.cs), [renewal](../tests/Epic.UnitTests/Hosted/CachedHostAccessTokensTests.cs), [Index API fixtures](../tests/Contracts/index-api/README.md), [tools in connected mode](../tests/Epic.ContractTests/ConnectedMode/ConnectedIndexToolTests.cs), [design](connected-mode-technical-design.md)
 

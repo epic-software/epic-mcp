@@ -130,7 +130,7 @@ internal sealed class WorkspaceWire : IAsyncDisposable
         builder.Services.AddSingleton<IRepositoryDiffReader>(diffReader ?? new FixedDiffReader());
         overrides?.Invoke(builder.Services);
         builder.Services.AddSingleton(new WorkItemReports(new FixedWorkItems()));
-        new WorkspaceModule().ConfigureMcp(mcp);
+        new WorkspaceModule(NoDatabase.Path).ConfigureMcp(mcp);
         IHost host = builder.Build();
         var wire = new WorkspaceWire(host, storage);
         await host.Services.GetRequiredService<ConfigurationCatalog>().InitializeAsync(cancellationToken);

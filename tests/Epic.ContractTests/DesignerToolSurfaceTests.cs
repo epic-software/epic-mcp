@@ -20,7 +20,7 @@ public sealed partial class DesignerToolSurfaceTests
     public async Task ProblemsAsync_DesignerModule_ReportsNothing(CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new DesignerModule();
+        var module = new DesignerModule(Epic.Testing.NoDatabase.Path);
 
         // Act
         IReadOnlyList<string> actual = await ToolSurface.ProblemsAsync(module, cancellationToken: cancellationToken);
@@ -38,7 +38,7 @@ public sealed partial class DesignerToolSurfaceTests
     public async Task Prompts_DesignerModule_DescribeThemselvesAndNameDeclaredTools(CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new DesignerModule();
+        var module = new DesignerModule(Epic.Testing.NoDatabase.Path);
         string[] tools = [.. module.Features.Where(feature => feature.Kind == "tool").Select(feature => feature.Name)];
         await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, _ => { }, cancellationToken);
 

@@ -74,8 +74,8 @@ public sealed class WorkItemIndexTests : IDisposable
         await Assert.That(tools).DoesNotContain(tool => tool.Name == "index_work_item_dossier_save");
         McpClientTool catalogTool = await Assert.That(tools.Where(tool => tool.Name == "index_catalog")).HasSingleItem();
         await Assert.That(catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]).IsNull();
-        await Assert.That(new WorkspaceModule().Features).Contains(feature => feature.Name == "workspace_work_item_read");
-        await Assert.That(new IndexModule().Features).Contains(feature => feature.Name == "index_upload");
+        await Assert.That(new WorkspaceModule(Epic.Testing.NoDatabase.Path).Features).Contains(feature => feature.Name == "workspace_work_item_read");
+        await Assert.That(new IndexModule(Epic.Testing.NoDatabase.Path).Features).Contains(feature => feature.Name == "index_upload");
 
         CallToolResult evidence = await fixture.Client.CallToolAsync("workspace_work_item_read", new Dictionary<string, object?> { ["workItemId"] = 42 });
         await Assert.That(evidence.IsError).IsNotEqualTo(true);
@@ -90,7 +90,7 @@ public sealed class WorkItemIndexTests : IDisposable
         CallToolResult catalog = await fixture.Client.CallToolAsync("index_catalog");
         JsonElement navigation = catalog.StructuredContent!.Value;
         await Assert.That(navigation.GetProperty("indexes")[0].GetProperty("shortKey").GetString()).IsEqualTo("research");
-        await Assert.That(navigation.EnumerateObject().Select(property => property.Name)).IsEquivalentTo(["workspaces", "indexes"]);
+        await Assert.That(navigation.EnumerateObject().Select(property => property.Name)).IsEquivalentTo(["workspaces", "indexes", "storage"]);
         JsonElement index = navigation.GetProperty("indexes")[0];
         var sourceScope = new Dictionary<string, object?>
         {
@@ -363,10 +363,10 @@ public sealed class WorkItemIndexTests : IDisposable
         }
         public void ConfigureMcp(IMcpServerBuilder server)
         {
-            new WorkspaceModule().ConfigureMcp(server);
+            new WorkspaceModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(server);
             if (includeIndex)
             {
-                new IndexModule().ConfigureMcp(server);
+                new IndexModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(server);
             }
         }
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

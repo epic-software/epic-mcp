@@ -362,7 +362,7 @@ public sealed class WorkspaceAccessTests : IDisposable
             host.GetRequiredService<IFindingIssuePublicationStorage>(), catalog, new ReviewsWorkspaceAssignments(catalog),
             probe, probe, TimeProvider.System, pinHost.GetRequiredService<IWorkspaceRepositoryIdentityStore>());
         var command = new OpenFindingIssue(arranged.Permitted, finding.Id, "revision-pin-failure", Guid.NewGuid(), "Issue title", "Body", RepositoryVisibility.Private, probe.Identity.NativeRepositoryId);
-        var module = new ReviewsModule();
+        var module = new ReviewsModule(NoDatabase.Path);
         module.AttachToApp("ui://test/workspace");
         Task<CallToolResult> Invoke(string tool, object arguments) => RegisteredTools.InvokeAsync(module, services =>
         {

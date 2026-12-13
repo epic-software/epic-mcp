@@ -147,7 +147,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   )
   const indexSources = index && byIndex.get(indexKey(index))
   const { folders, documents, activeDocument, trail } = sourceView(index, location, indexSources)
-  useModelContext("page", indexPageContext({ location, workspace, index, document: activeDocument }))
+  useModelContext("page", indexPageContext({ location, workspace, index, document: activeDocument, storage: gateway.named }))
   const activeSourceError = index && sourceErrors.get(indexKey(index))
   const sourcesIndex = location.view === "sources" ? index : undefined
   const sourcesKey = sourcesIndex && indexKey(sourcesIndex)
@@ -294,7 +294,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
     setEditingDossier(false)
     setUploadNotice("")
     if (next.view !== "home" && next.workspaceId !== scopeId) return
-    const moved = indexHref(next) !== hash
+    const moved = indexHref(next, gateway.storage) !== hash
     // The same hash brings no route change, so reopen the view here.
     if (moved) onRoute(next)
     else setReopened(current => current + 1)

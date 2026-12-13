@@ -234,17 +234,23 @@ public sealed class PolicyTests
     }
 
     /// <summary>
-    /// A spent operation or publishing budget refuses an asynchronous call before it runs and tells the caller
-    /// nothing was written.
+    /// A spent operation, publishing or sharing budget refuses an asynchronous call before it runs and tells the
+    /// caller nothing was written.
     /// </summary>
-    /// <param name="publishing">True when the publishing budget is spent; false for the shared operation budget.</param>
+    /// <param name="budget">The budget that is spent: operation for the shared one, publishing or sharing.</param>
     [Test, Property("Requirement", "rate-budget")]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task RunAsync_BudgetSpent_ReturnsRejectedWriteOutcome(bool publishing)
+    [Arguments("operation")]
+    [Arguments("publishing")]
+    [Arguments("sharing")]
+    public async Task RunAsync_BudgetSpent_ReturnsRejectedWriteOutcome(string budget)
     {
         // Arrange
-        McpException spent = publishing ? new PublishBudgetExceededException(TimeSpan.FromSeconds(10)) : new OperationBudgetExceededException();
+        McpException spent = budget switch
+        {
+            "publishing" => new PublishBudgetExceededException(TimeSpan.FromSeconds(10)),
+            "sharing" => new ShareBudgetExceededException(TimeSpan.FromSeconds(3)),
+            _ => new OperationBudgetExceededException()
+        };
         var authorization = new SpentBudget(spent);
         var envelope = new ToolEnvelope("Access denied", _ => null);
         var called = false;

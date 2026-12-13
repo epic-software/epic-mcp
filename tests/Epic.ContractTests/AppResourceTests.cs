@@ -169,10 +169,10 @@ public sealed class AppResourceHost : IAsyncInitializer, IAsyncDisposable
         builder.Logging.ClearProviders();
         IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
         // Reading a resource resolves no module service, so the registrations run without the modules' storage.
-        new WorkspaceModule().ConfigureMcp(mcp);
+        new WorkspaceModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
         if (includeIndex)
         {
-            new IndexModule().ConfigureMcp(mcp);
+            new IndexModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
         }
 
         _host = builder.Build();

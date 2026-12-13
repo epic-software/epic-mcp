@@ -8,18 +8,20 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 namespace Epic.Index.Data.Remote;
 
 /// <summary>
-/// Registers the Index operations of connected mode.
+/// Registers the Index operations of the connected storage.
 /// </summary>
 public static class IndexRemoteRegistration
 {
     /// <summary>
-    /// Adds the operations that a host carries out, and refusing stores for the operations that connected mode does
-    /// not offer yet. The connection to the host is registered by the caller.
+    /// Adds the Index operations of the connected storage under the key <see cref="IndexStorage.Connected"/>: the
+    /// operations that a host carries out, and refusals for the operations that a host does not offer yet. The
+    /// connection to the host is registered by the caller.
     /// </summary>
     /// <param name="services">The services of the local host.</param>
     /// <remarks>
-    /// Nothing registered here opens the local database, so a connected installation neither reads nor writes its
-    /// local Index tables.
+    /// Nothing registered here opens the local database, so an operation of the connected storage neither reads nor
+    /// writes the local Index tables. The operations are registered under a key and not as the application interfaces
+    /// themselves, so a composition can offer the local storage next to them.
     /// </remarks>
     public static void AddIndexDataRemote(this IServiceCollection services) => services.AddIndexDataRemote(IndexApi.PageBytes);
 
@@ -34,10 +36,12 @@ public static class IndexRemoteRegistration
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageBytes);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(provider => new IndexApi(provider.GetRequiredService<HostConnection>(), pageBytes));
-        services.AddSingleton<IIndexCatalogs, RemoteIndexCatalogs>();
-        services.AddSingleton<IIndexDocuments, RemoteIndexDocuments>();
-        services.AddSingleton<IIndexDocumentStore, RefusingDocumentStore>();
-        services.AddSingleton<IIndexSummaryStore, RefusingSummaryStore>();
-        services.AddSingleton<IDossierStore, RefusingDossierStore>();
+        services.AddKeyedSingleton(IndexStorage.Connected, static (provider, _) =>
+        {
+            IndexApi api = provider.GetRequiredService<IndexApi>();
+            return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api),
+                new IndexSummaries(new RefusingSummaryStore(), new RefusingDocumentStore()),
+                new IndexDossiers(new RefusingDossierStore(), provider.GetRequiredService<TimeProvider>()));
+        });
     }
 }

@@ -18,6 +18,15 @@ internal static class IndexActions
     /// Creates indexes and folders, uploads documents and saves summaries and dossiers.
     /// </summary>
     internal const string Write = "index.write";
+
+    /// <summary>
+    /// Writes to the indexes on the host, which the people who sign in there share.
+    /// </summary>
+    /// <remarks>
+    /// A write for the connected storage demands this action after <see cref="Write"/>. The host program gives it a
+    /// budget of its own, and a PC whose allow-list leaves it out writes to its local indexes only.
+    /// </remarks>
+    internal const string Share = "index.share";
 }
 
 /// <summary>

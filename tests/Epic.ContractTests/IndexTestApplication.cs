@@ -20,7 +20,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
     internal sealed record IndexToolCalls(IndexTestApplication Application, ICapabilityAuthorization Authorization)
     {
         internal CallToolResult Call(string name, object arguments, CancellationToken token = default) =>
-            RegisteredTools.InvokeAsync(new IndexModule(), services =>
+            RegisteredTools.InvokeAsync(new IndexModule(NoDatabase.Path), services =>
             {
                 services.AddSingleton<IIndexCatalogs>(Application.Catalogs);
                 services.AddSingleton<IIndexDocuments>(Application.Documents);

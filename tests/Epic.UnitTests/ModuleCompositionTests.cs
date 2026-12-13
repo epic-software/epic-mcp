@@ -127,7 +127,7 @@ public sealed class ModuleCompositionTests
         // Arrange
 
         // Act
-        IEnumerable<string> actual = ModuleCatalog.Registrations.Select(registration => registration.Id);
+        IEnumerable<string> actual = ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path).Select(registration => registration.Id);
 
         // Assert
         await Assert.That(actual).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews", "designer" }, CollectionOrdering.Matching);

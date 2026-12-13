@@ -1,12 +1,13 @@
 import { workspaceFeature } from "../features/workspace/module"
 import { reviewsFeature } from "../features/reviews/module"
 import { designerFeature } from "../features/designer/module"
-import { indexFeature } from "../features/index/module"
+import { connectedIndexFeature, indexFeature } from "../features/index/module"
 import type { ViewId } from "@epic/web-ui/router"
 import type { EpicFeature, FeatureRequirement } from "@epic/web-ui/contracts"
 import type { EpicView } from "./routes"
 
-const features: readonly EpicFeature[] = [reviewsFeature, workspaceFeature, designerFeature, indexFeature]
+// Within a view the order is the order in which addresses are resolved, so a feature with the narrower addresses comes first.
+const features: readonly EpicFeature[] = [reviewsFeature, workspaceFeature, designerFeature, connectedIndexFeature, indexFeature]
 
 /** Each feature's availability is decided here once; page resolution, navigation and scopes read it. */
 export function enabledViews(enabled: readonly ViewId[], available: Readonly<Record<FeatureRequirement, boolean>>): EpicView[] {

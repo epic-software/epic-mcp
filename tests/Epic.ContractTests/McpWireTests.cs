@@ -189,7 +189,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
     {
         // Arrange
         var provider = new ReviewProvider();
-        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(), provider, provider);
+        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(Epic.Testing.NoDatabase.Path), provider, provider);
         var workspace = Guid.NewGuid();
         const string repository = "10000000-0000-0000-0000-000000000045";
         var organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
@@ -252,7 +252,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
     public async Task CallToolAsync_OpenReviewWorktree_DemandsBothActions(string? allowedActions, bool allowed, CancellationToken cancellationToken)
     {
         var provider = new WorktreeProvider();
-        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(), origins: provider, configure: services =>
+        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(Epic.Testing.NoDatabase.Path), origins: provider, configure: services =>
         {
             services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(allowedActions));
             services.AddSingleton<IPullRequestHeadReader>(provider);
@@ -355,7 +355,7 @@ public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
 {
     internal WireFixture Fixture { get; private set; } = null!;
 
-    public async Task InitializeAsync() => Fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule());
+    public async Task InitializeAsync() => Fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(Epic.Testing.NoDatabase.Path));
 
     public ValueTask DisposeAsync() => Fixture.DisposeAsync();
 }

@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Text.Json;
 using Epic.Mcp;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;
@@ -11,12 +10,15 @@ namespace Epic.Modules.Index;
 /// </summary>
 /// <remarks>
 /// Templates share the queries and read capability with the tools so resources carry the same third-party notice and text window.
-/// A refusal or missing document becomes an <see cref="McpException"/> with the same message.
+/// A refusal or missing document becomes an <see cref="McpException"/> with the same message. An address names no
+/// storage, so a resource reads the installation's own: the host of a connected installation, the local database otherwise.
+/// Its JSON names that storage, as the result of the read tool does.
 /// </remarks>
 /// <param name="reads">The Index queries shared with the tools.</param>
+/// <param name="storages">Names the storage that a read without a storage reaches.</param>
 /// <param name="authorization">Caller permission and operation-budget policy.</param>
 [McpServerResourceType]
-internal sealed class IndexResources(IndexReads reads, ICapabilityAuthorization authorization)
+internal sealed class IndexResources(IndexReads reads, IndexStorages storages, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Names the document template.
@@ -50,7 +52,7 @@ internal sealed class IndexResources(IndexReads reads, ICapabilityAuthorization 
     [McpServerResource(Name = DocumentName, Title = "Index document", UriTemplate = DocumentUri, MimeType = "application/json")]
     [Description("An uploaded Markdown document of an Epic knowledge index, as index_document_read returns it: the first part of the text with a notice that it is third-party data. Read further parts with index_document_read.")]
     public ValueTask<string> ReadDocumentAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
-        ReadAsync(() => reads.DocumentAsync(workspaceId, shortKey, documentId, 0, TextWindow.DefaultLimit, cancellationToken));
+        ReadAsync(() => reads.DocumentAsync(null, workspaceId, shortKey, documentId, 0, TextWindow.DefaultLimit, cancellationToken));
 
     /// <summary>
     /// Reads the current revision of one dossier as <see cref="IndexTools.DossierReadName"/> does.
@@ -64,9 +66,11 @@ internal sealed class IndexResources(IndexReads reads, ICapabilityAuthorization 
     [McpServerResource(Name = DossierName, Title = "Index dossier", UriTemplate = DossierUri, MimeType = "application/json")]
     [Description("The current revision of an Epic Index dossier, as index_dossier_read returns it: the executive summary, the first part of the main page, the subpage links and the attached sources.")]
     public ValueTask<string> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
-        ReadAsync(() => reads.DossierAsync(workspaceId, shortKey, dossierId, null, 0, TextWindow.DefaultLimit, cancellationToken));
+        ReadAsync(() => reads.DossierAsync(null, workspaceId, shortKey, dossierId, null, 0, TextWindow.DefaultLimit, cancellationToken));
 
+    // The JSON is the structured content of the read tool, so it names the storage that the address was read from.
     private ValueTask<string> ReadAsync<T>(Func<Task<T>> query) where T : IThirdPartyTextResult =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read],
-            async () => JsonSerializer.Serialize(await query(), ModuleContract.Json), (failure, _) => throw new McpException(failure.Message));
+            async () => StorageNamedResult.Json(await query(), storages.OfRead(null)).GetRawText(),
+            (failure, _) => throw new McpException(failure.Message));
 }
