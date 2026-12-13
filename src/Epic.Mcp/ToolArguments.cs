@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -20,7 +21,10 @@ namespace Epic.Mcp;
 /// So a caller that fills in zero does not choose what the first member happens to be. A parameter that the tool
 /// marks with <see cref="ResolvedByToolAttribute"/> takes any text, because the tool resolves its names itself. A
 /// schema says <c>integer</c> for a whole number of every width, so the check takes the width from the method of the
-/// tool and reports a number that the parameter, or a member below it, cannot hold. In a nested object it reports a
+/// tool and reports a number that the parameter, or a member below it, cannot hold. Text with the format
+/// <c>uuid</c>, <c>date</c> or <c>date-time</c> must be text that binding reads into the type of the parameter or the
+/// member. A date and time must state its offset as well: the schema asks for one, and binding would read a time
+/// without an offset in the time zone of this PC, which no caller was told. In a nested object it reports a
 /// missing member only when the type that binding reads it into cannot be read without it. It does not enforce the
 /// rest of the <c>required</c> list there or reject unknown members, because binding accepts both and the tool
 /// reports them in its own words. Other schema rules are left to binding and the tool.
@@ -41,7 +45,13 @@ public static class ToolArguments
     /// </summary>
     private const int MaxProblems = 8;
 
+    private const string Uuid = "uuid";
+    private const string Date = "date";
+    private const string DateAndTime = "date-time";
+
     private const string ExampleId = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    private const string ExampleDate = "2026-12-01";
+    private const string ExampleTime = "2026-12-01T09:30:00+01:00";
 
     private const string NotText = "that is not valid Unicode, such as half of a surrogate pair.";
 
@@ -134,8 +144,10 @@ public static class ToolArguments
                 : null;
             if (value.ValueKind == JsonValueKind.Null)
             {
-                // Binding accepts null for text, objects and lists and leaves that judgment to the tool.
-                if (!allowsNull && types.All(type => type is "integer" or "number" or "boolean" || (type == "string" && format == "uuid")))
+                // Binding accepts null for text, objects and lists and leaves that judgment to the tool. It accepts none
+                // for a value of another type that the code does not let be null.
+                if (!allowsNull && !TakesNull(type)
+                    && types.All(name => name is "integer" or "number" or "boolean" || (name == "string" && format is Uuid or Date or DateAndTime)))
                 {
                     problems.Add($"'{path}' must be {Describe(types, format)}, not null.");
                 }
@@ -143,15 +155,15 @@ public static class ToolArguments
                 return;
             }
 
-            if (!types.Any(type => Matches(type, format, value)))
+            if (!types.Any(name => Matches(name, format, value, type)))
             {
-                problems.Add($"'{path}' must be {Describe(types, format)}; got {Kind(value, types)}.");
+                problems.Add($"'{path}' must be {Describe(types, format)}; got {Kind(value, types, format)}.");
                 return;
             }
         }
 
         if (!anyName && schema.TryGetProperty("enum", out JsonElement choices) && Names(choices) is { Length: > 0 } allowed
-            && !(IsName(allowed, value) && IsReadInto(type, value)))
+            && !(IsName(allowed, value) && (!IsEnumeration(type) || IsReadInto(type, value))))
         {
             problems.Add($"'{path}' must be one of: {string.Join(", ", allowed)}.");
             return;
@@ -279,15 +291,13 @@ public static class ToolArguments
         _ => true
     };
 
-    // Binding reads the name that a member declares for JSON in its own letter case only, so the converter decides whether
-    // a listed name in another spelling is read. Only a member of an enumeration is asked for.
-    private static bool IsReadInto(Type? type, JsonElement value)
-    {
-        if (type is null || !(Nullable.GetUnderlyingType(type) ?? type).IsEnum)
-        {
-            return true;
-        }
+    // Binding reads the name that a member of an enumeration declares for JSON in its own letter case only, so the
+    // converter decides whether a listed name in another spelling is read.
+    private static bool IsEnumeration([NotNullWhen(true)] Type? type) => type is not null && (Nullable.GetUnderlyingType(type) ?? type).IsEnum;
 
+    // Whether binding reads a value into a type. The answer is that of binding itself, and not of a rule that copies it.
+    private static bool IsReadInto(Type type, JsonElement value)
+    {
         try
         {
             value.Deserialize(type, McpJsonUtilities.DefaultOptions);
@@ -389,9 +399,31 @@ public static class ToolArguments
     private static bool IsUuid(string? text) =>
         Guid.TryParseExact(text, "D", out Guid id) && string.Equals(id.ToString("D"), text, StringComparison.OrdinalIgnoreCase);
 
-    private static bool Matches(string type, string? format, JsonElement value) => type switch
+    // Whether text has the form that its format stands for. A type that is not known is the one that the format is written for.
+    private static bool IsOfFormat(string? format, JsonElement value, Type? type) => format switch
     {
-        "string" => value.ValueKind == JsonValueKind.String && (format != "uuid" || IsUuid(value.GetString())),
+        Uuid => IsUuid(value.GetString()),
+        Date => IsReadInto(type ?? typeof(DateOnly), value),
+        DateAndTime => IsReadInto(type ?? typeof(DateTimeOffset), value) && (!NeedsOffset(type) || HasOffset(value.GetString()!)),
+        _ => true
+    };
+
+    // Binding reads a date and time without an offset as one in the time zone of this PC, and only into this type.
+    private static bool NeedsOffset(Type? type) => type is null || (Nullable.GetUnderlyingType(type) ?? type) == typeof(DateTimeOffset);
+
+    // Asked of text that binding reads as a date and time. The offset stands behind the time, as Z or with its sign.
+    private static bool HasOffset(string text)
+    {
+        int time = text.IndexOf('T', StringComparison.Ordinal);
+        return time >= 0 && text.AsSpan(time).IndexOfAny('Z', '+', '-') >= 0;
+    }
+
+    // Whether binding reads null into a type; false when the type is not known.
+    private static bool TakesNull(Type? type) => type is not null && (!type.IsValueType || Nullable.GetUnderlyingType(type) is not null);
+
+    private static bool Matches(string type, string? format, JsonElement value, Type? bound) => type switch
+    {
+        "string" => value.ValueKind == JsonValueKind.String && IsOfFormat(format, value, bound),
         // Binding reads a number from text as well, so text that holds a number is accepted here too.
         "integer" => value.ValueKind is JsonValueKind.Number or JsonValueKind.String && WholeNumber(value) is not null,
         "number" => value.ValueKind == JsonValueKind.Number || (value.ValueKind == JsonValueKind.String
@@ -404,7 +436,9 @@ public static class ToolArguments
 
     private static string Describe(string[] types, string? format) => string.Join(" or ", types.Select(type => type switch
     {
-        "string" when format == "uuid" => "a UUID string such as " + ExampleId,
+        "string" when format == Uuid => "a UUID string such as " + ExampleId,
+        "string" when format == Date => "a date such as " + ExampleDate,
+        "string" when format == DateAndTime => "a date and time with an offset such as " + ExampleTime,
         "string" => "a string",
         "integer" => "an integer",
         "number" => "a number",
@@ -415,9 +449,14 @@ public static class ToolArguments
     }));
 
     // Names the kind of value received without repeating it, because an argument can hold a secret.
-    private static string Kind(JsonElement value, string[] expected) => value.ValueKind switch
+    private static string Kind(JsonElement value, string[] expected, string? format) => value.ValueKind switch
     {
-        JsonValueKind.String when expected.Contains("string") => "a string that is not a UUID",
+        JsonValueKind.String when expected.Contains("string") => format switch
+        {
+            Date => "a string that is not a date",
+            DateAndTime => "a string that is not a date and time with an offset",
+            _ => "a string that is not a UUID"
+        },
         JsonValueKind.String when expected.Any(type => type is "integer" or "number") => "a string that is not a number",
         JsonValueKind.String => "a string",
         JsonValueKind.Number when expected.Contains("integer") && WholeNumber(value) is null => "a number that is not whole",
