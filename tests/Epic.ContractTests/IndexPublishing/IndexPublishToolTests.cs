@@ -305,18 +305,22 @@ public sealed class IndexPublishToolTests
     }
 
     /// <summary>
-    /// An installation that does not allow a write to the host refuses before it looks up a kept receipt and before
-    /// it asks the person.
+    /// A publish needs the permissions to read, to write and to share. An installation that leaves one of them out
+    /// refuses before either place is read, before it looks up a kept receipt and before it asks the person.
     /// </summary>
+    /// <param name="allowed">The actions that the installation allows.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    public async Task Publish_WithoutThePermissionToShare_IsRefusedBeforeAnybodyIsAsked(CancellationToken cancellationToken)
+    [Arguments("index.read,index.write")]
+    [Arguments("index.read,index.share")]
+    [Arguments("index.write,index.share")]
+    public async Task Publish_WithoutOneOfItsPermissions_IsRefusedBeforeAnybodyIsAsked(string allowed, CancellationToken cancellationToken)
     {
         // Arrange
         var pairing = new ScriptedIndexPairing();
         var receipts = new InMemoryPublishReceipts();
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept",
-            authorization: new CapabilityAuthorization("index.read,index.write"));
+            authorization: new CapabilityAuthorization(allowed));
 
         // Act
         CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);

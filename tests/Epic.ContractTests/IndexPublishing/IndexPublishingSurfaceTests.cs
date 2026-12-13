@@ -1,6 +1,9 @@
 using System.Text.Json;
 using Epic.ContractTests.ConnectedMode;
+using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Requests;
+using Epic.Mcp.Host;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Pairing;
 using Epic.Testing;
@@ -85,6 +88,39 @@ public sealed class IndexPublishingSurfaceTests
     }
 
     /// <summary>
+    /// Leaving <c>index.write</c> out of the allow-list stops every write of the Index tools, on this PC and on the
+    /// host, as the security guide says. Every tool that declares a write is called, so a tool that is added later and
+    /// leaves the demand out fails here.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task ToolsThatWrite_WithoutThePermissionToWrite_AreAllRefused(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken,
+            "accept", apps: true, authorization: new CapabilityAuthorization("index.read,index.share"));
+        string[] writers =
+        [
+            .. (await session.Client.ListToolsAsync(cancellationToken: cancellationToken))
+                .Where(tool => tool.ProtocolTool.Annotations?.ReadOnlyHint != true).Select(tool => tool.Name)
+        ];
+
+        // Act
+        var kinds = new List<(string Tool, string? Kind)>();
+        foreach (string tool in writers)
+        {
+            kinds.Add((tool, ConnectedIndexServer.FailureOf(await session.CallAsync(tool, WriteArguments(tool), cancellationToken)).Kind));
+        }
+
+        // Assert
+        await Assert.That(kinds).IsEquivalentTo(writers.Select(tool => (tool, (string?)"Forbidden")));
+        await Assert.That(writers).Contains("index_publish");
+        await Assert.That(writers).Contains("index_local_copy_publish");
+        await Assert.That((pairing.Calls.Count, session.Questions.Count)).IsEqualTo((0, 0));
+    }
+
+    /// <summary>
     /// An installation without a host offers the tools under the same names and refuses each call with the words that
     /// the pairing refuses it with: the installation is not connected to a host.
     /// </summary>
@@ -125,6 +161,62 @@ public sealed class IndexPublishingSurfaceTests
         await Assert.That(ConnectedIndexServer.FailureOf(result).Kind).IsEqualTo("Validation");
         await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains(PairingTexts.NotConnected);
         await Assert.That(session.Questions).IsEmpty();
+    }
+
+    // The arguments of a call that would write, for each Index tool that declares a write. A tool that takes a storage names the host.
+    private static object WriteArguments(string tool)
+    {
+        Guid workspaceId = TransferSamples.Workspace;
+        const string shortKey = TransferSamples.ShortKey;
+        const string storage = "connected";
+        Guid dossierId = TransferSamples.Dossier;
+        return tool switch
+        {
+            "index_create" => new { workspaceId, shortKey, title = "Architecture", storage },
+            "index_folder_create" => new { workspaceId, shortKey, name = "Decisions", storage },
+            "index_upload" => new
+            {
+                uploadId = Guid.NewGuid(),
+                workspaceId,
+                shortKey,
+                folderId = Guid.NewGuid(),
+                fileName = "adr-0042.md",
+                contentText = "# ADR 42",
+                storage
+            },
+            "index_document_summary_request" => new { workspaceId, shortKey, documentId = TransferSamples.Document, suggestTitle = true, storage },
+            "index_document_summary_save" => new { requestId = Guid.NewGuid(), sentences = new[] { "Evidence for the claim." } },
+            "index_dossier_save" => new
+            {
+                workspaceId,
+                shortKey,
+                draft = new DossierDraft(dossierId, TransferSamples.Newest, null, "Payment architecture", "", "Summary",
+                    new DossierPageDraft(Guid.NewGuid(), "Main", "Main body"), [], [], []),
+                storage
+            },
+            "index_dossier_upload" => new
+            {
+                workspaceId,
+                shortKey,
+                dossierId,
+                uploadRevisionId = TransferSamples.Newest,
+                fileName = "adr-0042.md",
+                contentText = "# ADR 42",
+                storage
+            },
+            "index_change" => new
+            {
+                type = CreateIndexRequest.TypeName,
+                version = 1,
+                requestId = Guid.NewGuid(),
+                target = IndexAddress.OfWorkspace(workspaceId),
+                input = new { shortKey, title = "Architecture" }
+            },
+            "index_fetch" => new { address = TransferSamples.IndexAddressText },
+            "index_local_copy_fetch" => new { workspaceId, shortKey },
+            "index_publish" or "index_local_copy_publish" => new { plan = TransferSamples.Plan().Text },
+            _ => throw new InvalidOperationException($"No arguments are known for {tool}.")
+        };
     }
 
     private static Task<IReadOnlyList<Tool>> ListAsync(bool connected, CancellationToken cancellationToken) =>

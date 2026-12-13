@@ -361,16 +361,21 @@ public sealed class IndexLocalCopyToolTests
     }
 
     /// <summary>
-    /// An installation that does not allow a write to the host refuses the view as well, before the person is asked.
+    /// An installation that leaves out one of the three permissions of a publish refuses the view as well, before
+    /// either place is read and before the person is asked.
     /// </summary>
+    /// <param name="allowed">The actions that the installation allows.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    public async Task Publish_WithoutThePermissionToShare_IsForbiddenBeforeAnybodyIsAsked(CancellationToken cancellationToken)
+    [Arguments("index.read,index.write")]
+    [Arguments("index.read,index.share")]
+    [Arguments("index.write,index.share")]
+    public async Task Publish_WithoutOneOfItsPermissions_IsForbiddenBeforeAnybodyIsAsked(string allowed, CancellationToken cancellationToken)
     {
         // Arrange
         var pairing = new ScriptedIndexPairing();
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken,
-            "accept", apps: true, authorization: new CapabilityAuthorization("index.read,index.write"));
+            "accept", apps: true, authorization: new CapabilityAuthorization(allowed));
 
         // Act
         CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan, confirmed = true }, cancellationToken);

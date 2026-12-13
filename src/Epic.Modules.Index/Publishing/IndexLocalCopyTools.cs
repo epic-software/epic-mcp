@@ -110,9 +110,9 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     /// Sends what a plan names to the host, after the person said yes.
     /// </summary>
     /// <remarks>
-    /// The installation must allow a write to the host before anything else happens. That check draws nothing from
-    /// the budget of such writes: each write demands its permission and draws on the budget, after the yes. Nothing
-    /// is kept of a publish from the view, so a repeat compares again.
+    /// The installation must allow a write, and a write to the host, before anything else happens. That check draws
+    /// nothing from the budget of writes to the host: each write demands its permission and draws on the budget, after
+    /// the yes. Nothing is kept of a publish from the view, so a repeat compares again.
     /// </remarks>
     /// <param name="plan">The plan from index_local_copy_compare, unchanged.</param>
     /// <param name="requestContext">The request, which carries what the client can do and the person's answer.</param>
@@ -124,13 +124,10 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     [Description("For the Epic view: sends what the plan of a comparison names to the host, where everyone who signs in there reads it. Epic asks the person through the client first. A client that cannot ask gets requiresConfirmation true with the question: show it, and call again with confirmed true only after the person agreed. Refused when either place changed since the comparison.")]
     public partial ValueTask<CallToolResult> Publish(string plan, RequestContext<CallToolRequestParams> requestContext,
         CancellationToken cancellationToken, bool confirmed = false) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: true, async () =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, PublishSteps.Actions, writes: true, async () =>
         {
-            if (!authorization.Allows(IndexActions.Share))
-            {
-                throw new CapabilityDeniedException(IndexActions.Share);
-            }
-
+            var steps = new PublishSteps(pairing, authorization);
+            steps.RequireShare();
             PublishPlanReference reference = PublishPlanText.Read(plan) ?? throw new IndexRuleException(NotAPlan, nameof(plan));
             PublishPlan current = await pairing.PlanAsync(reference.Index, reference.DossierId, reference.PublishMine, cancellationToken);
             if (!string.Equals(current.Digest, reference.Digest, StringComparison.OrdinalIgnoreCase))
@@ -147,16 +144,13 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
             string question = PublishQuestion.Of(current);
             return await PersonConfirmation.AskAsync(requestContext, question, cancellationToken) switch
             {
-                PersonAnswer.Yes => ToolResults.Ok(await SendAsync(current, cancellationToken)),
+                PersonAnswer.Yes => ToolResults.Ok(Report(await steps.SendAsync(current, cancellationToken))),
                 PersonAnswer.No => ToolResults.Error(ModuleFailure.Forbidden, Declined, WriteOutcome.Rejected),
-                _ when confirmed => ToolResults.Ok(await SendAsync(current, cancellationToken)),
+                _ when confirmed => ToolResults.Ok(Report(await steps.SendAsync(current, cancellationToken))),
                 _ => ToolResults.Ok(LocalCopyTransferResult.Pending(current, question))
             };
         });
 
-    // Each write to the host demands its permission first, which draws on the budget of such writes.
-    private async ValueTask<LocalCopyTransferResult> SendAsync(PublishPlan plan, CancellationToken cancellationToken) =>
-        Report(await pairing.PublishAsync(plan, () => authorization.Demand(IndexActions.Share), cancellationToken));
 
     // A run that stopped is a result: the view shows what was stored and the message of what stopped it.
     private LocalCopyTransferResult Report(IndexTransfer transfer) =>

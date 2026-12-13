@@ -136,8 +136,8 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// <remarks>
     /// <para>
     /// The order of the steps is the body of this method, and a step that moves, moves here. It reads the plan. It
-    /// demands the permission to read and checks that the installation allows a write to the host, which draws nothing
-    /// from the budget of such writes. It refuses a workspace that this installation may not serve. It computes the
+    /// demands the permissions to read and to write and checks that the installation allows a write to the host, which
+    /// draws nothing from the budget of such writes. It refuses a workspace that this installation may not serve. It computes the
     /// plan again. When either place changed, it returns the receipt that is kept under the plan and asks nobody, and
     /// it refuses when none is kept. It asks the person once. Only after the yes it sends, and each write to the host
     /// then demands its permission and draws on its budget. A run that reached its end keeps its receipt under the plan.
@@ -173,14 +173,12 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         }
 
         bool confirmed = false;
-        RequestReceipt receipt = await IndexToolEnvelope.Invocation.InvokeAsync(authorization, [IndexActions.Read], writes: true, async () =>
+        RequestReceipt receipt = await IndexToolEnvelope.Invocation.InvokeAsync(authorization, PublishSteps.Actions, writes: true, async () =>
         {
-            // The permission. A caller who may not write to the host is refused here, before a kept receipt is read and
+            // The permission. A caller who may not write, or not to the host, is refused before a kept receipt is read and
             // before the person is asked. The check draws nothing: the budget is drawn for each write, after the yes.
-            if (!authorization.Allows(IndexActions.Share))
-            {
-                throw new CapabilityDeniedException(IndexActions.Share);
-            }
+            var steps = new PublishSteps(pairing, authorization);
+            steps.RequireShare();
 
             // The kept receipt, which also refuses a workspace outside the operator's limit.
             RequestMade? kept = await FindKeptAsync(reference.Index, text, cancellationToken);
@@ -218,7 +216,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             confirmed = true;
 
             // The run. Each write to the host demands its permission first, which draws on the budget of such writes.
-            IndexTransfer transfer = await pairing.PublishAsync(current, () => authorization.Demand(IndexActions.Share), cancellationToken);
+            IndexTransfer transfer = await steps.SendAsync(current, cancellationToken);
             RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer, authorization);
             return transfer.Stopped is null && !transfer.FellShort ? await KeepAsync(text, sent) : sent;
         }) switch
