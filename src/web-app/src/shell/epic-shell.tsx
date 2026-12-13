@@ -17,6 +17,7 @@ import type { ShellScopes } from "./scopes"
 import { RegisterViewPicker, type ViewPicker } from "../lib/view-picker"
 import { AppSelector, WorkspaceControls, WorkspaceDialogs } from "./workspace-controls"
 import { settingsHref } from "../features/workspace/routes"
+import { createWorkspaceTools } from "../features/workspace/workspace-tools"
 import { useWorkspaceLaunch } from "./workspace-launch"
 
 export function EpicShell({ launch, scopes, bridge, displayControl }: {
@@ -69,7 +70,14 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
     },
   })
   const { transition } = selection
-  const { workspace, workspaces: available } = entryContext
+  const { workspace, workspaces: available, addWorkspace } = entryContext
+  // The Workspace view owns the tool that registers a workspace, so an installation without that view cannot join one.
+  const canJoin = workspaceView !== undefined
+  const joinWorkspace = useMemo(() => canJoin ? async (id: string, name: string) => {
+    const joined = await createWorkspaceTools(bridge).launchWorkspace(id, name, [])
+    addWorkspace(joined)
+    return joined
+  } : undefined, [addWorkspace, bridge, canJoin])
   const displayedWorkspace = viewPicker?.navigation?.current ?? workspace
   const workspaceSelectionSource = selection.source ?? undefined
   useModelContext("module", epicModuleContext({
@@ -82,6 +90,7 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   const viewContext: Omit<PageContext, "active" | "leavePage" | "checkoutActions"> = {
     ...entryContext, workspaceSelectionSource, services: { bridge }, scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
     selectWorkspace: selection.select, holdWorkspaceSelection: selection.hold, openWithoutLinking: selection.openWithoutLinking,
+    joinWorkspace,
   }
   const linking = transition.phase === "linking"
   const switching = linking && (transition.intent.kind === "open" || transition.intent.kind === "use-default")

@@ -71,6 +71,12 @@ export interface PageContext {
    */
   scopes: { launch: Scope; workspace: Scope }
   addWorkspace: (workspace: WorkspaceIdentity) => void
+  /**
+   * Registers a workspace on this PC under the ID of one that exists elsewhere, without repositories, and adds it to
+   * the workspaces of this launch. A connected installation joins a workspace of its host this way. It selects
+   * nothing. Absent when the installation has no Workspace view, whose tool does the registering.
+   */
+  joinWorkspace?: (id: string, name: string) => Promise<WorkspaceIdentity>
   discoverWorkspaces: (workspaces: WorkspaceIdentity[]) => void
   setWorkspaceDestination?: (hash: string, destination: string) => void
   selectWorkspace: (workspace: WorkspaceIdentity) => Promise<void>
