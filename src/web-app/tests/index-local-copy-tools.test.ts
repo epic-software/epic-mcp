@@ -22,9 +22,10 @@ test("a comparison and a transfer parse with every member the server sends", () 
   const full = comparison({
     dossierId, plan: "publish-v1.mine.abc@epic://index/guide",
     things: [thing("dossier", dossierId, "changedInBoth", { localRevision: "revision-1", hostRevision: "revision-2" }),
-      thing("document", "7k3m9q2d", "clash", { folder: "Evidence", note: "The host holds another document with this filename." })],
+      thing("document", "7k3m9q2d", "clash", { folder: "Evidence", note: "The host holds another document with this filename." }),
+      thing("document", "9q2d7k3m", "onlyLocal", { folder: "Evidence", title: "Field notes", description: "What was measured." })],
     wouldSend: [{ ...step("dossier", dossierId), previousRevision: "revision-2", revision: "revision-3" }],
-    wouldLeave: [step("document", "7k3m9q2d", "left", "The filename is taken.")],
+    wouldLeave: [{ ...step("document", "7k3m9q2d", "left", "The filename is taken."), folder: "Evidence" }],
   })
   assert.deepEqual(localCopyParsers.index_local_copy_compare(full, ""), full)
 
@@ -41,6 +42,8 @@ test("a result of another shape fails by the name of the member", () => {
   const parse = localCopyParsers.index_local_copy_compare
   assert.throws(() => parse({ ...comparison(), plan: undefined }, ""), /plan must be text, received nothing/)
   assert.throws(() => parse({ ...comparison(), things: [{ ...thing("folder", "Evidence", "same"), state: "OnlyLocal" }] }, ""), /things\[0\]\.state must be one of/)
+  assert.throws(() => parse({ ...comparison(), things: [{ ...thing("document", "one", "onlyLocal"), title: undefined }] }, ""), /things\[0\]\.title must be text, received nothing/)
+  assert.throws(() => parse({ ...comparison(), wouldSend: [{ ...step("document", "one"), folder: undefined }] }, ""), /wouldSend\[0\]\.folder must be text, received nothing/)
   assert.throws(() => localCopyParsers.index_local_copy_fetch({ ...transfer(), steps: [{ ...step("folder", "Evidence"), fate: "sent" }] }, ""), /steps\[0\]\.fate must be one of/)
   assert.throws(() => localCopyParsers.index_local_copy_publish({ ...transfer(), complete: "yes" }, ""), /complete must be true or false/)
 })

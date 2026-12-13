@@ -14,6 +14,7 @@ const index = shape<IndexScope>({ workspaceId: text, shortKey: text })
 const kind = oneOf(...pairedKinds)
 const step = shape<TransferStep>({
   kind, id: text, name: text, fate: oneOf(...transferFates), reason: nullable(text), previousRevision: nullable(text), revision: nullable(text),
+  folder: nullable(text),
 })
 const comparison = shape<IndexComparison>({
   index,
@@ -24,7 +25,7 @@ const comparison = shape<IndexComparison>({
   workspaceOnTheHost: flag,
   things: list(shape<PairedThing>({
     kind, id: text, name: text, state: oneOf(...pairedStates), localRevision: nullable(text), hostRevision: nullable(text),
-    folder: nullable(text), note: nullable(text),
+    folder: nullable(text), note: nullable(text), title: nullable(text), description: nullable(text),
   })),
   plan: nullable(text),
   wouldSend: list(step),

@@ -25,6 +25,9 @@ export type PairedThing = {
   hostRevision: string | null
   folder: string | null
   note: string | null
+  /** What a publish sends along with an index or a document that is only on this PC. Null for everything else. */
+  title: string | null
+  description: string | null
 }
 
 /** One thing of a fetch or a publish and what happened to it, or what a publish would do with it. */
@@ -36,6 +39,8 @@ export type TransferStep = {
   reason: string | null
   previousRevision: string | null
   revision: string | null
+  /** The name of the folder of a document. Null for another kind, and for a document without a folder. */
+  folder: string | null
 }
 
 type NamedThing = Pick<PairedThing, "kind" | "id" | "name">

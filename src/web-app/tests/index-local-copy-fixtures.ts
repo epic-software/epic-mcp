@@ -5,11 +5,11 @@ import type { IndexComparison, IndexTransfer, PairedThing, TransferStep } from "
 export const index = { workspaceId: "10000000-0000-0000-0000-000000000001", shortKey: "guide" }
 
 export function thing(kind: PairedThing["kind"], id: string, state: PairedThing["state"], rest: Partial<PairedThing> = {}): PairedThing {
-  return { kind, id, name: id, state, localRevision: null, hostRevision: null, folder: null, note: null, ...rest }
+  return { kind, id, name: id, state, localRevision: null, hostRevision: null, folder: null, note: null, title: null, description: null, ...rest }
 }
 
 export function step(kind: TransferStep["kind"], id: string, fate: TransferStep["fate"] = "done", reason: string | null = null): TransferStep {
-  return { kind, id, name: id, fate, reason, previousRevision: null, revision: null }
+  return { kind, id, name: id, fate, reason, previousRevision: null, revision: null, folder: null }
 }
 
 export function comparison(rest: Partial<IndexComparison> = {}): IndexComparison {
