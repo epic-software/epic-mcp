@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using ModelContextProtocol;
 
 namespace Epic.Mcp;
 
@@ -17,20 +16,6 @@ public sealed class CapabilityDeniedException(string action) : Exception("Capabi
     /// Identifies the denied action for diagnostics; it is never shown to the caller.
     /// </summary>
     public string Action { get; } = action;
-}
-
-/// <summary>
-/// Signals that the configured operation budget has no permit left for this call.
-/// </summary>
-/// <remarks>
-/// Derives from <see cref="McpException"/> so the SDK forwards <see cref="Text"/> to the MCP client.
-/// </remarks>
-public sealed class OperationBudgetExceededException() : McpException(Text)
-{
-    /// <summary>
-    /// The one message every budget rejection carries.
-    /// </summary>
-    public const string Text = "Request limit exceeded. Retry later.";
 }
 
 /// <summary>

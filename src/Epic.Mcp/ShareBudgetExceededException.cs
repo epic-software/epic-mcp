@@ -13,7 +13,7 @@ namespace Epic.Mcp;
 /// <see cref="McpException"/> so the SDK forwards the message, which says how long to wait, to the MCP client.
 /// </remarks>
 /// <param name="retryAfter">How long the caller has to wait before the next sharing call can succeed.</param>
-public sealed class ShareBudgetExceededException(TimeSpan retryAfter) : McpException(Describe(retryAfter))
+public sealed class ShareBudgetExceededException(TimeSpan retryAfter) : McpException(Describe(retryAfter)), IBudgetRefusal
 {
     /// <summary>
     /// States how long the caller has to wait before the next sharing call can succeed.

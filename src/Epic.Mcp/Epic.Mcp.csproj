@@ -2,6 +2,7 @@
   <!-- MCPEXP003: the MCP Apps extension API is experimental in ModelContextProtocol 2.4.1; this project uses it on purpose. -->
     <NoWarn>$(NoWarn);MCPEXP003</NoWarn>
 </PropertyGroup><ItemGroup>
+  <ProjectReference Include="../Epic.Requests/Epic.Requests.csproj" />
   <PackageReference Include="ModelContextProtocol" />
   <PackageReference Include="ModelContextProtocol.Extensions.Apps" />
 </ItemGroup></Project>

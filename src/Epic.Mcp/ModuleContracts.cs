@@ -75,26 +75,6 @@ public interface IMcpModule
 }
 
 /// <summary>
-/// Separates selected capability existence from caller permission and operation-budget enforcement.
-/// </summary>
-public interface ICapabilityAuthorization
-{
-    /// <summary>
-    /// Checks permission without consuming an operation permit.
-    /// </summary>
-    /// <param name="action">Ordinal, case-sensitive action identifier.</param>
-    /// <returns>True when the configured caller may invoke this action.</returns>
-    bool Allows(string action);
-    /// <summary>
-    /// Enforces permission and, for a budget decorator, consumes one operation permit.
-    /// </summary>
-    /// <param name="action">Ordinal, case-sensitive action identifier.</param>
-    /// <exception cref="CapabilityDeniedException">Caller permission is absent.</exception>
-    /// <exception cref="OperationBudgetExceededException">A configured operation budget is exhausted.</exception>
-    void Demand(string action);
-}
-
-/// <summary>
 /// Lets optional workflows check the capabilities of initialized modules.
 /// </summary>
 public interface ICapabilityAvailability

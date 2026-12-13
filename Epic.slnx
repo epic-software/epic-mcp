@@ -45,6 +45,7 @@
     <Project Path="src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
   </Folder>
   <Folder Name="/src/mcp/">
+    <Project Path="src/Epic.Requests/Epic.Requests.csproj" />
     <Project Path="src/Epic.Mcp/Epic.Mcp.csproj" />
     <Project Path="src/Epic.Mcp.Hosting/Epic.Mcp.Hosting.csproj" />
     <Project Path="src/Epic.Mcp.Host/Epic.Mcp.Host.csproj" />

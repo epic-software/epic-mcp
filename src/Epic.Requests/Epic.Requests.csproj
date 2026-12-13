@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Typed requests: the envelope, the registry of request types, the steps a request passes, the receipt and the contracts. References no MCP package and no module.</Description>
+  </PropertyGroup>
+</Project>
