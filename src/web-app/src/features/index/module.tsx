@@ -8,6 +8,7 @@ import { indexWorkspace, type IndexLocation, type IndexStorage } from "./index-n
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href, navigateHash } from "@epic/web-ui/router"
 import { RegisterViewPicker } from "../../lib/view-picker"
+import { arrivedWorkspace, LocalCopyServicesProvider } from "./local-copy/local-copy-services"
 
 const home = href(indexHome, {})
 type IndexScope = {
@@ -26,8 +27,8 @@ const IndexWorkspace = createContext<IndexScope | undefined>(undefined)
 /** True in a connected installation. The feature that provides it is enabled only there. */
 const ConnectedInstallation = createContext(false)
 
-function ConnectedIndexScope({ children }: { children: ReactNode }) {
-  return <ConnectedInstallation.Provider value>{children}</ConnectedInstallation.Provider>
+function ConnectedIndexScope({ context, children }: { context: PageContext; children: ReactNode }) {
+  return <ConnectedInstallation.Provider value><LocalCopyServicesProvider context={context}>{children}</LocalCopyServicesProvider></ConnectedInstallation.Provider>
 }
 
 // Each storage has its own workspaces, selection and drafts, so the scope starts again when the address names another storage.
@@ -41,7 +42,7 @@ function IndexStorageScope({ context, storage, children }: { context: PageContex
   // The own storage of a connected installation is the host, which has workspaces of its own and no launch catalog.
   const hosted = useContext(ConnectedInstallation) && !storage
   const [catalog, setCatalog] = useState<WorkspaceIdentity[]>([])
-  const [override, setOverride] = useState<string>()
+  const [override, setOverride] = useState(() => arrivedWorkspace(context, storage))
   const [hasDraft, setHasDraft] = useState(false)
   const [lastSelection, setLastSelection] = useState<{ workspaceId: string; requestedId?: string; discoverWorkspace: boolean }>()
   const { active, workspace: shared, workspaces: sharedCatalog, selectWorkspace, leavePage } = context

@@ -15,6 +15,7 @@ import { IndexLayout } from "./index-layout"
 import type { IndexDossiers } from "./index-dossiers"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
+import { LocalCopyMark } from "./local-copy/local-copy-mark"
 import { indexDocuments, indexKey, type IndexScope, type IndexSources, type KnowledgeIndex, type Workspace } from "./index-navigation"
 
 function message(failure: unknown) {
@@ -246,6 +247,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
           return <section key={indexKey(index)} aria-label={index.title}>
             <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-5 py-2">
               <h2 className="wrap-anywhere text-sm font-medium">{index.title}</h2>
+              <LocalCopyMark kind="index" index={index} />
               <div className="flex flex-wrap items-center gap-1">
                 <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onSources(index)}>
                   <FolderOpen aria-hidden /> Sources
@@ -267,6 +269,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
                 <span className="min-w-0 space-y-1">
                   <span className="block wrap-anywhere font-semibold">{entry.title}</span>
                   {entry.description && <span className="block wrap-anywhere text-xs font-normal text-muted-foreground">{entry.description}</span>}
+                  <LocalCopyMark kind="dossier" index={index} id={entry.id} />
                 </span>
               </Button>
             </li>)}</ul> : <p className="border-b px-5 py-5 text-sm text-muted-foreground">

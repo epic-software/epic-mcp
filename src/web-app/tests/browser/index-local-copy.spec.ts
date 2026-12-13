@@ -1,0 +1,189 @@
+import { expect, type FrameLocator } from "@playwright/test"
+import { test } from "./fixtures/test"
+import { answerLocalCopy } from "./fixtures/local-copy-host"
+import { comparison, step, thing, transfer } from "../index-local-copy-fixtures"
+
+// A connected installation has each index in two places. The page of the host gets a local copy of an index, and the
+// page of this PC marks what differs and publishes it. Nothing is sent, joined or replaced before the person says so.
+
+const research = { id: "workspace-1", code: "RSH", name: "Research" }
+const shared = { id: "host-1", code: "SHR", name: "Shared team" }
+const guide = { workspaceId: research.id, shortKey: "GUIDE", title: "Guide", description: "" }
+const copy = { workspaceId: guide.workspaceId, shortKey: guide.shortKey }
+const briefId = "20000000-0000-0000-0000-000000000001"
+const brief = { id: briefId, revisionId: "30000000-0000-0000-0000-000000000001", title: "Brief", description: "" }
+const empty = { catalog: { workspaces: [research], indexes: [] } }
+const held = { catalog: { workspaces: [research], indexes: [guide] } }
+
+const hash = (app: FrameLocator) => app.locator("body").evaluate(body => body.ownerDocument.location.hash)
+const rail = (app: FrameLocator) => app.getByRole("navigation", { name: "Indexes", exact: true })
+const notice = (app: FrameLocator) => app.getByRole("region", { name: "Compared with the host" })
+const localPage = "/epic-app.html?guide&connected&initial=research&page=" + encodeURIComponent("#/index/local/workspace-1/GUIDE")
+
+test("a host that offers no dossiers says so once for all its indexes and is not asked again by a refresh", async ({ page }) => {
+  const message = "This Index operation is not available for connected indexes yet. The host does not offer it."
+  const indexes = ["KB", "GUIDE", "NOTES"].map(shortKey => ({ workspaceId: shared.id, shortKey, title: shortKey, description: "" }))
+  const calls = await answerLocalCopy(page, { host: { catalog: { workspaces: [shared], indexes }, dossiers: { refused: message } }, pc: empty })
+  await page.goto("/epic-app.html?guide&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+
+  await expect(app.getByText(message)).toHaveCount(1)
+  await expect(app.getByRole("button", { name: "Sources", exact: true })).toHaveCount(3)
+  await expect(app.getByText("Loading dossiers…")).toHaveCount(0)
+  expect(await calls("index_dossier_list")).toHaveLength(1)
+
+  const catalogReads = (await calls("index_catalog")).length
+  await app.getByRole("button", { name: "Refresh Index", exact: true }).click()
+  await expect.poll(async () => (await calls("index_catalog")).length).toBe(catalogReads + 1)
+  await expect(app.getByRole("button", { name: "Refresh Index", exact: true })).toHaveAttribute("aria-busy", "false")
+  await expect(app.getByText(message)).toHaveCount(1)
+  expect(await calls("index_dossier_list")).toHaveLength(1)
+})
+
+test("Work on a local copy brings the index to this PC, opens it there and names what was left", async ({ page }) => {
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: empty,
+    comparisons: [comparison({ index: copy, onThisPc: false }), comparison({ index: copy })],
+    fetches: [transfer({ index: copy, steps: [step("index", "Guide"), step("document", "Evidence.md"), step("dossier", "Handbook", "left", "It names a source that was left.")] })],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await rail(app).getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Work on a local copy" }).click()
+
+  await expect.poll(() => hash(app)).toBe("#/index/local/workspace-1/GUIDE")
+  const arrival = app.getByRole("region", { name: "Local copy", exact: true })
+  await expect(arrival.getByRole("region", { name: "Brought to this PC" })).toContainText("Evidence.md")
+  await expect(arrival.getByRole("region", { name: "Left as it is" })).toContainText("It names a source that was left.")
+  await expect(app.getByRole("dialog")).toHaveCount(0)
+  await expect(notice(app)).toContainText("Everything on this PC is published.")
+  expect(await calls("index_local_copy_fetch")).toEqual([copy])
+  expect(await calls("workspace_launch")).toEqual([])
+
+  await arrival.getByRole("button", { name: "Close this message" }).click()
+  await expect(arrival).toHaveCount(0)
+})
+
+test("a workspace of the host joins this PC only after the person agrees, and the copy opens without selecting it", async ({ page }) => {
+  const handbook = { workspaceId: shared.id, shortKey: "handbook", title: "Handbook", description: "" }
+  const target = { workspaceId: handbook.workspaceId, shortKey: handbook.shortKey }
+  const calls = await answerLocalCopy(page, {
+    host: { catalog: { workspaces: [shared], indexes: [handbook] } }, pc: empty,
+    comparisons: [comparison({ index: target, onThisPc: false, workspaceOnThisPc: false }), comparison({ index: target })],
+    fetches: [transfer({ index: target, steps: [step("index", "Handbook")] })],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research&view=index&views=workspace,index")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await rail(app).getByRole("button", { name: "Handbook", exact: true }).click()
+  await app.getByRole("button", { name: "Work on a local copy" }).click()
+
+  const dialog = app.getByRole("dialog", { name: "Work on a local copy of Handbook" })
+  await expect(dialog).toContainText("This PC does not have the workspace Shared team of the host yet")
+  expect(await calls("workspace_launch")).toEqual([])
+  expect(await calls("index_local_copy_fetch")).toEqual([])
+
+  await dialog.getByRole("button", { name: "Add the workspace and continue" }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/local/host-1/handbook")
+  await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText("Shared team")
+  await expect(rail(app).getByRole("button", { name: "Handbook", exact: true })).toHaveAttribute("aria-current", "page")
+  expect(await calls("workspace_launch")).toEqual([{ draftId: shared.id, name: shared.name, repositories: [] }])
+  expect(await calls("index_local_copy_fetch")).toEqual([target])
+})
+
+test("the local page marks what is not published, and Publish sends only the list the person confirmed", async ({ page }) => {
+  const things = [thing("index", "GUIDE", "same", { name: "Guide" }), thing("dossier", briefId, "onlyLocal", { name: "Brief", localRevision: brief.revisionId })]
+  const planned = comparison({ index: copy, things, plan: "plan-1",
+    wouldSend: [{ ...step("dossier", briefId), name: "Brief" }], wouldLeave: [step("dossier", "Handbook", "left", "The host is ahead. Fetch first.")] })
+  const published = comparison({ index: copy, things: things.map(item => ({ ...item, state: "same", hostRevision: item.localRevision })) })
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: { ...held, dossiers: [brief] },
+    // The page compares, the dialog compares, and the page compares again after the publish.
+    comparisons: [planned, planned, published],
+    publishes: [transfer({ index: copy, complete: false, requiresConfirmation: true, question: "Publish 1 dossier?" }),
+      transfer({ index: copy, steps: [{ ...step("dossier", briefId), name: "Brief" }] })],
+  })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  const row = app.getByRole("button", { name: /^Brief/ })
+  await expect(row).toContainText("Not published")
+  await expect(notice(app)).toContainText("Not published yet: 1 dossier.")
+
+  await app.getByRole("button", { name: "Publish", exact: true }).click()
+  const dialog = app.getByRole("dialog", { name: "Publish Guide" })
+  await expect(dialog.getByRole("region", { name: "Will be sent" })).toContainText("Brief")
+  await expect(dialog.getByRole("region", { name: "Will be left as it is" })).toContainText("The host is ahead. Fetch first.")
+  expect(await calls("index_local_copy_publish")).toEqual([])
+
+  await dialog.getByRole("button", { name: "Publish", exact: true }).click()
+  await expect(dialog.getByRole("region", { name: "Sent" })).toContainText("Brief")
+  expect(await calls("index_local_copy_publish")).toEqual([{ plan: "plan-1" }, { plan: "plan-1", confirmed: true }])
+  await dialog.getByRole("button", { name: "Close" }).first().click()
+  await expect(notice(app)).toContainText("Everything on this PC is published.")
+  await expect(row).not.toContainText("Not published")
+  await expect(app.getByRole("button", { name: "Publish", exact: true })).toBeDisabled()
+})
+
+test("a dossier that changed in both places waits for the person's choice of a version", async ({ page }) => {
+  const both = [thing("dossier", briefId, "changedInBoth", { name: "Brief", localRevision: brief.revisionId, hostRevision: "30000000-0000-0000-0000-000000000002" })]
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: { ...held, dossiers: [brief] },
+    comparisons: [comparison({ index: copy, things: both })],
+    dossierComparisons: [comparison({ index: copy, dossierId: briefId, things: both, plan: "plan-mine", wouldSend: [{ ...step("dossier", briefId), name: "Brief" }] })],
+    fetches: [transfer({ index: copy, dossierId: briefId, steps: [{ ...step("dossier", briefId), name: "Brief" }] })],
+    publishes: [transfer({ index: copy, dossierId: briefId, steps: [{ ...step("dossier", briefId), name: "Brief" }] })],
+  })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  const attention = notice(app).getByRole("list", { name: "Needs your attention" })
+  await expect(attention).toContainText("The other one stays readable as an earlier revision.")
+
+  await attention.getByRole("button", { name: "Take the version of the host" }).click()
+  const taking = app.getByRole("dialog", { name: "Take the version of the host for Brief" })
+  await expect(taking).toContainText("Your version stays readable as an earlier revision.")
+  expect(await calls("index_local_copy_fetch")).toEqual([])
+  await taking.getByRole("button", { name: "Take the version of the host" }).click()
+  await expect(taking.getByRole("region", { name: "Brought to this PC" })).toContainText("Brief")
+  expect(await calls("index_local_copy_fetch")).toEqual([{ ...copy, dossierId: briefId, takeHost: true }])
+  await taking.getByRole("button", { name: "Close" }).first().click()
+
+  await attention.getByRole("button", { name: "Publish mine" }).click()
+  const mine = app.getByRole("dialog", { name: "Publish your version of Brief" })
+  await mine.getByRole("button", { name: "Publish", exact: true }).click()
+  await expect(mine.getByRole("region", { name: "Sent" })).toContainText("Brief")
+  expect((await calls("index_local_copy_compare")).filter(args => args.dossierId)).toEqual([{ ...copy, dossierId: briefId, publishMine: true }])
+  expect(await calls("index_local_copy_publish")).toEqual([{ plan: "plan-mine" }])
+})
+
+test("a document that clashes shows its note on the Sources page and offers no choice", async ({ page }) => {
+  const note = "The host holds another Notes.md in Evidence."
+  const folder = { id: "folder-1", workspaceId: guide.workspaceId, indexKey: guide.shortKey, name: "Evidence" }
+  const notes = { id: "7k3m9q2d", folderId: folder.id, title: "Notes", description: "", originalFileName: "Notes.md" }
+  await answerLocalCopy(page, {
+    host: held, pc: { ...held, sources: { folders: [folder], documents: [notes] } },
+    comparisons: [comparison({ index: copy, things: [thing("document", notes.id, "clash", { name: "Notes.md", folder: "Evidence", note })] })],
+  })
+  await page.goto(localPage + encodeURIComponent("/sources"))
+  const app = page.frameLocator("iframe[title=Epic]")
+  const row = app.getByRole("navigation", { name: "Source folders and documents" }).getByRole("button", { name: /^Notes\.md/ })
+  await expect(row).toHaveAccessibleName(/Clashes with the host/)
+  const attention = notice(app).getByRole("list", { name: "Needs your attention" })
+  await expect(attention).toContainText(note)
+  await expect(attention).toContainText("You can upload the text again under another filename.")
+  await expect(attention.getByRole("button")).toHaveCount(0)
+})
+
+test("an index on this PC stays in use when the comparison fails, and shows nothing of a host that does not exist", async ({ page }) => {
+  await answerLocalCopy(page, {
+    host: held, pc: { ...held, dossiers: [brief] },
+    comparisons: [{ refused: "The host is not reachable." }, { refused: "This installation is not connected to a host, so it has no connected indexes." }],
+  })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(notice(app)).toContainText("Could not compare with the host. The host is not reachable.")
+  await expect(app.getByRole("button", { name: /^Brief/ })).toBeEnabled()
+
+  await notice(app).getByRole("button", { name: "Compare with the host again" }).click()
+  await expect(notice(app)).toHaveCount(0)
+  await expect(app.getByRole("button", { name: "Publish", exact: true })).toHaveCount(0)
+  await expect(app.getByRole("button", { name: /^Brief/ })).toBeEnabled()
+})

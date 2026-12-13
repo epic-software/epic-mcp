@@ -25,6 +25,10 @@ import { attemptUpload, createUploadRequest, type UploadRequest } from "./upload
 import { DossierPanel } from "./dossier-panel"
 import { useIndexDossiers } from "./index-dossiers"
 import type { DossierUploadDraft } from "./dossier-upload"
+import { LocalCopyAction } from "./local-copy/local-copy-action"
+import { LocalCopyMark } from "./local-copy/local-copy-mark"
+import { LocalCopyNotice } from "./local-copy/local-copy-notice"
+import { LocalCopy } from "./local-copy/local-copy-page"
 
 type Action = "index" | "folder" | "upload"
 
@@ -47,6 +51,7 @@ function DocumentReader({ document, markdown, error }: { document: IndexDocument
     <header className="mb-7 border-b pb-4">
       <h1 className="text-2xl font-semibold tracking-tight">{document.title}</h1>
       <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><FileText className="size-4" aria-hidden />{document.originalFileName}</p>
+      <div className="mt-2 empty:hidden"><LocalCopyMark kind="document" id={document.id} /></div>
     </header>
     {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
       : markdown === undefined ? <p role="status" className="text-sm text-muted-foreground">Loading Markdown…</p>
@@ -282,6 +287,12 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
     if (scope && !scope.refreshing) void readDossiers(target, scope.abort.signal)
   }
 
+  // A fetch or a publish can change what this PC holds of an index.
+  function rereadIndex(target: IndexScope) {
+    retryDossiers(target)
+    void refreshSources(target).catch(() => undefined)
+  }
+
   async function refreshUpload(targetIndex: IndexScope) {
     setUploadNotice("Markdown uploaded.")
     try {
@@ -419,6 +430,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
               aria-current={item.id === activeDocument?.id ? "page" : undefined}
               disabled={toolbarBusy} onClick={() => navigate({ view: "sources", workspaceId: index.workspaceId, shortKey: index.shortKey, documentId: item.id })}>
               <FileText aria-hidden /><span className="truncate">{item.originalFileName}</span>
+              <LocalCopyMark kind="document" id={item.id} compact />
             </Button>)}
           {!documents.some((item) => item.folderId === folder.id) &&
             <p className="px-2 py-1 text-xs text-muted-foreground">No Markdown files</p>}
@@ -461,6 +473,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
 
   const actions = <>
         {refreshAction}
+        <LocalCopyAction />
         {sourcesIndex && index && <>
           <Button variant="outline" size="sm" disabled={toolbarBusy || !indexSources} onClick={() => openAction("folder")}>
             <FolderPlus aria-hidden /><span className="sr-only sm:not-sr-only">New folder</span>
@@ -507,10 +520,12 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
             ? "The requested workspace is unavailable." : catalog.workspaces.length ? "Select a workspace." : "Register an Epic workspace before creating an index."}</p>
         </div>
 
-  return <>
+  const indexDossiers = index && groups.get(indexKey(index))
+  return <LocalCopy storage={gateway.named} location={location} index={index} workspace={workspace} sources={indexSources}
+    dossiers={indexDossiers?.state === "ready" ? indexDossiers.dossiers : undefined} busy={toolbarBusy} onChanged={rereadIndex}>
     <DraftMarker label="Index" dirty={hasDraft} />
     <DossierPanel key={visit + reopened}
-      sidebar={indexRail} workspace={listWorkspace} crumbs={crumbs} actions={actions} catalogFeedback={catalogFeedback} fallback={fallback}
+      sidebar={indexRail} workspace={listWorkspace} crumbs={crumbs} actions={actions} catalogFeedback={<>{catalogFeedback}<LocalCopyNotice /></>} fallback={fallback}
       indexes={dossierIndexes} groups={groups} readGroup={retryDossiers} rememberEntry={rememberDossier}
       sources={byIndex} gateway={gateway} onEditingChange={setEditingDossier} onOpenChange={setDossierOpen}
       uploads={dossierUploads} onUploadChange={changeDossierUpload} uploadSignal={uploadSignal}
@@ -570,5 +585,5 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
         </form>
       </DialogContent>
     </Dialog>
-  </>
+  </LocalCopy>
 }
