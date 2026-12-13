@@ -1,0 +1,388 @@
+using Epic.Index;
+using Epic.Index.Domain;
+using Epic.Modules.Index.Pairing;
+
+namespace Epic.ContractTests.Pairing;
+
+/// <summary>
+/// Verifies the plan of a publish: what would be sent and in which order, what would be left and why, the digest that
+/// holds a publish to the state the person saw, and that planning writes nothing.
+/// </summary>
+/// <remarks>
+/// Each test stores its case in two places in memory and plans through the pairing.
+/// </remarks>
+[Property("Boundary", "Contract")]
+public sealed class PublishPlanTests
+{
+    private const string Reports = "Reports";
+    private const string First = "aaaaaaa1";
+    private const string Second = "bbbbbbb2";
+    private static readonly IndexDestination s_index = PairedPlaces.Index;
+    private static readonly Guid s_dossier = new("0d5b1c7e-52f1-4d0a-9d3b-6f1a2b3c4d5e");
+    private static readonly Guid s_one = new("11111111-1111-4111-8111-111111111111");
+    private static readonly Guid s_two = new("22222222-2222-4222-8222-222222222222");
+    private static readonly Guid s_three = new("33333333-3333-4333-8333-333333333333");
+
+    /// <summary>
+    /// What would be sent comes in the order the host can check: the index, the folders, the documents and then the
+    /// newest revision of each dossier.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_AnIndexOnlyOnThisPc_WouldSendIndexFoldersDocumentsAndDossiersInThatOrder(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces(onTheHost: false);
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, s_one, "Hosted MCP", First));
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(plan.WouldSend).IsEquivalentTo(
+        [
+            new TransferStep(PairedKind.Index, "designs", "Technical designs", TransferFate.Done),
+            new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.Done),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done),
+            new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Done, null, null, s_two)
+        ], CollectionOrdering.Matching);
+        await Assert.That(plan.WouldLeave).IsEmpty();
+    }
+
+    /// <summary>
+    /// A dossier where this PC is ahead would be sent as its newest local revision, after the newest of the host.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_ADossierWhereThisPcIsAhead_WouldSendItsNewestRevisionAfterThatOfTheHost(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.BothHaveRevision(PairedPlaces.Draft(s_dossier, s_one, null));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, s_one));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_three, s_two));
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(plan.WouldSend).IsEquivalentTo(
+            [new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Done, null, s_one, s_three)]);
+    }
+
+    /// <summary>
+    /// What would be left has its reason: a document that clashes, the dossier that names it, a dossier that changed
+    /// in both places and a dossier where the host is ahead.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WhatWouldBeLeft_HasItsReason(CancellationToken cancellationToken)
+    {
+        // Arrange
+        Guid naming = new("7c2e9a4b-1d3f-4e5a-b6c7-d8e9f0a1b2c3");
+        Guid namingRevision = new("44444444-4444-4444-8444-444444444444");
+        Guid behind = new("9e8d7c6b-5a49-4382-9716-0a1b2c3d4e5f");
+        Guid behindFirst = new("55555555-5555-4555-8555-555555555555");
+        Guid behindSecond = new("66666666-6666-4666-8666-666666666666");
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasDocument(s_index, Second, Reports, "adr-0042.md", PairedPlaces.Bytes("# Another ADR 42"));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(naming, namingRevision, null, "A names the clash", First));
+        places.BothHaveRevision(PairedPlaces.Draft(s_dossier, s_one, null, "B changed in both"));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, s_one, "B changed in both"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_three, s_one, "B changed in both"));
+        places.BothHaveRevision(PairedPlaces.Draft(behind, behindFirst, null, "C host ahead"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(behind, behindSecond, behindFirst, "C host ahead"));
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(plan.WouldSend).IsEmpty();
+        await Assert.That(plan.WouldLeave).IsEquivalentTo(
+        [
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left,
+                "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2."),
+            new TransferStep(PairedKind.Document, Second, "adr-0042.md", TransferFate.Left,
+                "This PC has another document named adr-0042.md in folder Reports, under the ID aaaaaaa1."),
+            new TransferStep(PairedKind.Dossier, naming.ToString("D"), "A names the clash", TransferFate.Left,
+                "It names a source that was left: adr-0042.md."),
+            new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "B changed in both", TransferFate.Left,
+                "It changed on this PC and on the host and nothing merges, so choose for this one dossier: take the version of the host, or publish yours.",
+                s_three),
+            new TransferStep(PairedKind.Dossier, behind.ToString("D"), "C host ahead", TransferFate.Left,
+                "The host has a newer revision of it, so fetch it first.", behindSecond)
+        ], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A thing that is only on the host is neither sent nor left by a publish, so the plan does not list it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_ThingsOnlyOnTheHost_AreInNeitherList(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That((plan.WouldSend.Count, plan.WouldLeave.Count, plan.Comparison.Things.Count)).IsEqualTo((0, 0, 4));
+    }
+
+    /// <summary>
+    /// The same comparison gives the same digest, so the plan of a preview is the plan of the publish that follows it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_OfTheSameComparison_GivesTheSameDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+
+        // Act
+        PublishPlan preview = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan again = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(again.Digest).IsEqualTo(preview.Digest);
+        await Assert.That((preview.Digest.Length, preview.Digest.All(char.IsAsciiHexDigitUpper))).IsEqualTo((64, true));
+    }
+
+    /// <summary>
+    /// A change on this PC after the preview gives another digest.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_AfterAChangeOnThisPc_GivesAnotherDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+        PublishPlan preview = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_three, s_two, "Hosted MCP", First));
+
+        // Act
+        PublishPlan after = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(after.Digest).IsNotEqualTo(preview.Digest);
+    }
+
+    /// <summary>
+    /// A change on the host after the preview gives another digest, also when a publish would not send it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_AfterAChangeOnTheHost_GivesAnotherDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+        PublishPlan preview = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.Host.HasFolder(s_index, "Made on the host");
+
+        // Act
+        PublishPlan after = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(after.Digest).IsNotEqualTo(preview.Digest);
+        await Assert.That(after.WouldSend).IsEquivalentTo(preview.WouldSend, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// The scope and the choice are part of the digest: the plan of one dossier is not the plan of its index, and the
+    /// plan with the choice is not the plan without it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WithAnotherScopeOrChoice_GivesAnotherDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+
+        // Act
+        PublishPlan whole = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan one = await places.Pairing.PlanAsync(s_index, s_dossier, false, cancellationToken);
+        PublishPlan mine = await places.Pairing.PlanAsync(s_index, s_dossier, true, cancellationToken);
+
+        // Assert
+        await Assert.That(new[] { whole.Digest, one.Digest, mine.Digest }.Distinct().Count()).IsEqualTo(3);
+    }
+
+    /// <summary>
+    /// The text of a plan reads back as the address, the choice and the digest, for an index and for one dossier.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_Text_ReadsBackAsAddressChoiceAndDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+        PublishPlan whole = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan mine = await places.Pairing.PlanAsync(s_index, s_dossier, true, cancellationToken);
+
+        // Act
+        PublishPlanReference? readWhole = PublishPlanText.Read(whole.Text);
+        PublishPlanReference? readMine = PublishPlanText.Read(mine.Text);
+
+        // Assert
+        await Assert.That(readWhole).IsEqualTo(new PublishPlanReference(s_index, null, false, whole.Digest));
+        await Assert.That(readMine).IsEqualTo(new PublishPlanReference(s_index, s_dossier, true, mine.Digest));
+        await Assert.That(whole.Text).IsEqualTo($"publish-v1.plain.{whole.Digest}@epic://index/5f1c2c1e-8b0a-4f43-9f55-0f6b9d2f7a10/designs");
+    }
+
+    /// <summary>
+    /// A plan changes nothing on this PC and nothing on the host, also when it reads the sources of the dossiers it
+    /// would send.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WithThingsToSendAndToLeave_WritesNothingInEitherPlace(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+        places.ThisPc.HasDocument(s_index, Second, Reports, "clash.md", PairedPlaces.Bytes("# Mine"));
+        places.Host.HasDocument(s_index, "ccccccc3", Reports, "clash.md", PairedPlaces.Bytes("# Theirs"));
+
+        // Act
+        PublishPlan whole = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        await places.Pairing.PlanAsync(s_index, s_dossier, true, cancellationToken);
+
+        // Assert
+        await Assert.That((whole.WouldSend.Count > 0, whole.WouldLeave.Count > 0)).IsEqualTo((true, true));
+        await Assert.That((places.ThisPc.Writes, places.Host.Writes)).IsEqualTo((0, 0));
+    }
+
+    /// <summary>
+    /// The choice to publish the local version is a choice for one dossier: a plan of a whole index with it is refused.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WithPublishMineAndNoDossier_IsRefused(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+
+        // Act
+        Func<Task> act = () => places.Pairing.PlanAsync(s_index, null, true, cancellationToken);
+
+        // Assert
+        IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That((error.Message, error.Member)).IsEqualTo((PairingTexts.PublishMineNeedsADossier, (string?)"publishMine"));
+    }
+
+    /// <summary>
+    /// A plan for an index that this PC does not hold is not found: there is nothing to publish.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WhenThisPcDoesNotHoldTheIndex_IsNotFound(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces(onThisPc: false);
+
+        // Act
+        Func<Task> act = () => places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        IndexNotFoundException error = (await Assert.That(act).ThrowsExactly<IndexNotFoundException>())!;
+        await Assert.That(error.Message).IsEqualTo(PairingTexts.NoIndexOnThisPc);
+    }
+
+    /// <summary>
+    /// A plan for one dossier that this PC does not hold is not found, also when the host holds it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_OneDossierThatThisPcDoesNotHold_IsNotFound(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null));
+
+        // Act
+        Func<Task> act = () => places.Pairing.PlanAsync(s_index, s_dossier, false, cancellationToken);
+
+        // Assert
+        IndexNotFoundException error = (await Assert.That(act).ThrowsExactly<IndexNotFoundException>())!;
+        await Assert.That(error.Message).IsEqualTo(PairingTexts.NoDossierOnThisPc);
+    }
+
+    /// <summary>
+    /// When the host has no workspace with the ID of the index, nothing would be sent and everything is left with that
+    /// reason.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WhenTheHostHasNoSuchWorkspace_LeavesEverythingWithThatReason(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var thisPc = new InMemoryPlace();
+        thisPc.HasWorkspace(PairedPlaces.Workspace);
+        thisPc.HasIndex(s_index);
+        thisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        thisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        var sut = new IndexPairing(new(thisPc.Operations, new InMemoryPlace().Operations));
+
+        // Act
+        PublishPlan plan = await sut.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(plan.WouldSend).IsEmpty();
+        await Assert.That(plan.WouldLeave.Select(step => (step.Kind, step.Fate, step.Reason))).IsEquivalentTo(new[]
+        {
+            (PairedKind.Index, TransferFate.Left, (string?)"The host has no workspace with this ID, so nothing can be published there."),
+            (PairedKind.Folder, TransferFate.Left, (string?)"The host has no workspace with this ID, so nothing can be published there."),
+            (PairedKind.Document, TransferFate.Left, (string?)"The host has no workspace with this ID, so nothing can be published there."),
+            (PairedKind.Dossier, TransferFate.Left, (string?)"The host has no workspace with this ID, so nothing can be published there.")
+        }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// With the choice to publish the local version, a dossier that changed in both places would be sent as a new
+    /// revision after the newest of the host. Its ID follows from the local revision, so a plan that is computed again
+    /// names the same revision, also after the host got a newer one.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WithPublishMine_WouldSendARevisionDerivedFromTheLocalOne(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.BothHaveRevision(PairedPlaces.Draft(s_dossier, s_one, null));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, s_one));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_three, s_one));
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, s_dossier, true, cancellationToken);
+        PublishPlan again = await places.Pairing.PlanAsync(s_index, s_dossier, true, cancellationToken);
+        Guid newer = new("77777777-7777-4777-8777-777777777777");
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, newer, s_three));
+        PublishPlan later = await places.Pairing.PlanAsync(s_index, s_dossier, true, cancellationToken);
+
+        // Assert
+        TransferStep step = plan.WouldSend.Single();
+        await Assert.That((step.Kind, step.Fate, step.PreviousRevision)).IsEqualTo((PairedKind.Dossier, TransferFate.Done, (Guid?)s_three));
+        await Assert.That(step.Revision).IsEqualTo(PublishPlanner.RevisionOfMine(s_dossier, s_two));
+        await Assert.That(new Guid?[] { null, Guid.Empty, s_one, s_two, s_three }.Contains(step.Revision)).IsFalse();
+        await Assert.That(again.WouldSend.Single().Revision).IsEqualTo(step.Revision);
+        await Assert.That((later.WouldSend.Single().PreviousRevision, later.WouldSend.Single().Revision)).IsEqualTo(((Guid?)newer, step.Revision));
+        await Assert.That(later.Digest).IsNotEqualTo(plan.Digest);
+        await Assert.That((plan.PublishMine, plan.WouldLeave.Count)).IsEqualTo((true, 0));
+    }
+
+    // An index in both places with a document and a second revision of a dossier that only this PC has.
+    private static PairedPlaces WithLocalWork()
+    {
+        var places = new PairedPlaces();
+        places.BothHaveRevision(PairedPlaces.Draft(s_dossier, s_one, null));
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, s_one, "Hosted MCP", First));
+        return places;
+    }
+}
