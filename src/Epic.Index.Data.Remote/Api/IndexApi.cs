@@ -334,7 +334,7 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
         catch (HostUnavailableException unavailable)
         {
             throw new IndexStorageException(
-                "The host could not be used, so nothing was read or stored. In connected mode the Index data is kept on the host and local Epic holds no copy.",
+                "The host could not be used, so nothing was read or stored. An index with a copy on this PC can still be read with storage: local.",
                 unavailable);
         }
     }

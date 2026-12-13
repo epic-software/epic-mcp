@@ -5,8 +5,8 @@ namespace Epic.Index.Data.Remote.Api;
 /// of receiving it again.
 /// </summary>
 /// <remarks>
-/// <para>The texts live in the memory of this process and nowhere else: connected mode keeps no copy of the Index
-/// data on the PC. A kept text is never given out by itself. It is given out only after the host answered a request
+/// <para>The texts live in the memory of this process and nowhere else. A copy of an index on this PC is made by a
+/// fetch alone. A kept text is never given out by itself. It is given out only after the host answered a request
 /// of the signed-in person for that path with 304, so the host decides at every read who may read what.</para>
 /// <para>The texts together stay within a bound. When a new text does not fit, the texts that were used longest ago
 /// leave first. A text that is larger than the bound is not kept.</para>

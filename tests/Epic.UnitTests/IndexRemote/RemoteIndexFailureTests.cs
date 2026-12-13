@@ -230,6 +230,34 @@ public sealed class RemoteIndexFailureTests
         await Assert.That(host.Requests.Count).IsEqualTo(2);
     }
 
+    /// <summary>
+    /// A fetch leaves a copy of an index on this PC, and that copy needs no host. So the person who cannot reach the
+    /// host is told how the copy is read.
+    /// </summary>
+    /// <param name="writes">True for a write, false for a read.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C04")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Call_NoConnection_SaysThatACopyOnThisPcCanStillBeRead(bool writes, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var refused = new HttpRequestException(HttpRequestError.ConnectionError, "refused");
+        ScriptedHost host = new ScriptedHost().Fail(refused).Fail(refused);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = writes
+            ? () => index.Documents.UploadAsync(Upload(), cancellationToken)
+            : () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.Message).IsEqualTo(
+            "The host could not be used, so nothing was read or stored. An index with a copy on this PC can still be read with storage: local.");
+    }
+
     [Test]
     [EpicRequirement("REQ-C04")]
     public async Task UploadAsync_NoConnection_IsUnavailableBecauseNothingLeft(CancellationToken cancellationToken)
