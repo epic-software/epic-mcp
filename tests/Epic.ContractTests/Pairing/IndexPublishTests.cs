@@ -69,6 +69,29 @@ public sealed class IndexPublishTests
     }
 
     /// <summary>
+    /// A publish sends the title and the description that the plan holds. What was saved on this PC after the plan is
+    /// not sent under it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ADocumentWithASummaryThatCameAfterThePlan_SendsWhatThePlanHolds(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"), "ADR 42", "Why the gateway times out.");
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.ThisPc.HasSummary(s_index, First, "Not for the host", "Not for the host.");
+
+        // Act
+        await places.Pairing.PublishAsync(plan, s_allowed, cancellationToken);
+
+        // Assert
+        IndexSources onHost = await places.Host.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
+        IndexDocument document = onHost.Documents.Single();
+        await Assert.That((document.Title, document.Description)).IsEqualTo(("ADR 42", "Why the gateway times out."));
+    }
+
+    /// <summary>
     /// Leave is asked once before each write to the host: at each call the host has had exactly the writes of the
     /// steps before it.
     /// </summary>

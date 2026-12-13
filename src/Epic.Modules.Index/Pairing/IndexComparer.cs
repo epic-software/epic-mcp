@@ -78,7 +78,10 @@ internal static class IndexComparer
         List<PairedThing> things = [];
         if ((local.Index ?? host.Index) is { } entry)
         {
-            things.Add(new(PairedKind.Index, index.ShortKey, entry.Title, Held(local.Index is not null, host.Index is not null)));
+            things.Add(new(PairedKind.Index, index.ShortKey, entry.Title, Held(local.Index is not null, host.Index is not null))
+            {
+                Details = new(entry.Title, entry.Description)
+            });
         }
 
         // One dossier brings the folders of its sources and no other folder.
@@ -137,6 +140,9 @@ internal static class IndexComparer
         Func<string, string, string, string> note) =>
         sameName is null
             ? new(PairedKind.Document, document.Id, document.OriginalFileName, state, Folder: folder)
+            {
+                Details = new(document.Title, document.Description)
+            }
             : new(PairedKind.Document, document.Id, document.OriginalFileName, PairedState.Clash, Folder: folder,
                 Note: note(document.OriginalFileName, folder, sameName.Id));
 

@@ -394,6 +394,35 @@ public sealed class LocalCopyWorkflowTests
         await Assert.That(sut.Network.Writes).IsEqualTo(0);
     }
 
+    /// <summary>
+    /// Requires that a summary that was saved after the preview does not go to the host under that plan: the plan is
+    /// refused, and a new plan sends the new title and description.
+    /// </summary>
+    [Test]
+    public async Task Publish_OfAPlanFromBeforeASummary_IsRefusedAndANewPlanSendsTheSummary(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
+        string document = Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        JsonElement preview = await sut.AskAsync("index_publish_preview", new { address = Index }, cancellationToken);
+        IndexSummaryReservation reserved =
+            await sut.OnThisPc.Summaries.RequestSummaryAsync(CatalogSeed.Workspace, Key, document, suggestTitle: true, cancellationToken);
+        sut.OnThisPc.Summaries.SaveSummary(reserved.RequestId, ["Saved after the preview."], "Another title");
+
+        // Act
+        JsonElement refused = await sut.AskAsync("index_publish", new { plan = preview.GetProperty("plan").GetString() }, cancellationToken);
+        int writesUnderTheOldPlan = sut.Network.Writes;
+        int askedUnderTheOldPlan = sut.Server.Asked.Count;
+        JsonElement sent = await PublishAsync(sut, Index, publishMine: false, cancellationToken);
+
+        // Assert
+        await Assert.That((refused.GetProperty("code").GetString(), writesUnderTheOldPlan, askedUnderTheOldPlan)).IsEqualTo(("head_changed", 0, 0));
+        await Assert.That(sent.GetProperty("outcome").GetString()).IsEqualTo("applied");
+        IndexSources onHost = await sut.OnTheHost.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken);
+        IndexDocument published = onHost.Documents.Single();
+        await Assert.That((published.Title, published.Description)).IsEqualTo(("Another title", "Saved after the preview."));
+    }
+
     // An index with one folder, one document under an ID of this place and one dossier that names it as its source.
     private static string Seed(IndexTestApplication place, string fileName, CancellationToken cancellationToken)
     {

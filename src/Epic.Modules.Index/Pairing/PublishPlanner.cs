@@ -12,11 +12,13 @@ namespace Epic.Modules.Index.Pairing;
 /// <remarks>
 /// The plan is a function of what it is given: it reads no storage and writes nothing. Its digest covers the host, the
 /// address, the choice and every thing of the comparison, so a change in either place within the scope gives another
-/// digest, and the plan of a preview cannot be run on another host or another state than the one the person saw.
+/// digest, and the plan of a preview cannot be run on another host or another state than the one the person saw. It also
+/// covers the title and the description that would go with an index or a document. The content needs no part in it: the
+/// ID of a document and the ID of a dossier revision each name one content.
 /// </remarks>
 internal static class PublishPlanner
 {
-    private const string Layout = "publish-v1";
+    private const string Layout = "publish-v2";
     private const string MineTag = "epic-index-publish-mine-v1";
 
     /// <summary>
@@ -144,6 +146,14 @@ internal static class PublishPlanner
                 writer.WriteString("localRevision", thing.LocalRevision?.ToString("D"));
                 writer.WriteString("hostRevision", thing.HostRevision?.ToString("D"));
                 writer.WriteString("folder", thing.Folder);
+                if (thing is { State: PairedState.OnlyLocal, Details: { } details })
+                {
+                    // What a publish would send with it. A thing that the host holds gets neither, so a change of them there
+                    // or here is no change of the plan.
+                    writer.WriteString("title", details.Title);
+                    writer.WriteString("description", details.Description);
+                }
+
                 writer.WriteEndObject();
             }
 

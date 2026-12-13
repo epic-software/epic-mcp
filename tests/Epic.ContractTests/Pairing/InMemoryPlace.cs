@@ -149,6 +149,20 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     }
 
     /// <summary>
+    /// Gives a document another title and description, as a summary that is saved for it does.
+    /// </summary>
+    /// <param name="index">The index that holds the document.</param>
+    /// <param name="documentId">The ID of the document.</param>
+    /// <param name="title">Its new title.</param>
+    /// <param name="description">Its new description.</param>
+    internal void HasSummary(IndexDestination index, string documentId, string title, string description)
+    {
+        List<StoredDocument> documents = Require(index.WorkspaceId, index.ShortKey).Documents;
+        int at = documents.FindIndex(held => held.Document.Id == documentId);
+        documents[at] = documents[at] with { Document = documents[at].Document with { Title = title, Description = description } };
+    }
+
+    /// <summary>
     /// Saves a revision of a dossier, under the rules of a save.
     /// </summary>
     /// <param name="index">The index that holds the dossier.</param>

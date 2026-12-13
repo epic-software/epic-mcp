@@ -15,4 +15,11 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="Folder">For a document, the name of the folder that holds it; otherwise <see langword="null"/>.</param>
 /// <param name="Note">For a clash, what clashes, in one sentence; otherwise <see langword="null"/>.</param>
 internal sealed record PairedThing(PairedKind Kind, string Id, string Name, PairedState State, Guid? LocalRevision = null,
-    Guid? HostRevision = null, string? Folder = null, string? Note = null);
+    Guid? HostRevision = null, string? Folder = null, string? Note = null)
+{
+    /// <summary>
+    /// Gets what goes with the thing to the other place: for an index, and for a document that one place holds and that
+    /// does not clash. Otherwise <see langword="null"/>.
+    /// </summary>
+    internal ThingDetails? Details { get; init; }
+}

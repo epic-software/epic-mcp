@@ -210,6 +210,75 @@ public sealed class PublishPlanTests
     }
 
     /// <summary>
+    /// The title and the description of a document go to the host with it, so a summary that is saved after the preview
+    /// gives another digest.
+    /// </summary>
+    /// <param name="title">The title after the preview.</param>
+    /// <param name="description">The description after the preview.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments("ADR 42", "Not for the host.")]
+    [Arguments("Not for the host", "Why the gateway times out.")]
+    public async Task Plan_AfterASummaryOfADocumentToSend_GivesAnotherDigest(string title, string description, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"), "ADR 42", "Why the gateway times out.");
+        PublishPlan preview = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.ThisPc.HasSummary(s_index, First, title, description);
+
+        // Act
+        PublishPlan after = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(after.Digest).IsNotEqualTo(preview.Digest);
+        await Assert.That(after.WouldSend).IsEquivalentTo(preview.WouldSend, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// The title and the description of an index go to the host with it, so two indexes that differ in the description
+    /// alone have two digests.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_OfAnIndexToSendWithAnotherDescription_HasAnotherDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var one = new PairedPlaces(onThisPc: false, onTheHost: false);
+        one.ThisPc.HasIndex(s_index, "Technical designs", "What was decided.");
+        var other = new PairedPlaces(onThisPc: false, onTheHost: false);
+        other.ThisPc.HasIndex(s_index, "Technical designs", "What was decided, and by whom.");
+
+        // Act
+        PublishPlan first = await one.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan second = await other.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(second.Digest).IsNotEqualTo(first.Digest);
+    }
+
+    /// <summary>
+    /// A document that the host holds is not sent, so its title and its description are no part of the plan.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_AfterASummaryOfADocumentThatTheHostHolds_GivesTheSameDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.BothHaveDocument(First, Reports, "adr-0042.md", "# ADR 42");
+        places.ThisPc.HasDocument(s_index, Second, Reports, "adr-0043.md", PairedPlaces.Bytes("# ADR 43"));
+        PublishPlan preview = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.ThisPc.HasSummary(s_index, First, "Another title", "Another description.");
+
+        // Act
+        PublishPlan after = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(after.Digest).IsEqualTo(preview.Digest);
+    }
+
+    /// <summary>
     /// A change on the host after the preview gives another digest, also when a publish would not send it.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
