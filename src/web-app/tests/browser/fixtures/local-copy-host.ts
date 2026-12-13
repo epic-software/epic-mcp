@@ -4,7 +4,7 @@ import type { IndexCatalog, IndexSources } from "../../../src/features/index/ind
 import type { IndexComparison, IndexTransfer } from "../../../src/features/index/local-copy/local-copy"
 
 /** An answer of a tool, or the message it refuses with, and what local Epic names in the metadata of a refusal of its own. */
-type Answer<T> = T | { refused: string; member?: "connection" | "plan" }
+type Answer<T> = T | { refused: string; member?: "connection" | "plan" | "operation" }
 
 /** One place of the indexes: its catalog, and the same sources and dossiers for each of its indexes. */
 interface Place {

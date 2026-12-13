@@ -25,7 +25,7 @@ const localPage = "/epic-app.html?guide&connected&initial=research&page=" + enco
 test("a host that offers no dossiers says so once for all its indexes and is not asked again by a refresh", async ({ page }) => {
   const message = "This Index operation is not available for connected indexes yet. The host does not offer it."
   const indexes = ["KB", "GUIDE", "NOTES"].map(shortKey => ({ workspaceId: shared.id, shortKey, title: shortKey, description: "" }))
-  const calls = await answerLocalCopy(page, { host: { catalog: { workspaces: [shared], indexes }, dossiers: { refused: message } }, pc: empty })
+  const calls = await answerLocalCopy(page, { host: { catalog: { workspaces: [shared], indexes }, dossiers: { refused: message, member: "operation" } }, pc: empty })
   await page.goto("/epic-app.html?guide&connected&initial=research")
   const app = page.frameLocator("iframe[title=Epic]")
 

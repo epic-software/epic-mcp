@@ -47,12 +47,12 @@ internal sealed partial class IndexApi
         OfferedOperations offered = await OfferedAsync(cancellationToken).ConfigureAwait(false);
         if (offered.IsNewer)
         {
-            throw new IndexRuleException(ConnectedMode.NewerContract);
+            throw ConnectedMode.Refusal(ConnectedMode.NewerContract);
         }
 
         if (!offered.Names.Contains(operation))
         {
-            throw new IndexRuleException(ConnectedMode.NotOffered);
+            throw ConnectedMode.Refusal(ConnectedMode.NotOffered);
         }
     }
 

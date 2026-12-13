@@ -64,7 +64,7 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
             await NeededOperations.RequireAsync(host, NeededOperations.OfPublish(plan.WouldSend), cancellationToken);
             return new(places.Comparison, plan);
         }
-        catch (IndexRuleException refusal)
+        catch (IndexRuleException refusal) when (refusal.Member == IIndexOffer.RefusedMember)
         {
             // The comparison holds, and so does a fetch. Only the way to this host is closed, and each thing says why.
             return new(places.Comparison, PublishPlanner.LeaveAll(plan, refusal.Message));

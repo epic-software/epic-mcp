@@ -16,7 +16,7 @@ namespace Epic.Modules.Index;
 /// <para>
 /// A caller that acts on a refusal goes by its kind and its member and never by its words, because the words can be
 /// those of a host. The member of a broken rule is passed on only where a caller acts on it: a pairing without a
-/// host, and a plan that no longer holds.
+/// host, a plan that no longer holds, and an operation that the host does not offer.
 /// </para>
 /// </remarks>
 public static class IndexFailures
@@ -36,8 +36,8 @@ public static class IndexFailures
         ArgumentNullException.ThrowIfNull(error);
         return error switch
         {
-            // Only local Epic gives a rule one of these two names. A refusal that came from a host has none, whatever it says.
-            IndexRuleException { Member: PairingRefusals.Connection or PairingRefusals.Plan } refusal =>
+            // Only local Epic gives a rule one of these names. A refusal that came from a host has none, whatever it says.
+            IndexRuleException { Member: PairingRefusals.Connection or PairingRefusals.Plan or IIndexOffer.RefusedMember } refusal =>
                 new(ModuleFailure.Validation, error.Message) { Member = refusal.Member },
             IndexRuleException => new(ModuleFailure.Validation, error.Message),
             // Whoever keeps the data refused the person. Nothing was carried out.

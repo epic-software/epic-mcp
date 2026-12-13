@@ -143,6 +143,8 @@ public sealed class ConnectedIndexToolTests : IDisposable
         await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, ConnectedIndexServer.MessageOf(result),
                 string.Join(',', host.Exchanges.Select(static exchange => exchange.Request["path"]))))
             .IsEqualTo(("Validation", NotOffered, "/api/index/contract"));
+        // The view stops asking for dossiers after this refusal. It goes by the name, because a host can write the words too.
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["member"]?.GetValue<string>()).IsEqualTo(IIndexOffer.RefusedMember);
     }
 
     /// <summary>

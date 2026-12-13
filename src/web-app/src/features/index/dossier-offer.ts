@@ -1,8 +1,8 @@
-// A host that does not offer dossiers refuses every dossier read with a message that starts with this sentence.
-const notOffered = "This Index operation is not available for connected indexes yet."
+import { ToolError } from "@epic/web-ui/tools"
 
-function dossiersNotOffered(failure: unknown): failure is Error {
-  return failure instanceof Error && failure.message.startsWith(notOffered)
+/** Local Epic names a refusal of an operation that the host does not offer. The words of the message decide nothing. */
+function dossiersNotOffered(failure: unknown): failure is ToolError {
+  return failure instanceof ToolError && failure.member === "operation" && failure.code === "MOD103"
 }
 
 type OfferedRead<T> = { asked: true; value: T } | { asked: false }

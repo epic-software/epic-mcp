@@ -25,7 +25,7 @@ internal static class ConnectedMode
     internal const string NewerContract =
         "This Index operation is not available for connected indexes yet. The host speaks a newer version of the Index API than this local Epic reads: update local Epic.";
 
-    internal static IndexRuleException Refusal() => new(NotAvailable);
+    internal static IndexRuleException Refusal(string message = NotAvailable) => new(message, IIndexOffer.RefusedMember);
 
     internal static Task<T> Refuse<T>() => Task.FromException<T>(Refusal());
 }

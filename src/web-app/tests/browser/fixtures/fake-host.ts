@@ -41,7 +41,7 @@ const hostSlice = new Set(["index_catalog", "index_sources", "index_create", "in
  */
 function refusedByHost(name: string, args: Call["arguments"]): Result | undefined {
   if (args?.storage !== "connected" || !name.startsWith("index_") || hostSlice.has(name)) return
-  return { isError: true, _meta: { "epic/failure": { code: "MOD103", failure: "Validation" } },
+  return { isError: true, _meta: { "epic/failure": { code: "MOD103", failure: "Validation", member: "operation" } },
     content: [{ type: "text", text: "This Index operation is not available for connected indexes yet. " + (name.startsWith("index_document_summary")
       ? "Summaries work for local indexes only." : "The host that this installation is connected to does not offer it.") }] }
 }
