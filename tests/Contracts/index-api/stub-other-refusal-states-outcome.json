@@ -1,0 +1,26 @@
+{
+  "operation": "upload",
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/uploads/10000000-0000-0000-0000-000000000021",
+    "body": {
+      "folderId": "10000000-0000-0000-0000-000000000026",
+      "fileName": "evidence.md",
+      "contentText": "# Evidence",
+      "title": "Evidence"
+    }
+  },
+  "answer": {
+    "status": 422,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "message": "The request could not be processed.",
+      "writeOutcome": "NotCommitted"
+    }
+  },
+  "connector": {
+    "failure": "Unavailable",
+    "code": "MOD101",
+    "writeOutcome": "Rejected"
+  }
+}

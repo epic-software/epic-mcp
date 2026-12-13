@@ -7,7 +7,8 @@ namespace Epic.UnitTests.IndexRemote;
 
 /// <summary>
 /// Checks, against a scripted host, that what a host states about a write it could not store reaches the failure
-/// that the Index module reports: local Epic passes the stated outcome on and does not derive it from the status.
+/// that the Index module reports, and only with a status with which the contract lets a host state it: local Epic
+/// passes the stated outcome on and does not derive it from the status.
 /// </summary>
 public sealed class RemoteIndexStatedOutcomeTests : IDisposable
 {
@@ -69,6 +70,50 @@ public sealed class RemoteIndexStatedOutcomeTests : IDisposable
         await Assert.That((failure?.Failure, failure?.WriteOutcome)).IsEqualTo((kind, (WriteOutcome?)expected));
     }
 
+    /// <summary>
+    /// The first attempt of an upload loses its answer. The repeat meets a refusal that the contract does not know,
+    /// from a gateway or a filter, and its body says that nothing was committed. Nobody looked for the first attempt,
+    /// so the failure of the repeat may not say that it is not stored.
+    /// </summary>
+    /// <param name="operation">The name of an operation that uploads.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [Arguments(IndexContractOperations.Upload)]
+    [Arguments(IndexContractOperations.UploadDossierSource)]
+    public async Task Upload_UncertainAttemptThenAnotherRefusalThatStatesNotCommitted_LeavesTheFirstAttemptOpen(string operation,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = DossierWire.HostOf(operation).Fail(new IOException("The connection was closed.")).Answer(422, Stating("NotCommitted"));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        ModuleOperationFailure? first = await FailureAsync(() => DossierWire.CallAsync(index, operation, cancellationToken));
+        ModuleOperationFailure? repeat = await FailureAsync(() => DossierWire.CallAsync(index, operation, cancellationToken));
+
+        // Assert
+        await Assert.That((first?.Failure, first?.WriteOutcome, repeat?.Failure, repeat?.WriteOutcome)).IsEqualTo(
+            (ModuleFailure.OutcomeUnknown, (WriteOutcome?)null, ModuleFailure.Unavailable, (WriteOutcome?)null));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [MethodDataSource(nameof(RefusalsThatStateNoOutcome))]
+    public async Task Write_RefusalThatStatesNotCommittedWhereTheContractDoesNotLetIt_CarriesNoOutcome(string operation, int status,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = DossierWire.HostOf(operation).Answer(status, Stating("NotCommitted"));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        ModuleOperationFailure? failure = await FailureAsync(() => DossierWire.CallAsync(index, operation, cancellationToken));
+
+        // Assert
+        await Assert.That((failure is null, failure?.WriteOutcome)).IsEqualTo((false, (WriteOutcome?)null));
+    }
+
     [Test]
     [EpicRequirement("REQ-C02")]
     public async Task CreateFolderAsync_UnavailableThatStatesNotCommitted_PassesTheStatedOutcomeOn(CancellationToken cancellationToken)
@@ -128,11 +173,26 @@ public sealed class RemoteIndexStatedOutcomeTests : IDisposable
         await Assert.That((failure?.Failure, failure?.WriteOutcome)).IsEqualTo((ModuleFailure.Unavailable, (WriteOutcome?)null));
     }
 
+    /// <summary>
+    /// Lists each write with the statuses that refuse it and with which the contract lets a host state no outcome: a
+    /// 404 and a 409 count for an upload alone.
+    /// </summary>
+    /// <returns>The name of the operation and the status.</returns>
+    public static IEnumerable<(string Operation, int Status)> RefusalsThatStateNoOutcome()
+    {
+        string[] uploads = [IndexContractOperations.Upload, IndexContractOperations.UploadDossierSource];
+        string[] others = [IndexContractOperations.CreateIndex, IndexContractOperations.CreateFolder, IndexContractOperations.SaveDossier,
+            IndexContractOperations.AdmitDocument];
+        int[] always = [400, 403, 413, 418, 422];
+        return uploads.SelectMany(operation => always.Select(status => (operation, status)))
+            .Concat(others.SelectMany(operation => always.Concat([404, 409]).Select(status => (operation, status))));
+    }
+
     private static string Stating(string outcome) =>
         $$"""{"code":"MOD101","failure":"Unavailable","message":"Epic could not access or update the Index database.","writeOutcome":"{{outcome}}"}""";
 
     // What the Index module makes of the failure of a call, as every surface over the Index operations reports it.
-    private static async Task<ModuleOperationFailure?> FailureAsync<T>(Func<Task<T>> call)
+    private static async Task<ModuleOperationFailure?> FailureAsync(Func<Task> call)
     {
         try
         {

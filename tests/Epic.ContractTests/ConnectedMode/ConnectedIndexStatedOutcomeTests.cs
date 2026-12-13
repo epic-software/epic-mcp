@@ -21,16 +21,22 @@ public sealed class ConnectedIndexStatedOutcomeTests : IDisposable
     public void Dispose() => _host.Dispose();
 
     /// <summary>
-    /// The first call loses its answer. The repeat with the same upload ID reaches a host whose storage is down and
-    /// which states that nothing of the upload was stored, so the result of the repeat settles both attempts.
+    /// The first call loses its answer. The repeat with the same upload ID meets a refusal that says that nothing of
+    /// the upload was stored. From a host whose storage is down that settles both attempts. With a status with which
+    /// the contract lets a host state no outcome it settles the repeat alone, and the app keeps the upload.
     /// </summary>
+    /// <param name="status">The status of the refusal.</param>
+    /// <param name="outcome">What the result of the repeat says of the write.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C05")]
-    public async Task Upload_LostAnswerThenUnavailableThatStatesNotCommitted_ReportsTheUploadAsNotCommitted(CancellationToken cancellationToken)
+    [Arguments(503, "NotCommitted")]
+    [Arguments(422, "Rejected")]
+    public async Task Upload_LostAnswerThenARefusalThatStatesNotCommitted_SettlesBothOnlyWithAStatusOfTheContract(int status, string outcome,
+        CancellationToken cancellationToken)
     {
         // Arrange
-        _host.Fail(new IOException("The connection was closed.")).Answer(503,
+        _host.Fail(new IOException("The connection was closed.")).Answer(status,
             """{"code":"MOD101","failure":"Unavailable","message":"Epic could not access or update the Index database.","writeOutcome":"NotCommitted"}""");
         await using ConnectedIndexServer server = await SutAsync(cancellationToken);
         var upload = new
@@ -50,6 +56,6 @@ public sealed class ConnectedIndexStatedOutcomeTests : IDisposable
 
         // Assert
         await Assert.That((ConnectedIndexServer.FailureOf(first), ConnectedIndexServer.FailureOf(repeat)))
-            .IsEqualTo((("OutcomeUnknown", "MOD102", "Unknown"), ("Unavailable", "MOD101", "NotCommitted")));
+            .IsEqualTo((("OutcomeUnknown", "MOD102", "Unknown"), ("Unavailable", "MOD101", outcome)));
     }
 }

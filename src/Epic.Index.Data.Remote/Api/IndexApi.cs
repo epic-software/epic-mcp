@@ -7,7 +7,6 @@ using Epic.Index.Lists;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
-using Epic.Mcp;
 
 namespace Epic.Index.Data.Remote.Api;
 
@@ -413,8 +412,7 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
         var cause = new HostAnswerException(repeated
             ? $"The host answered with status {answer.Status}. Text of the answer repeated the access token and was left out."
             : $"The host answered with status {answer.Status}.");
-        bool upload = call == IndexApiCall.Upload;
-        WriteOutcome? settled = Settled(stated, call);
+        SettledWrite settled = SettledWrite.Of(answer.Status, call, stated?.WriteOutcome);
         return answer.Status switch
         {
             400 => new IndexRuleException(said ?? "The host refused the values of this operation.", null, cause),
@@ -423,37 +421,24 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
                 said is null ? "The host refused this operation for the signed-in person." : $"The host refused this operation: {said}", cause),
             // An upload that the host refused says itself whether anything of it was stored. Local Epic passes that on and
             // does not derive it from the status.
-            404 when upload && settled == WriteOutcome.NotCommitted =>
+            404 when settled.IsNotCommitted =>
                 new UploadDestinationNotFoundException(said ?? "The host does not have this index or folder."),
             404 => new IndexNotFoundException(said ?? "The host does not have what this operation names."),
-            409 when upload && settled == WriteOutcome.NotCommitted =>
+            409 when settled.IsNotCommitted =>
                 new UploadConflictException(said ?? "The host already has another upload with this ID or file name."),
             409 => new IndexConflictException(said ?? "The host already has an entry with this key or name."),
-            // A success status other than the one the contract names: the host did something, and local Epic cannot tell what.
-            >= 200 and < 300 when call != IndexApiCall.Read => new IndexCommitUnknownException(
+            < 500 when settled.IsUnknown => new IndexCommitUnknownException(
                 "The host answered this write in a form that local Epic cannot use, so it does not know whether the write was stored.", cause),
-            >= 500 when call != IndexApiCall.Read && settled is null =>
-                new IndexCommitUnknownException(
-                    (said ?? "The host failed while it handled this write, so local Epic does not know whether it was stored.") + trace, cause),
+            _ when settled.IsUnknown => new IndexCommitUnknownException(
+                (said ?? "The host failed while it handled this write, so local Epic does not know whether it was stored.") + trace, cause),
             429 => Throttled(answer, cause, settled),
-            503 => new IndexStorageException((said ?? "The host cannot use its storage now.") + trace, cause) { WriteOutcome = settled },
+            503 => new IndexStorageException((said ?? "The host cannot use its storage now.") + trace, cause) { WriteOutcome = settled.Outcome },
             _ => new IndexStorageException($"The host answered with status {answer.Status}, which local Epic cannot use." + trace, cause)
             {
-                WriteOutcome = settled
+                WriteOutcome = settled.Outcome
             }
         };
     }
-
-    // What the host states that a failed write settled, or null when it states nothing that settles it. A read stores
-    // nothing, so a failure of one states no outcome, whatever the answer holds.
-    private static WriteOutcome? Settled(HostFailureBody? stated, IndexApiCall call) => call == IndexApiCall.Read
-        ? null
-        : stated?.WriteOutcome switch
-        {
-            nameof(WriteOutcome.Rejected) => WriteOutcome.Rejected,
-            nameof(WriteOutcome.NotCommitted) => WriteOutcome.NotCommitted,
-            _ => null
-        };
 
     private static HostFailureBody? Stated(HostAnswer answer)
     {
