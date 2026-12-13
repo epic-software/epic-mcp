@@ -129,15 +129,110 @@ public sealed class SqliteUnitOfWorkTests
         await Assert.That(Count(reopened)).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task Write_WhileAnotherWriteIsBusy_StopsWaitingWhenItIsCancelled()
+    {
+        // Arrange: a write that stays open, in this process and on the same file.
+        using var directory = new TemporaryDirectory();
+        Factory factory = Prepare(directory.Path);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        using SqliteUnitOfWork<OperationContext>.WriteLease busy = work.StageWrite(static _ => null, default);
+        using var request = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        // Act
+        Task<bool> waiting = Writing(() => work.Write(static _ => new SqliteWrite<bool>(true, HasWrite: false), static (_, _) => null, request.Token));
+
+        // Assert: the provider alone would hold the caller for the whole timeout of the connection.
+        await Assert.That(async () => await waiting).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task Write_WhileAnotherWriteStaysBusy_FailsAsABusyDatabase()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        Factory factory = Prepare(directory.Path, timeoutInSeconds: 1);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        using SqliteUnitOfWork<OperationContext>.WriteLease busy = work.StageWrite(static _ => null, default);
+
+        // Act
+        Task<bool> waiting = Writing(() => work.Write(static _ => new SqliteWrite<bool>(true, HasWrite: false), static (_, _) => null, default));
+
+        // Assert: the code the storage adapters already classify.
+        SqliteException error = (await Assert.That(async () => await waiting).Throws<SqliteException>())!;
+        await Assert.That(error.SqliteErrorCode).IsEqualTo(5);
+    }
+
+    [Test]
+    public async Task Write_AfterAWriteThatFailed_TakesItsTurn()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        Factory factory = Prepare(directory.Path, timeoutInSeconds: 1);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        await Assert.That(() => work.Write<bool>(static _ => throw new InvalidOperationException("The operation failed."), static (_, _) => null,
+            default)).Throws<InvalidOperationException>();
+
+        // Act
+        int result = work.Write(static _ => new SqliteWrite<int>(42, HasWrite: false), static (_, _) => null, default);
+
+        // Assert
+        await Assert.That(result).IsEqualTo(42);
+    }
+
+    [Test]
+    public async Task Write_ForAWriterOfAnotherProcess_LetsSqliteWaitInsteadOfTheProvider()
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        var work = new SqliteUnitOfWork<OperationContext>(Prepare(directory.Path, timeoutInSeconds: 7), QueryTrackingBehavior.NoTracking);
+
+        // Act
+        int wait = work.Write(static db => new SqliteWrite<int>(
+            db.Database.SqlQueryRaw<int>("SELECT timeout AS Value FROM pragma_busy_timeout").Single(), HasWrite: false), static (_, _) => null, default);
+
+        // Assert
+        await Assert.That(wait).IsEqualTo(7000);
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task Write_ManyAtOnce_CommitWithoutThePausesOfTheProvider()
+    {
+        // Arrange: twenty short writes that arrive together. With the pause of the provider they took over two seconds.
+        const int Writers = 20;
+        using var directory = new TemporaryDirectory();
+        Factory factory = Prepare(directory.Path);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        long started = TimeProvider.System.GetTimestamp();
+
+        // Act
+        await Task.WhenAll(Enumerable.Range(1, Writers).Select(id => Writing(() => work.Write(db =>
+        {
+            db.Database.ExecuteSql($"INSERT INTO Entries VALUES ({id})");
+            return new SqliteWrite<bool>(true, HasWrite: true);
+        }, static (_, _) => null, default))));
+
+        // Assert
+        await Assert.That(TimeProvider.System.GetElapsedTime(started)).IsLessThan(TimeSpan.FromSeconds(1));
+        using OperationContext reopened = factory.CreateDbContext();
+        await Assert.That(Count(reopened)).IsEqualTo(Writers);
+    }
+
+    // A write blocks its thread, so each gets one of its own.
+    private static Task<T> Writing<T>(Func<T> write) =>
+        Task.Factory.StartNew(write, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
     private static int Count(OperationContext db) =>
         db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Entries").Single();
 
-    private static Factory Prepare(string directory, IInterceptor? interceptor = null)
+    private static Factory Prepare(string directory, IInterceptor? interceptor = null, int timeoutInSeconds = 30)
     {
         var connection = new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, "operations.db"),
-            Pooling = false
+            Pooling = false,
+            DefaultTimeout = timeoutInSeconds
         };
         DbContextOptionsBuilder<OperationContext> options = new DbContextOptionsBuilder<OperationContext>().UseSqlite(connection.ConnectionString);
         if (interceptor is not null)
