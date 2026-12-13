@@ -241,7 +241,6 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         return ToolResults.Receipt(receipt);
     }
 
-
     // Answers a plan that no longer holds. The publish of the plan is itself such a change: when it completed, in an
     // earlier call or in one that ran beside this one, its receipt is answered. The receipt is looked up now and not
     // before the plan is computed, so a publish that completes in between is found.

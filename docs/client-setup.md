@@ -3,7 +3,7 @@
 ## Update tool callers
 
 - Discover the current module-prefixed names with `tools/list`. Use each tool's declared output schema for successful `structuredContent`. An error carries its message in the text content.
-- Treat `_meta["epic/writeOutcome"]` as the write outcome. `Rejected` means the current attempt was refused. `NotCommitted` means this exact write was ruled out. `Unknown` means to retain the original identifiers and inputs and reconcile the same attempt.
+- Treat `_meta["epic/writeOutcome"]` as the write outcome. `Rejected` means the current attempt was refused. `NotCommitted` means this exact write was ruled out. `Unknown` means to retain the original identifiers and inputs and reconcile the same attempt. A fetch or a publish of an index is the exception: its receipt says to [fetch or preview again](#keep-a-copy-of-a-host-index-on-your-pc).
 - Workspace write errors may include `_meta["epic/reference"]` with the identifiers needed to check the original registration or context link.
 
 ```json

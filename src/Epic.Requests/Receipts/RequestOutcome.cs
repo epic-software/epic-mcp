@@ -31,7 +31,8 @@ public enum RequestOutcome
     NotCommitted,
 
     /// <summary>
-    /// May or may not have committed. The caller sends the request again with the same request ID.
+    /// May or may not have committed. The caller sends the request again with the same request ID, unless the receipt
+    /// names another next step, as that of a request that writes in more than one commit does.
     /// </summary>
     Unknown,
 
