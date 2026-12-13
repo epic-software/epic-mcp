@@ -19,4 +19,52 @@ namespace Epic.Requests;
 /// <param name="Target">Address of what the request acts on.</param>
 /// <param name="Preconditions">What must hold, as the contract names it, or <see langword="null"/> for none.</param>
 /// <param name="Input">The fields of the request type, as its contract gives them.</param>
-public sealed record RequestEnvelope(string Type, int Version, Guid RequestId, string Target, JsonElement? Preconditions, JsonElement Input);
+public sealed record RequestEnvelope(string Type, int Version, Guid RequestId, string Target, JsonElement? Preconditions, JsonElement Input)
+{
+    /// <summary>
+    /// The names of the six members as a request carries them.
+    /// </summary>
+    /// <remarks>
+    /// A door, a contract and a receipt take the names from here, so a member is renamed in one place. A door
+    /// that declares the members as its own arguments checks them against <see cref="All"/> when it starts. The
+    /// fingerprint does not use them: its layout has names of its own, which stay as they are for as long as a
+    /// stored fingerprint of that layout exists.
+    /// </remarks>
+    public static class Names
+    {
+        /// <summary>
+        /// Names the member that holds the name of the request type.
+        /// </summary>
+        public const string Type = "type";
+
+        /// <summary>
+        /// Names the member that holds the version of the contract.
+        /// </summary>
+        public const string Version = "version";
+
+        /// <summary>
+        /// Names the member that holds the ID of the request.
+        /// </summary>
+        public const string RequestId = "requestId";
+
+        /// <summary>
+        /// Names the member that holds the address the request acts on.
+        /// </summary>
+        public const string Target = "target";
+
+        /// <summary>
+        /// Names the member that holds what must hold.
+        /// </summary>
+        public const string Preconditions = "preconditions";
+
+        /// <summary>
+        /// Names the member that holds the fields of the request type.
+        /// </summary>
+        public const string Input = "input";
+
+        /// <summary>
+        /// Gets the six names, in the order a contract shows them.
+        /// </summary>
+        public static IReadOnlyList<string> All { get; } = [Type, Version, RequestId, Target, Preconditions, Input];
+    }
+}

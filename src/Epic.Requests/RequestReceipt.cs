@@ -106,6 +106,11 @@ public sealed record RequestReceipt
     /// <summary>
     /// Writes the receipt as the text a caller reads.
     /// </summary>
+    /// <remarks>
+    /// This method is the one place that names the members of a receipt. The first three repeat members of the
+    /// request and take their names from <see cref="RequestEnvelope.Names"/>. What a store keeps of a receipt has a
+    /// form of its own in <see cref="RequestMade"/>, so a change here does not reach a row that exists.
+    /// </remarks>
     /// <returns>
     /// One compact JSON object. A request that is applied holds the type, the version, the request ID, the outcome,
     /// the effects, the difference and the next step. An accepted request holds the operation in place of the
@@ -116,9 +121,9 @@ public sealed record RequestReceipt
     public string ToJson() => RequestJson.Write(writer =>
     {
         writer.WriteStartObject();
-        writer.WriteString("type", Type);
-        writer.WriteNumber("version", Version);
-        writer.WriteString("requestId", RequestId.ToString("D"));
+        writer.WriteString(RequestEnvelope.Names.Type, Type);
+        writer.WriteNumber(RequestEnvelope.Names.Version, Version);
+        writer.WriteString(RequestEnvelope.Names.RequestId, RequestId.ToString("D"));
         writer.WriteString("outcome", Outcome.Name());
         if (Outcome == RequestOutcome.Accepted)
         {
@@ -129,7 +134,18 @@ public sealed record RequestReceipt
         }
         else if (Succeeded)
         {
-            RequestJson.WriteEffects(writer, Effects);
+            writer.WriteStartArray("effects");
+            foreach (RequestEffect effect in Effects)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("kind", effect.Kind);
+                writer.WriteString("address", effect.Address);
+                WriteOptional(writer, "previousRevision", effect.PreviousRevision);
+                WriteOptional(writer, "revision", effect.Revision);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
             WriteOptional(writer, "difference", Difference);
         }
         else

@@ -109,6 +109,13 @@ public abstract class RequestType<TServices>
     internal abstract object? FindTarget(string target);
 
     /// <summary>
+    /// Writes the address of a target in its one form.
+    /// </summary>
+    /// <param name="target">The target as <see cref="FindTarget"/> read it.</param>
+    /// <returns>The address that a permission check, the fingerprint and the record of requests hold.</returns>
+    internal abstract string CanonicalTarget(object target);
+
+    /// <summary>
     /// Reads the input into its record and runs the handler.
     /// </summary>
     /// <param name="services">The application operations to run on.</param>
@@ -193,6 +200,19 @@ public abstract class RequestType<TServices, TTarget, TInput> : RequestType<TSer
     protected abstract TTarget? ReadTarget(string address);
 
     /// <summary>
+    /// Writes the address of a target in its one form.
+    /// </summary>
+    /// <param name="target">The target as <see cref="ReadTarget"/> read it.</param>
+    /// <returns>
+    /// The address of the target. Two spellings that <see cref="ReadTarget"/> reads as one target give one address.
+    /// </returns>
+    /// <remarks>
+    /// A permission check, the fingerprint and the record of requests hold this address and not the text a caller
+    /// sent, so a rule on a target cannot be passed with another spelling of it.
+    /// </remarks>
+    protected abstract string AddressOf(TTarget target);
+
+    /// <summary>
     /// Runs the one application operation of the request.
     /// </summary>
     /// <param name="services">The application operations to run on.</param>
@@ -206,6 +226,9 @@ public abstract class RequestType<TServices, TTarget, TInput> : RequestType<TSer
 
     /// <inheritdoc/>
     internal sealed override object? FindTarget(string target) => ReadTarget(target);
+
+    /// <inheritdoc/>
+    internal sealed override string CanonicalTarget(object target) => AddressOf((TTarget)target);
 
     /// <inheritdoc/>
     internal sealed override ValueTask<RequestResult> RunAsync(TServices services, RequestEntry entry, object target, JsonElement input,
@@ -227,7 +250,7 @@ public abstract class RequestType<TServices, TTarget, TInput> : RequestType<TSer
             var refusal = new RequestResult.Refused(RequestCode.InvalidInput,
                 "The input could not be read as the contract of the request type describes it.")
             {
-                Field = "input"
+                Field = RequestEnvelope.Names.Input
             };
             return ValueTask.FromResult<RequestResult>(refusal);
         }

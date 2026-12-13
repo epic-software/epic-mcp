@@ -49,6 +49,13 @@ public sealed class AddDocumentRequest() : RequestType<IndexRequestOperations, I
     protected override IndexDestination? ReadTarget(string address) => IndexAddress.ReadIndex(address);
 
     /// <inheritdoc/>
+    protected override string AddressOf(IndexDestination target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return IndexAddress.OfIndex(target.WorkspaceId, target.ShortKey);
+    }
+
+    /// <inheritdoc/>
     protected override ValueTask<RequestResult> RunAsync(IndexRequestOperations services, RequestCall<IndexDestination, AddDocumentInput> request,
         CancellationToken cancellationToken)
     {
@@ -69,7 +76,10 @@ public sealed class AddDocumentRequest() : RequestType<IndexRequestOperations, I
                 Next = "A document never changes after it is stored. Send a new request with another fileName and a new requestId."
             },
             IndexChange.Refused { Reason: IndexChangeRefusal.NotFound missing } => new RequestResult.Refused(
-                RequestCode.NotFound, missing.Message) { Outcome = RequestOutcome.NotCommitted },
+                RequestCode.NotFound, missing.Message)
+            {
+                Outcome = RequestOutcome.NotCommitted
+            },
             // The application tries another candidate, so this reason does not reach a handler.
             IndexChange.Refused { Reason: IndexChangeRefusal.IdentityCollision } =>
                 throw new InvalidOperationException("A collision of document identities reached the handler.")

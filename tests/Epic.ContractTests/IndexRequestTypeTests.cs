@@ -185,6 +185,31 @@ public sealed class IndexRequestTypeTests : IDisposable
     }
 
     /// <summary>
+    /// A request whose target spells the workspace ID in capitals acts on that workspace, and its repeat in the
+    /// usual spelling is the same request: the target is compared as the request type writes it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Target_SpelledInCapitals_IsTheSameRequestAsInItsUsualSpelling(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await WorldAsync(withIndex: false, cancellationToken);
+        await using IndexRequestDoor door = await OpenAsync(cancellationToken);
+        JsonObject usual = CreateIndex(Index);
+        var capitals = (JsonObject)usual.DeepClone();
+        capitals["target"] = IndexAddress.Prefix + s_workspace.ToString("D").ToUpperInvariant();
+
+        // Act
+        CallToolResult first = await door.ChangeAsync(capitals, cancellationToken);
+        CallToolResult second = await door.ChangeAsync(usual, cancellationToken);
+
+        // Assert
+        JsonObject applied = IndexRequestDoor.ReceiptOf(first);
+        await Assert.That(Outcome(applied)).IsEqualTo("applied").Because(applied.ToJsonString());
+        await Assert.That(Outcome(IndexRequestDoor.ReceiptOf(second))).IsEqualTo("already_applied");
+    }
+
+    /// <summary>
     /// An index whose key breaks a rule of an index passes the contract, which states types and not rules, and is
     /// refused by the rule with <c>rule_violated</c>. Nothing is stored.
     /// </summary>

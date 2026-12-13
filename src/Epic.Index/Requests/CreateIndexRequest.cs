@@ -41,6 +41,13 @@ public sealed class CreateIndexRequest() : RequestType<IndexRequestOperations, I
     protected override IndexWorkspaceScope? ReadTarget(string address) => IndexAddress.ReadWorkspace(address);
 
     /// <inheritdoc/>
+    protected override string AddressOf(IndexWorkspaceScope target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return IndexAddress.OfWorkspace(target.WorkspaceId);
+    }
+
+    /// <inheritdoc/>
     protected override ValueTask<RequestResult> RunAsync(IndexRequestOperations services, RequestCall<IndexWorkspaceScope, CreateIndexInput> request,
         CancellationToken cancellationToken)
     {

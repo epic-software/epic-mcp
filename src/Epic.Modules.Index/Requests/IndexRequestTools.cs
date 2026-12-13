@@ -114,13 +114,20 @@ internal sealed partial class IndexRequestTools(IndexRequests requests, ICapabil
             throw new InvalidOperationException($"Index tool '{tool.Name}' must declare an object input schema.");
         }
 
-        Redeclare(tool, properties, "type", new JsonObject
+        // The tool is one door for a request: its arguments are the members of a request and nothing else.
+        if (!properties.Select(property => property.Key).ToHashSet(StringComparer.Ordinal).SetEquals(RequestEnvelope.Names.All))
+        {
+            throw new InvalidOperationException(
+                $"Index tool '{tool.Name}' must take the members of a request, {string.Join(", ", RequestEnvelope.Names.All)}, and no other argument.");
+        }
+
+        Redeclare(tool, properties, RequestEnvelope.Names.Type, new JsonObject
         {
             ["type"] = "string",
             ["enum"] = new JsonArray([.. registry.TypeNames.Select(name => (JsonNode)name)])
         });
-        Redeclare(tool, properties, "preconditions", new JsonObject { ["type"] = new JsonArray("object", "null"), ["default"] = null });
-        Redeclare(tool, properties, "input", new JsonObject { ["type"] = "object" });
+        Redeclare(tool, properties, RequestEnvelope.Names.Preconditions, new JsonObject { ["type"] = new JsonArray("object", "null"), ["default"] = null });
+        Redeclare(tool, properties, RequestEnvelope.Names.Input, new JsonObject { ["type"] = "object" });
         tool.InputSchema = JsonSerializer.SerializeToElement(schema);
         tool.Description = Describe(registry, connected);
     }

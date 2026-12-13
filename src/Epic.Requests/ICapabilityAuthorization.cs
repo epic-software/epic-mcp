@@ -1,18 +1,39 @@
+using System.Collections.ObjectModel;
 using Epic.Requests;
 
 namespace Epic.Mcp;
 
 /// <summary>
-/// What a permission check knows about a typed request beside the action and the target.
+/// What a permission check decides on for a typed request: the action, what it acts on and how the request came in.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A rule that depends on more than the name of an action, such as one of an organization, reads it here. The
-/// record can gain members without a change to the port.
+/// port takes this one value, so a rule that needs more gets a new member here, and no method of the port and no
+/// implementation of it changes.
+/// </para>
+/// <para>
+/// Not built: a handler that loaded its target may demand again with what it loaded, as members of
+/// <see cref="Attributes"/>. A caller who may not read a target is then answered that the action is not allowed,
+/// never that the target was not found, so that a refusal does not tell whether the target exists.
+/// </para>
 /// </remarks>
+/// <param name="Action">Ordinal, case-sensitive action identifier.</param>
+/// <param name="Target">
+/// The address the action acts on, as the request type writes the target it read, not as the caller spelled it.
+/// </param>
 /// <param name="RequestType">Name of the request type, as it is registered.</param>
+/// <param name="Version">Version of the contract that the request named.</param>
 /// <param name="Installation">The kind of installation that the request reached.</param>
 /// <param name="Door">The door the request came through.</param>
-public sealed record CapabilityContext(string RequestType, InstallationKind Installation, RequestDoor Door);
+public sealed record CapabilityCheck(string Action, string Target, string RequestType, int Version, InstallationKind Installation,
+    RequestDoor Door)
+{
+    /// <summary>
+    /// Gets what else a rule may read, by name. The set is open: the library fills none of it and reads none of it.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
+}
 
 /// <summary>
 /// Separates selected capability existence from caller permission and operation-budget enforcement.
@@ -36,40 +57,42 @@ public interface ICapabilityAuthorization
     void Demand(string action);
 
     /// <summary>
-    /// Checks permission for an action on one target, without consuming an operation permit.
+    /// Checks permission for an action of a typed request on its target, without consuming an operation permit.
     /// </summary>
-    /// <param name="action">Ordinal, case-sensitive action identifier.</param>
-    /// <param name="target">The address the action would act on.</param>
-    /// <param name="context">The request type, the kind of installation and the door.</param>
+    /// <param name="check">The action, the target and how the request came in.</param>
     /// <returns>True when the configured caller may invoke this action on this target.</returns>
     /// <remarks>The default decides by the name of the action alone.</remarks>
-    bool Allows(string action, string target, CapabilityContext context) => Allows(action);
+    bool Allows(CapabilityCheck check)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        return Allows(check.Action);
+    }
 
     /// <summary>
-    /// Enforces permission for an action of a typed request on one target and, for a budget decorator, consumes
+    /// Enforces permission for an action of a typed request on its target and, for a budget decorator, consumes
     /// one permit of the rate limit.
     /// </summary>
-    /// <param name="action">Ordinal, case-sensitive action identifier.</param>
-    /// <param name="target">The address the action acts on.</param>
-    /// <param name="context">The request type, the kind of installation and the door.</param>
+    /// <param name="check">The action, the target and how the request came in.</param>
     /// <exception cref="CapabilityDeniedException">Caller permission is absent.</exception>
     /// <remarks>
     /// The default calls <see cref="Demand(string)"/>, which for a budget decorator that does not know typed
     /// requests also draws the budget of the effect. A decorator that knows them draws that budget in
     /// <see cref="Charge"/> and not here.
     /// </remarks>
-    void Demand(string action, string target, CapabilityContext context) => Demand(action);
+    void Demand(CapabilityCheck check)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        Demand(check.Action);
+    }
 
     /// <summary>
     /// Draws the budget of the effect of a typed request that is new. A store operation calls it inside its write,
     /// through <see cref="RequestBudget"/>.
     /// </summary>
-    /// <param name="action">Ordinal, case-sensitive action identifier.</param>
-    /// <param name="target">The address the action acts on.</param>
-    /// <param name="context">The request type, the kind of installation and the door.</param>
+    /// <param name="check">The action, the target and how the request came in.</param>
     /// <remarks>
     /// The default draws nothing. A budget decorator whose budget is spent raises an exception that implements
     /// <see cref="IBudgetRefusal"/>.
     /// </remarks>
-    void Charge(string action, string target, CapabilityContext context) { }
+    void Charge(CapabilityCheck check) { }
 }

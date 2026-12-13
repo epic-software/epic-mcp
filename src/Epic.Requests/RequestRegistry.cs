@@ -88,13 +88,13 @@ public sealed class RegisteredRequest<TServices>
         {
             if (stated.ValueKind != JsonValueKind.Object)
             {
-                faults.Add(new("preconditions", "must be an object."));
+                faults.Add(new(RequestEnvelope.Names.Preconditions, "must be an object."));
             }
             else
             {
                 foreach (JsonProperty member in stated.EnumerateObject())
                 {
-                    string field = $"preconditions.{member.Name}";
+                    string field = $"{RequestEnvelope.Names.Preconditions}.{member.Name}";
                     given.Add(member.Name);
                     if (!Type.Preconditions.Any(precondition => precondition.Name == member.Name))
                     {
@@ -113,8 +113,8 @@ public sealed class RegisteredRequest<TServices>
         }
 
         faults.AddRange(Type.Preconditions.Where(precondition => precondition.Required && !given.Contains(precondition.Name))
-            .Select(precondition => new SchemaFault($"preconditions.{precondition.Name}", "is required.")));
-        faults.AddRange(Schema.Check(request.Input, "input"));
+            .Select(precondition => new SchemaFault($"{RequestEnvelope.Names.Preconditions}.{precondition.Name}", "is required.")));
+        faults.AddRange(Schema.Check(request.Input, RequestEnvelope.Names.Input));
         preconditions = read;
         return faults;
     }

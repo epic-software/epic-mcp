@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using Epic.Mcp;
 
@@ -13,12 +14,17 @@ namespace Epic.Requests;
 /// </para>
 /// <list type="number">
 /// <item><description>Step 3, the request type. It finds the type and the version in the registry of this installation, refuses a retired version with the address of the contract that follows it, and reads the target as the kind of thing the type acts on.</description></item>
-/// <item><description>Step 4, permission and budget. It demands the actions that the type declares, each with the target, the request type, the kind of installation and the door. That draws the permit of the rate limit.</description></item>
+/// <item><description>Step 4, permission and budget. It demands the actions that the type declares, each as one check with the target as the type writes it, the request type and its version, the kind of installation and the door. That draws the permit of the rate limit.</description></item>
 /// <item><description>Step 5, the contract. It checks the preconditions and the input against the contract of the type, and computes the fingerprint of the request.</description></item>
 /// <item><description>Step 7, run and commit. The handler of the type calls one application operation. For a type that completes in one commit, the store looks the request up, compares the precondition, draws the budget of the effect, writes and adds the row of the request, all inside one write.</description></item>
 /// <item><description>Step 8, the receipt, for a success and for a refusal.</description></item>
 /// <item><description>Step 9, the log line.</description></item>
 /// </list>
+/// <para>
+/// The order of the steps is the body of one method of this class, so a step that moves, moves there. What a
+/// permission check decides on is filled in one place beside it. From step 4 on the request names its type as it is
+/// registered and its target as the request type writes it, whatever spelling the caller used.
+/// </para>
 /// <para>
 /// The order carries rules. A call that names no offered type or version, or a target of the wrong kind, uses no
 /// permit and no budget. The type is found before the permission, because the actions depend on the type. The
@@ -101,81 +107,130 @@ public sealed class RequestPipeline<TServices>
         internal string? Fingerprint { get; set; }
     }
 
+    // The request as step 3 read it: the version that the installation offers, the target, and the request with the
+    // type and the target in their one form.
+    private sealed record Addressed(RegisteredRequest<TServices> Request, object Target, RequestEnvelope Envelope);
+
+    // The order of steps 3 to 8 is this method and no other place: a step that moves, moves here.
     private async ValueTask<RequestReceipt> DecideAsync(RequestEnvelope envelope, RequestOrigin origin,
         IReadOnlyList<RegisteredRequest<TServices>> versions, ICapabilityAuthorization authorization, TServices services, Read read,
         CancellationToken cancellationToken)
     {
         // Step 3: the type, the version and the kind of the target.
+        if (!TryAddress(envelope, versions, out Addressed? addressed, out RequestReceipt? unaddressed))
+        {
+            return unaddressed;
+        }
+
+        RegisteredRequest<TServices> request = addressed.Request;
+        IReadOnlyList<CapabilityCheck> checks = ChecksOf(addressed, origin);
+
+        // Step 4 demands the checks before the operation below runs. Steps 5 to 7 are that operation.
+        ModuleResult<RequestResult> result = await _invocation.InvokeRequestAsync(authorization, checks, writes: true, () =>
+        {
+            // Step 5: the contract. The content is read here for the first time, so the fingerprint is computed here.
+            read.Fingerprint = RequestFingerprint.Of(addressed.Envelope);
+            if (BrokenContract(request, addressed.Envelope, out IReadOnlyDictionary<string, string> preconditions) is { } broken)
+            {
+                return ValueTask.FromResult<RequestResult>(broken);
+            }
+
+            // Step 6, the person's yes, has its place here. It is not built.
+
+            // Step 7: run and commit. The store operation draws the budget inside its write, once it knows that the request is new.
+            var entry = new RequestEntry(envelope.RequestId, request.Type.Name, request.Type.Version, read.Fingerprint,
+                addressed.Envelope.Target, origin, Confirmed);
+            var budget = new RequestBudget(() =>
+            {
+                foreach (CapabilityCheck check in checks)
+                {
+                    authorization.Charge(check);
+                }
+            });
+            return request.Type.RunAsync(services, entry, addressed.Target, addressed.Envelope.Input, preconditions, budget, cancellationToken);
+        }).ConfigureAwait(false);
+
+        // Step 8: the receipt.
+        return ReceiptOf(envelope, request, result);
+    }
+
+    // Step 3. Finds the type and the version that a request names, and reads its target.
+    private bool TryAddress(RequestEnvelope envelope, IReadOnlyList<RegisteredRequest<TServices>> versions,
+        [NotNullWhen(true)] out Addressed? addressed, [NotNullWhen(false)] out RequestReceipt? refusal)
+    {
+        addressed = null;
         if (versions.Count == 0)
         {
-            return Refuse(envelope, new(RequestCode.UnknownType,
+            refusal = Refuse(envelope, new(RequestCode.UnknownType,
                 $"This installation has no request type with that name. It offers {string.Join(", ", Registry.TypeNames)}.")
             {
                 Next = $"The request types of this installation are listed at {Registry.CatalogueAddress}."
             });
+            return false;
         }
 
         if (versions.FirstOrDefault(offered => offered.Type.Version == envelope.Version) is not { } request)
         {
             if (Registry.SuccessorOfRetired(envelope.Type, envelope.Version) is { } successor)
             {
-                return Refuse(envelope, new(RequestCode.ContractRetired,
+                refusal = Refuse(envelope, new(RequestCode.ContractRetired,
                     $"This installation has retired that version of {versions[0].Type.Name}. The contract at {successor} follows it.")
                 {
                     Next = $"Read the contract at {successor} and send the request in that version."
                 }, successor);
+                return false;
             }
 
             RegisteredRequest<TServices> newest = versions.Where(offered => offered.State == ContractState.Supported)
                 .DefaultIfEmpty(versions[0]).MaxBy(offered => offered.Type.Version)!;
             string offeredVersions = string.Join(", ", versions.Select(offered => offered.Type.Version).Order()
                 .Select(version => version.ToString(CultureInfo.InvariantCulture)));
-            return Refuse(envelope, new(RequestCode.UnsupportedVersion,
+            refusal = Refuse(envelope, new(RequestCode.UnsupportedVersion,
                 $"This installation does not offer {newest.Type.Name} in that version. It offers version {offeredVersions}.")
             {
                 Next = $"Read the contract at {newest.ContractAddress} and send the request in that version."
             });
+            return false;
         }
 
         if (envelope.Target is null || request.Type.FindTarget(envelope.Target) is not { } target)
         {
-            return Refuse(envelope, new(RequestCode.InvalidTarget,
+            refusal = Refuse(envelope, new(RequestCode.InvalidTarget,
                 $"The target does not name what {request.Type.Name} acts on. Its contract says: {request.Text.Target}")
             {
                 Next = $"Read the contract at {request.ContractAddress}."
             });
+            return false;
         }
 
-        // Step 4 demands the actions before the operation below runs. Steps 5 and 7 are that operation.
-        var context = new CapabilityContext(request.Type.Name, Registry.Kind, origin.Door);
-        ModuleResult<RequestResult> result = await _invocation.InvokeAsync(authorization, request.Actions, envelope.Target, context, writes: true, () =>
-        {
-            read.Fingerprint = RequestFingerprint.Of(envelope);
-            IReadOnlyList<SchemaFault> faults = request.FindFaults(envelope, out IReadOnlyDictionary<string, string> preconditions);
-            if (faults.Count > 0)
-            {
-                return ValueTask.FromResult<RequestResult>(new RequestResult.Refused(RequestCode.InvalidInput,
-                    string.Join(" ", faults.Select(fault => $"{fault.Field} {fault.Reason}")))
-                {
-                    Field = faults[0].Field,
-                    Next = "Read the contract, correct the request and send it again."
-                });
-            }
+        // From here on the request names its type as it is registered and its target as the type writes it.
+        addressed = new(request, target, envelope with { Type = request.Type.Name, Target = request.Type.CanonicalTarget(target) });
+        refusal = null;
+        return true;
+    }
 
-            var entry = new RequestEntry(envelope.RequestId, request.Type.Name, request.Type.Version, read.Fingerprint, envelope.Target, origin,
-                Confirmed);
-            // The store operation draws this inside its write, once it knows that the request is new.
-            var budget = new RequestBudget(() =>
-            {
-                foreach (string action in request.Actions)
-                {
-                    authorization.Charge(action, envelope.Target, context);
-                }
-            });
-            return request.Type.RunAsync(services, entry, target, envelope.Input, preconditions, budget, cancellationToken);
-        }).ConfigureAwait(false);
+    // The one place that fills what a permission check decides on. Step 4 demands these checks and step 7 charges them.
+    private IReadOnlyList<CapabilityCheck> ChecksOf(Addressed addressed, RequestOrigin origin) =>
+        [.. addressed.Request.Actions.Select(action => new CapabilityCheck(action, addressed.Envelope.Target, addressed.Request.Type.Name,
+            addressed.Request.Type.Version, Registry.Kind, origin.Door))];
 
-        // Step 8: the receipt.
+    // Step 5. Checks the preconditions and the input against the contract of the type.
+    private static RequestResult.Refused? BrokenContract(RegisteredRequest<TServices> request, RequestEnvelope envelope,
+        out IReadOnlyDictionary<string, string> preconditions)
+    {
+        IReadOnlyList<SchemaFault> faults = request.FindFaults(envelope, out preconditions);
+        return faults.Count == 0
+            ? null
+            : new RequestResult.Refused(RequestCode.InvalidInput, string.Join(" ", faults.Select(fault => $"{fault.Field} {fault.Reason}")))
+            {
+                Field = faults[0].Field,
+                Next = "Read the contract, correct the request and send it again."
+            };
+    }
+
+    // Step 8. The receipt of a request that reached the permission step.
+    private static RequestReceipt ReceiptOf(RequestEnvelope envelope, RegisteredRequest<TServices> request, ModuleResult<RequestResult> result)
+    {
         if (result is ModuleResult<RequestResult>.Failed failed)
         {
             return Refuse(envelope, failed.Failure, failed.Cause);
@@ -183,23 +238,15 @@ public sealed class RequestPipeline<TServices>
 
         return ((ModuleResult<RequestResult>.Succeeded)result).Value switch
         {
-            RequestResult.Applied applied => new RequestReceipt
+            RequestResult.Applied applied => Head(envelope, applied.Repeated ? RequestOutcome.AlreadyApplied : RequestOutcome.Applied) with
             {
-                Type = envelope.Type,
-                Version = envelope.Version,
-                RequestId = envelope.RequestId,
-                Outcome = applied.Repeated ? RequestOutcome.AlreadyApplied : RequestOutcome.Applied,
                 Effects = applied.Effects,
                 Difference = applied.Difference,
                 Next = applied.Next
             },
             RequestResult.Accepted accepted => request.Type.Completion == RequestCompletion.AsOperation
-                ? new RequestReceipt
+                ? Head(envelope, RequestOutcome.Accepted) with
                 {
-                    Type = envelope.Type,
-                    Version = envelope.Version,
-                    RequestId = envelope.RequestId,
-                    Outcome = RequestOutcome.Accepted,
                     Operation = accepted.Operation,
                     Next = accepted.Next
                 }
@@ -209,32 +256,34 @@ public sealed class RequestPipeline<TServices>
         };
     }
 
-    // A refusal that the pipeline or a handler decided, with its own code, and the address of a contract to read next.
-    private static RequestReceipt Refuse(RequestEnvelope envelope, RequestResult.Refused refusal, string? contract = null) => new()
+    // What every receipt repeats of its request, as the caller sent it.
+    private static RequestReceipt Head(RequestEnvelope envelope, RequestOutcome outcome) => new()
     {
         Type = envelope.Type ?? RequestRecord.UnknownType,
         Version = envelope.Version,
         RequestId = envelope.RequestId,
-        Outcome = refusal.Outcome,
-        Code = refusal.Code,
-        Message = refusal.Message,
-        Field = refusal.Field,
-        Contract = contract,
-        Current = refusal.Current,
-        Next = refusal.Next,
-        Failure = ToolFailure.Create(refusal.Code.Failure(), refusal.Message, refusal.Outcome.ToWriteOutcome())
+        Outcome = outcome
     };
+
+    // A refusal that the pipeline or a handler decided, with its own code, and the address of a contract to read next.
+    private static RequestReceipt Refuse(RequestEnvelope envelope, RequestResult.Refused refusal, string? contract = null) =>
+        Head(envelope, refusal.Outcome) with
+        {
+            Code = refusal.Code,
+            Message = refusal.Message,
+            Field = refusal.Field,
+            Contract = contract,
+            Current = refusal.Current,
+            Next = refusal.Next,
+            Failure = ToolFailure.Create(refusal.Code.Failure(), refusal.Message, refusal.Outcome.ToWriteOutcome())
+        };
 
     // A failure that the permission step or the classifier of the module gave a kind. The kind selects the code.
     private static RequestReceipt Refuse(RequestEnvelope envelope, ToolFailure failure, Exception? cause)
     {
         RequestOutcome outcome = RequestOutcomes.Of(failure.WriteOutcome ?? WriteOutcome.Rejected);
-        return new()
+        return Head(envelope, outcome) with
         {
-            Type = envelope.Type,
-            Version = envelope.Version,
-            RequestId = envelope.RequestId,
-            Outcome = outcome,
             Code = RequestCodes.Of(failure.Failure),
             Message = failure.Message,
             Next = outcome == RequestOutcome.Unknown

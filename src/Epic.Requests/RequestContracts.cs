@@ -40,12 +40,12 @@ public static class RequestContracts
                 RegisteredRequest<TServices> newest = versions.Where(request => request.State == ContractState.Supported)
                     .DefaultIfEmpty(versions[0]).MaxBy(request => request.Type.Version)!;
                 writer.WriteStartObject();
-                writer.WriteString("type", name);
+                writer.WriteString(RequestEnvelope.Names.Type, name);
                 writer.WriteStartArray("versions");
                 foreach (ContractVersion version in registry.VersionsOf(name))
                 {
                     writer.WriteStartObject();
-                    writer.WriteNumber("version", version.Version);
+                    writer.WriteNumber(RequestEnvelope.Names.Version, version.Version);
                     writer.WriteString("state", version.State.Name());
                     RequestJson.WriteOptional(writer, "successor", version.Successor);
                     writer.WriteEndObject();
@@ -53,7 +53,7 @@ public static class RequestContracts
 
                 writer.WriteEndArray();
                 writer.WriteString("does", newest.Text.Summary);
-                writer.WriteString("target", newest.Type.TargetKind);
+                writer.WriteString(RequestEnvelope.Names.Target, newest.Type.TargetKind);
                 writer.WriteString("permission", string.Join(", ", newest.Actions));
                 writer.WriteEndObject();
             }
@@ -79,8 +79,9 @@ public static class RequestContracts
         return RequestJson.Write(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("type", request.Type.Name);
-            writer.WriteNumber("version", request.Type.Version);
+            // A contract says of each member of a request what it holds, under the name of that member.
+            writer.WriteString(RequestEnvelope.Names.Type, request.Type.Name);
+            writer.WriteNumber(RequestEnvelope.Names.Version, request.Type.Version);
             if (request.State != ContractState.Supported)
             {
                 writer.WriteString("state", request.State.Name());
@@ -88,15 +89,15 @@ public static class RequestContracts
             }
 
             writer.WriteString("does", request.Text.Does);
-            writer.WriteString("target", request.Text.Target);
-            writer.WriteStartObject("preconditions");
+            writer.WriteString(RequestEnvelope.Names.Target, request.Text.Target);
+            writer.WriteStartObject(RequestEnvelope.Names.Preconditions);
             foreach (RequestPrecondition precondition in request.Type.Preconditions)
             {
                 writer.WriteString(precondition.Name, request.Text.Preconditions[precondition.Name]);
             }
 
             writer.WriteEndObject();
-            writer.WritePropertyName("input");
+            writer.WritePropertyName(RequestEnvelope.Names.Input);
             request.Schema.Document.WriteTo(writer);
             writer.WritePropertyName("example");
             WriteEnvelope(writer, request.Example);
@@ -142,17 +143,17 @@ public static class RequestContracts
     private static void WriteEnvelope(Utf8JsonWriter writer, RequestEnvelope envelope)
     {
         writer.WriteStartObject();
-        writer.WriteString("type", envelope.Type);
-        writer.WriteNumber("version", envelope.Version);
-        writer.WriteString("requestId", envelope.RequestId.ToString("D"));
-        writer.WriteString("target", envelope.Target);
+        writer.WriteString(RequestEnvelope.Names.Type, envelope.Type);
+        writer.WriteNumber(RequestEnvelope.Names.Version, envelope.Version);
+        writer.WriteString(RequestEnvelope.Names.RequestId, envelope.RequestId.ToString("D"));
+        writer.WriteString(RequestEnvelope.Names.Target, envelope.Target);
         if (envelope.Preconditions is { } preconditions)
         {
-            writer.WritePropertyName("preconditions");
+            writer.WritePropertyName(RequestEnvelope.Names.Preconditions);
             preconditions.WriteTo(writer);
         }
 
-        writer.WritePropertyName("input");
+        writer.WritePropertyName(RequestEnvelope.Names.Input);
         envelope.Input.WriteTo(writer);
         writer.WriteEndObject();
     }

@@ -62,13 +62,13 @@ public sealed class SharingBudgetTests
         var publishing = new LimiterDouble(granted: true);
         var sharing = new LimiterDouble(granted: true);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null), shared, publishing, sharing);
-        var context = new CapabilityContext("index.add_document", InstallationKind.Connected, RequestDoor.ModelTool);
+        var check = new CapabilityCheck(action, "epic://index/target", "index.add_document", 1, InstallationKind.Connected, RequestDoor.ModelTool);
 
         // Act
-        bool allowed = subject.Allows(action, "epic://index/target", context);
-        subject.Demand(action, "epic://index/target", context);
+        bool allowed = subject.Allows(check);
+        subject.Demand(check);
         (int Shared, int Sharing, int Publishing) afterThePermission = (shared.Requests, sharing.Requests, publishing.Requests);
-        subject.Charge(action, "epic://index/target", context);
+        subject.Charge(check);
 
         // Assert
         await Assert.That(allowed).IsTrue();
@@ -85,11 +85,11 @@ public sealed class SharingBudgetTests
         // Arrange
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: true),
             new LimiterDouble(granted: true), new LimiterDouble(granted: false, TimeSpan.FromSeconds(3)));
-        var context = new CapabilityContext("index.add_document", InstallationKind.Connected, RequestDoor.ModelTool);
-        subject.Demand(Share, "epic://index/target", context);
+        var check = new CapabilityCheck(Share, "epic://index/target", "index.add_document", 1, InstallationKind.Connected, RequestDoor.ModelTool);
+        subject.Demand(check);
 
         // Act
-        Action act = () => subject.Charge(Share, "epic://index/target", context);
+        Action act = () => subject.Charge(check);
 
         // Assert
         ShareBudgetExceededException refusal = (await Assert.That(act).ThrowsExactly<ShareBudgetExceededException>())!;

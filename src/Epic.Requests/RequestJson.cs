@@ -44,27 +44,6 @@ internal static class RequestJson
     }
 
     /// <summary>
-    /// Writes the effects of a request as the member <c>effects</c>, for a receipt and for what a store keeps of it.
-    /// </summary>
-    /// <param name="writer">The writer, inside an object.</param>
-    /// <param name="effects">The effects.</param>
-    internal static void WriteEffects(Utf8JsonWriter writer, IReadOnlyList<RequestEffect> effects)
-    {
-        writer.WriteStartArray("effects");
-        foreach (RequestEffect effect in effects)
-        {
-            writer.WriteStartObject();
-            writer.WriteString("kind", effect.Kind);
-            writer.WriteString("address", effect.Address);
-            WriteOptional(writer, "previousRevision", effect.PreviousRevision);
-            WriteOptional(writer, "revision", effect.Revision);
-            writer.WriteEndObject();
-        }
-
-        writer.WriteEndArray();
-    }
-
-    /// <summary>
     /// Writes a text member, or nothing when it has no value.
     /// </summary>
     /// <param name="writer">The writer, inside an object.</param>

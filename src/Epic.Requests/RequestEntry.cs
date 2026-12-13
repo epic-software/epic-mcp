@@ -29,7 +29,13 @@ public sealed record RequestEntry(Guid RequestId, string Type, int Version, stri
 /// The part of a receipt that is kept with a request that committed, and that a repeat gets back.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The addresses of the effects hold the IDs that the server derived, so a repeat names the same things.
+/// </para>
+/// <para>
+/// The kept text has member names of its own, written and read in this record only. A row lives as long as its
+/// database, so these names do not follow a change to the receipt a caller reads.
+/// </para>
 /// </remarks>
 /// <param name="Effects">What the request made or changed.</param>
 /// <param name="Difference">One line that says what changed.</param>
@@ -42,10 +48,28 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
     public string ToJson() => RequestJson.Write(writer =>
     {
         writer.WriteStartObject();
-        RequestJson.WriteEffects(writer, Effects);
-        writer.WriteString("difference", Difference);
+        writer.WriteStartArray(KeptEffects);
+        foreach (RequestEffect effect in Effects)
+        {
+            writer.WriteStartObject();
+            writer.WriteString(KeptKind, effect.Kind);
+            writer.WriteString(KeptAddress, effect.Address);
+            RequestJson.WriteOptional(writer, KeptPreviousRevision, effect.PreviousRevision);
+            RequestJson.WriteOptional(writer, KeptRevision, effect.Revision);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteString(KeptDifference, Difference);
         writer.WriteEndObject();
     });
+
+    private const string KeptEffects = "effects";
+    private const string KeptDifference = "difference";
+    private const string KeptKind = "kind";
+    private const string KeptAddress = "address";
+    private const string KeptPreviousRevision = "previousRevision";
+    private const string KeptRevision = "revision";
 
     /// <summary>
     /// Reads what a request made from the text a store kept.
@@ -58,8 +82,8 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
         ArgumentNullException.ThrowIfNull(json);
         using var document = JsonDocument.Parse(json);
         JsonElement root = document.RootElement;
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("effects", out JsonElement effects)
-            || effects.ValueKind != JsonValueKind.Array || !root.TryGetProperty("difference", out JsonElement difference)
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(KeptEffects, out JsonElement effects)
+            || effects.ValueKind != JsonValueKind.Array || !root.TryGetProperty(KeptDifference, out JsonElement difference)
             || difference.ValueKind != JsonValueKind.String)
         {
             throw new JsonException("The kept receipt of a request has no effects or no difference.");
@@ -68,12 +92,12 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
         var read = new List<RequestEffect>();
         foreach (JsonElement effect in effects.EnumerateArray())
         {
-            if (Text(effect, "kind") is not { } kind || Text(effect, "address") is not { } address)
+            if (Text(effect, KeptKind) is not { } kind || Text(effect, KeptAddress) is not { } address)
             {
                 throw new JsonException("An effect in the kept receipt of a request has no kind or no address.");
             }
 
-            read.Add(new(kind, address, Text(effect, "previousRevision"), Text(effect, "revision")));
+            read.Add(new(kind, address, Text(effect, KeptPreviousRevision), Text(effect, KeptRevision)));
         }
 
         return new(read, difference.GetString()!);

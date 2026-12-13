@@ -353,11 +353,36 @@ public sealed class RequestPipelineTests
         await Assert.That(receipt.Failure!.Failure).IsEqualTo(ModuleFailure.Forbidden);
         await Assert.That(caller.Demanded).IsEquivalentTo(new[]
         {
-            ("notes.write", Notebook, new CapabilityContext("notes.add_note", InstallationKind.Standalone, RequestDoor.ModelTool))
+            new CapabilityCheck("notes.write", Notebook, "notes.add_note", 1, InstallationKind.Standalone, RequestDoor.ModelTool)
         });
         await Assert.That(caller.Charged).IsEmpty();
         await Assert.That(notes.Calls).IsEmpty();
         await Assert.That(records.Taken.Single().Fingerprint).IsNull();
+    }
+
+    /// <summary>
+    /// A target that a caller spells another way reaches the permission check, the fingerprint and the handler as
+    /// the request type writes it. A rule on a target cannot be passed with another spelling, and a repeat in another
+    /// spelling is the same request.
+    /// </summary>
+    [Test]
+    public async Task Target_SpelledAnotherWay_IsCheckedHashedAndKeptAsItsTypeWritesIt()
+    {
+        // Arrange
+        var notes = new Notes();
+        var caller = new Caller("notes.write");
+        var records = new Records();
+        RequestPipeline<Notes> sut = Pipeline(records);
+
+        // Act
+        RequestReceipt receipt = await sut.RunAsync(Envelope(target: "epic://notes/MAIN"), s_origin, caller, notes, CancellationToken.None);
+
+        // Assert
+        string fingerprint = RequestFingerprint.Of(Envelope());
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Applied);
+        await Assert.That(caller.Demanded.Select(check => check.Target)).IsEquivalentTo(new[] { Notebook });
+        await Assert.That(notes.Entries.Select(entry => (entry.Target, entry.Fingerprint))).IsEquivalentTo(new[] { (Notebook, fingerprint) });
+        await Assert.That(records.Taken.Single().Fingerprint).IsEqualTo(fingerprint);
     }
 
     /// <summary>
@@ -405,7 +430,7 @@ public sealed class RequestPipelineTests
         await Assert.That(before).IsEqualTo(0);
         await Assert.That(caller.Charged).IsEquivalentTo(new[]
         {
-            ("notes.write", Notebook, new CapabilityContext("notes.add_note", InstallationKind.Standalone, RequestDoor.ModelTool))
+            new CapabilityCheck("notes.write", Notebook, "notes.add_note", 1, InstallationKind.Standalone, RequestDoor.ModelTool)
         });
         await Assert.That(caller.Demanded.Count).IsEqualTo(3);
         await Assert.That(refused.Code).IsEqualTo(RequestCode.BudgetSpent);
@@ -637,8 +662,11 @@ public sealed class RequestPipelineTests
 
         public override IReadOnlyList<string>? ActionsIn(InstallationKind kind) => OfferedIn is null || OfferedIn == kind ? Actions : null;
 
+        // A notebook is named without regard to case, so one notebook has more than one spelling.
         protected override NotebookTarget? ReadTarget(string address) =>
-            address.StartsWith("epic://notes/", StringComparison.Ordinal) ? new(address["epic://notes/".Length..]) : null;
+            address.StartsWith("epic://notes/", StringComparison.Ordinal) ? new(address["epic://notes/".Length..].ToLowerInvariant()) : null;
+
+        protected override string AddressOf(NotebookTarget target) => "epic://notes/" + target.Name;
 
         protected override ValueTask<RequestResult> RunAsync(Notes services, RequestCall<NotebookTarget, AddNoteInput> request,
             CancellationToken cancellationToken)
@@ -667,9 +695,9 @@ public sealed class RequestPipelineTests
 
     private sealed class Caller(params string[] allowed) : ICapabilityAuthorization
     {
-        internal List<(string Action, string Target, CapabilityContext Context)> Demanded { get; } = [];
+        internal List<CapabilityCheck> Demanded { get; } = [];
 
-        internal List<(string Action, string Target, CapabilityContext Context)> Charged { get; } = [];
+        internal List<CapabilityCheck> Charged { get; } = [];
 
         internal bool PermitSpent { get; init; }
 
@@ -677,14 +705,14 @@ public sealed class RequestPipelineTests
 
         public bool Allows(string action) => allowed.Contains(action);
 
-        public void Demand(string action) => throw new InvalidOperationException("A typed request demands an action with its target and its context.");
+        public void Demand(string action) => throw new InvalidOperationException("A typed request demands a check with its target and how it came in.");
 
-        public void Demand(string action, string target, CapabilityContext context)
+        public void Demand(CapabilityCheck check)
         {
-            Demanded.Add((action, target, context));
-            if (!Allows(action))
+            Demanded.Add(check);
+            if (!Allows(check.Action))
             {
-                throw new CapabilityDeniedException(action);
+                throw new CapabilityDeniedException(check.Action);
             }
 
             if (PermitSpent)
@@ -693,14 +721,14 @@ public sealed class RequestPipelineTests
             }
         }
 
-        public void Charge(string action, string target, CapabilityContext context)
+        public void Charge(CapabilityCheck check)
         {
             if (EffectSpent)
             {
                 throw new Spent();
             }
 
-            Charged.Add((action, target, context));
+            Charged.Add(check);
         }
 
         private sealed class Spent() : Exception("The budget is spent."), IBudgetRefusal;

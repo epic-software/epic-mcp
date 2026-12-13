@@ -20,6 +20,10 @@ namespace Epic.Requests;
 /// the layout raises <see cref="Version"/>, and a request whose first send was stored under an older layout is then
 /// refused as another request. A number is hashed as it was written, so <c>1</c> and <c>1.0</c> are two requests.
 /// </para>
+/// <para>
+/// The layout names its members itself and does not take the names from <see cref="RequestEnvelope.Names"/>: a
+/// member of a request that gets another name must not change the fingerprint of a request that is stored.
+/// </para>
 /// </remarks>
 public static class RequestFingerprint
 {
@@ -31,7 +35,10 @@ public static class RequestFingerprint
     /// <summary>
     /// Computes the fingerprint of a request.
     /// </summary>
-    /// <param name="request">The request, as it was sent.</param>
+    /// <param name="request">
+    /// The request. The pipeline hands it over with the type as it is registered and the target as the request
+    /// type writes it, so two spellings of one target have one fingerprint.
+    /// </param>
     /// <returns>The version of the layout, a colon and the digest in uppercase hexadecimal, such as <c>v1:9F2C</c> followed by 60 more digits.</returns>
     public static string Of(RequestEnvelope request)
     {

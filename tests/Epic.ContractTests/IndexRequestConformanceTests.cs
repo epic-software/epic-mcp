@@ -724,8 +724,8 @@ public sealed class IndexRequestConformanceTests : IDisposable
         {
         }
 
-        public void Demand(string action, string target, CapabilityContext context) => Interlocked.Increment(ref _demands);
+        public void Demand(CapabilityCheck check) => Interlocked.Increment(ref _demands);
 
-        public void Charge(string action, string target, CapabilityContext context) => Interlocked.Increment(ref _charges);
+        public void Charge(CapabilityCheck check) => Interlocked.Increment(ref _charges);
     }
 }

@@ -64,29 +64,25 @@ public sealed class ModuleInvocation(string deniedMessage, Func<Exception, Modul
     }
 
     /// <summary>
-    /// Demands the declared capabilities for one target of a typed request and awaits the operation once.
+    /// Demands the checks of a typed request and awaits the operation once.
     /// </summary>
     /// <param name="authorization">The permissions and the budget of the caller.</param>
-    /// <param name="actions">The actions that the request type demands.</param>
-    /// <param name="target">The address the request acts on.</param>
-    /// <param name="context">The request type, the kind of installation and the door.</param>
+    /// <param name="checks">One check for each action that the request type demands.</param>
     /// <param name="writes">True when the operation writes, so that a failure states what it settled.</param>
     /// <param name="operation">The operation to run for a caller who may.</param>
     /// <typeparam name="T">The value the operation returns.</typeparam>
     /// <returns>The value of the operation, or the classified failure.</returns>
-    public async ValueTask<ModuleResult<T>> InvokeAsync<T>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions,
-        string target, CapabilityContext context, bool writes, Func<ValueTask<T>> operation)
+    public async ValueTask<ModuleResult<T>> InvokeRequestAsync<T>(ICapabilityAuthorization authorization, IReadOnlyList<CapabilityCheck> checks,
+        bool writes, Func<ValueTask<T>> operation)
     {
         ArgumentNullException.ThrowIfNull(authorization);
-        ArgumentNullException.ThrowIfNull(actions);
-        ArgumentNullException.ThrowIfNull(target);
-        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(checks);
         ArgumentNullException.ThrowIfNull(operation);
         try
         {
-            foreach (string action in actions)
+            foreach (CapabilityCheck check in checks)
             {
-                authorization.Demand(action, target, context);
+                authorization.Demand(check);
             }
 
             return new ModuleResult<T>.Succeeded(await operation().ConfigureAwait(false));
