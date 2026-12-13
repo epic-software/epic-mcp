@@ -223,7 +223,8 @@ public sealed class IndexAdmissionTests : IDisposable
         // Assert
         await Assert.That(missingIndex).ThrowsExactly<IndexNotFoundException>();
         IndexRuleException rule = (await Assert.That(missingCitation).ThrowsExactly<IndexRuleException>())!;
-        await Assert.That(rule.Message).IsEqualTo("The document is unavailable in this index.");
+        await Assert.That(rule.Message)
+            .IsEqualTo($"Statement {citing.Statements!.Single().Id} cites document abcdefgh, which is unavailable in this index.");
         await Assert.That(() => documents.Dossiers.ReadDossierAsync(workspace, "research", plain.DossierId, null, CancellationToken.None))
             .ThrowsExactly<IndexNotFoundException>();
         await Assert.That(await documents.Dossiers.ListDossiersAsync(workspace, "research", CancellationToken.None)).IsEmpty();

@@ -22,6 +22,9 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
     private const string DefaultSourceFolder = "Dossier sources";
     private const string UnavailableRevision = "This dossier revision is unavailable in the selected index.";
 
+    // A refusal names enough documents to correct a draft by, and not a list as long as the draft makes it.
+    private const int MaximumNamed = 8;
+
     /// <inheritdoc/>
     /// <remarks>An index that does not exist is refused, as it is for a list of its sources. An empty list says that it holds no dossier.</remarks>
     public async Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
@@ -95,15 +98,20 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 dossierRowId = head.Revision.DossierRowId;
             }
 
-            foreach (IGrouping<DocumentId, SourceReference> cited in CitationsByDocument(revision.Statements))
+            foreach (IGrouping<DocumentId, (Guid StatementId, SourceReference Source)> cited in CitationsByDocument(revision.Statements))
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // The draft refers to this document; the dossier it addresses was found, so an absent citation breaks a rule.
                 var markdown = Encoding.UTF8.GetString(documents.Find(workspace, shortKey, cited.Key.Value)
-                    ?? throw new IndexRuleException(DocumentStore.Unavailable));
-                if (cited.Any(citation => !markdown.Contains(citation.ExactPassage, StringComparison.Ordinal)))
+                    ?? throw new IndexRuleException(
+                        $"Statement {cited.First().StatementId} cites document {cited.Key.Value}, which is unavailable in this index."));
+                foreach ((Guid statementId, SourceReference source) in cited)
                 {
-                    throw new IndexRuleException("A cited passage does not match its uploaded source.");
+                    if (!markdown.Contains(source.ExactPassage, StringComparison.Ordinal))
+                    {
+                        throw new IndexRuleException($"Statement {statementId} quotes a passage that document {cited.Key.Value} does not hold. " +
+                            "Quote the text of the document exactly, with its spaces and line endings.");
+                    }
                 }
             }
 
@@ -120,9 +128,10 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             }
 
             string[] sourceIds = revision.SourceIds.Select(id => id.Value).ToArray();
-            if (!documents.ContainsAll(workspace, shortKey, sourceIds))
+            if (documents.MissingAmong(workspace, shortKey, sourceIds) is { Length: > 0 } missing)
             {
-                throw new IndexRuleException("Choose source documents from this index.");
+                throw new IndexRuleException(
+                    $"This index has no document {string.Join(", ", missing.Take(MaximumNamed))}. The sourceIds of a dossier name documents of its own index.");
             }
 
             revisions.AddSources(revisionRowId, workspace, shortKey, sourceIds);
@@ -268,11 +277,12 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
         $"The dossier {dossierId} is in another index of this workspace. Save the draft to that index, or give it a new dossierId " +
         "and leave out expectedRevisionId to make a dossier here.";
 
-    // The citations of uploaded documents, one group per cited document.
-    private static IEnumerable<IGrouping<DocumentId, SourceReference>> CitationsByDocument(IEnumerable<StatementRevision> statements) =>
-        statements.SelectMany(statement => statement.SourceReferences)
-            .Where(source => source.DocumentId is not null)
-            .GroupBy(source => source.DocumentId!);
+    // The citations of uploaded documents with the statement that each belongs to, one group per cited document.
+    private static IEnumerable<IGrouping<DocumentId, (Guid StatementId, SourceReference Source)>> CitationsByDocument(
+        IEnumerable<StatementRevision> statements) =>
+        statements.SelectMany(statement => statement.SourceReferences.Select(source => (statement.StatementId, Source: source)))
+            .Where(citation => citation.Source.DocumentId is not null)
+            .GroupBy(citation => citation.Source.DocumentId!);
 
     private static DossierPageDraft Draft(DossierPageSnapshot page) => new(page.Id, page.Title, page.Markdown, page.Embeds);
 }

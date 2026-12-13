@@ -57,7 +57,7 @@
     "body": {
       "code": "MOD103",
       "failure": "Validation",
-      "message": "A cited passage does not match its uploaded source.",
+      "message": "Statement 10000000-0000-0000-0000-000000000036 quotes a passage that document {{passageId}} does not hold. Quote the text of the document exactly, with its spaces and line endings.",
       "writeOutcome": "Rejected"
     }
   },

@@ -351,9 +351,9 @@ internal sealed class InMemoryPlace : IPairedPlace
             throw new IndexRuleException($"The dossier {draft.DossierId} is in another index of this workspace.");
         }
 
-        if (draft.SourceIds.Any(source => !index.Documents.Any(held => held.Document.Id == source)))
+        if (draft.SourceIds.FirstOrDefault(source => !index.Documents.Any(held => held.Document.Id == source)) is { } missing)
         {
-            throw new IndexRuleException("Choose source documents from this index.");
+            throw new IndexRuleException($"This index has no document {missing}.");
         }
 
         if (chain is null)

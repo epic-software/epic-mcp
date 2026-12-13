@@ -158,15 +158,24 @@ internal sealed class DocumentStore(IndexDbContext db)
             row.Size, row.OriginalFileName)).ToArrayAsync(cancellationToken);
 
     /// <summary>
-    /// Tells whether an index holds every document of a list.
+    /// Finds the documents of a list that an index does not hold.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="documentIds">Distinct document identities.</param>
-    /// <returns>True when each identity is a document of the index; true for an empty list, without a query.</returns>
-    internal bool ContainsAll(Guid workspace, string shortKey, string[] documentIds) =>
-        documentIds.Length == 0 || db.IndexDocuments.Count(row => row.WorkspaceId == workspace
-            && row.IndexKey == shortKey && documentIds.Contains(row.DocumentId)) == documentIds.Length;
+    /// <returns>The identities that name no document of the index, in their order; none for an empty list, without a query.</returns>
+    internal string[] MissingAmong(Guid workspace, string shortKey, string[] documentIds)
+    {
+        if (documentIds.Length == 0)
+        {
+            return [];
+        }
+
+        string[] held = db.IndexDocuments
+            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && documentIds.Contains(row.DocumentId))
+            .Select(row => row.DocumentId).ToArray();
+        return [.. documentIds.Except(held, StringComparer.Ordinal)];
+    }
 
     /// <summary>
     /// Replaces the title and the description of a document with those of a completed summary.
