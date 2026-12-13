@@ -40,10 +40,13 @@ internal sealed class TokenEndpoint(SignInHttp http)
     /// Exchanges a refresh token for new tokens.
     /// </summary>
     /// <returns>
-    /// The new tokens, or <see langword="null"/> when the authorization server refused the refresh token, so the person
-    /// has to sign in again.
+    /// The new tokens, or <see langword="null"/> when the authorization server says that it refuses the refresh token, so
+    /// the person has to sign in again.
     /// </returns>
-    /// <exception cref="HostSignInException">The authorization server gave an answer that is neither tokens nor a refusal.</exception>
+    /// <exception cref="HostSignInException">
+    /// The answer is neither tokens nor a refusal of the refresh token, so it does not tell whether the refresh token
+    /// still works.
+    /// </exception>
     internal async Task<TokenGrant?> RefreshAsync(Uri endpoint, string clientId, string refreshToken, CancellationToken cancellationToken)
     {
         SignInAnswer answer = await http.PostFormAsync(endpoint,
@@ -54,12 +57,18 @@ internal sealed class TokenEndpoint(SignInHttp http)
         ], cancellationToken).ConfigureAwait(false);
         return answer.Status switch
         {
-            // RFC 6749, section 5.2: a refused grant is answered with 400, or with 401 for a refused client.
-            400 or 401 => null,
+            400 or 401 when RefusesRefreshToken(answer) => null,
             200 => TokenGrant.From(answer) ?? throw new HostSignInException("The authorization server gave no token that local Epic can use."),
             _ => throw new HostSignInException($"The authorization server could not renew the sign-in (status {answer.Status}).")
         };
     }
+
+    // RFC 6749, section 5.2: the error code says what is refused, and only invalid_grant is about the refresh token. The
+    // other codes are about the request or the client, which a new sign-in does not repair. Microsoft Entra adds
+    // interaction_required, for a step that only the person can take, such as a second factor. An answer without a code
+    // does not come from the authorization server as RFC 6749 describes it: a proxy on the way can answer with the same
+    // status and a page of its own.
+    private static bool RefusesRefreshToken(SignInAnswer answer) => answer.Text("error") is "invalid_grant" or "interaction_required";
 
     // The error code and description of RFC 6749, section 5.2, as one line that is safe to print in a terminal.
     private static string Reason(SignInAnswer answer)
