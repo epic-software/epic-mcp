@@ -11,9 +11,14 @@ namespace Epic.Modules.Index.Publishing;
 /// <param name="Type">Name of the request type that a receipt of the run carries.</param>
 /// <param name="Done">What the kind of an effect calls a thing that the run stored, in lower case.</param>
 /// <param name="Did">The same word as a sentence starts with it.</param>
-/// <param name="AfterStop">What a caller does after a run that stopped before its end, in one sentence.</param>
+/// <param name="AfterStop">
+/// What a caller does after a run that stopped before its end and stored something, or may have, in one sentence.
+/// </param>
+/// <param name="AfterWait">
+/// What a caller does after a run that stored nothing and can be sent later as it is, in one sentence.
+/// </param>
 /// <param name="AfterLeft">What a caller does after a run that left something as it is, in one sentence.</param>
-internal sealed record TransferVocabulary(string Type, string Done, string Did, string AfterStop, string AfterLeft)
+internal sealed record TransferVocabulary(string Type, string Done, string Did, string AfterStop, string AfterWait, string AfterLeft)
 {
     /// <summary>
     /// The version of the receipt of either run.
@@ -25,6 +30,7 @@ internal sealed record TransferVocabulary(string Type, string Done, string Did, 
     /// </summary>
     internal static TransferVocabulary Fetch { get; } = new("index.fetch", "fetched", "Fetched",
         "Call " + IndexPublishTools.FetchName + " again: what this PC holds already is not fetched twice.",
+        "Call " + IndexPublishTools.FetchName + " later with the same arguments: nothing was fetched.",
         "Read why each thing was left; for one dossier that changed in both places, " + IndexPublishTools.FetchName +
         " with its address and takeHost saves the version of the host as the next local revision.");
 
@@ -33,6 +39,7 @@ internal sealed record TransferVocabulary(string Type, string Done, string Did, 
     /// </summary>
     internal static TransferVocabulary Publish { get; } = new("index.publish", "sent", "Sent",
         "Run " + IndexPublishTools.PreviewName + " again to see what is still to send.",
+        "Call " + IndexPublishTools.PublishName + " later with the same plan: nothing was sent, and the plan holds until either place changes.",
         "Read why each thing was left; where the host is ahead, run " + IndexPublishTools.FetchName + " first and then " +
         IndexPublishTools.PreviewName + " again.");
 }

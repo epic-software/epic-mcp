@@ -290,6 +290,34 @@ public sealed class RequestPipelineTests
     }
 
     /// <summary>
+    /// A receipt states the retry class of its code, unless it names another: a request that was partly applied is not
+    /// repeated as it was, whatever stopped it. A success states none.
+    /// </summary>
+    [Test]
+    public async Task Receipt_StatesTheRetryClassOfItsCode_UnlessItNamesAnother()
+    {
+        // Arrange
+        var refused = new RequestReceipt
+        {
+            Type = "notes.add_note",
+            Version = 1,
+            RequestId = s_request,
+            Outcome = RequestOutcome.Rejected,
+            Code = RequestCode.BudgetSpent
+        };
+        RequestReceipt partly = refused with { Outcome = RequestOutcome.PartlyApplied, Retry = RequestRetry.Refresh };
+
+        // Act
+        RequestReceipt applied = refused with { Outcome = RequestOutcome.Applied, Code = null };
+
+        // Assert
+        await Assert.That(refused.Retry).IsEqualTo(RequestRetry.Wait);
+        await Assert.That(partly.Retry).IsEqualTo(RequestRetry.Refresh);
+        await Assert.That(applied.Retry).IsNull();
+        await Assert.That(partly.ToJson()).Contains("\"code\":\"budget_spent\",\"retry\":\"refresh\"");
+    }
+
+    /// <summary>
     /// The fingerprint of a request covers its type, its version, its target, its preconditions and its input, and
     /// not the request ID or the order of members. Absent preconditions count as none.
     /// </summary>

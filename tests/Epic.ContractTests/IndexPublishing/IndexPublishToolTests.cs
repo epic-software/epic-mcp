@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Database.Migrations;
 using Epic.Index;
+using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
@@ -340,7 +341,8 @@ public sealed class IndexPublishToolTests
 
     /// <summary>
     /// Each write to the host draws on the budget for sharing. When it is spent the publish stops, names what was
-    /// sent, and keeps no receipt, because the same plan no longer holds.
+    /// sent, and keeps no receipt, because the same plan no longer holds. So the retry class and the next step both ask
+    /// for a new preview, and the message says how long to wait.
     /// </summary>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
@@ -367,7 +369,7 @@ public sealed class IndexPublishToolTests
         // Assert
         JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("partly_applied", "budget_spent", "wait"));
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("partly_applied", "budget_spent", "refresh"));
         await Assert.That(Text(receipt, "difference")).IsEqualTo("Sent 1 folder and 1 document. Left 1 document and 1 dossier.");
         await Assert.That(receipt["effects"]!.AsArray().Select(effect => effect!["kind"]!.GetValue<string>()))
             .IsEquivalentTo(new[] { "sent_document", "left_dossier", "left_document" }, CollectionOrdering.Matching);
@@ -378,18 +380,69 @@ public sealed class IndexPublishToolTests
     }
 
     /// <summary>
+    /// A publish stops before it sent anything. The retry class and the next step say one thing: send the same plan
+    /// later when it still holds, and preview again when the host may have changed, because the answer to a write was
+    /// lost or the publish found a thing there that the plan did not know.
+    /// </summary>
+    /// <param name="stop">What stopped the publish.</param>
+    /// <param name="outcome">The outcome of the receipt.</param>
+    /// <param name="code">The code of what stopped it.</param>
+    /// <param name="retry">The retry class of the receipt.</param>
+    /// <param name="next">How the next step starts, or null when there is none.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments("budget spent", "rejected", "budget_spent", "wait", "Call index_publish later with the same plan")]
+    [Arguments("host down", "rejected", "storage_unavailable", "wait", "Call index_publish later with the same plan")]
+    [Arguments("person refused", "rejected", "not_allowed", "after_permission", null)]
+    [Arguments("answer lost", "unknown", "outcome_unknown", "refresh", "Run index_publish_preview again")]
+    [Arguments("host down after a thing that was there", "rejected", "storage_unavailable", "refresh", "Run index_publish_preview again")]
+    public async Task Publish_StoppedBeforeItSentAnything_GivesOneAdvice(string stop, string outcome, string code, string retry, string? next,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Down = "The host could not be reached.";
+        Exception stopped = stop switch
+        {
+            "budget spent" => new ShareBudgetExceededException(TimeSpan.FromSeconds(3)),
+            "person refused" => new IndexAccessDeniedException("The host refused this operation for the signed-in person."),
+            "answer lost" => new IndexCommitUnknownException("The host did not confirm this write.", new IOException()),
+            _ => new IndexStorageException(Down)
+        };
+        TransferStep[] steps = stop == "host down after a thing that was there"
+            ? [TransferSamples.OfFolder(TransferFate.AlreadyThere), TransferSamples.OfDocument(TransferFate.Left)]
+            : [TransferSamples.OfDocument(TransferFate.Left)];
+        var pairing = new ScriptedIndexPairing { Publish = (_, _) => TransferSamples.Run(steps, stopped) };
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo((outcome, code, retry));
+        string? advice = Text(receipt, "next");
+        await Assert.That(advice is null).IsEqualTo(next is null);
+        await Assert.That(advice ?? "").StartsWith(next ?? "");
+        await Assert.That(receipts.Kept).IsEmpty();
+    }
+
+    /// <summary>
     /// The host refuses one thing that the person agreed to send, for example a document that is larger than it takes
     /// in one request. With something else sent the publish is partly applied, and with nothing sent it is refused:
     /// it never reads as a publish that had nothing to do. Neither receipt is kept, so the rest can follow.
     /// </summary>
     /// <param name="sent">Whether the host took something else of the plan.</param>
     /// <param name="outcome">The outcome of the receipt.</param>
+    /// <param name="retry">The retry class: the plan holds only when nothing was sent.</param>
     /// <param name="message">How the message starts.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    [Arguments(true, "partly_applied", "Not everything was sent. adr-0042.md: ")]
-    [Arguments(false, "rejected", "Nothing was sent. adr-0042.md: ")]
-    public async Task Publish_TheHostRefusesOneThing_SaysWhichAndKeepsNoReceipt(bool sent, string outcome, string message, CancellationToken cancellationToken)
+    [Arguments(true, "partly_applied", "refresh", "Not everything was sent. adr-0042.md: ")]
+    [Arguments(false, "rejected", "fix_request", "Nothing was sent. adr-0042.md: ")]
+    public async Task Publish_TheHostRefusesOneThing_SaysWhichAndKeepsNoReceipt(bool sent, string outcome, string retry, string message,
+        CancellationToken cancellationToken)
     {
         // Arrange
         const string Refused = "The host refused this request as too large.";
@@ -405,7 +458,8 @@ public sealed class IndexPublishToolTests
         // Assert
         JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "message"))).IsEqualTo((outcome, "rule_violated", message + Refused));
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"), Text(receipt, "message")))
+            .IsEqualTo((outcome, "rule_violated", retry, message + Refused));
         await Assert.That(receipts.Kept).IsEmpty();
     }
 

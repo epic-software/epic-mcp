@@ -5,7 +5,9 @@ namespace Epic.Requests;
 /// beside it.
 /// </summary>
 /// <remarks>
-/// The set is closed. Each refusal code has exactly one class, and <see cref="RequestCodeExtensions.Retry"/> holds that table.
+/// The set is closed. Each refusal code has exactly one class, and <see cref="RequestCodeExtensions.Retry"/> holds
+/// that table. It says what a caller does after a request of which nothing committed. A request that writes in more
+/// than one commit can stop halfway, and its receipt then states the class itself (<see cref="RequestReceipt.Retry"/>).
 /// </remarks>
 public enum RequestRetry
 {

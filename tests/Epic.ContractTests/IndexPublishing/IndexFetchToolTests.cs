@@ -15,6 +15,7 @@ namespace Epic.ContractTests.IndexPublishing;
 public sealed class IndexFetchToolTests
 {
     private const string Tool = "index_fetch";
+    private const string AnswerLost = "The answer to the last write was lost, so what it wrote may or may not be stored. Nothing was tried after it.";
 
     /// <summary>
     /// A fetch that stored something is applied. The receipt names the index, each document and each dossier with its
@@ -114,18 +115,18 @@ public sealed class IndexFetchToolTests
 
     /// <summary>
     /// A fetch that stopped after it stored something is partly applied: the receipt names what was stored and then,
-    /// as a refusal does, the code and the retry class of what stopped it. The metadata states an unsettled write only.
+    /// as a refusal does, the code of what stopped it. A new fetch goes on from there, whatever the code, and the retry
+    /// class and the next step both say so. The metadata states an unsettled write only.
     /// </summary>
     /// <param name="unknown">True when the fetch stopped at a commit that could not be confirmed.</param>
     /// <param name="code">The code of what stopped it.</param>
-    /// <param name="retry">The retry class of that code.</param>
     /// <param name="kind">The failure kind in the metadata.</param>
     /// <param name="writeOutcome">The write outcome in the metadata.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    [Arguments(false, "storage_unavailable", "wait", "Unavailable", null)]
-    [Arguments(true, "outcome_unknown", "same_request", "OutcomeUnknown", "Unknown")]
-    public async Task Fetch_StoppedAfterItStoredSomething_AnswersPartlyAppliedWithTheCode(bool unknown, string code, string retry, string kind,
+    [Arguments(false, "storage_unavailable", "Unavailable", null)]
+    [Arguments(true, "outcome_unknown", "OutcomeUnknown", "Unknown")]
+    public async Task Fetch_StoppedAfterItStoredSomething_AnswersPartlyAppliedWithTheCode(bool unknown, string code, string kind,
         string? writeOutcome, CancellationToken cancellationToken)
     {
         // Arrange
@@ -140,7 +141,7 @@ public sealed class IndexFetchToolTests
         (string? actualKind, _, string? actualOutcome) = ConnectedIndexServer.FailureOf(result);
         await Assert.That(result.IsError).IsTrue();
         await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"), Text(receipt, "message")))
-            .IsEqualTo(("partly_applied", code, retry, Stop(unknown).Message));
+            .IsEqualTo(("partly_applied", code, "refresh", unknown ? AnswerLost : Stop(unknown).Message));
         await Assert.That(receipt["effects"]!.AsArray().Select(effect => effect!["kind"]!.GetValue<string>()))
             .IsEquivalentTo(new[] { "fetched_document", "left_dossier" }, CollectionOrdering.Matching);
         await Assert.That(Text(receipt, "difference")).IsEqualTo("Fetched 1 document. Left 1 dossier.");
@@ -149,16 +150,20 @@ public sealed class IndexFetchToolTests
     }
 
     /// <summary>
-    /// A fetch that stopped before it stored anything is the refusal of what stopped it, without effects.
+    /// A fetch that stopped before it stored anything is the refusal of what stopped it, without effects. The same call
+    /// can be made later, unless the answer to a write was lost.
     /// </summary>
     /// <param name="unknown">True when the fetch stopped at a commit that could not be confirmed.</param>
     /// <param name="outcome">The outcome of the receipt.</param>
     /// <param name="code">The code of what stopped it.</param>
+    /// <param name="retry">The retry class of the receipt.</param>
+    /// <param name="next">How the next step starts.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    [Arguments(false, "rejected", "storage_unavailable")]
-    [Arguments(true, "unknown", "outcome_unknown")]
-    public async Task Fetch_StoppedBeforeItStoredAnything_AnswersTheRefusal(bool unknown, string outcome, string code, CancellationToken cancellationToken)
+    [Arguments(false, "rejected", "storage_unavailable", "wait", "Call index_fetch later with the same arguments")]
+    [Arguments(true, "unknown", "outcome_unknown", "refresh", "Call index_fetch again")]
+    public async Task Fetch_StoppedBeforeItStoredAnything_AnswersTheRefusal(bool unknown, string outcome, string code, string retry, string next,
+        CancellationToken cancellationToken)
     {
         // Arrange
         var pairing = new ScriptedIndexPairing { Fetch = () => TransferSamples.Run([TransferSamples.OfLeftDossier()], Stop(unknown)) };
@@ -170,7 +175,8 @@ public sealed class IndexFetchToolTests
         // Assert
         JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"))).IsEqualTo((outcome, code));
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo((outcome, code, retry));
+        await Assert.That(Text(receipt, "next")).StartsWith(next);
         await Assert.That(receipt.ContainsKey("effects")).IsFalse();
     }
 

@@ -24,14 +24,23 @@ namespace Epic.Modules.Index.Publishing;
 /// stopped it. It stopped and stored nothing: the refusal of what stopped it.
 /// </para>
 /// <para>
-/// The library keeps two of its tables to itself: the code of a failure kind and the outcome of a write outcome. This
-/// class repeats both, because a run that stopped arrives here as a classified failure, as it does in the pipeline.
+/// The retry class and the next step are one advice, and they follow from what the run left behind. When it stored
+/// something, met something or lost an answer, the places no longer are what the request named: a publish of the same
+/// plan is refused, so the caller previews or fetches again. Only a run that changed nothing can be sent as it was,
+/// and there the code decides.
+/// </para>
+/// <para>
+/// A run that stopped arrives here as a classified failure, as it does in the pipeline, and gets its code and its
+/// outcome from the same tables of the library.
 /// </para>
 /// </remarks>
 internal static class TransferReceipts
 {
     private const string AlreadyThere = "already_there";
     private const string Left = "left";
+
+    private const string AnswerLost =
+        "The answer to the last write was lost, so what it wrote may or may not be stored. Nothing was tried after it.";
 
     /// <summary>
     /// Derives the request ID of a publish from its plan.
@@ -129,17 +138,21 @@ internal static class TransferReceipts
             };
         }
 
+        string message = StopMessage(transfer, stopped.Failure);
         if (!transfer.StoredSomething)
         {
-            return Refuse(words, requestId, stopped.Failure, stopped.Cause, words.AfterStop);
+            RequestReceipt refusal = Refuse(words, requestId, stopped.Failure with { Message = message }, stopped.Cause);
+            return MayHaveChanged(transfer, stopped.Failure)
+                ? refusal with { Retry = RequestRetry.Refresh, Next = words.AfterStop }
+                : refusal with { Next = refusal.Retry == RequestRetry.Wait ? words.AfterWait : null };
         }
 
-        string message = StopMessage(transfer, stopped.Failure);
         return Head(words, requestId, RequestOutcome.PartlyApplied) with
         {
             Effects = made.Effects,
             Difference = made.Difference,
             Code = stopped.Failure.Failure.ToRequestCode(),
+            Retry = RequestRetry.Refresh,
             Message = message,
             Next = words.AfterStop,
             // Part of the run committed. So the failure states no outcome for the whole call, unless a write is unsettled.
@@ -156,8 +169,15 @@ internal static class TransferReceipts
     /// Says what stopped a run, for a reader who also sees what the run stored.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A spent budget and a host that throttles speak of one call: nothing was stored, so repeat it as it was. Both are
-    /// wrong for a run that stored something, whose plan no longer fits, so such a run gets a sentence of its own.
+    /// wrong for a run that changed something, whose plan no longer fits, so such a run gets a sentence of its own.
+    /// </para>
+    /// <para>
+    /// A write whose answer was lost gets one too. The sentence of the storage tells the caller of one write to repeat
+    /// it. Here that write is a step of a run: the next preview or fetch finds out whether it was stored, and a write
+    /// that is repeated outside a publish would reach the host without the person's yes.
+    /// </para>
     /// </remarks>
     /// <param name="transfer">What the run reports.</param>
     /// <param name="failure">The classified failure that stopped it.</param>
@@ -172,7 +192,12 @@ internal static class TransferReceipts
             IndexThrottledException { RetryAfter: { } wait } => ("The host is handling too many requests, so this stopped before its end.", wait),
             _ => null
         };
-        if (!transfer.StoredSomething || paced is not { } stop)
+        if (failure.WriteOutcome == WriteOutcome.Unknown)
+        {
+            return AnswerLost;
+        }
+
+        if (paced is not { } stop || !MayHaveChanged(transfer, failure))
         {
             return failure.Message;
         }
@@ -180,6 +205,11 @@ internal static class TransferReceipts
         long seconds = Math.Max(1, (long)Math.Ceiling(stop.Wait.TotalSeconds));
         return string.Create(CultureInfo.InvariantCulture, $"{stop.Limit} Wait {seconds} second{(seconds == 1 ? "" : "s")}, then go on with the rest.");
     }
+
+    // Whether a place can hold something else than when the request was made: the run stored something, found something
+    // that was not there before, or lost the answer to a write. A step that was left changed nothing.
+    private static bool MayHaveChanged(IndexTransfer transfer, ToolFailure? stopped) =>
+        stopped?.WriteOutcome == WriteOutcome.Unknown || transfer.Steps.Any(step => step.Fate != TransferFate.Left);
 
     // The run reached its end, and a storage refused a step that the run set out to do, such as a document that is
     // larger than the host takes in one request. What was stored stays. A run in which every step was refused stored
@@ -189,7 +219,8 @@ internal static class TransferReceipts
         string reasons = TransferWords.Reasons(transfer.Steps.Where(step => step.Fate == TransferFate.Left));
         if (!transfer.StoredSomething)
         {
-            return Refuse(words, requestId, RequestCode.RuleViolated, $"Nothing was {words.Done}. {reasons}", next: words.AfterLeft);
+            RequestReceipt refusal = Refuse(words, requestId, RequestCode.RuleViolated, $"Nothing was {words.Done}. {reasons}", next: words.AfterLeft);
+            return MayHaveChanged(transfer, stopped: null) ? refusal with { Retry = RequestRetry.Refresh } : refusal;
         }
 
         string message = $"Not everything was {words.Done}. {reasons}";
@@ -198,6 +229,7 @@ internal static class TransferReceipts
             Effects = made.Effects,
             Difference = made.Difference,
             Code = RequestCode.RuleViolated,
+            Retry = RequestRetry.Refresh,
             Message = message,
             Next = words.AfterLeft,
             Failure = ToolFailure.Create(RequestCode.RuleViolated.Failure(), message)
@@ -249,18 +281,19 @@ internal static class TransferReceipts
     /// <param name="requestId">The ID of the request.</param>
     /// <param name="failure">The classified failure.</param>
     /// <param name="cause">The exception behind it, for the log.</param>
-    /// <param name="next">What the caller would do now. Without it, a refusal whose write is unsettled says how to go on.</param>
-    /// <returns>The receipt.</returns>
-    internal static RequestReceipt Refuse(TransferVocabulary words, Guid requestId, ToolFailure failure, Exception? cause, string? next = null)
+    /// <returns>The receipt. A refusal whose write is unsettled says how to go on.</returns>
+    internal static RequestReceipt Refuse(TransferVocabulary words, Guid requestId, ToolFailure failure, Exception? cause)
     {
         ArgumentNullException.ThrowIfNull(words);
         ArgumentNullException.ThrowIfNull(failure);
         var outcome = (failure.WriteOutcome ?? WriteOutcome.Rejected).ToRequestOutcome();
+        bool unsettled = outcome == RequestOutcome.Unknown;
         return Head(words, requestId, outcome) with
         {
             Code = failure.Failure.ToRequestCode(),
+            Retry = unsettled ? RequestRetry.Refresh : null,
             Message = failure.Message,
-            Next = next ?? (outcome == RequestOutcome.Unknown ? words.AfterStop : null),
+            Next = unsettled ? words.AfterStop : null,
             Failure = failure,
             Cause = cause
         };

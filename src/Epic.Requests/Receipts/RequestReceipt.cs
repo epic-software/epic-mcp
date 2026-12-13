@@ -13,6 +13,9 @@ namespace Epic.Requests;
 /// </remarks>
 public sealed record RequestReceipt
 {
+    // The retry class that the receipt states itself, or null for the class of its code.
+    private readonly RequestRetry? _retry;
+
     /// <summary>
     /// Gets the name of the request type, as the request gave it.
     /// </summary>
@@ -56,10 +59,18 @@ public sealed record RequestReceipt
     public RequestCode? Code { get; init; }
 
     /// <summary>
-    /// Gets what a caller does after the refusal, in one fixed word that follows from the code, or
-    /// <see langword="null"/> for a success.
+    /// Gets what a caller does after the refusal, in one fixed word, or <see langword="null"/> for a success.
     /// </summary>
-    public RequestRetry? Retry => Code?.Retry();
+    /// <remarks>
+    /// The word follows from the code unless the receipt states another. A request that writes in more than one commit
+    /// does so when a part of it committed or may have: the same request does not fit the state that it left, whatever
+    /// stopped it. What <see cref="Next"/> says and this word are one advice.
+    /// </remarks>
+    public RequestRetry? Retry
+    {
+        get => _retry ?? Code?.Retry();
+        init => _retry = value;
+    }
 
     /// <summary>
     /// Gets the reason of a refusal in words, or <see langword="null"/> for a success.
