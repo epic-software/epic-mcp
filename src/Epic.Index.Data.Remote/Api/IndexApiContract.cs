@@ -75,13 +75,14 @@ internal sealed partial class IndexApi
         }
         else
         {
-            IndexContract contract = Record<IndexContract>(answer, IndexApiCall.Read, sent, static contract => contract.Version >= 1,
-                static _ => true, s_contractWords);
+            // A null between the names is no name, so the list is not one that this build may read a part of and keep.
+            IndexContract contract = Record<IndexContract>(answer, IndexApiCall.Read, sent,
+                static contract => contract.Version >= 1 && contract.Operations.All(static name => name is not null), static _ => true, s_contractWords);
             // A name that this build does not know is an operation it cannot call, so it is left out. A newer version
             // may have given a known name another meaning, so nothing beyond the first slice is taken from it.
             offered = contract.Version > IndexContractOperations.Version
                 ? new(s_firstSlice, true, asked)
-                : new(contract.Operations.Where(static name => name is not null && s_known.Contains(name)).ToFrozenSet(StringComparer.Ordinal), false, asked);
+                : new(contract.Operations.Where(s_known.Contains).ToFrozenSet(StringComparer.Ordinal), false, asked);
         }
 
         _offered = offered;

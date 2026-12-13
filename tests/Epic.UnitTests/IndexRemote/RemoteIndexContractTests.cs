@@ -114,6 +114,8 @@ public sealed class RemoteIndexContractTests
     [Arguments(200, """{"version":0,"operations":[]}""", "application/json")]
     [Arguments(200, """{"version":1,"operations":null}""", "application/json")]
     [Arguments(200, """{"version":1,"operations":"listDossiers"}""", "application/json")]
+    [Arguments(200, """{"version":1,"operations":[null,"readDossier"]}""", "application/json")]
+    [Arguments(200, """{"version":1,"operations":["readDossier",7]}""", "application/json")]
     [Arguments(200, "<html></html>", "text/html")]
     [Arguments(500, null, "application/json")]
     public async Task Operation_AnswerAboutTheContractIsUnusable_IsUnavailableAndTheNextCallAsksAgain(int status, string? body, string mediaType,
@@ -132,6 +134,31 @@ public sealed class RemoteIndexContractTests
         // Assert
         await Assert.That(Addresses(host)).IsEquivalentTo([DossierWire.ContractAddress, DossierWire.ContractAddress,
             $"{DossierWire.IndexAddress}/dossiers/{DossierWire.Dossier:D}"]);
+    }
+
+    /// <summary>
+    /// A list with a null in it is malformed, also when it names the operation. Nothing of a write is sent on it, and
+    /// it is not kept: the next save asks the host again.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task SaveDossierAsync_ContractWithANullBetweenItsNames_SendsNoSaveAndIsNotKept(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, """{"version":1,"operations":["saveDossier",null]}""")
+            .Answer(200, DossierWire.Json(new IndexContract(1, IndexContractOperations.All))).Answer(200, DossierWire.Json(DossierWire.Entry));
+        await using var index = new ConnectedIndex(host);
+        Func<Task> act = () => DossierWire.CallAsync(index, IndexContractOperations.SaveDossier, cancellationToken);
+
+        // Act
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await act();
+
+        // Assert
+        await Assert.That(failure.Message).IsEqualTo("The host gave an answer that local Epic cannot use.");
+        await Assert.That(Addresses(host)).IsEquivalentTo([DossierWire.ContractAddress, DossierWire.ContractAddress,
+            $"{DossierWire.IndexAddress}/dossiers/{DossierWire.Dossier:D}/revisions/{DossierWire.Revision:D}"]);
     }
 
     [Test]
