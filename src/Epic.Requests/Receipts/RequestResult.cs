@@ -84,5 +84,16 @@ public closed record class RequestResult
         /// Gets what a caller would do now, in one sentence, or <see langword="null"/> for nothing.
         /// </summary>
         public string? Next { get; init; }
+
+        /// <summary>
+        /// Gets what a caller does after the refusal, in one fixed word, or <see langword="null"/> for the word of the
+        /// code. A handler states it only where the word of the code would not fit <see cref="Next"/>.
+        /// </summary>
+        public RequestRetry? Retry { get; init; }
+
+        /// <summary>
+        /// Gets the exception behind the refusal, for local diagnostics only, or <see langword="null"/>. It is never written.
+        /// </summary>
+        public Exception? Cause { get; init; }
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
@@ -109,17 +110,28 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
     // the rest of the database knows it; null when it knows none. A kept receipt that names anything else gives the caller
     // a wrong address to go on with, so it is reported as invalid data and never as a repeat that succeeded.
     private static IndexChange? Settled(IndexDbContext db, RequestEntry request, string? created) =>
-        RequestLedger.Find(db, request) switch
+        Find(db, request) switch
         {
             RequestLookup.Repeat { Made: { Effects: [{ Kind: "created" } effect] } made }
                 when created is not null && string.Equals(effect.Address, created, StringComparison.Ordinal) =>
                 new IndexChange.Committed(made, Repeated: true),
-            RequestLookup.Repeat => throw new IndexStorageException(
-                $"Request {request.RequestId} is committed, but its kept receipt does not name what it created. " +
-                "Read the index to see what it holds, and do not send the request under another requestId before that."),
+            RequestLookup.Repeat => throw new IndexKeptReceiptException(request.RequestId),
             RequestLookup.Reused => Refuse(new IndexChangeRefusal.RequestIdReused()),
             RequestLookup.Unused => null
         };
+
+    // The record reads a receipt only for the same request, so one that cannot be read belongs to a request that is committed.
+    private static RequestLookup Find(IndexDbContext db, RequestEntry request)
+    {
+        try
+        {
+            return RequestLedger.Find(db, request);
+        }
+        catch (JsonException unreadable)
+        {
+            throw new IndexKeptReceiptException(request.RequestId, unreadable);
+        }
+    }
 
     // The last step before the commit: the row of the request, with the receipt that a repeat gets back.
     private IndexChange.Committed Commit(IndexDbContext db, RequestEntry request, Guid workspace, RequestMade made)

@@ -286,7 +286,9 @@ public sealed class RequestPipeline<TServices>
             Contract = contract,
             Current = refusal.Current,
             Next = refusal.Next,
-            Failure = ToolFailure.Create(refusal.Code.Failure(), refusal.Message, refusal.Outcome.ToWriteOutcome())
+            Retry = refusal.Retry,
+            Failure = ToolFailure.Create(refusal.Code.Failure(), refusal.Message, refusal.Outcome.ToWriteOutcome()),
+            Cause = refusal.Cause
         };
 
     // A failure that the permission step or the classifier of the module gave a kind. The kind selects the code.

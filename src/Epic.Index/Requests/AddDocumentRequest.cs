@@ -73,7 +73,7 @@ public sealed class AddDocumentRequest() : RequestType<IndexRequestOperations, I
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(request);
-        return ValueTask.FromResult(IndexRefusals.ByField(s_fields, () => Run(services, request, cancellationToken)));
+        return ValueTask.FromResult(IndexRefusals.Answer(s_fields, () => Run(services, request, cancellationToken)));
     }
 
     private static RequestResult Run(IndexRequestOperations services, RequestCall<IndexDestination, AddDocumentInput> request,

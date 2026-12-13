@@ -25,6 +25,7 @@ namespace Epic.ContractTests;
 public sealed class IndexRequestKeptReceiptTests : IDisposable
 {
     private const string Index = "arch";
+    private const string ReadTheIndex = "Read the index to see what the request stored. Send a new request only for what is missing there.";
     private static readonly Guid s_exampleWorkspace = new("9a8d0e88-16d9-4a3c-8d7a-5bd6ff26b902");
     private static readonly string s_otherIndex = IndexAddress.OfIndex(s_exampleWorkspace, "other");
     private readonly TemporaryDirectory _directory = new();
@@ -76,8 +77,9 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
 
     /// <summary>
     /// A repeat whose kept receipt does not name the one thing that the request created is refused as a storage
-    /// failure, and the refusal says that the request was committed. With the receipt as it was, the same repeat
-    /// answers that the request is already applied.
+    /// failure, and the refusal says that the request was committed and that the index is read next. It does not advise
+    /// to wait, because the receipt stays as it is. With the receipt as it was, the same repeat answers that the request
+    /// is already applied.
     /// </summary>
     /// <param name="type">The name of the request type.</param>
     /// <param name="damage">What is wrong with the kept receipt.</param>
@@ -111,6 +113,7 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
         await Assert.That(refused.IsError is true).IsTrue().Because(refusal.ToJsonString());
         await Assert.That(refusal["code"]!.GetValue<string>()).IsEqualTo("storage_unavailable");
         await Assert.That(refusal["message"]!.GetValue<string>()).Contains(request["requestId"]!.GetValue<string>()).And.Contains("committed");
+        await Assert.That((refusal["retry"]!.GetValue<string>(), refusal["next"]!.GetValue<string>())).IsEqualTo(("refresh", ReadTheIndex));
         JsonObject answer = IndexRequestDoor.ReceiptOf(repeated);
         await Assert.That(answer["outcome"]!.GetValue<string>()).IsEqualTo("already_applied").Because(answer.ToJsonString());
         await Assert.That(answer["effects"]!.AsArray().Count).IsEqualTo(1);
@@ -189,6 +192,7 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
         JsonObject refusal = IndexRequestDoor.ReceiptOf(refused);
         await Assert.That(refused.IsError is true).IsTrue().Because(refusal.ToJsonString());
         await Assert.That(refusal["code"]!.GetValue<string>()).IsEqualTo("storage_unavailable");
+        await Assert.That((refusal["retry"]!.GetValue<string>(), refusal["next"]!.GetValue<string>())).IsEqualTo(("refresh", ReadTheIndex));
         (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(refused);
         await Assert.That((kind, writeOutcome)).IsEqualTo(("Unavailable", "Rejected"));
     }
