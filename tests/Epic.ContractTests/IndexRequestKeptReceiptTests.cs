@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Epic.ContractTests.ConnectedMode;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Requests;
@@ -101,6 +102,48 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
         JsonObject answer = IndexRequestDoor.ReceiptOf(repeated);
         await Assert.That(answer["outcome"]!.GetValue<string>()).IsEqualTo("already_applied").Because(answer.ToJsonString());
         await Assert.That(answer["effects"]!.AsArray().Count).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A repeat whose kept receipt holds text that nothing can decode is refused as a storage failure with a stated
+    /// outcome, as every other damage of a receipt is. JSON, and with it the check of the database, takes half of a
+    /// surrogate pair as an escape in any string.
+    /// </summary>
+    /// <param name="type">The name of the request type.</param>
+    /// <param name="before">The member of the kept receipt whose text is damaged, with the start of its value.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(CreateIndexRequest.TypeName, "\"difference\":\"")]
+    [Arguments(CreateIndexRequest.TypeName, "\"address\":\"")]
+    [Arguments(AddDocumentRequest.TypeName, "\"difference\":\"")]
+    [Arguments(AddDocumentRequest.TypeName, "\"address\":\"")]
+    public async Task Repeat_WhoseKeptReceiptHoldsHalfOfASurrogatePair_IsRefusedAsAStorageFailure(string type, string before,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
+        if (type == AddDocumentRequest.TypeName)
+        {
+            application.Catalogs.CreateIndex(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
+        }
+
+        await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, Database, new CapabilityAuthorization(null),
+            cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, 1, cancellationToken);
+        await door.ChangeAsync(request, cancellationToken);
+        string kept = await KeptReceiptAsync(cancellationToken);
+        await KeepAsync(kept.Replace(before, before + "\\ud800", StringComparison.Ordinal), cancellationToken);
+
+        // Act
+        CallToolResult refused = await door.ChangeAsync(request, cancellationToken);
+
+        // Assert
+        await Assert.That(await KeptReceiptAsync(cancellationToken)).Contains("\\ud800");
+        JsonObject refusal = IndexRequestDoor.ReceiptOf(refused);
+        await Assert.That(refused.IsError is true).IsTrue().Because(refusal.ToJsonString());
+        await Assert.That(refusal["code"]!.GetValue<string>()).IsEqualTo("storage_unavailable");
+        (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(refused);
+        await Assert.That((kind, writeOutcome)).IsEqualTo(("Unavailable", "Rejected"));
     }
 
     private static string Damaged(string kept, Damage damage)

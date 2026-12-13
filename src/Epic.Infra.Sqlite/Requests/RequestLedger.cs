@@ -51,7 +51,10 @@ public static class RequestLedger
     /// That the ID was not used, that the same request committed earlier, with what it made, or that the ID was used
     /// for another request.
     /// </returns>
-    /// <exception cref="JsonException">The kept receipt of the earlier request cannot be read.</exception>
+    /// <exception cref="JsonException">
+    /// The kept receipt of the earlier request cannot be read: it is not a receipt, or it holds text that is not valid
+    /// Unicode. The check constraint of the table lets both pass, because both can be valid JSON.
+    /// </exception>
     public static RequestLookup Find(DbContext db, RequestEntry request)
     {
         ArgumentNullException.ThrowIfNull(db);

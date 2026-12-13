@@ -76,14 +76,34 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
     /// <summary>
     /// Reads what a request made from the text a store kept.
     /// </summary>
+    /// <remarks>
+    /// JSON takes half of a surrogate pair as an escape inside a string or a name, and a database that checks for valid
+    /// JSON keeps such text. It fails only when it is decoded, with an exception of another type. Every caller of this
+    /// method reports a <see cref="JsonException"/> as invalid data of its store, so that failure becomes one here.
+    /// </remarks>
     /// <param name="json">The text that <see cref="ToJson"/> wrote.</param>
     /// <returns>What the request made.</returns>
-    /// <exception cref="JsonException">The text is not what <see cref="ToJson"/> writes.</exception>
+    /// <exception cref="JsonException">
+    /// The text is not what <see cref="ToJson"/> writes, or it holds text that is not valid Unicode.
+    /// </exception>
     public static RequestMade Read(string json)
     {
         ArgumentNullException.ThrowIfNull(json);
-        using var document = JsonDocument.Parse(json);
-        JsonElement root = document.RootElement;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return Read(document.RootElement);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+        {
+            // An escape that is half of a pair fails when a string or a name is decoded, and half of a pair that stands
+            // in the text itself fails when the text is parsed.
+            throw new JsonException("The kept receipt of a request holds text that is not valid Unicode.", error);
+        }
+    }
+
+    private static RequestMade Read(JsonElement root)
+    {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(KeptEffects, out JsonElement effects)
             || effects.ValueKind != JsonValueKind.Array || !root.TryGetProperty(KeptDifference, out JsonElement difference)
             || difference.ValueKind != JsonValueKind.String)
