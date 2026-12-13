@@ -15,7 +15,15 @@ public interface IHostAccessTokens
     /// Gives the access token to send now, with the sign-in that it comes from.
     /// </summary>
     /// <param name="cancellationToken">Cancels the wait.</param>
-    /// <returns>The access, or <see langword="null"/> when the person has to sign in first.</returns>
+    /// <returns>
+    /// An access of the sign-in that is kept when this is called, or <see langword="null"/> when the person has to sign in
+    /// first.
+    /// </returns>
+    /// <exception cref="HostUnavailableException">
+    /// The token had to be renewed first, and by the time it could be, the person had signed in again, so the sign-in that
+    /// is kept now is another one (<see cref="HostUnavailableReason.SignInChanged"/>). The request was started as the
+    /// earlier sign-in and is not sent as this one. Or the sign-in could not be renewed or read now.
+    /// </exception>
     ValueTask<HostAccess?> CurrentAsync(CancellationToken cancellationToken);
 
     /// <summary>

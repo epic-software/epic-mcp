@@ -428,12 +428,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        HostTokens newSignIn = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) with
-        {
-            AccessToken = "access-token-of-the-new-sign-in",
-            RefreshToken = "refresh-token-of-the-new-sign-in",
-            SignIn = "sign-in-two"
-        };
+        HostTokens newSignIn = NewSignIn(s_now.AddSeconds(secondsLeft));
         using var store = new MemoryHostTokenStore { Tokens = newSignIn };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
@@ -448,8 +443,132 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     }
 
     /// <summary>
-    /// A sign-in that was kept before sign-ins had a name has none. It still counts as one sign-in, so its token is
-    /// renewed after a refusal as before.
+    /// The kept token is about to expire, so the first token of a request waits for the lock to renew it. The person
+    /// signs in again in that time, as the same account or as another one. The request was started as the earlier
+    /// sign-in, so the new one gives it no token and keeps its refresh token.
+    /// </summary>
+    /// <param name="secondsLeft">How long the access token of the new sign-in is still valid.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(3600)]
+    [Arguments(0)]
+    public async Task CurrentAsync_PersonSignedInAgainWhileTheRenewalWaited_ReportsTheChangeAndSpendsNoRefreshToken(int secondsLeft,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        HostTokens newSignIn = NewSignIn(s_now.AddSeconds(secondsLeft));
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        store.WhileWaiting = () => store.Tokens = newSignIn;
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        Func<Task<HostAccess?>> act = () => tokens.CurrentAsync(cancellationToken).AsTask();
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived, server.Requests.Count, store.Tokens))
+            .IsEqualTo((HostUnavailableReason.SignInChanged, false, 0, newSignIn));
+    }
+
+    /// <summary>
+    /// The sign-in command is a process of its own. It holds the lock of the kept sign-in while a running local Epic
+    /// asks for the first token of a request, and it keeps the sign-in of another person before it lets go. Both use the
+    /// file on disk, as they do on a PC.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task CurrentAsync_AnotherProcessKeepsANewSignInWhileTheRenewalWaits_ReportsTheChange(CancellationToken cancellationToken)
+    {
+        // Arrange
+        Skip.Unless(OperatingSystem.IsWindows(), "The sign-in is protected with the data protection of a Windows account.");
+        using var server = new TestAuthorizationServer();
+        var store = new ProtectedHostTokenStore(ConnectedIndex.Settings, _directory.FullName, TimeProvider.System);
+        await store.WriteAsync(TestAuthorizationServer.Issued(s_now));
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+        var command = new ProtectedHostTokenStore(ConnectedIndex.Settings, _directory.FullName, TimeProvider.System);
+        HostTokens newSignIn = NewSignIn(s_now.AddHours(1));
+        using IDisposable hold = await command.LockAsync(cancellationToken);
+
+        // The call reads the earlier sign-in and finds the lock taken before it gives the task back.
+        Task<HostAccess?> call = tokens.CurrentAsync(cancellationToken).AsTask();
+        await command.WriteAsync(newSignIn);
+
+        // Act
+        hold.Dispose();
+        Func<Task<HostAccess?>> act = () => call;
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, server.Requests.Count)).IsEqualTo((HostUnavailableReason.SignInChanged, 0));
+        await Assert.That(await store.ReadAsync(cancellationToken)).IsEqualTo(newSignIn);
+    }
+
+    /// <summary>
+    /// Another local Epic of the person renewed the sign-in while this one waited to renew it. That is the same sign-in,
+    /// so its token is given, and the refresh token is not spent a second time.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C09")]
+    public async Task CurrentAsync_AnotherProcessRenewedWhileThisOneWaited_UsesThatSignInAndSpendsNoRefreshToken(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        store.WhileWaiting = () => store.Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) with
+        {
+            AccessToken = "token-of-the-other-process",
+            RefreshToken = "refresh-of-the-other-process"
+        };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
+
+        // Assert
+        await Assert.That((token, server.Requests.Count)).IsEqualTo(("token-of-the-other-process", 0));
+    }
+
+    /// <summary>
+    /// Two sign-ins that were kept without a name look the same by their name. When the token is another one, nothing
+    /// says that it is still the same person, so no token is given.
+    /// </summary>
+    /// <param name="isRefused">True when the host refused the token, false when it is about to expire.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Renewal_SignInWithoutANameReplacedByAnotherWithoutAName_ReportsTheChangeAndSpendsNoRefreshToken(bool isRefused,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        HostTokens newSignIn = NewSignIn(s_now.AddHours(1)) with { SignIn = null };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) with { SignIn = null } };
+        store.WhileWaiting = () => store.Tokens = newSignIn;
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        Func<Task<HostAccess?>> act = () => isRefused
+            ? tokens.RenewAsync(new(TestAuthorizationServer.AccessToken, null), cancellationToken).AsTask()
+            : tokens.CurrentAsync(cancellationToken).AsTask();
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, server.Requests.Count, store.Tokens)).IsEqualTo((HostUnavailableReason.SignInChanged, 0, newSignIn));
+    }
+
+    /// <summary>
+    /// A sign-in that was kept before sign-ins had a name has none. While its token is the one that the host refused, it
+    /// is the same sign-in, so its token is renewed as that of any other.
     /// </summary>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
@@ -471,4 +590,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
 
     // The access that the authorization server issued first, as the host refuses it.
     private static HostAccess Refused() => new(TestAuthorizationServer.AccessToken, TestAuthorizationServer.SignIn);
+
+    // The sign-in that the sign-in command keeps in place of the first one, perhaps that of another person.
+    private static HostTokens NewSignIn(DateTimeOffset expiresAt) => TestAuthorizationServer.Issued(expiresAt) with
+    {
+        AccessToken = "access-token-of-the-new-sign-in",
+        RefreshToken = "refresh-token-of-the-new-sign-in",
+        SignIn = "sign-in-two"
+    };
 }

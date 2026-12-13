@@ -33,8 +33,9 @@ public enum HostUnavailableReason
     KeptSignInUnavailable,
 
     /// <summary>
-    /// The host refused the token of the request, and by then the person had signed in again on this PC, perhaps as
-    /// somebody else. The request was not sent again as the new sign-in.
+    /// The person signed in again on this PC after the request was started, perhaps as somebody else, and the request
+    /// needed a renewed token: before it was sent, or after the host refused the token that it was sent with. It was not
+    /// sent as the new sign-in, so the host carried nothing out.
     /// </summary>
     SignInChanged
 }
@@ -87,8 +88,8 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.KeptSignInUnavailable =>
             "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing was sent to the host.",
         HostUnavailableReason.SignInChanged =>
-            "The host refused the sign-in that this request was sent with, and a new sign-in has replaced it on this PC since. The request was "
-            + "not sent again as the new sign-in, so the host carried nothing out. Send it again to use the new sign-in.",
+            "This request was started with the sign-in that was kept on this PC then, and a new sign-in has replaced it since. The request was "
+            + "not sent as the new sign-in, so the host carried nothing out. Send it again to use the new sign-in.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }

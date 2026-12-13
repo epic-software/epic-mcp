@@ -10,7 +10,8 @@ namespace Epic.UnitTests.Hosted;
 
 /// <summary>
 /// Checks what the connection does after the host refused the token of a request with status 401: as whom the request
-/// is sent again, with which token, how often, and that the status counts whatever its body is.
+/// is sent again, with which token, how often, and that the status counts whatever its body is. A token that is renewed
+/// before the host can refuse it follows the same rule: the request is sent as the sign-in that it was started with.
 /// </summary>
 public sealed class HostConnectionRefusalTests
 {
@@ -63,6 +64,44 @@ public sealed class HostConnectionRefusalTests
         await Assert.That(host.Requests.Select(request => (request.Method, request.Token ?? "")))
             .IsEquivalentTo([(method, TestAuthorizationServer.AccessToken)]);
         await Assert.That((authorizationServer.Requests.Count, store.Tokens)).IsEqualTo((0, newSignIn));
+    }
+
+    /// <summary>
+    /// The token of a request is about to expire, so it is renewed before the request is sent. While that renewal waits
+    /// for the lock of the kept sign-in, the person signs in again on this PC, as the same account or as another one. The
+    /// request was started as the earlier sign-in, so it is not sent as the new one: the host receives nothing.
+    /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments("GET")]
+    [Arguments("PUT")]
+    public async Task Send_PersonSignedInAgainWhileTheTokenWasRenewedBeforeSending_IsNotSentAsTheNewSignIn(string method,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(30)) };
+        HostTokens newSignIn = TestAuthorizationServer.Issued(s_now.AddHours(1)) with
+        {
+            AccessToken = "access-token-of-the-new-sign-in",
+            RefreshToken = "refresh-token-of-the-new-sign-in",
+            SignIn = "sign-in-two"
+        };
+        store.WhileWaiting = () => store.Tokens = newSignIn;
+        ScriptedHost host = new ScriptedHost().Answer(200, "{}");
+        var authorizationServer = new TestAuthorizationServer();
+        await using ServiceProvider services = Services(host, authorizationServer, store);
+        HostConnection connection = services.GetRequiredService<HostConnection>();
+
+        // Act
+        Func<Task> act = () => SendAsync(connection, method, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.SignInChanged, false));
+        await Assert.That(failure.Message).Contains("was not sent as the new sign-in").And.DoesNotContain("refused");
+        await Assert.That((host.Requests.Count, authorizationServer.Requests.Count, store.Tokens)).IsEqualTo((0, 0, newSignIn));
     }
 
     /// <summary>

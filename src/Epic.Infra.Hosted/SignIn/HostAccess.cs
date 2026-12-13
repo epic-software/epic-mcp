@@ -5,9 +5,9 @@ namespace Epic.Infra.Hosted.SignIn;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A request is sent as one sign-in. When the host refuses its token, the request may be sent again with another
-/// token of that same sign-in, and never with the token of a later one: whoever signed in since can be somebody else.
-/// The name of the sign-in is what tells the two apart.
+/// A request is sent as one sign-in. When its token is about to expire, or the host refuses it, the request may be sent
+/// with another token of that same sign-in, and never with the token of a later one: whoever signed in since can be
+/// somebody else. The name of the sign-in is what tells the two apart.
 /// </para>
 /// <para>
 /// It is a class and not a record, so that no generated text form can put the token in a log.
@@ -34,8 +34,8 @@ public sealed class HostAccess
 
     /// <summary>
     /// Gets the name of the sign-in that the token comes from: the same after every renewal, and another one after
-    /// the person signed in again. It is no secret. A sign-in that was kept before sign-ins had a name has none, and
-    /// all of those count as one sign-in.
+    /// the person signed in again. It is no secret. A sign-in that was kept before sign-ins had a name has none. Two of
+    /// those count as the same sign-in only while their token is the same.
     /// </summary>
     public string? SignIn { get; }
 }

@@ -16,10 +16,13 @@ namespace Epic.Infra.Hosted.Http;
 /// for one request at most, so a read is sent three times at most and a write twice: a renewed token gives a read no
 /// second repeat for a failure of the first kind. Status 401 counts as soon as it arrives: its body is not read, so
 /// nothing about that body can hide the refusal.</para>
-/// <para>A request is sent as one sign-in: the one that is kept when the request starts. The token for the repeat
-/// after a 401 comes from that same sign-in. When the person signed in again in between, perhaps as somebody else, the
-/// request is not sent again, and the caller learns that the sign-in changed
-/// (<see cref="HostUnavailableReason.SignInChanged"/>) and that the host carried nothing out.</para>
+/// <para>A request is sent as one sign-in: the one that is kept when the request starts. A token that is renewed before
+/// the request is sent, because the kept one is about to expire, comes from that same sign-in, and so does the token for
+/// the repeat after a 401. When the person signed in again in between, perhaps as somebody else, the request is not
+/// sent, or not sent again, and the caller learns that the sign-in changed
+/// (<see cref="HostUnavailableReason.SignInChanged"/>) and that the host carried nothing out. This holds for one
+/// request: the next one is sent as the sign-in that is kept when it starts, so an operation of several requests can
+/// start as one person and go on as another.</para>
 /// <para>Every request names local Epic and the version of its build (<see cref="HostUserAgent"/>), and nothing
 /// else about its sender.</para>
 /// </remarks>

@@ -15,13 +15,23 @@ namespace Epic.Infra.Hosted.SignIn.Cache;
 /// has to sign in, and the connection reports that with the command to run.
 /// </para>
 /// <para>
-/// A token that it gives after the host refused one comes from the same sign-in as the refused one. Every running
-/// local Epic of the person reads the same kept sign-in, and the sign-in command can replace it at any moment, with
-/// the sign-in of the same person or of another one. When that happened, it gives no token and reports that the
-/// sign-in changed (<see cref="HostUnavailableReason.SignInChanged"/>), so a request that was sent as one sign-in is
-/// never sent again as another. It is also another token than the refused one. When the authorization server answers
-/// the renewal with the refused token again, that answer is kept and no token is given, so the person signs in again.
-/// A renewal before a token expires has no such rule: nothing was refused then.
+/// Every token that it gives for a request comes from one sign-in: the one that was kept when the request asked for its
+/// first token. Every running local Epic of the person reads the same kept sign-in, and the sign-in command can replace
+/// it at any moment, with the sign-in of the same person or of another one. A renewal can wait for that command, or for
+/// another local Epic, so it reads the kept sign-in again once it holds the lock. When another sign-in is kept by then,
+/// it gives no token and reports that the sign-in changed (<see cref="HostUnavailableReason.SignInChanged"/>). That
+/// holds for the renewal before a token expires, when the request was not sent yet, as it does for the renewal after
+/// the host refused a token: a request that one person started is never sent as another.
+/// </para>
+/// <para>
+/// After a refusal the token is also another one than the refused one. When the authorization server answers the
+/// renewal with the refused token again, that answer is kept and no token is given, so the person signs in again. A
+/// renewal before a token expires has no such rule: nothing was refused then.
+/// </para>
+/// <para>
+/// A sign-in that was kept before sign-ins had a name is the same one only while its token is the same. Without a name
+/// nothing tells its renewal by another local Epic from the sign-in of somebody else, so a request that meets either
+/// is not sent.
 /// </para>
 /// <para>
 /// When the kept sign-in cannot be read, written or removed now, the store reports it as unavailable
@@ -60,33 +70,34 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
         HostTokens? tokens = await store.ReadAsync(cancellationToken).ConfigureAwait(false);
         return tokens is null || !IsExpiring(tokens)
             ? Access(tokens)
-            : await RenewAsync(null, cancellationToken).ConfigureAwait(false);
+            : await RenewAsync(Access(tokens), isRefused: false, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>
     ValueTask<HostAccess?> IHostAccessTokens.RenewAsync(HostAccess refused, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(refused);
-        return new(RenewAsync(refused, cancellationToken));
+        return new(RenewAsync(refused, isRefused: true, cancellationToken));
     }
 
-    // The caller's token ends only the wait: for the lock, and then for the renewal, which goes on and releases the
-    // lock when it is done. Without a refused access, the renewal is the one before a token expires.
-    private async Task<HostAccess?> RenewAsync(HostAccess? refused, CancellationToken cancellationToken)
+    // The access is the one that the request holds: the host refused its token, or the token is about to expire and was
+    // not sent. The caller's token ends only the wait: for the lock, and then for the renewal, which goes on and
+    // releases the lock when it is done.
+    private async Task<HostAccess?> RenewAsync(HostAccess held, bool isRefused, CancellationToken cancellationToken)
     {
         IDisposable hold = await store.LockAsync(cancellationToken).ConfigureAwait(false);
-        return await RenewHeldAsync(hold, refused).WaitAsync(cancellationToken).ConfigureAwait(false);
+        return await RenewLockedAsync(hold, held, isRefused).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task<HostAccess?> RenewHeldAsync(IDisposable hold, HostAccess? refused)
+    private async Task<HostAccess?> RenewLockedAsync(IDisposable hold, HostAccess held, bool isRefused)
     {
         using (hold)
         {
-            return await RenewAsync(refused).ConfigureAwait(false);
+            return await RenewAsync(held, isRefused).ConfigureAwait(false);
         }
     }
 
-    private async Task<HostAccess?> RenewAsync(HostAccess? refused)
+    private async Task<HostAccess?> RenewAsync(HostAccess held, bool isRefused)
     {
         HostTokens? tokens = await store.ReadAsync(CancellationToken.None).ConfigureAwait(false);
         if (tokens is null)
@@ -94,17 +105,18 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
             return null;
         }
 
-        // The person signed in again while the request was at the host, perhaps as somebody else. The request that
-        // the host refused was sent as the earlier sign-in, so no token of this one answers for it, and the refresh
-        // token of this one is not spent for it.
-        if (refused is not null && !string.Equals(tokens.SignIn, refused.SignIn, StringComparison.Ordinal))
+        // The person signed in again while the request was at the host or waited for the lock, perhaps as somebody else.
+        // The request belongs to the earlier sign-in, so no token of this one answers for it, and the refresh token of
+        // this one is not spent for it.
+        if (!IsSameSignIn(tokens, held))
         {
             throw new HostUnavailableException(HostUnavailableReason.SignInChanged);
         }
 
         // Another local Epic of this person renewed the sign-in while this one waited. A refresh token is often
         // valid once, so using the stale one now would end the sign-in for both.
-        if (!string.Equals(tokens.AccessToken, refused?.Token, StringComparison.Ordinal) && !IsExpiring(tokens))
+        string? refusedToken = isRefused ? held.Token : null;
+        if (!string.Equals(tokens.AccessToken, refusedToken, StringComparison.Ordinal) && !IsExpiring(tokens))
         {
             return Access(tokens);
         }
@@ -146,8 +158,14 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
         // The authorization server gave the token again that the host just refused. What it answered is kept all the
         // same, because it may have replaced the refresh token with this answer. But the host would refuse the token
         // a second time, so there is none to send the request with.
-        return refused is not null && string.Equals(renewed.AccessToken, refused.Token, StringComparison.Ordinal) ? null : Access(renewed);
+        return string.Equals(renewed.AccessToken, refusedToken, StringComparison.Ordinal) ? null : Access(renewed);
     }
+
+    // The name tells the renewal of a sign-in from another sign-in. Two sign-ins without a name cannot be told apart by
+    // it, so there only the token itself says that nothing changed.
+    private static bool IsSameSignIn(HostTokens kept, HostAccess held) =>
+        string.Equals(kept.SignIn, held.SignIn, StringComparison.Ordinal)
+        && (held.SignIn is not null || string.Equals(kept.AccessToken, held.Token, StringComparison.Ordinal));
 
     [return: NotNullIfNotNull(nameof(tokens))]
     private static HostAccess? Access(HostTokens? tokens) => tokens is null ? null : new(tokens.AccessToken, tokens.SignIn);
