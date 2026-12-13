@@ -211,18 +211,21 @@ internal sealed partial class IndexTools
     /// <remarks>
     /// For a new dossier, omit the expected revision. For an edit, supply the revision loaded by
     /// <see cref="EditDossier"/>. Reuse the request revision ID only for identical content. After a stale
-    /// edit, reload the composition and reconcile changes before saving with a fresh revision ID.
+    /// edit, reload the composition and reconcile changes before saving with a fresh revision ID. A save replaces the
+    /// whole composition, so a misspelt member is refused and not dropped. The two members that a loaded draft carries
+    /// beside the draft itself are left out.
     /// </remarks>
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
-    /// <param name="draft">The complete dossier: every page, statement and source of the new revision. Anything left out is not in the new revision.</param>
+    /// <param name="draft">The complete dossier: every page, statement and source of the new revision. Anything left out is not in the new revision, and a member that a draft does not have is refused.</param>
     /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the save before it commits.</param>
     /// <returns>The saved revision.</returns>
     [McpServerTool(Name = DossierSaveName, Title = "Save a dossier", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DossierEntry))]
     [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
-    public partial ValueTask<CallToolResult> SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft,
+    public partial ValueTask<CallToolResult> SaveDossier(Guid workspaceId, string shortKey,
+        [KnownMembersOnly(DossierDraftResult.NoticeMember, StorageNamedResult.Member)] DossierDraft draft,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
         WriteDossierAsync(storage, IndexContractOperations.SaveDossier,
             dossiers => dossiers.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken), cancellationToken);

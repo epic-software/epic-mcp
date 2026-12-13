@@ -10,8 +10,8 @@ namespace Epic.Modules.Index.Results;
 /// <remarks>
 /// <para>
 /// The members after the notice are those of <see cref="DossierDraft"/>, under the same names and in the same order.
-/// A caller can pass the whole result back as the draft of a save: binding leaves out a member that a draft does not
-/// have, so the notice and the name of the storage reach no store and no host.
+/// A caller can pass the whole result back as the draft of a save: the save leaves out the notice and the name of the
+/// storage, so they reach no store and no host, and refuses every other member that a draft does not have.
 /// </para>
 /// <para>
 /// The draft itself belongs to the application layer. A host answers with it and a store keeps its digest, so the
@@ -42,6 +42,11 @@ internal sealed record DossierDraftResult(
     [property: Description("Document IDs of the uploaded Index documents the dossier attaches.")] IReadOnlyList<string> SourceIds,
     [property: Description("Statements (claims with their sources) that the pages embed; null means none.")] IReadOnlyList<DossierStatementDraft>? Statements) : IThirdPartyTextResult
 {
+    /// <summary>
+    /// Names the member of <see cref="DataNotice"/> as it stands in the JSON, which a draft that is passed back carries.
+    /// </summary>
+    internal const string NoticeMember = "dataNotice";
+
     /// <summary>
     /// Frames a draft.
     /// </summary>

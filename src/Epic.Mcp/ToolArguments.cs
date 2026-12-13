@@ -26,8 +26,13 @@ namespace Epic.Mcp;
 /// member. A date and time must state its offset as well: the schema asks for one, and binding would read a time
 /// without an offset in the time zone of this PC, which no caller was told. In a nested object it reports a
 /// missing member only when the type that binding reads it into cannot be read without it. It does not enforce the
-/// rest of the <c>required</c> list there or reject unknown members, because binding accepts both and the tool
-/// reports them in its own words. Other schema rules are left to binding and the tool.
+/// rest of the <c>required</c> list there, because binding reads the object without it and the tool reports what it
+/// misses in its own words. Other schema rules are left to binding and the tool.
+/// <para>
+/// A member of a nested object that the schema does not know is dropped by binding, and nobody reports it. The check
+/// refuses it for a parameter that the tool marks with <see cref="KnownMembersOnlyAttribute"/>, whose loss would change
+/// what is stored, and names its path and the members that come nearest. Everywhere else it passes.
+/// </para>
 /// <para>
 /// A name means here what it means to binding. A parameter is found by its own spelling only, so another letter case is
 /// an unknown argument. A member of a nested object is found in any letter case, so every rule above holds for it in any
@@ -44,6 +49,9 @@ public static class ToolArguments
     /// Limits one answer to the problems a caller can act on in a single retry.
     /// </summary>
     private const int MaxProblems = 8;
+
+    // How many letters a misspelt name may differ from the name it is taken for.
+    private const int MaximumSlips = 3;
 
     private const string Uuid = "uuid";
     private const string Date = "date";
@@ -113,7 +121,8 @@ public static class ToolArguments
 
             ParameterInfo? parameter = Array.Find(bound, candidate => candidate.Name == name);
             Check(name, schema, value, parameter?.ParameterType, problems,
-                anyName: parameter?.IsDefined(typeof(ResolvedByToolAttribute), inherit: false) is true);
+                anyName: parameter?.IsDefined(typeof(ResolvedByToolAttribute), inherit: false) is true,
+                ignored: parameter?.GetCustomAttribute<KnownMembersOnlyAttribute>(inherit: false)?.Ignored);
         }
 
         return Limit(problems);
@@ -123,8 +132,10 @@ public static class ToolArguments
         problems.Count <= MaxProblems ? problems : problems.GetRange(0, MaxProblems);
 
     // The type is what binding reads the value into, or null when that is not known. With any name, the names that the
-    // schema lists are not judged, because the tool resolves them.
-    private static void Check(string path, JsonElement schema, JsonElement value, Type? type, List<string> problems, bool anyName = false)
+    // schema lists are not judged, because the tool resolves them. A list of ignored members, also an empty one, says
+    // that every other member of an object must be one that the schema knows, here and below. Null says that none need be.
+    private static void Check(string path, JsonElement schema, JsonElement value, Type? type, List<string> problems, bool anyName = false,
+        IReadOnlyList<string>? ignored = null)
     {
         if (problems.Count >= MaxProblems || schema.ValueKind != JsonValueKind.Object)
         {
@@ -184,7 +195,7 @@ public static class ToolArguments
         if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties)
             && properties.ValueKind == JsonValueKind.Object)
         {
-            CheckMembers(path, properties, value, type, problems);
+            CheckMembers(path, properties, value, type, problems, ignored);
         }
         else if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out JsonElement items))
         {
@@ -192,12 +203,13 @@ public static class ToolArguments
             Type? itemType = type is null ? null : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).ElementType;
             foreach (JsonElement item in value.EnumerateArray())
             {
-                Check($"{path}[{index++}]", items, item, itemType, problems);
+                Check($"{path}[{index++}]", items, item, itemType, problems, ignored: ignored);
             }
         }
     }
 
-    private static void CheckMembers(string path, JsonElement properties, JsonElement value, Type? type, List<string> problems)
+    private static void CheckMembers(string path, JsonElement properties, JsonElement value, Type? type, List<string> problems,
+        IReadOnlyList<string>? ignored)
     {
         (string? Name, JsonElement Value)[] given = [.. value.EnumerateObject().Select(member => (NameOf(member), member.Value))];
         problems.AddRange(RequiredBy(type).Where(name => !Array.Exists(given, member => s_memberNames.Equals(member.Name, name)))
@@ -216,9 +228,49 @@ public static class ToolArguments
             }
             else if (Declared(properties, name) is { } declared)
             {
-                Check($"{path}.{declared.Name}", declared.Value, member, MemberOf(type, name), problems);
+                // What may be ignored belongs to the object itself. Below it nothing is.
+                Check($"{path}.{declared.Name}", declared.Value, member, MemberOf(type, name), problems, ignored: ignored is null ? null : []);
+            }
+            else if (ignored is not null && !ignored.Contains(name, s_memberNames))
+            {
+                problems.Add($"'{path}.{name}' is not a member that this tool knows. {Nearest(properties, name)}");
             }
         }
+    }
+
+    // Names the members of an object that a misspelt name may stand for, or all of them when none comes near.
+    private static string Nearest(JsonElement properties, string name)
+    {
+        string[] known = [.. properties.EnumerateObject().Select(property => property.Name)];
+        string[] near = [.. known.Where(candidate => IsNear(candidate, name))];
+        return near.Length > 0 ? $"Did you mean {string.Join(" or ", near)}?" : $"The members there are: {string.Join(", ", known)}.";
+    }
+
+    // Two names are near when one holds the other, such as page and pageId, or when they differ in few letters. The letter
+    // case counts for nothing, because binding does not look at it either.
+    private static bool IsNear(string known, string given) =>
+        (Math.Min(known.Length, given.Length) > 2
+            && (known.Contains(given, StringComparison.OrdinalIgnoreCase) || given.Contains(known, StringComparison.OrdinalIgnoreCase)))
+        || (Math.Abs(known.Length - given.Length) <= MaximumSlips && Slips(known, given) <= Math.Min(MaximumSlips, (known.Length + 1) / 3));
+
+    // The number of letters to add, leave out or replace to write one name as the other.
+    private static int Slips(string known, string given)
+    {
+        int[] previous = [.. Enumerable.Range(0, given.Length + 1)];
+        foreach ((int row, char letter) in known.Index())
+        {
+            int[] current = new int[given.Length + 1];
+            current[0] = row + 1;
+            for (int column = 0; column < given.Length; column++)
+            {
+                int replaced = previous[column] + (char.ToUpperInvariant(letter) == char.ToUpperInvariant(given[column]) ? 0 : 1);
+                current[column + 1] = Math.Min(replaced, Math.Min(previous[column + 1], current[column]) + 1);
+            }
+
+            previous = current;
+        }
+
+        return previous[^1];
     }
 
     // The member that a schema declares under a name, or null when it declares none. A name in the spelling of the schema
