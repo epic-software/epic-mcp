@@ -29,15 +29,15 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
         }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
+    /// <remarks>Finds the workspace and makes one lookup of the index by its key. It reads no folder and no document.</remarks>
+    public Task RequireIndexAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        _work.ReadAsync(db => OwnerOfAsync(db, workspaceId, shortKey, cancellationToken), IndexStorageFailures.Translate, cancellationToken);
+
+    /// <inheritdoc/>
     public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
         _work.ReadAsync(async db =>
         {
-            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
-            if (!await new IndexStore(db).ExistsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false))
-            {
-                throw new IndexNotFoundException("Choose an index in this workspace.");
-            }
-
+            Guid workspace = await OwnerOfAsync(db, workspaceId, shortKey, cancellationToken).ConfigureAwait(false);
             var result = new IndexSources(
                 await new FolderStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false),
                 await new DocumentStore(db).ListAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false));
@@ -83,4 +83,13 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
             return new(folder, HasWrite: true);
         }, (error, phase) => IndexStorageFailures.Translate(error, phase,
             $"The Index commit could not be confirmed. Read index {shortKey} in workspace {workspaceId} to check for folder {name}."), cancellationToken);
+
+    // The workspace of an index that this host may serve. Every read of one index passes here first.
+    private async Task<Guid> OwnerOfAsync(IndexDbContext db, Guid workspaceId, string shortKey, CancellationToken cancellationToken)
+    {
+        Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
+        return await new IndexStore(db).ExistsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false)
+            ? workspace
+            : throw new IndexNotFoundException("Choose an index in this workspace.");
+    }
 }

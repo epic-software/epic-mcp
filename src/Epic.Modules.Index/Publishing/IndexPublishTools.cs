@@ -183,8 +183,10 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             var steps = new PublishSteps(pairing, authorization);
             steps.RequireShare();
 
-            // The workspace. One outside the operator's limit is refused before its receipt could be answered.
-            await RequireIndexAsync(reference.Index, cancellationToken);
+            // The index. Receipts are kept by the text of the plan alone, so nothing in their table knows the operator's
+            // workspace limit. The local catalog knows it: it refuses a workspace outside the limit, and an index that this
+            // PC does not hold, as it does for every other Index tool. It reads nothing of what the index holds.
+            await storages.Local.Catalogs.RequireIndexAsync(reference.Index.WorkspaceId, reference.Index.ShortKey, cancellationToken);
 
             // The plan again. A plan that no longer holds is not asked about.
             if (await steps.FindPlanAsync(reference, cancellationToken) is not { } current)
@@ -239,11 +241,6 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         return ToolResults.Receipt(receipt);
     }
 
-    // Receipts are kept by the text of the plan alone, so nothing in their table knows the operator's workspace limit.
-    // The local catalog knows it: reading the index there refuses a workspace outside the limit, and an index that
-    // this PC does not hold, as it does for every other Index tool.
-    private Task RequireIndexAsync(IndexDestination index, CancellationToken cancellationToken) =>
-        storages.Local.Catalogs.SourcesAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
 
     // Answers a plan that no longer holds. The publish of the plan is itself such a change: when it completed, in an
     // earlier call or in one that ran beside this one, its receipt is answered. The receipt is looked up now and not

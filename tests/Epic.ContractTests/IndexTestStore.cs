@@ -38,6 +38,14 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
         UseAsync<IIndexCatalogStore, IndexCatalog>(store => store.CatalogAsync(cancellationToken));
 
     /// <inheritdoc/>
+    public Task RequireIndexAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        UseAsync<IIndexCatalogStore, bool>(async store =>
+        {
+            await store.RequireIndexAsync(workspaceId, shortKey, cancellationToken);
+            return true;
+        });
+
+    /// <inheritdoc/>
     public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
         UseAsync<IIndexCatalogStore, IndexSources>(store => store.SourcesAsync(workspaceId, shortKey, cancellationToken));
 

@@ -15,6 +15,19 @@ public interface IIndexCatalogStore
     Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lets a read through to an index that this host may serve, without reading what the index holds.
+    /// </summary>
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>A task that completes when the index is there.</returns>
+    /// <exception cref="IndexNotFoundException">
+    /// The workspace is unknown or outside the operator's limit, or it has no index with that key. The failure is the
+    /// one of <see cref="SourcesAsync"/>.
+    /// </exception>
+    Task RequireIndexAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Reads a consistent view of folders and uploads within a single index.
     /// </summary>
     /// <param name="workspaceId">The registered workspace that owns the index.</param>

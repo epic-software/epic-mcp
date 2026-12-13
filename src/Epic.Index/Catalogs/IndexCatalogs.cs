@@ -19,6 +19,16 @@ public sealed class IndexCatalogs(IIndexCatalogStore store) : IIndexCatalogs
     public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => store.CatalogAsync(cancellationToken);
 
     /// <summary>
+    /// Lets a caller through to an index that this host may serve, without reading what the index holds.
+    /// </summary>
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>A task that completes when the index is there.</returns>
+    public Task RequireIndexAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        store.RequireIndexAsync(workspaceId, shortKey, cancellationToken);
+
+    /// <summary>
     /// Lists source metadata in the selected workspace and index.
     /// </summary>
     /// <param name="workspaceId">The registered workspace that owns the index.</param>
