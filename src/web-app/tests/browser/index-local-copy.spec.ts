@@ -97,6 +97,36 @@ for (const exit of [
   })
 }
 
+test("a fetch that ends while an upload is paused keeps its result on screen until the copy opens", async ({ page }) => {
+  const folder = { id: "folder-1", workspaceId: guide.workspaceId, indexKey: guide.shortKey, name: "Evidence" }
+  await answerLocalCopy(page, {
+    host: { ...held, sources: { folders: [folder], documents: [] } }, pc: empty,
+    comparisons: [comparison({ index: copy, onThisPc: false }), comparison({ index: copy })],
+    fetches: [transfer({ index: copy, steps: [step("index", "Guide"), step("document", "Evidence.md")] })], lost: ["index_upload"],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research&page=" + encodeURIComponent("#/index/workspace-1/GUIDE/sources"))
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Upload", exact: true }).click()
+  const upload = app.getByRole("dialog", { name: "Upload Markdown" })
+  await upload.getByLabel("Markdown file").setInputFiles({ name: "Notes.md", mimeType: "text/markdown", buffer: Buffer.from("Notes") })
+  await upload.getByRole("button", { name: "Upload Markdown", exact: true }).click()
+  await upload.getByRole("button", { name: "Pause upload" }).click()
+  await expect(app.getByRole("button", { name: "Resume upload" })).toBeVisible()
+
+  await app.getByRole("button", { name: "Work on a local copy" }).click()
+  const guard = app.getByRole("dialog", { name: "Discard drafts?" })
+  await guard.getByRole("button", { name: "Keep drafts" }).click()
+  const dialog = app.getByRole("dialog", { name: "Work on a local copy of Guide" })
+  await expect(dialog.getByRole("region", { name: "Brought to this PC" })).toContainText("Evidence.md")
+  expect(await hash(app)).toBe("#/index/workspace-1/GUIDE/sources")
+
+  await dialog.getByRole("button", { name: "Open the local copy" }).click()
+  await guard.getByRole("button", { name: "Discard drafts" }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/local/workspace-1/GUIDE")
+  await expect(app.getByRole("region", { name: "Local copy", exact: true })).toContainText("Evidence.md")
+  await expect(app.getByRole("dialog")).toHaveCount(0)
+})
+
 test("a workspace of the host joins this PC only after the person agrees, and the copy opens without selecting it", async ({ page }) => {
   const handbook = { workspaceId: shared.id, shortKey: "handbook", title: "Handbook", description: "" }
   const target = { workspaceId: handbook.workspaceId, shortKey: handbook.shortKey }

@@ -122,7 +122,7 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
   function openCopy(result: IndexTransfer) {
     arrivals.set(result)
     destinations.open(result.index, "local")
-    close()
+    // A draft can keep the person here. The dialog stays with its result until the page really changes, and leaving closes it.
     navigate?.(indexHref({ view: "index", workspaceId: result.index.workspaceId, shortKey: result.index.shortKey }, "local"))
   }
 
@@ -147,7 +147,7 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
       flow: createFetchFlow({
         tools,
         request: { workspaceId: target.workspaceId, shortKey: target.shortKey, dossierId: dossier.id, takeHost: true },
-        onFetched: () => settled(target),
+        onSettled: () => settled(target),
       }) })
   }
 

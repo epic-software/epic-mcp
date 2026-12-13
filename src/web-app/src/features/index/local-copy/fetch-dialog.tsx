@@ -37,7 +37,10 @@ export function FetchDialog({ title, description, workspaceName, canJoin, flow, 
         {state.error && <Alert variant="destructive" role="alert"><AlertDescription>{state.error}</AlertDescription></Alert>}
       </div>}
       {state.phase === "fetching" && <p role="status" className="text-sm text-muted-foreground">Bringing it to this PC…</p>}
-      {state.phase === "failed" && <Alert variant="destructive" role="alert"><AlertDescription>{state.error}</AlertDescription></Alert>}
+      {state.phase === "failed" && <Alert variant="destructive" role="alert"><AlertDescription>
+        <p>{state.error}</p>
+        {state.from === "fetch" && state.mayHaveStored && <p>Some of it may be on this PC already. Trying again brings only what is missing.</p>}
+      </AlertDescription></Alert>}
       {state.phase === "done" && <TransferReport result={state.result} done="Brought to this PC" alreadyThere="Already on this PC"
         nothing="This PC already had everything." rest="What is listed as brought is on this PC. Try again to bring the rest." />}
       <DialogFooter>

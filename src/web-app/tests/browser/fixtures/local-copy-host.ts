@@ -25,6 +25,8 @@ interface LocalCopyCase {
   publishes?: Answer<IndexTransfer>[]
   /** Tools whose answers wait for `releaseAnswers`. Each call is recorded when it arrives. */
   held?: string[]
+  /** Tools whose calls fail in transit: the call is recorded and carried out, and its answer never comes. */
+  lost?: string[]
 }
 
 interface ToolCall { tool: string; args: Record<string, unknown> }
@@ -35,7 +37,7 @@ interface ToolCall { tool: string; args: Record<string, unknown> }
  * written to it. Every other call goes on to the test host.
  */
 export async function answerLocalCopy(page: Page, config: LocalCopyCase) {
-  await page.addInitScript(({ host, pc, comparisons = [], dossierComparisons = [], fetches = [], publishes = [], held = [] }) => {
+  await page.addInitScript(({ host, pc, comparisons = [], dossierComparisons = [], fetches = [], publishes = [], held = [], lost = [] }) => {
     if (window !== window.top) return
     const calls: ToolCall[] = []
     Object.assign(window, { localCopyCalls: calls })
@@ -91,17 +93,23 @@ export async function answerLocalCopy(page: Page, config: LocalCopyCase) {
       const tool = request?.params?.name
       if (request?.jsonrpc !== "2.0" || request.method !== "tools/call" || !tool || (!tool.startsWith("index_") && tool !== "workspace_launch")) return
       const args = request.params?.arguments ?? {}
-      const answer = answerOf(tool, args) as object | undefined
+      const reply = (message: object) => (event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, ...message }, { targetOrigin: location.origin })
+      // A held call is carried out when its answer goes, so a page that reads meanwhile sees the places as they were.
+      const waits = held.includes(tool)
+      const answer = waits ? {} : answerOf(tool, args) as object | undefined
       if (!answer) return
       calls.push({ tool, args })
       event.stopImmediatePropagation()
-      const failure = "refused" in answer && { code: "MOD103", failure: "Validation", message: answer.refused, ...("member" in answer ? { member: answer.member } : {}) }
-      const result = failure ? { isError: true, _meta: { "epic/failure": failure }, content: [{ type: "text", text: failure.message }] }
-        : { content: [], structuredContent: answer }
-      const reply = () => (event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, result }, { targetOrigin: location.origin })
-      if (held.includes(tool)) void released.then(reply)
-      else reply()
+      if (waits) void released.then(() => reply({ result: resultOf(answerOf(tool, args) as object) }))
+      else if (lost.includes(tool)) reply({ error: { code: -32603, message: "The answer was lost." } })
+      else reply({ result: resultOf(answer) })
     }, true)
+
+    function resultOf(answer: object) {
+      const failure = "refused" in answer && { code: "MOD103", failure: "Validation", message: answer.refused, ...("member" in answer ? { member: answer.member } : {}) }
+      return failure ? { isError: true, _meta: { "epic/failure": failure }, content: [{ type: "text", text: failure.message }] }
+        : { content: [], structuredContent: answer }
+    }
   }, config)
   return async (tool: string) => (await page.evaluate(() => (window as unknown as { localCopyCalls: ToolCall[] }).localCopyCalls))
     .filter(call => call.tool === tool).map(call => call.args)

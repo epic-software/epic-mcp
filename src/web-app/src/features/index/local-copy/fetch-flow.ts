@@ -1,10 +1,11 @@
 import { createCell } from "./cell.ts"
-import { failureMessage, type FetchRequest, type IndexTransfer, type LocalCopyTools } from "./local-copy.ts"
+import { failureMessage, storedNothing, type FetchRequest, type IndexTransfer, type LocalCopyTools } from "./local-copy.ts"
 
 /**
  * A fetch as its dialog shows it. `join` waits for the person when the workspace of the host is not on this PC yet,
  * and `confirm` when the version of the host is to replace a dossier that also changed here. `holdsIndex` says
- * whether this PC holds the index after the run, so that its local page can be opened.
+ * whether this PC holds the index after the run, so that its local page can be opened. `mayHaveStored` says that a
+ * fetch failed without a word on what it stored.
  */
 type FetchState =
   | { phase: "comparing" }
@@ -12,42 +13,54 @@ type FetchState =
   | { phase: "confirm" }
   | { phase: "fetching" }
   | { phase: "done"; result: IndexTransfer; holdsIndex: boolean }
-  | { phase: "failed"; error: string; from: "compare" | "fetch" }
+  | { phase: "failed"; error: string; from: "compare" }
+  | { phase: "failed"; error: string; from: "fetch"; mayHaveStored: boolean }
 
 /**
  * Brings an index to this PC, or takes the version of the host for one dossier. `join` registers the workspace of
- * the host on this PC and is absent when this installation cannot do that. `onFetched` runs with every result.
+ * the host on this PC and is absent when this installation cannot do that. `onSettled` runs after every fetch, also one
+ * that failed, because that one can have stored something. `onFetched` runs after it with every result. Both run when
+ * the state already tells how the fetch ended.
  */
-export function createFetchFlow({ tools, request, join, onFetched }: {
+export function createFetchFlow({ tools, request, join, onSettled, onFetched }: {
   tools: Pick<LocalCopyTools, "compare" | "fetch">
   request: FetchRequest
   join?: () => Promise<unknown>
-  onFetched: (result: IndexTransfer, holdsIndex: boolean) => void
+  onSettled?: () => void
+  onFetched?: (result: IndexTransfer, holdsIndex: boolean) => void
 }) {
   const state = createCell<FetchState>(request.takeHost ? { phase: "confirm" } : { phase: "comparing" })
   let run = 0
+  let ended = false
   let comparing: AbortController | undefined
   // A dossier is taken into an index that this PC holds already.
   let onThisPc = Boolean(request.takeHost)
 
   async function fetch() {
-    const mine = ++run
+    if (ended) return
+    // Nothing starts another run while this one is on its way, and `cancel` leaves it alone.
+    run++
     state.set({ phase: "fetching" })
+    let result: IndexTransfer
     try {
-      const result = await tools.fetch(request)
-      const index = result.steps.filter(step => step.kind === "index")
-      // An index that was left, or whose answer was lost, is no copy that can be opened.
-      const missing = index.some(step => step.fate === "left" || step.fate === "unconfirmed")
-      const holdsIndex = !missing && (onThisPc || result.complete || index.length > 0)
-      onThisPc ||= holdsIndex
-      onFetched(result, holdsIndex)
-      if (mine === run) state.set({ phase: "done", result, holdsIndex })
+      result = await tools.fetch(request)
     } catch (failure) {
-      if (mine === run) state.set({ phase: "failed", error: failureMessage(failure, "Could not bring this to this PC."), from: "fetch" })
+      state.set({ phase: "failed", error: failureMessage(failure, "Could not bring this to this PC."), from: "fetch", mayHaveStored: !storedNothing(failure) })
+      onSettled?.()
+      return
     }
+    const index = result.steps.filter(step => step.kind === "index")
+    // An index that was left, or whose answer was lost, is no copy that can be opened.
+    const missing = index.some(step => step.fate === "left" || step.fate === "unconfirmed")
+    const holdsIndex = !missing && (onThisPc || result.complete || index.length > 0)
+    onThisPc ||= holdsIndex
+    state.set({ phase: "done", result, holdsIndex })
+    onSettled?.()
+    onFetched?.(result, holdsIndex)
   }
 
   async function start() {
+    if (ended) return
     if (request.takeHost) {
       state.set({ phase: "confirm" })
       return
@@ -76,7 +89,7 @@ export function createFetchFlow({ tools, request, join, onFetched }: {
     async proceed() {
       const current = state.get()
       if (current.phase === "confirm" || current.phase === "done") return fetch()
-      if (current.phase !== "join" || current.busy || !join) return
+      if (current.phase !== "join" || current.busy || !join || ended) return
       const mine = ++run
       state.set({ phase: "join", busy: true })
       try {
@@ -88,12 +101,14 @@ export function createFetchFlow({ tools, request, join, onFetched }: {
       if (mine === run) await fetch()
     },
     /**
-     * Ends the run when the person cancels or leaves the page. A comparison or a join that still answers then starts
-     * no fetch. A fetch that was sent cannot be recalled: it goes on, and its state waits for the answer.
-     * @returns Whether the run ended. False while a fetch is on its way.
+     * Ends the flow when the person cancels or leaves the page. Nothing is compared, joined or fetched after it, also
+     * not when a comparison or a join still answers. A fetch that was sent cannot be recalled: it goes on, and its
+     * state waits for the answer.
+     * @returns Whether the flow ended. False while a fetch is on its way.
      */
     cancel(): boolean {
       if (state.get().phase === "fetching") return false
+      ended = true
       run++
       comparing?.abort()
       return true

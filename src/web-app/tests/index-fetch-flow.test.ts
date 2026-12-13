@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createArrivals } from "../src/features/index/local-copy/arrivals.ts"
-import { createFetchFlow } from "../src/features/index/local-copy/fetch-flow.ts"
+import { createFetchFlow, type FetchFlow } from "../src/features/index/local-copy/fetch-flow.ts"
 import type { CompareRequest, FetchRequest, IndexComparison, IndexTransfer } from "../src/features/index/local-copy/local-copy.ts"
 import { answering, comparison, index, later, step, transfer } from "./index-local-copy-fixtures.ts"
+import { lostAnswer, refusedWrite } from "./index-local-copy-refusal.ts"
 
 function fetching({ comparisons = [], results = [], request = index, joins }: {
   comparisons?: (IndexComparison | Error | Promise<IndexComparison>)[]
@@ -15,18 +16,51 @@ function fetching({ comparisons = [], results = [], request = index, joins }: {
   const fetch = answering<[FetchRequest], IndexTransfer>(...results)
   const join = joins && answering<[], string>(...joins)
   const fetched: { result: IndexTransfer; holdsIndex: boolean }[] = []
-  const flow = createFetchFlow({ tools: { compare: compare.answer, fetch: fetch.answer }, request, join: join?.answer, onFetched: (result, holdsIndex) => { fetched.push({ result, holdsIndex }) } })
-  return { flow, compares: compare.calls, fetches: fetch.calls, joined: join?.calls ?? [], fetched }
+  // The state that the dialog shows at the moment that the page hears of the end of a fetch.
+  const settled: string[] = []
+  const flow: FetchFlow = createFetchFlow({ tools: { compare: compare.answer, fetch: fetch.answer }, request, join: join?.answer,
+    onSettled: () => { settled.push(flow.getSnapshot().phase) },
+    onFetched: (result, holdsIndex) => { settled.push("told"); fetched.push({ result, holdsIndex }) } })
+  return { flow, compares: compare.calls, fetches: fetch.calls, joined: join?.calls ?? [], fetched, settled }
 }
 
 test("an index whose workspace is on this PC is fetched at once", async () => {
   const result = transfer({ steps: [step("index", "guide"), step("document", "one")] })
-  const { flow, compares, fetches, fetched } = fetching({ comparisons: [comparison({ onThisPc: false })], results: [result] })
+  const { flow, compares, fetches, fetched, settled } = fetching({ comparisons: [comparison({ onThisPc: false })], results: [result] })
   await flow.start()
   assert.deepEqual(compares.map(([request]) => request), [index])
   assert.deepEqual(fetches, [[index]])
   assert.deepEqual(fetched, [{ result, holdsIndex: true }])
   assert.deepEqual(flow.getSnapshot(), { phase: "done", result, holdsIndex: true })
+  // The result is in the dialog before the page opens the copy, so a question about a draft cannot leave it without one.
+  assert.deepEqual(settled, ["done", "told"])
+})
+
+test("taking the version of the host whose call fails in transit has the page read again, and says that it may be here already", async () => {
+  const request = { ...index, dossierId: "brief", takeHost: true }
+  const result = transfer({ dossierId: "brief", steps: [step("dossier", "brief", "alreadyThere")] })
+  const { flow, fetches, fetched, settled } = fetching({ results: [lostAnswer(), refusedWrite("You may not write here."), result], request })
+  await flow.proceed()
+  assert.deepEqual(flow.getSnapshot(), { phase: "failed", error: "The connection was lost.", from: "fetch", mayHaveStored: true })
+  assert.deepEqual([settled, fetched], [["failed"], []])
+
+  // A refusal says that nothing was stored. The page reads again all the same.
+  await flow.retry()
+  assert.deepEqual(flow.getSnapshot(), { phase: "failed", error: "You may not write here.", from: "fetch", mayHaveStored: false })
+  await flow.retry()
+  assert.deepEqual(flow.getSnapshot(), { phase: "done", result, holdsIndex: true })
+  assert.deepEqual([settled, fetches.length], [["failed", "failed", "done", "told"], 3])
+})
+
+test("a flow that the person cancelled fetches nothing, whatever is still clicked", async () => {
+  const { flow, compares, fetches, joined } = fetching({
+    comparisons: [comparison({ onThisPc: false, workspaceOnThisPc: false }), comparison()], results: [transfer()], joins: ["joined"],
+  })
+  await flow.start()
+  assert.equal(flow.cancel(), true)
+  await flow.proceed()
+  await flow.start()
+  assert.deepEqual([compares.length, joined.length, fetches.length], [1, 0, 0])
 })
 
 test("a workspace that this PC lacks is joined only after the person agrees, and then the index is fetched", async () => {
@@ -65,7 +99,7 @@ test("a run that stopped before the index was made leaves no copy to open, and t
 
   // The rest of the copy, after a request that failed as a whole.
   await flow.proceed()
-  assert.deepEqual(flow.getSnapshot(), { phase: "failed", error: "The host is not reachable.", from: "fetch" })
+  assert.deepEqual(flow.getSnapshot(), { phase: "failed", error: "The host is not reachable.", from: "fetch", mayHaveStored: true })
   await flow.retry()
   assert.deepEqual(flow.getSnapshot(), { phase: "done", result: transfer(), holdsIndex: true })
 })
