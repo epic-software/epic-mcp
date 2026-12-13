@@ -35,7 +35,7 @@ namespace Epic.Index.Data.Remote.Api;
 /// <param name="pageBytes">The largest page of a list to ask the host for, in bytes.</param>
 internal sealed class IndexApi(HostSettings settings, HostTransport transport, IHostAccessTokens tokens, int pageBytes)
 {
-    // The largest document plus room for a byte order mark. A list arrives in pages, each asked for below this.
+    // The largest document with a little room above it. A list arrives in pages, each asked for below this.
     private const int MaximumAnswerBytes = (int)MarkdownDocument.MaximumSize + 1024;
     private const int MaximumMessageLength = 300;
 
@@ -147,6 +147,11 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
     /// <summary>
     /// Reads the whole text of one document.
     /// </summary>
+    /// <remarks>
+    /// The body is the text. A file may start with the byte order mark of its encoding, which is not part of its text,
+    /// and the host that keeps the file leaves it out: only there is it known whether the first character is a mark or
+    /// content. So nothing is removed here. Removing a mark in both places would take a character of the document away.
+    /// </remarks>
     internal async Task<string> ReadTextAsync(string path, CancellationToken cancellationToken)
     {
         (HostConnection connection, SentTokens sent) = Open();
@@ -164,8 +169,7 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
 
         try
         {
-            ReadOnlySpan<byte> bytes = answer.Body.Span;
-            return s_utf8.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes);
+            return s_utf8.GetString(answer.Body.Span);
         }
         catch (DecoderFallbackException)
         {

@@ -19,7 +19,9 @@ namespace Epic.ContractTests.ConnectedMode;
 /// </summary>
 /// <remarks>
 /// It classifies failures with the public policy of the Index module, as a real host over the same operations does,
-/// so a failure has the same kind here, on a host and in standalone mode.
+/// so a failure has the same kind here, on a host and in standalone mode. It answers a document with the text that
+/// <see cref="IIndexDocuments.ReadMarkdownAsync"/> gives, which has no byte order mark of the stored file any more, and
+/// adds none.
 /// </remarks>
 internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocuments documents, string acceptedToken) : HttpMessageHandler
 {

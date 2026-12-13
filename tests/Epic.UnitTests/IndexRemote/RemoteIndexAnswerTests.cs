@@ -64,23 +64,29 @@ public sealed class RemoteIndexAnswerTests
         await Assert.That(JsonSerializer.Serialize(result, JsonSerializerOptions.Web)).IsEqualTo(Receipt);
     }
 
+    /// <summary>
+    /// The host leaves out the byte order mark of the file that it keeps, so the body is the text. The character of
+    /// such a mark at its start is content, and local Epic takes nothing away.
+    /// </summary>
+    /// <param name="marks">The number of these characters that the body starts with.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C01")]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task ReadMarkdownAsync_GoodAnswer_GivesTheWholeTextWithoutAByteOrderMark(bool withMark, CancellationToken cancellationToken)
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task ReadMarkdownAsync_GoodAnswer_GivesTheWholeTextAsTheHostSentIt(int marks, CancellationToken cancellationToken)
     {
         // Arrange
-        const string Text = "# Evidence\n\nLine two with é.";
-        byte[] bytes = [.. withMark ? Encoding.UTF8.GetPreamble() : [], .. Encoding.UTF8.GetBytes(Text)];
-        ScriptedHost host = new ScriptedHost().Answer(200, bytes, "text/markdown; charset=utf-8");
+        string text = new string((char)0xFEFF, marks) + "# Evidence\n\nLine two with é.";
+        ScriptedHost host = new ScriptedHost().Answer(200, Encoding.UTF8.GetBytes(text), "text/markdown; charset=utf-8");
         await using var index = new ConnectedIndex(host);
 
         // Act
         string markdown = await index.Documents.ReadMarkdownAsync(s_workspace, "research", "0123abcd", cancellationToken);
 
         // Assert
-        await Assert.That(markdown).IsEqualTo(Text);
+        await Assert.That(markdown).IsEqualTo(text);
     }
 
     [Test]
