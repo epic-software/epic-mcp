@@ -109,6 +109,20 @@ internal sealed class ScriptedIndexPairing : IIndexPairing
         AnswerAsync(Compared, (index, dossierId, false), Compare);
 
     /// <inheritdoc/>
+    public async Task<ComparedPlan> CompareWithPlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken)
+    {
+        try
+        {
+            PublishPlan plan = await PlanAsync(index, dossierId, publishMine, cancellationToken);
+            return new(plan.Comparison, plan);
+        }
+        catch (IndexNotFoundException)
+        {
+            return new(await CompareAsync(index, dossierId, cancellationToken), null);
+        }
+    }
+
+    /// <inheritdoc/>
     public Task<IndexTransfer> FetchAsync(IndexDestination index, Guid? dossierId, bool takeHost, CancellationToken cancellationToken) =>
         AnswerAsync(Fetched, (index, dossierId, takeHost), Fetch);
 

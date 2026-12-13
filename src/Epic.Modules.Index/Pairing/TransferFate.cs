@@ -18,5 +18,11 @@ internal enum TransferFate
     /// <summary>
     /// It was left as it is. The step says why.
     /// </summary>
-    Left
+    Left,
+
+    /// <summary>
+    /// It was sent and the answer was lost, so it may or may not be stored. The step says how to find out. It is not
+    /// left as it is, and it is not counted so.
+    /// </summary>
+    Unconfirmed
 }

@@ -35,6 +35,19 @@ internal interface IIndexPairing
     Task<IndexComparison> CompareAsync(IndexDestination index, Guid? dossierId, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Compares the two places and plans a publish from the same reading, for a caller that shows both. Writes nothing
+    /// on this PC and nothing on the host.
+    /// </summary>
+    /// <param name="index">The workspace ID and the short key.</param>
+    /// <param name="dossierId">One dossier to compare with the sources it names, or <see langword="null"/> for the whole index.</param>
+    /// <param name="publishMine">As in <see cref="PlanAsync"/>.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <returns>The comparison, and the plan when this PC holds what was asked.</returns>
+    /// <exception cref="Epic.Index.Domain.IndexRuleException"><paramref name="publishMine"/> is set without a dossier.</exception>
+    /// <exception cref="IndexNotFoundException">Neither place holds the index, or neither holds the dossier.</exception>
+    Task<ComparedPlan> CompareWithPlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Brings what is only on the host into the local storage, and the newest revision of a dossier where the host is
     /// ahead. Makes the local index when there is none. Never writes to the host.
     /// </summary>

@@ -25,6 +25,20 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
         (await ReadAsync(Host(), index, dossierId, cancellationToken)).Comparison;
 
     /// <inheritdoc/>
+    public async Task<ComparedPlan> CompareWithPlanAsync(IndexDestination index, Guid? dossierId, bool publishMine,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            PublishPlan plan = await PlanAsync(index, dossierId, publishMine, cancellationToken);
+            return new(plan.Comparison, plan);
+        }
+        catch (IndexNotFoundException)
+        {
+            return new(await CompareAsync(index, dossierId, cancellationToken), null);
+        }
+    }
+
     public async Task<IndexTransfer> FetchAsync(IndexDestination index, Guid? dossierId, bool takeHost, CancellationToken cancellationToken)
     {
         IndexOperations host = Host();
@@ -96,7 +110,7 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
     // These operations take no storage, so the refusal of a storage argument would name something the caller did not pass.
     private IndexOperations Host() => storages.Connected
         ? storages.For(IndexStorage.Connected)
-        : throw new IndexRuleException(PairingTexts.NotConnected);
+        : throw new IndexRuleException(PairingTexts.NotConnected, PairingRefusals.Connection);
 
     // Reads both places and compares them. Nothing here writes.
     private async Task<PairedListings> ReadAsync(IndexOperations host, IndexDestination index, Guid? dossierId, CancellationToken cancellationToken)
