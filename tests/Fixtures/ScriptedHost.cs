@@ -24,6 +24,12 @@ internal sealed class ScriptedHost : HttpMessageHandler
     internal List<IReadOnlyDictionary<string, string>> Headers { get; } = [];
 
     /// <summary>
+    /// Gets the number of scripted answers that no request has taken. A test that scripts a case it means to reach
+    /// asserts that none is left.
+    /// </summary>
+    internal int AnswersLeft => _answers.Count;
+
+    /// <summary>
     /// Scripts an answer with a status and, optionally, a body.
     /// </summary>
     internal ScriptedHost Answer(int status, string? body = null, string contentType = "application/json; charset=utf-8") =>

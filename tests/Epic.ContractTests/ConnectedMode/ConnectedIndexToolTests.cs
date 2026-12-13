@@ -557,7 +557,8 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
     /// <summary>
     /// Neither the first token nor a renewed one appears in a tool result or in the log, over calls that succeed, are
-    /// refused, lose their answer, fail at the host and are redirected.
+    /// refused, lose their answer, fail at the host, are redirected and are answered with a document that holds the token.
+    /// Every answer is taken by the call it is meant for: local Epic repeats a read after 502, 503 and 504, and not after 500.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
@@ -571,16 +572,17 @@ public sealed class ConnectedIndexToolTests : IDisposable
             .Answer(401).Answer(200, Sources)
             .Fail(new IOException("The connection was closed."))
             .Answer(500, """{"message":"The request failed.","traceId":"0af7651916cd43dd8448eb211c80319c","writeOutcome":null}""")
-            .Answer(500, """{"message":"The request failed.","traceId":"0af7651916cd43dd8448eb211c80319c","writeOutcome":null}""")
             .Answer((_, _) =>
             {
                 HttpResponseMessage redirect = ScriptedHost.Response(302, null, "application/json");
                 redirect.Headers.Location = new("https://other.test/api/index/catalog");
                 return Task.FromResult(redirect);
-            });
+            })
+            .Answer(200, $"See {ConnectedIndex.Token}.", "text/markdown; charset=utf-8");
         await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
             new FixedHostTokens(ConnectedIndex.Token, RenewedToken));
         object scope = new { workspaceId = CatalogSeed.Workspace, shortKey = Key };
+        object document = new { workspaceId = CatalogSeed.Workspace, shortKey = Key, documentId = "0123abcd" };
 
         // Act
         CallToolResult[] results =
@@ -593,15 +595,18 @@ public sealed class ConnectedIndexToolTests : IDisposable
                 storage = Connected
             }, cancellationToken),
             await server.CallAsync("index_catalog", new { }, cancellationToken),
-            await server.CallAsync("index_document_read", new { workspaceId = CatalogSeed.Workspace, shortKey = Key, documentId = "0123abcd" }, cancellationToken)
+            await server.CallAsync("index_document_read", document, cancellationToken),
+            await server.CallAsync("index_document_read", document, cancellationToken)
         ];
 
         // Assert
         string everything = string.Join('\n', results.Select(result => JsonSerializer.Serialize(result, ModuleContract.Json)))
             + string.Join('\n', server.Log.Entries.Select(Text));
+        await Assert.That((host.Requests.Count, host.AnswersLeft)).IsEqualTo((7, 0));
         await Assert.That(host.Requests.Select(request => request.Token ?? "").Distinct()).IsEquivalentTo([ConnectedIndex.Token, RenewedToken]);
         await Assert.That(results.Select(result => ConnectedIndexServer.FailureOf(result).Kind ?? "none"))
-            .IsEquivalentTo(["none", "none", "OutcomeUnknown", "Unavailable", "Unavailable"]);
+            .IsEquivalentTo(["none", "none", "OutcomeUnknown", "Unavailable", "Unavailable", "Unavailable"], CollectionOrdering.Matching);
+        await Assert.That(everything).Contains("The host answered with a redirect, which local Epic does not follow.");
         await Assert.That(everything).DoesNotContain(ConnectedIndex.Token).And.DoesNotContain(RenewedToken);
     }
 
