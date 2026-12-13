@@ -42,7 +42,9 @@ function ComparisonNotice({ page }: { page: LocalCopyPage }) {
           <span className="text-muted-foreground">You can go on working on this PC.</span></p>}
         {summary && <p>{summary}</p>}
         {compared && notBrought(compared).length > 0 && <p>
-          <a className="underline underline-offset-4" href={indexHref({ view: "index", workspaceId: index.workspaceId, shortKey: index.shortKey })}>Open in Connected indexes</a>
+          {/* The shell follows the link after this handler, so a question about a draft comes first. */}
+          <a className="underline underline-offset-4" onClick={page.openOnHost}
+            href={indexHref({ view: "index", workspaceId: index.workspaceId, shortKey: index.shortKey })}>Open in Connected indexes</a>
         </p>}
       </div>
       <Button type="button" variant="ghost" size="icon-sm" aria-label="Compare with the host again" title="Compare with the host again"

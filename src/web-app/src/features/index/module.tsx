@@ -8,7 +8,7 @@ import { indexWorkspace, type IndexLocation, type IndexStorage } from "./index-n
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href, navigateHash } from "@epic/web-ui/router"
 import { RegisterViewPicker } from "../../lib/view-picker"
-import { arrivedWorkspace, LocalCopyServicesProvider } from "./local-copy/local-copy-services"
+import { LocalCopyServicesProvider, openedWorkspace } from "./local-copy/local-copy-services"
 
 const home = href(indexHome, {})
 type IndexScope = {
@@ -63,15 +63,21 @@ function IndexWorkspaceScope({ context, hash, children }: { context: PageContext
     asked = true
     navigateHash(shown.hash)
   }, [named, hash, shown.storage, shown.hash])
-  return <IndexStorageScope key={shown.storage ?? "own"} context={context} storage={shown.storage}>{children}</IndexStorageScope>
+  return <IndexStorageScope key={shown.storage ?? "own"} context={context} storage={shown.storage} opened={shown.hash}>{children}</IndexStorageScope>
 }
 
-function IndexStorageScope({ context, storage, children }: { context: PageContext; storage?: IndexStorage; children: ReactNode }) {
+function IndexStorageScope({ context, storage, opened, children }: {
+  context: PageContext
+  storage?: IndexStorage
+  /** The address that the pages of the storage open with. */
+  opened: string
+  children: ReactNode
+}) {
   const register = useContext(RegisterViewPicker)
   // The own storage of a connected installation is the host, which has workspaces of its own and no launch catalog.
   const hosted = useContext(ConnectedInstallation) && !storage
   const [catalog, setCatalog] = useState<WorkspaceIdentity[]>([])
-  const [override, setOverride] = useState(() => arrivedWorkspace(context, storage))
+  const [override, setOverride] = useState(() => openedWorkspace(context, opened))
   const [hasDraft, setHasDraft] = useState(false)
   const [lastSelection, setLastSelection] = useState<{ workspaceId: string; requestedId?: string; discoverWorkspace: boolean }>()
   const { active, workspace: shared, workspaces: sharedCatalog, selectWorkspace, leavePage } = context

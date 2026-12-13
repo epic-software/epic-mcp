@@ -17,6 +17,8 @@ const held = { catalog: { workspaces: [research], indexes: [guide] } }
 
 const hash = (app: FrameLocator) => app.locator("body").evaluate(body => body.ownerDocument.location.hash)
 const rail = (app: FrameLocator) => app.getByRole("navigation", { name: "Indexes", exact: true })
+const pages = (app: FrameLocator) => app.getByRole("navigation", { name: "Epic pages" })
+const picker = (app: FrameLocator) => app.getByRole("combobox", { name: "Switch workspace" })
 const notice = (app: FrameLocator) => app.getByRole("region", { name: "Compared with the host" })
 const localPage = "/epic-app.html?guide&connected&initial=research&page=" + encodeURIComponent("#/index/local/workspace-1/GUIDE")
 
@@ -119,6 +121,67 @@ test("a workspace of the host joins this PC only after the person agrees, and th
   await expect(rail(app).getByRole("button", { name: "Handbook", exact: true })).toHaveAttribute("aria-current", "page")
   expect(await calls("workspace_launch")).toEqual([{ draftId: shared.id, name: shared.name, repositories: [] }])
   expect(await calls("index_local_copy_fetch")).toEqual([target])
+})
+
+test("a workspace that the person selects after a fetch is shown, also while the message of the fetch was still open", async ({ page }) => {
+  const operations = { id: "workspace-2", code: "OPS", name: "Operations" }
+  const runbook = { workspaceId: operations.id, shortKey: "RUN", title: "Runbook", description: "" }
+  await answerLocalCopy(page, {
+    host: held, pc: { catalog: { workspaces: [research, operations], indexes: [runbook] } },
+    comparisons: [comparison({ index: copy, onThisPc: false }), comparison({ index: copy })],
+    fetches: [transfer({ index: copy, steps: [step("index", "Guide")] })],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await rail(app).getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Work on a local copy" }).click()
+  await expect(app.getByRole("region", { name: "Local copy", exact: true })).toBeVisible()
+
+  await picker(app).click()
+  await app.getByRole("option", { name: "Operations" }).click()
+  await expect(picker(app)).toHaveText("Operations")
+  await expect.poll(() => hash(app)).toBe("#/index/local")
+  await expect(rail(app).getByRole("button", { name: "Runbook", exact: true })).toBeVisible()
+  await expect(rail(app).getByRole("button", { name: "Guide", exact: true })).toHaveCount(0)
+  await expect(app.getByRole("region", { name: "Local copy", exact: true })).toHaveCount(0)
+})
+
+test("the link to the host opens the index in its own workspace, and the start pages keep the selected one", async ({ page }) => {
+  const handbook = { workspaceId: shared.id, shortKey: "handbook", title: "Handbook", description: "" }
+  const target = { workspaceId: handbook.workspaceId, shortKey: handbook.shortKey }
+  await answerLocalCopy(page, {
+    host: { catalog: { workspaces: [research, shared], indexes: [handbook] } }, pc: empty,
+    comparisons: [comparison({ index: target, onThisPc: false, workspaceOnThisPc: false }),
+      comparison({ index: target, things: [thing("index", "handbook", "same", { name: "Handbook" }), thing("dossier", briefId, "onlyOnHost", { name: "Brief" })] })],
+    fetches: [transfer({ index: target, steps: [step("index", "Handbook")] })],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research&view=index&views=workspace,index")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const current = rail(app).getByRole("button", { name: "Handbook", exact: true })
+  await expect(picker(app)).toHaveText("Research")
+  await picker(app).click()
+  await app.getByRole("option", { name: "Shared team" }).click()
+  await current.click()
+  await app.getByRole("button", { name: "Work on a local copy" }).click()
+  await app.getByRole("dialog").getByRole("button", { name: "Add the workspace and continue" }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/local/host-1/handbook")
+
+  await notice(app).getByRole("link", { name: "Open in Connected indexes" }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/host-1/handbook")
+  await expect(picker(app)).toHaveText("Shared team")
+  await expect(current).toHaveAttribute("aria-current", "page")
+  await expect(app.getByRole("heading", { name: "Index not found" })).toHaveCount(0)
+
+  // Back leads to the copy that the fetch opened, which is in the same workspace.
+  await app.locator("body").evaluate(body => body.ownerDocument.defaultView?.history.back())
+  await expect.poll(() => hash(app)).toBe("#/index/local/host-1/handbook")
+  await expect(current).toHaveAttribute("aria-current", "page")
+
+  // The start page of each storage follows the workspace that is selected on this PC, which the copy did not change.
+  for (const name of ["Connected indexes", "Local indexes"]) {
+    await pages(app).getByRole("link", { name, exact: true }).click()
+    await expect(picker(app)).toHaveText("Research")
+  }
 })
 
 test("the local page marks what is not published, and Publish sends only the list the person confirmed", async ({ page }) => {

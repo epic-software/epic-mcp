@@ -22,6 +22,8 @@ export interface LocalCopyPage {
   arrival?: IndexTransfer
   busy: boolean
   compareAgain: () => void
+  /** Says that the person opens the page of this index on the host, so that page opens in the workspace of the index. */
+  openOnHost: () => void
   dismissArrival: () => void
   workOnLocalCopy: () => void
   publish: () => void
@@ -59,7 +61,7 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
   storage: NamedStorage
   services: LocalCopyServices
 }) {
-  const { tools, arrivals, join } = services
+  const { tools, arrivals, destinations, join } = services
   const navigate = useContext(PageNavigation)
   const pageComparison = useMemo(() => createPageComparison(tools), [tools])
   const comparison = useSyncExternalStore(pageComparison.subscribe, pageComparison.getSnapshot)
@@ -119,6 +121,7 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
 
   function openCopy(result: IndexTransfer) {
     arrivals.set(result)
+    destinations.open(result.index, "local")
     close()
     navigate?.(indexHref({ view: "index", workspaceId: result.index.workspaceId, shortKey: result.index.shortKey }, "local"))
   }
@@ -150,6 +153,7 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
     storage, index, comparison, marks, busy,
     arrival: local && arrival && indexKey(arrival.index) === shownKey ? arrival : undefined,
     compareAgain: () => void pageComparison.compare(index),
+    openOnHost: () => destinations.open(index),
     dismissArrival: arrivals.dismiss,
     workOnLocalCopy: () => { if (workspace) openFetch(index, workspace) },
     publish: () => openPublish(index, `Publish ${index.title}`),
