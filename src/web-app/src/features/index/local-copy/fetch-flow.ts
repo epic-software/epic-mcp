@@ -19,7 +19,7 @@ type FetchState =
  * the host on this PC and is absent when this installation cannot do that. `onFetched` runs with every result.
  */
 export function createFetchFlow({ tools, request, join, onFetched }: {
-  tools: LocalCopyTools
+  tools: Pick<LocalCopyTools, "compare" | "fetch">
   request: FetchRequest
   join?: () => Promise<unknown>
   onFetched: (result: IndexTransfer, holdsIndex: boolean) => void

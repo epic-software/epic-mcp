@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createArrivals } from "../src/features/index/local-copy/arrivals.ts"
 import { createFetchFlow } from "../src/features/index/local-copy/fetch-flow.ts"
-import type { CompareRequest, FetchRequest, IndexComparison, IndexTransfer, LocalCopyTools } from "../src/features/index/local-copy/local-copy.ts"
+import type { CompareRequest, FetchRequest, IndexComparison, IndexTransfer } from "../src/features/index/local-copy/local-copy.ts"
 import { answering, comparison, index, step, transfer } from "./index-local-copy-fixtures.ts"
 
 function fetching({ comparisons = [], results = [], request = index, joins }: {
@@ -15,8 +15,7 @@ function fetching({ comparisons = [], results = [], request = index, joins }: {
   const fetch = answering<[FetchRequest], IndexTransfer>(...results)
   const join = joins && answering<[], string>(...joins)
   const fetched: { result: IndexTransfer; holdsIndex: boolean }[] = []
-  const tools: LocalCopyTools = { compare: compare.answer, fetch: fetch.answer, publish: () => assert.fail("A fetch published.") }
-  const flow = createFetchFlow({ tools, request, join: join?.answer, onFetched: (result, holdsIndex) => { fetched.push({ result, holdsIndex }) } })
+  const flow = createFetchFlow({ tools: { compare: compare.answer, fetch: fetch.answer }, request, join: join?.answer, onFetched: (result, holdsIndex) => { fetched.push({ result, holdsIndex }) } })
   return { flow, compares: compare.calls, fetches: fetch.calls, joined: join?.calls ?? [], fetched }
 }
 

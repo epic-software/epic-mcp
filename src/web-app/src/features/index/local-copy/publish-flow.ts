@@ -18,7 +18,7 @@ type PublishState =
  * Publishes one index, or one dossier that changed in both places with the choice to publish this PC's version.
  * `onSettled` runs after every attempt, so the page compares again and its marks are current.
  */
-export function createPublishFlow(tools: LocalCopyTools, request: CompareRequest, onSettled: () => void) {
+export function createPublishFlow(tools: Pick<LocalCopyTools, "compare" | "publish">, request: CompareRequest, onSettled: () => void) {
   const state = createCell<PublishState>({ phase: "comparing" })
   let run = 0
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { CompareRequest, IndexComparison, IndexTransfer, LocalCopyTools } from "../src/features/index/local-copy/local-copy.ts"
+import type { CompareRequest, IndexComparison, IndexTransfer } from "../src/features/index/local-copy/local-copy.ts"
 import { createPublishFlow, type PublishFlow } from "../src/features/index/local-copy/publish-flow.ts"
 import { answering, comparison, index, step, transfer } from "./index-local-copy-fixtures.ts"
 
@@ -14,8 +14,7 @@ function publishing({ comparisons, results, request = index }: {
   const compare = answering<[CompareRequest], IndexComparison>(...comparisons)
   const publish = answering<[string, boolean?], IndexTransfer>(...results)
   const settled = { count: 0 }
-  const tools: LocalCopyTools = { compare: compare.answer, publish: publish.answer, fetch: () => assert.fail("A publish fetched.") }
-  const flow = createPublishFlow(tools, request, () => { settled.count++ })
+  const flow = createPublishFlow({ compare: compare.answer, publish: publish.answer }, request, () => { settled.count++ })
   return { flow, compares: compare.calls, publishes: publish.calls, settled }
 }
 
