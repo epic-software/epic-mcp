@@ -296,6 +296,7 @@ public sealed class ConnectedIndexAddressTests : IDisposable
     {
         // Arrange
         ReferenceIndexHost host = await HostAsync(cancellationToken);
+        host.Offered = IndexContractOperations.All;
         var person = new PersonOnThisPc { SignIn = () => host.Exchanges.Count == 0 ? "first" : "second" };
         await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken, tokens: person,
             localDatabase: await LocalDatabaseAsync(cancellationToken));

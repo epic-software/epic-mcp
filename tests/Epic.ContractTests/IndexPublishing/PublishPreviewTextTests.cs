@@ -23,7 +23,7 @@ public sealed class PublishPreviewTextTests
             [.. Enumerable.Range(0, PublishPreviewText.MaxThings + 2).Select(number => TransferSamples.LeftDocument with { Id = $"b{number:D7}" })]);
 
         // Act
-        JsonElement preview = JsonElement.Parse(PublishPreviewText.Write(plan));
+        var preview = JsonElement.Parse(PublishPreviewText.Write(plan));
 
         // Assert
         string[] members = [.. preview.EnumerateObject().Select(member => member.Name)];
@@ -58,7 +58,7 @@ public sealed class PublishPreviewTextTests
         };
 
         // Act
-        JsonElement preview = JsonElement.Parse(PublishPreviewText.Write(plan));
+        var preview = JsonElement.Parse(PublishPreviewText.Write(plan));
 
         // Assert
         JsonElement document = preview.GetProperty("wouldSend").EnumerateArray().Single(thing => thing.GetProperty("kind").GetString() == "document");

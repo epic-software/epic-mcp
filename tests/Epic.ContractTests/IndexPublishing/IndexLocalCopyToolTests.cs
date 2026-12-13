@@ -225,7 +225,9 @@ public sealed class IndexLocalCopyToolTests
         CallToolResult result = await session.CallAsync(FetchTool, Scope, cancellationToken);
 
         // Assert
-        string stopped = stops ? JsonSerializer.Serialize(Down) : "null";
+        string stopped = stops
+            ? JsonSerializer.Serialize("This stopped before its end, at a step that failed. What was said about that step: " + Down)
+            : "null";
         await Assert.That(Json(result)).IsEqualTo(IndexPublishingSession.Compact($$"""
             {
               "index": {{IndexJson}}, "dossierId": null,

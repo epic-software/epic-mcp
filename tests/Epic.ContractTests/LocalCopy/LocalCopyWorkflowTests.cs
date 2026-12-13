@@ -321,7 +321,7 @@ public sealed class LocalCopyWorkflowTests
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
         Seed(sut.OnThisPc, "evidence.md", cancellationToken);
-        await sut.OnThisPc.Documents.AdmitDocumentAsync(new(new(CatalogSeed.Workspace, Key), "0a1b2c3d", "Sources", "adr-0099.md", "Gateway timeouts",
+        sut.OnThisPc.Documents.AdmitDocument(new(new(CatalogSeed.Workspace, Key), "0a1b2c3d", "Sources", "adr-0099.md", "Gateway timeouts",
             "Why the gateway gives up after 45 seconds.", Convert.ToBase64String(Encoding.UTF8.GetBytes("# ADR 99"))), cancellationToken);
 
         // Act
