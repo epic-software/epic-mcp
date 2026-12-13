@@ -1,5 +1,6 @@
 import { designerParsers } from "../src/features/designer/designer-payloads.ts"
 import { indexToolParsers } from "../src/features/index/gateway.ts"
+import { localCopyParsers } from "../src/features/index/local-copy/local-copy-tools.ts"
 import { reviewParsers } from "../src/features/reviews/review-tools.ts"
 import { settingsParsers } from "../src/features/workspace/settings-tools.ts"
 import { workspaceParsers } from "../src/features/workspace/workspace-tools.ts"
@@ -11,6 +12,7 @@ type Registry = Record<string, (value: unknown, path: string) => unknown>
 export const callers: Record<string, Registry> = {
   "features/designer/designer-gateway.ts": designerParsers,
   "features/index/gateway.ts": indexToolParsers,
+  "features/index/local-copy/local-copy-tools.ts": localCopyParsers,
   "features/workspace/workspace-tools.ts": workspaceParsers,
   "features/workspace/settings-tools.ts": settingsParsers,
   "features/reviews/review-tools.ts": reviewParsers,

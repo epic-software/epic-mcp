@@ -1,0 +1,94 @@
+import { createCell } from "./cell.ts"
+import { failureMessage, type FetchRequest, type IndexTransfer, type LocalCopyTools } from "./local-copy.ts"
+
+/**
+ * A fetch as its dialog shows it. `join` waits for the person when the workspace of the host is not on this PC yet,
+ * and `confirm` when the version of the host is to replace a dossier that also changed here. `holdsIndex` says
+ * whether this PC holds the index after the run, so that its local page can be opened.
+ */
+type FetchState =
+  | { phase: "comparing" }
+  | { phase: "join"; busy: boolean; error?: string }
+  | { phase: "confirm" }
+  | { phase: "fetching" }
+  | { phase: "done"; result: IndexTransfer; holdsIndex: boolean }
+  | { phase: "failed"; error: string; from: "compare" | "fetch" }
+
+/**
+ * Brings an index to this PC, or takes the version of the host for one dossier. `join` registers the workspace of
+ * the host on this PC and is absent when this installation cannot do that. `onFetched` runs with every result.
+ */
+export function createFetchFlow({ tools, request, join, onFetched }: {
+  tools: LocalCopyTools
+  request: FetchRequest
+  join?: () => Promise<unknown>
+  onFetched: (result: IndexTransfer, holdsIndex: boolean) => void
+}) {
+  const state = createCell<FetchState>(request.takeHost ? { phase: "confirm" } : { phase: "comparing" })
+  let run = 0
+  // A dossier is taken into an index that this PC holds already.
+  let onThisPc = Boolean(request.takeHost)
+
+  async function fetch() {
+    const mine = ++run
+    state.set({ phase: "fetching" })
+    try {
+      const result = await tools.fetch(request)
+      const index = result.steps.filter(step => step.kind === "index")
+      const holdsIndex = !index.some(step => step.fate === "left") && (onThisPc || result.complete || index.length > 0)
+      onThisPc ||= holdsIndex
+      onFetched(result, holdsIndex)
+      if (mine === run) state.set({ phase: "done", result, holdsIndex })
+    } catch (failure) {
+      if (mine === run) state.set({ phase: "failed", error: failureMessage(failure, "Could not bring this to this PC."), from: "fetch" })
+    }
+  }
+
+  async function start() {
+    if (request.takeHost) {
+      state.set({ phase: "confirm" })
+      return
+    }
+    const mine = ++run
+    state.set({ phase: "comparing" })
+    try {
+      const comparison = await tools.compare({ workspaceId: request.workspaceId, shortKey: request.shortKey })
+      if (mine !== run) return
+      onThisPc = comparison.onThisPc
+      if (comparison.workspaceOnThisPc) await fetch()
+      else state.set({ phase: "join", busy: false })
+    } catch (failure) {
+      if (mine === run) state.set({ phase: "failed", error: failureMessage(failure, "Could not compare this index with the host."), from: "compare" })
+    }
+  }
+
+  return {
+    subscribe: state.subscribe,
+    getSnapshot: state.get,
+    /** Finds out whether this PC has the workspace, and fetches when it has. A dossier waits for the person's yes first. */
+    start,
+    /** The person's yes: to join the workspace and fetch, or to take the version of the host. Also brings the rest after a run that stopped. */
+    async proceed() {
+      const current = state.get()
+      if (current.phase === "confirm" || current.phase === "done") return fetch()
+      if (current.phase !== "join" || current.busy || !join) return
+      const mine = ++run
+      state.set({ phase: "join", busy: true })
+      try {
+        await join()
+      } catch (failure) {
+        if (mine === run) state.set({ phase: "join", busy: false, error: failureMessage(failure, "Could not add the workspace to this PC.") })
+        return
+      }
+      if (mine === run) await fetch()
+    },
+    /** Tries the step that failed again. */
+    retry() {
+      const current = state.get()
+      if (current.phase !== "failed") return Promise.resolve()
+      return current.from === "compare" ? start() : fetch()
+    },
+  }
+}
+
+export type FetchFlow = ReturnType<typeof createFetchFlow>

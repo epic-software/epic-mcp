@@ -1,0 +1,122 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import type { CompareRequest, IndexComparison, IndexTransfer, LocalCopyTools } from "../src/features/index/local-copy/local-copy.ts"
+import { createPublishFlow, type PublishFlow } from "../src/features/index/local-copy/publish-flow.ts"
+import { answering, comparison, index, step, transfer } from "./index-local-copy-fixtures.ts"
+
+const planned = (plan: string) => comparison({ plan, wouldSend: [step("dossier", "brief")] })
+
+function publishing({ comparisons, results, request = index }: {
+  comparisons: (IndexComparison | Error)[]
+  results: (IndexTransfer | Error)[]
+  request?: CompareRequest
+}) {
+  const compare = answering<[CompareRequest], IndexComparison>(...comparisons)
+  const publish = answering<[string, boolean?], IndexTransfer>(...results)
+  const settled = { count: 0 }
+  const tools: LocalCopyTools = { compare: compare.answer, publish: publish.answer, fetch: () => assert.fail("A publish fetched.") }
+  const flow = createPublishFlow(tools, request, () => { settled.count++ })
+  return { flow, compares: compare.calls, publishes: publish.calls, settled }
+}
+
+function reviewed(flow: PublishFlow) {
+  const state = flow.getSnapshot()
+  assert.equal(state.phase, "review")
+  return state as Extract<typeof state, { phase: "review" }>
+}
+
+test("a publish shows its list first and sends nothing before the person confirms it", async () => {
+  const result = transfer({ steps: [step("dossier", "brief")] })
+  const { flow, publishes, settled } = publishing({ comparisons: [planned("plan-1")], results: [result] })
+
+  await flow.start()
+  assert.equal(reviewed(flow).comparison.plan, "plan-1")
+  assert.deepEqual(publishes, [])
+  assert.equal(settled.count, 0)
+
+  await flow.publish()
+  assert.deepEqual(publishes, [["plan-1"]])
+  assert.deepEqual(flow.getSnapshot(), { phase: "done", result })
+  assert.equal(settled.count, 1)
+})
+
+test("a client that cannot ask gets the yes the person gave in the dialog, for the same plan", async () => {
+  const asked = transfer({ complete: false, requiresConfirmation: true, question: "Publish 1 dossier?" })
+  const result = transfer({ steps: [step("dossier", "brief")] })
+  const { flow, publishes } = publishing({ comparisons: [planned("plan-1")], results: [asked, result] })
+  await flow.start()
+  await flow.publish()
+  assert.deepEqual(publishes, [["plan-1"], ["plan-1", true]])
+  assert.equal(flow.getSnapshot().phase, "done")
+})
+
+test("a server that keeps asking is reported and not asked a third time", async () => {
+  const asked = transfer({ complete: false, requiresConfirmation: true, question: "Publish 1 dossier?" })
+  const { flow, publishes } = publishing({ comparisons: [planned("plan-1")], results: [asked, asked] })
+  await flow.start()
+  await flow.publish()
+  assert.equal(publishes.length, 2)
+  assert.match(reviewed(flow).error ?? "", /Nothing was sent/)
+})
+
+test("a plan that no longer matches brings the new list, and only that list can be confirmed next", async () => {
+  const result = transfer()
+  const { flow, publishes, compares, settled } = publishing({
+    comparisons: [planned("plan-1"), planned("plan-2")],
+    results: [new Error("The two places changed since the comparison. Compare again."), result],
+  })
+  await flow.start()
+  await flow.publish()
+
+  const state = reviewed(flow)
+  assert.equal(state.comparison.plan, "plan-2")
+  assert.equal(state.replaced, true)
+  assert.deepEqual(publishes, [["plan-1"]])
+  assert.equal(compares.length, 2)
+  assert.equal(settled.count, 1)
+
+  await flow.publish()
+  assert.deepEqual(publishes, [["plan-1"], ["plan-2"]])
+})
+
+test("a publish that was refused keeps its list and says why", async () => {
+  const { flow, settled } = publishing({ comparisons: [planned("plan-1")], results: [new Error("The person said no.")] })
+  await flow.start()
+  await flow.publish()
+  const state = reviewed(flow)
+  assert.equal(state.error, "The person said no.")
+  assert.equal(state.comparison.plan, "plan-1")
+  // A lost answer may still have sent something, so the page compares after a failure too.
+  assert.equal(settled.count, 1)
+})
+
+test("a publish that stopped shows what was sent, and the rest starts from a new comparison", async () => {
+  const stopped = transfer({ complete: false, stopped: "The budget for writes to the host is spent.", steps: [step("document", "one"), step("dossier", "brief", "left", "The run stopped before it.")] })
+  const { flow } = publishing({ comparisons: [planned("plan-1"), planned("plan-2")], results: [stopped] })
+  await flow.start()
+  await flow.publish()
+  assert.deepEqual(flow.getSnapshot(), { phase: "done", result: stopped })
+
+  await flow.start()
+  assert.equal(reviewed(flow).comparison.plan, "plan-2")
+  assert.equal(reviewed(flow).replaced, false)
+})
+
+test("a list without a plan cannot be sent", async () => {
+  const { flow, publishes } = publishing({ comparisons: [comparison({ wouldLeave: [step("dossier", "brief", "left", "Fetch first.")] })], results: [] })
+  await flow.publish()
+  await flow.start()
+  await flow.publish()
+  assert.deepEqual(publishes, [])
+  assert.equal(flow.getSnapshot().phase, "review")
+})
+
+test("Publish mine compares the one dossier with that choice, and a failed comparison can start again", async () => {
+  const request = { ...index, dossierId: "brief", publishMine: true }
+  const { flow, compares } = publishing({ comparisons: [new Error("The host is not reachable."), planned("plan-1")], results: [], request })
+  await flow.start()
+  assert.deepEqual(flow.getSnapshot(), { phase: "failed", error: "The host is not reachable." })
+  await flow.start()
+  assert.deepEqual(compares, [[request], [request]])
+  assert.equal(reviewed(flow).comparison.plan, "plan-1")
+})

@@ -1,0 +1,96 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import {
+  asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, needsAttention, notBrought, notPublished,
+  refusedWithoutHost, stepsByFate, unknownTo,
+} from "../src/features/index/local-copy/local-copy.ts"
+import { comparison, step, thing } from "./index-local-copy-fixtures.ts"
+
+test("the rows of this PC are marked by how they stand against the host", () => {
+  const marks = localCopyMarks(comparison({ things: [
+    thing("index", "guide", "same"),
+    thing("folder", "Evidence", "onlyLocal"),
+    thing("document", "same", "same"),
+    thing("document", "new", "onlyLocal"),
+    thing("document", "taken", "clash", { note: "The host holds another Notes.md in Evidence." }),
+    thing("document", "theirs", "onlyOnHost"),
+    thing("dossier", "20000000-0000-0000-0000-00000000000A", "localAhead"),
+    thing("dossier", "behind", "hostAhead"),
+    thing("dossier", "both", "changedInBoth"),
+  ] }))
+
+  assert.equal(marks.index, undefined)
+  assert.deepEqual([...marks.documents], [
+    ["new", { state: "onlyLocal", label: "Not published" }],
+    ["taken", { state: "clash", label: "Clashes with the host", note: "The host holds another Notes.md in Evidence." }],
+  ])
+  // Two places may write one GUID in different case, and the row of the dossier finds its mark in either.
+  assert.deepEqual([...marks.dossiers].map(([id, mark]) => [id, mark.label]), [
+    ["2000000000000000000000000000000a", "Changes not published"],
+    ["behind", "Newer on the host"],
+    ["both", "Changed in both places"],
+  ])
+})
+
+test("an index that only this PC holds is marked, and a page without a comparison or without a copy has no marks", () => {
+  const things = [thing("index", "guide", "onlyLocal")]
+  assert.deepEqual(localCopyMarks(comparison({ onTheHost: false, things })).index, { state: "onlyLocal", label: "Not published" })
+  for (const marks of [localCopyMarks(undefined), localCopyMarks(comparison({ onThisPc: false, things }))]) {
+    assert.equal(marks.index, undefined)
+    assert.equal(marks.documents.size + marks.dossiers.size, 0)
+  }
+})
+
+test("the summary says what is not published, what the host has more, and when nothing differs", () => {
+  const local = [thing("folder", "Evidence", "onlyLocal"), thing("document", "one", "onlyLocal"), thing("document", "two", "onlyLocal"), thing("dossier", "brief", "localAhead")]
+  const host = [thing("dossier", "handbook", "onlyOnHost")]
+
+  assert.equal(localCopySummary(comparison({ things: [thing("index", "guide", "same")] })), "Everything on this PC is published.")
+  assert.equal(localCopySummary(comparison({ things: local })), "Not published yet: 1 folder, 2 documents and 1 dossier.")
+  assert.equal(localCopySummary(comparison({ things: [...local, ...host] })),
+    "Not published yet: 1 folder, 2 documents and 1 dossier. Only on the host, or newer there: 1 dossier.")
+  assert.equal(localCopySummary(comparison({ things: host })), "Everything on this PC is published. Only on the host, or newer there: 1 dossier.")
+  // A dossier that waits for a choice is no finished index, and its own row says what to do.
+  assert.equal(localCopySummary(comparison({ things: [thing("dossier", "both", "changedInBoth")] })), "")
+  assert.match(localCopySummary(comparison({ onTheHost: false, things: local })), /on this PC only/)
+  assert.match(localCopySummary(comparison({ onTheHost: false, workspaceOnTheHost: false, things: local })), /no workspace with the ID of this one/)
+})
+
+test("things are sorted by who has to act, and one clash is named once", () => {
+  const note = "Both places hold Notes.md in Evidence."
+  const things = [
+    thing("document", "new", "onlyLocal"), thing("dossier", "ahead", "localAhead"), thing("dossier", "behind", "hostAhead"), thing("document", "theirs", "onlyOnHost"),
+    thing("dossier", "both", "changedInBoth"),
+    thing("document", "mine", "clash", { name: "Notes.md", folder: "Evidence", note }), thing("document", "other", "clash", { name: "notes.md", folder: "Evidence", note }),
+  ]
+  const ids = (list: { id: string }[]) => list.map(item => item.id)
+  assert.deepEqual(ids(notPublished(comparison({ things }))), ["new", "ahead"])
+  assert.deepEqual(ids(notBrought(comparison({ things }))), ["behind", "theirs"])
+  assert.deepEqual(ids(needsAttention(comparison({ things }))), ["behind", "both", "mine"])
+  assert.match(attentionAdvice(things[4]), /stays readable as an earlier revision/)
+  assert.equal(attentionAdvice(things[5]), note + " It is not published. You can upload the text again under another filename.")
+})
+
+test("a comparison does not cover a page that shows a new document or another revision of a dossier", () => {
+  const known = comparison({ things: [thing("document", "one", "same"), thing("dossier", "BRIEF-1", "same", { localRevision: "REVISION-1" })] })
+  assert.equal(unknownTo(known, {}), undefined)
+  assert.equal(unknownTo(known, { documents: [{ id: "one" }], dossiers: [{ id: "brief1", revisionId: "revision1" }] }), undefined)
+  assert.equal(unknownTo(known, { documents: [{ id: "one" }, { id: "two" }] }), "document two")
+  assert.equal(unknownTo(known, { dossiers: [{ id: "brief-1", revisionId: "revision-2" }] }), "dossier brief-1 revision-2")
+})
+
+test("counts and reports keep the order and the fate of a run", () => {
+  assert.equal(countByKind([]), "nothing")
+  assert.equal(countByKind([step("dossier", "a"), step("index", "guide"), step("folder", "b")]), "the index, 1 folder and 1 dossier")
+  const steps = [step("folder", "a", "alreadyThere"), step("document", "b"), step("dossier", "c", "left", "Fetch first."), step("dossier", "d")]
+  const { done, alreadyThere, left } = stepsByFate(steps)
+  assert.deepEqual([done, alreadyThere, left].map(list => list.map(item => item.id)), [["b", "d"], ["a"], ["c"]])
+})
+
+test("the refusals that change what the page does are told apart by their words", () => {
+  assert.equal(refusedWithoutHost(new Error("This installation is not connected to a host, so it has no connected indexes.")), true)
+  assert.equal(refusedWithoutHost(new Error("The host is not reachable.")), false)
+  assert.equal(asksToCompareAgain(new Error("The two places changed. Compare again.")), true)
+  assert.equal(asksToCompareAgain(new Error("You said no.")), false)
+  assert.equal(asksToCompareAgain("compare again"), false)
+})
