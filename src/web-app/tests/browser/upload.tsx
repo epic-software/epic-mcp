@@ -90,7 +90,7 @@ function createUploadFixture(options: UploadOptions) {
       }
       throw new Error("Unexpected upload operation " + operation)
     },
-    canMessage: true,
+    canSummarize: true,
     hasDossiers: true,
     async requestSummary() { summaryRequests++; throw new Error("Replay must not reserve a summary") },
     async openExternalLink() {},

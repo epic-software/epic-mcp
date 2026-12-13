@@ -76,7 +76,7 @@ function createDossierFixture({ lostSave, lostRefusal, concurrentSave, holdSaved
       }
       throw new Error("Unexpected operation " + operation)
     },
-    canMessage: false, hasDossiers: true, requestSummary: async () => {}, openLink: async () => {},
+    canSummarize: false, hasDossiers: true, requestSummary: async () => {}, openLink: async () => {},
   } as unknown as IndexGateway
   return { gateway, saves, advance, resumeRefresh: () => releaseRefresh?.() }
 }

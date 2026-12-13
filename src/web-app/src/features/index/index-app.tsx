@@ -217,13 +217,13 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
     for (const upload of recovered) {
       const { receipt, created } = upload.result
       const key = receipt.destination.workspaceId + "/" + receipt.uploadId
-      if (created && gateway.canMessage && !summarizedUploads.current.has(key)) {
+      if (created && gateway.canSummarize && !summarizedUploads.current.has(key)) {
         summarizedUploads.current.add(key)
         summaryQueue.current = summaryQueue.current.then(() =>
           summarizeDocument(receipt.destination, upload.document, upload.suggestTitle))
       }
     }
-  }, [gateway.canMessage, sourceState, summarizeDocument])
+  }, [gateway.canSummarize, sourceState, summarizeDocument])
 
   async function readSourceView(target: IndexScope) {
     const scope = sourcesVisit.current
@@ -471,7 +471,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
           <Button size="sm" disabled={toolbarBusy || (!folders.length && !uploadRetry)} onClick={() => openAction("upload")}>
             <Upload aria-hidden /><span className="sr-only sm:not-sr-only">{uploadRetry ? "Resume upload" : "Upload"}</span>
           </Button>
-          {activeDocument && gateway.canMessage && <Button variant="outline" size="sm" disabled={toolbarBusy}
+          {activeDocument && gateway.canSummarize && <Button variant="outline" size="sm" disabled={toolbarBusy}
             onClick={() => void summarizeDocument(index, activeDocument)}>
             <ListChecks aria-hidden /><span className="sr-only sm:not-sr-only">{summarizing ? "Summarizing…" : "Summarize"}</span>
           </Button>}

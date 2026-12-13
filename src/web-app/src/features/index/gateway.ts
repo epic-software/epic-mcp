@@ -65,6 +65,9 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge,
   // dossier tool for it. A page of that storage reads no dossier list and shows no dossier control.
   const hasDossiers = named !== "connected"
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
+  // That storage has no summaries either, so its pages ask for none after an upload and offer none for a document.
+  // Elsewhere a summary needs a client that takes a message, because the model in the conversation writes it.
+  const canSummarize = canMessage && named !== "connected"
   const client = createToolClient(app)
 
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
@@ -132,7 +135,7 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge,
     return { requestId, delivery }
   }
 
-  return { call, requestSummary, canMessage, hasDossiers, storage, named, openExternalLink: (url: string) => openExternalLink(app, url) }
+  return { call, requestSummary, canSummarize, hasDossiers, storage, named, openExternalLink: (url: string) => openExternalLink(app, url) }
 }
 
 export type IndexGateway = ReturnType<typeof createIndexGateway>

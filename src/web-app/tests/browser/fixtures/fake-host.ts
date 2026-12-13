@@ -44,9 +44,11 @@ function refusedByHost(name: string, args: Call["arguments"]): Result | undefine
     content: [{ type: "text", text: "This Index operation is not available for connected indexes yet. Summaries and dossiers work for local indexes only." }] }
 }
 
-export function fakeHost({ tools }: { tools: Record<string, Tool> }) {
+/** With `takesMessages` the host offers to put a message of the app in the conversation, and accepts each one. */
+export function fakeHost({ tools, takesMessages = false }: { tools: Record<string, Tool>; takesMessages?: boolean }) {
   const bridge = new AppBridge(null, { name: "Epic test host", version: "1.0.0" },
-    { serverTools: {}, serverResources: {} }, { hostContext: { theme: "light" } })
+    { serverTools: {}, serverResources: {}, ...(takesMessages ? { message: { text: {} } } : {}) }, { hostContext: { theme: "light" } })
+  if (takesMessages) bridge.onmessage = async () => ({})
   bridge.oncalltool = async ({ name, arguments: args }) => {
     const handler = Object.hasOwn(tools, name) ? tools[name] : undefined
     const reply = refusedByHost(name, args) ?? await handler?.(args, name)

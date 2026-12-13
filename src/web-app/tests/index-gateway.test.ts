@@ -106,8 +106,25 @@ test("a host without conversation messages cannot reserve a summary request", as
     async sendMessage() { assert.fail("Sent a message without host support.") },
   })
 
-  assert.equal(gateway.canMessage, false)
+  assert.equal(gateway.canSummarize, false)
   await assert.rejects(gateway.requestSummary({ workspaceId: "workspace", shortKey: "KB", documentId: "document", suggestTitle: false }), /cannot send a summary request/)
+})
+
+test("only a page of the storage on the host has no dossiers and offers no summary in a client that takes messages", () => {
+  const bridge = {
+    getHostCapabilities: () => ({ message: { text: {} } }),
+    async openLink() { assert.fail("Opened a link while a page was opened.") },
+    async callServerTool() { assert.fail("Called a tool while a page was opened.") },
+    async sendMessage() { assert.fail("Sent a message while a page was opened.") },
+  }
+  const offers = (...page: [storage?: "local", connected?: boolean]) => {
+    const { hasDossiers, canSummarize } = createIndexGateway(bridge, ...page)
+    return { hasDossiers, canSummarize }
+  }
+
+  assert.deepEqual(offers(undefined, true), { hasDossiers: false, canSummarize: false })
+  assert.deepEqual(offers("local", true), { hasDossiers: true, canSummarize: true })
+  assert.deepEqual(offers(undefined, false), { hasDossiers: true, canSummarize: true })
 })
 
 test("external links use the host and surface application errors and rejected requests", async () => {
