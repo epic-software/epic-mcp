@@ -15,6 +15,8 @@ type IndexScope = {
   storage?: IndexStorage
   requestedWorkspaceId?: string
   heldWorkspaceId?: string
+  /** Where discovery starts when the catalog of the storage has this workspace. */
+  preferredWorkspaceId?: string
   discoverWorkspace: boolean
   preferredOwner?: string
   fixedOwner: boolean
@@ -73,11 +75,14 @@ function IndexStorageScope({ context, storage, children }: { context: PageContex
   const [lastSelection, setLastSelection] = useState<{ workspaceId: string; requestedId?: string; discoverWorkspace: boolean }>()
   const { active, workspace: shared, workspaces: sharedCatalog, selectWorkspace, leavePage } = context
   const selectedOnThisPc = shared?.id ?? context.requestedWorkspaceId
-  // The selection on this PC is followed on the host only when the host has that workspace too.
-  const followed = hosted && !catalog.some(item => item.id === selectedOnThisPc) ? undefined : selectedOnThisPc
-  const requested = override ?? followed
+  // The selection on this PC is followed on the host only when the host has that workspace too. Only the catalog of the
+  // host can tell, and this scope gets that catalog one effect after the page that loads it. So the selection is no
+  // request there but the workspace that discovery prefers: the page resolves it against the catalog it has loaded,
+  // and nothing it is given changes when the catalog arrives here.
+  const requested = override ?? (hosted ? undefined : selectedOnThisPc)
+  const preferred = hosted ? selectedOnThisPc : undefined
   const discoverWorkspace = hosted || !context.hasLaunchCatalog
-  const candidate = indexWorkspace(catalog, requested, discoverWorkspace)
+  const candidate = indexWorkspace(catalog, requested, discoverWorkspace, preferred)
   // Holding a draft pins the resolved workspace and retains the request that opened its route.
   if (!hasDraft && (lastSelection?.workspaceId !== candidate?.id || (candidate &&
     (lastSelection?.requestedId !== requested || lastSelection?.discoverWorkspace !== discoverWorkspace)))) {
@@ -112,12 +117,15 @@ function IndexStorageScope({ context, storage, children }: { context: PageContex
     return () => register(undefined)
   }, [active, catalog, openLocally, register, shared, workspace])
 
-  const selected = requested !== undefined && requested === workspace?.id
+  // The shown workspace is the selected one when it was asked for by name or by the selection that the host follows.
+  const asked = override ?? selectedOnThisPc
+  const selected = asked !== undefined && asked === workspace?.id
   const restored = !override && context.workspaceSelectionSource === "recent"
   const fixedOwner = Boolean(workspace) && (catalog.length === 1 || (selected && !restored))
   const preferredOwner = fixedOwner || (selected && restored) ? workspace?.id : undefined
   return <IndexWorkspace.Provider value={{
     storage, requestedWorkspaceId: held ? lastSelection?.requestedId : requested, heldWorkspaceId: held?.id,
+    preferredWorkspaceId: preferred,
     discoverWorkspace: held ? lastSelection?.discoverWorkspace ?? discoverWorkspace : discoverWorkspace, preferredOwner, fixedOwner,
     // A launch that named a workspace this PC does not have says nothing about the workspaces of the host.
     unavailable: (!hosted && context.workspaceUnavailable) || (requested !== undefined && !workspace),
@@ -143,7 +151,7 @@ function IndexPage({ context, route, hash }: { context: PageContext; route: Inde
   return <IndexDiagramRenderer.Provider value={renderDiagram}>
     <IndexLinkOpener.Provider value={gateway.openExternalLink}>
       <IndexApp gateway={gateway} requestedWorkspaceId={scope.requestedWorkspaceId} heldWorkspaceId={scope.heldWorkspaceId}
-        discoverWorkspace={scope.discoverWorkspace}
+        discoverWorkspace={scope.discoverWorkspace} preferredWorkspaceId={scope.preferredWorkspaceId}
         preferredOwner={scope.preferredOwner} fixedOwner={scope.fixedOwner}
         workspaceUnavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}
         onCreatedWorkspace={scope.openCreatedOwner} route={page.route} hash={page.hash}

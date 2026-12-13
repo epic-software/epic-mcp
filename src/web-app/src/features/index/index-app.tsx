@@ -54,11 +54,13 @@ function DocumentReader({ document, markdown, error }: { document: IndexDocument
   </article>
 }
 
-export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, discoverWorkspace, preferredOwner, fixedOwner, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace }: {
+export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, discoverWorkspace, preferredWorkspaceId, preferredOwner, fixedOwner, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace }: {
   gateway: IndexGateway
   requestedWorkspaceId?: string
   heldWorkspaceId?: string
   discoverWorkspace: boolean
+  /** Where discovery starts when the catalog has this workspace. It is part of no visit: the loaded catalog decides what it gives. */
+  preferredWorkspaceId?: string
   preferredOwner?: string
   fixedOwner: boolean
   workspaceUnavailable: boolean
@@ -89,7 +91,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   }
   // The route is the only source of the Index location. `visit` remounts the dossier panel for each navigation.
   const shownKey = JSON.stringify([requestedWorkspaceId, discoverWorkspace, hash])
-  const scopeId = catalog && indexWorkspace(catalog.workspaces, heldWorkspaceId ?? requestedWorkspaceId, discoverWorkspace)?.id
+  const scopeId = catalog && indexWorkspace(catalog.workspaces, heldWorkspaceId ?? requestedWorkspaceId, discoverWorkspace, preferredWorkspaceId)?.id
   const [reopened, setReopened] = useState(0)
   const [action, setAction] = useState<Action>()
   const [editingDossier, setEditingDossier] = useState(false)
@@ -116,7 +118,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   const { location } = shown
   const shownRequest = visibleKey === shownKey ? heldWorkspaceId ?? requestedWorkspaceId
     : shown.heldWorkspaceId ?? shown.requestedWorkspaceId
-  const shownWorkspaceId = catalog && indexWorkspace(catalog.workspaces, shownRequest, shown.discoverWorkspace)?.id
+  const shownWorkspaceId = catalog && indexWorkspace(catalog.workspaces, shownRequest, shown.discoverWorkspace, preferredWorkspaceId)?.id
   const readsKey = JSON.stringify([visibleKey, reopened])
   // biome-ignore lint/correctness/useExhaustiveDependencies(readsKey): A document snapshot belongs to one route and workspace visit.
   const documentStore = useMemo(() => createToolRead<{ markdown: string }>(), [readsKey])
@@ -310,7 +312,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
       const snapshot = await catalogRead.refresh(scope.abort.signal)
       if (scope.abort.signal.aborted || !snapshot?.data) return
       const { data } = snapshot
-      const owner = indexWorkspace(data.workspaces, shownRequest, shown.discoverWorkspace)
+      const owner = indexWorkspace(data.workspaces, shownRequest, shown.discoverWorkspace, preferredWorkspaceId)
       const target = indexView(data, location, owner?.id)
       if (location.view === "sources") {
         if (!target.index) return
