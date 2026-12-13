@@ -10,16 +10,21 @@ namespace Epic.Modules.Index;
 /// Lets a person attach an Index document or dossier as context, and lets a tool result link to one.
 /// </summary>
 /// <remarks>
+/// <para>
 /// Templates share the queries and read capability with the tools so resources carry the same third-party notice and text window.
-/// A refusal or missing document becomes an <see cref="McpException"/> with the same message. An address names no
-/// storage, so a resource reads the installation's own: the host of a connected installation, the local database otherwise.
-/// Its JSON names that storage, as the result of the read tool does.
+/// A refusal or missing document becomes an <see cref="McpException"/> with the same message.
+/// </para>
+/// <para>
+/// An address names a thing and no storage. A connected installation reads the copy on this PC when this PC holds
+/// what the address names, and asks the host only otherwise (<see cref="IndexReads.ByAddressAsync"/>). So the
+/// address that the receipt of a typed request gives for a document on this PC is read on this PC. The JSON names
+/// the storage that answered, as the result of the read tool does.
+/// </para>
 /// </remarks>
 /// <param name="reads">The Index queries shared with the tools.</param>
-/// <param name="storages">Names the storage that a read without a storage reaches.</param>
 /// <param name="authorization">Caller permission and operation-budget policy.</param>
 [McpServerResourceType]
-internal sealed class IndexResources(IndexReads reads, IndexStorages storages, ICapabilityAuthorization authorization)
+internal sealed class IndexResources(IndexReads reads, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Names the document template.
@@ -53,7 +58,7 @@ internal sealed class IndexResources(IndexReads reads, IndexStorages storages, I
     [McpServerResource(Name = DocumentName, Title = "Index document", UriTemplate = DocumentUri, MimeType = "application/json")]
     [Description("An uploaded Markdown document of an Epic knowledge index, as index_document_read returns it: the first part of the text with a notice that it is third-party data. Read further parts with index_document_read.")]
     public ValueTask<string> ReadDocumentAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
-        ReadAsync(() => reads.DocumentAsync(null, workspaceId, shortKey, documentId, 0, TextWindow.DefaultLimit, cancellationToken));
+        ReadAsync(storage => reads.DocumentAsync(storage, workspaceId, shortKey, documentId, 0, TextWindow.DefaultLimit, cancellationToken));
 
     /// <summary>
     /// Reads the current revision of one dossier as <see cref="IndexTools.DossierReadName"/> does.
@@ -67,11 +72,15 @@ internal sealed class IndexResources(IndexReads reads, IndexStorages storages, I
     [McpServerResource(Name = DossierName, Title = "Index dossier", UriTemplate = DossierUri, MimeType = "application/json")]
     [Description("The current revision of an Epic Index dossier, as index_dossier_read returns it: the executive summary, the first part of the main page, the subpage links and the attached sources.")]
     public ValueTask<string> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
-        ReadAsync(() => reads.DossierAsync(null, workspaceId, shortKey, dossierId, null, 0, TextWindow.DefaultLimit, cancellationToken));
+        ReadAsync(storage => reads.DossierAsync(storage, workspaceId, shortKey, dossierId, null, 0, TextWindow.DefaultLimit, cancellationToken));
 
     // The JSON is the structured content of the read tool, so it names the storage that the address was read from.
-    private ValueTask<string> ReadAsync<T>(Func<Task<T>> query) where T : IThirdPartyTextResult =>
+    private ValueTask<string> ReadAsync<T>(Func<IndexStorage, Task<T>> query) where T : IThirdPartyTextResult =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read],
-            async () => StorageNamedResult.Json(await query(), storages.OfRead(null)).GetRawText(),
+            async () =>
+            {
+                (T value, IndexStorage storage) = await reads.ByAddressAsync(query);
+                return StorageNamedResult.Json(value, storage).GetRawText();
+            },
             (failure, _) => throw ResourceFailures.ToException(failure));
 }

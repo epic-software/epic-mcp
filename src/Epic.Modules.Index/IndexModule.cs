@@ -44,8 +44,9 @@ public sealed class IndexModule : IMcpModule
     /// </param>
     /// <param name="hosted">
     /// The validated settings of a host: the module then offers the indexes on that host next to the indexes in the
-    /// local database, and a call that names no storage goes to the host. <see langword="null"/> for standalone mode,
-    /// where the local database is the only storage.
+    /// local database. A read of a tool that names no storage goes to the host, and a resource is read on this PC
+    /// when this PC holds what its address names. <see langword="null"/> for standalone mode, where the local
+    /// database is the only storage.
     /// </param>
     /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
     public IndexModule(string databasePath, HostSettings? hosted = null)
