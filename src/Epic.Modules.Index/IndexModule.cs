@@ -96,13 +96,18 @@ public sealed class IndexModule : IMcpModule
     /// <summary>
     /// Tells a model of a connected installation that it has two sets of indexes and how a call picks one.
     /// </summary>
+    /// <remarks>
+    /// The rule for a write is a rule of the tools that take a storage. The tools that write and take none are named,
+    /// so a model does not leave the storage out to keep a call from writing.
+    /// </remarks>
     private const string ConnectedInstructions =
         " This installation is connected to a host and has two separate sets of indexes: the connected indexes on the host, which " +
-        "the people who sign in there share, and the local indexes in the database on this PC, which are the person's own. A read " +
-        "reaches the connected indexes unless its call passes storage local, and every result names the storage that answered. A " +
-        "write must pass storage: connected stores it where everyone who signs in to the host reads it, local keeps it on this PC. " +
-        "Write to connected only what the person wants to share there. Summaries and dossiers exist for local indexes only. " +
-        "Nothing copies an index from one storage to the other.";
+        "the people who sign in there share, and the local indexes in the database on this PC, which are the person's own. A tool " +
+        "that takes storage reads the connected indexes unless its call passes storage local, and its result names the storage that " +
+        "answered. A write with such a tool must pass storage: connected stores it where everyone who signs in to the host reads it, " +
+        "local keeps it on this PC. " + IndexRequestTools.ChangeName + " and " + IndexTools.SaveSummaryName + " take no storage and write " +
+        "on this PC only. Write to connected only what the person wants to share there. Summaries and dossiers exist for local indexes " +
+        "only. Nothing copies an index from one storage to the other.";
 
     /// <inheritdoc/>
     /// <remarks>
