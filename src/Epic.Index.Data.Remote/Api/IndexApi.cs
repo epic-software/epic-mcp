@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Index.Domain;
+using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 
@@ -12,10 +13,21 @@ namespace Epic.Index.Data.Remote.Api;
 /// Calls the Index API of the host and turns every outcome into a result or an exception of <c>Epic.Index</c>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// An answer of the host is untrusted input. It is read up to a size limit, must have the expected media type and
 /// form, and a message it carries is shortened and stripped of control characters before a person or a model sees it.
+/// </para>
+/// <para>
+/// A failure answer can repeat the credential it was sent. Its message and its trace ID go on only when they hold
+/// nothing of an access token of the call, and the words of local Epic stand in for them otherwise. Every call
+/// therefore has a connection of its own, over a token source that keeps what it hands out (<see cref="SentTokens"/>).
+/// </para>
 /// </remarks>
-internal sealed class IndexApi(HostConnection connection, int pageBytes)
+/// <param name="settings">What connects local Epic to the host.</param>
+/// <param name="transport">The HTTP client.</param>
+/// <param name="tokens">The source of the access token.</param>
+/// <param name="pageBytes">The largest page of a list to ask the host for, in bytes.</param>
+internal sealed class IndexApi(HostSettings settings, HostTransport transport, IHostAccessTokens tokens, int pageBytes)
 {
     // The largest document plus room for a byte order mark. A list arrives in pages, each asked for below this.
     private const int MaximumAnswerBytes = (int)MarkdownDocument.MaximumSize + 1024;
@@ -84,6 +96,7 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
     internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, IndexApiPage> describe,
         CancellationToken cancellationToken) where TPage : class
     {
+        (HostConnection connection, SentTokens sent) = Open();
         List<TPage> pages = [];
         HashSet<string> named = new(StringComparer.Ordinal);
         long read = 0;
@@ -110,7 +123,7 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
                     new HostAnswerException("The pages of one list are above the limit of local Epic."));
             }
 
-            TPage page = Record(answer, IndexApiCall.Read, isComplete);
+            TPage page = Record(answer, IndexApiCall.Read, sent, isComplete);
             (int entries, after) = describe(page);
             if (after is not null && (entries == 0 || after.Length is 0 or > MaximumCursorLength || !named.Add(after)))
             {
@@ -129,11 +142,12 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
     /// </summary>
     internal async Task<string> ReadTextAsync(string path, CancellationToken cancellationToken)
     {
+        (HostConnection connection, SentTokens sent) = Open();
         HostAnswer answer = await SendAsync(IndexApiCall.Read, () => connection.ReadAsync(path, Markdown, MaximumAnswerBytes, cancellationToken))
             .ConfigureAwait(false);
         if (answer.Status != Ok)
         {
-            throw Failure(answer, IndexApiCall.Read);
+            throw Failure(answer, IndexApiCall.Read, sent);
         }
 
         if (!string.Equals(answer.MediaType, Markdown, StringComparison.OrdinalIgnoreCase))
@@ -158,10 +172,19 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
     internal async Task<T> WriteAsync<TBody, T>(HttpMethod method, string path, TBody body, IndexApiCall call, Func<T, bool> isComplete,
         CancellationToken cancellationToken) where T : class
     {
+        (HostConnection connection, SentTokens sent) = Open();
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(body, s_requests);
         HostAnswer answer = await SendAsync(call, () => connection.WriteAsync(method, path, json, MaximumAnswerBytes, cancellationToken))
             .ConfigureAwait(false);
-        return Record(answer, call, isComplete);
+        return Record(answer, call, sent, isComplete);
+    }
+
+    // The connection of one call. Its token source keeps the tokens it hands out, so the answer can be held against
+    // exactly the ones this call sent: the first one, and the one a renewal produced after a refusal.
+    private (HostConnection Connection, SentTokens Sent) Open()
+    {
+        var sent = new SentTokens(tokens);
+        return (new(settings, transport, sent), sent);
     }
 
     private static async Task<HostAnswer> SendAsync(IndexApiCall call, Func<Task<HostAnswer>> send)
@@ -196,11 +219,11 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
         }
     }
 
-    private static T Record<T>(HostAnswer answer, IndexApiCall call, Func<T, bool> isComplete) where T : class
+    private static T Record<T>(HostAnswer answer, IndexApiCall call, SentTokens sent, Func<T, bool> isComplete) where T : class
     {
         if (answer.Status != Ok)
         {
-            throw Failure(answer, call);
+            throw Failure(answer, call, sent);
         }
 
         T? record = null;
@@ -229,14 +252,18 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
                 "The host answered this write in a form that local Epic cannot use, so it does not know whether the write was stored.", cause);
     }
 
-    private static Exception Failure(HostAnswer answer, IndexApiCall call)
+    private static Exception Failure(HostAnswer answer, IndexApiCall call, SentTokens sent)
     {
         HostFailureBody? stated = Stated(answer);
-        string? said = Clean(stated?.Message);
-        string trace = Clean(stated?.TraceId) is { } id && id.All(static c => char.IsAsciiLetterOrDigit(c) || c == '-')
+        bool repeated = false;
+        string? said = Passed(stated?.Message, sent, ref repeated);
+        string trace = Passed(stated?.TraceId, sent, ref repeated) is { } id && id.All(static c => char.IsAsciiLetterOrDigit(c) || c == '-')
             ? $" The trace ID of the host is {id}."
             : "";
-        var cause = new HostAnswerException($"The host answered with status {answer.Status}.");
+        // The log says why the words of the host are missing. It names no part of what was left out.
+        var cause = new HostAnswerException(repeated
+            ? $"The host answered with status {answer.Status}. Text of the answer repeated the access token and was left out."
+            : $"The host answered with status {answer.Status}.");
         bool upload = call == IndexApiCall.Upload;
         return answer.Status switch
         {
@@ -281,8 +308,11 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
         }
     }
 
-    // A message of the host is shown to a person and read by a model. It stays one short line.
-    private static string? Clean(string? text)
+    // A text of the host is shown to a person, read by a model and logged. It stays one short line, and it goes on
+    // only when it holds nothing of an access token that this call sent (REQ-C08). The line is held against the
+    // tokens after the control characters are gone, which could have stood inside a token, and before it is
+    // shortened, as far as a run that counts as a token reaches past the cut: a token that the cut ends in is found.
+    private static string? Passed(string? text, SentTokens sent, ref bool repeated)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -291,6 +321,12 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
 
         string line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         line = string.Concat(line.Where(static c => !char.IsControl(c)));
+        if (sent.AppearIn(line.AsSpan(0, Math.Min(line.Length, MaximumMessageLength + SentTokens.TelltaleLength))))
+        {
+            repeated = true;
+            return null;
+        }
+
         return line.Length <= MaximumMessageLength ? line : string.Concat(line.AsSpan(0, MaximumMessageLength - 3), "...");
     }
 }

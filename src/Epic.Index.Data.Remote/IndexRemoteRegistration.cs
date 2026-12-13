@@ -1,7 +1,9 @@
 using Epic.Index.Data.Remote.Api;
 using Epic.Index.Data.Remote.Operations;
 using Epic.Index.Data.Remote.Refusals;
+using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -15,7 +17,8 @@ public static class IndexRemoteRegistration
     /// <summary>
     /// Adds the Index operations of the connected storage under the key <see cref="IndexStorage.Connected"/>: the
     /// operations that a host carries out, and refusals for the operations that a host does not offer yet. The
-    /// connection to the host is registered by the caller.
+    /// settings of the host, its transport and the source of the access token are registered by the caller, as
+    /// <see cref="HostConnectionServiceCollectionExtensions.AddHostConnection"/> does.
     /// </summary>
     /// <param name="services">The services of the local host.</param>
     /// <remarks>
@@ -35,7 +38,9 @@ public static class IndexRemoteRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageBytes);
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton(provider => new IndexApi(provider.GetRequiredService<HostConnection>(), pageBytes));
+        // The API makes the connection of each call itself, over a token source that keeps what that call sent.
+        services.AddSingleton(provider => new IndexApi(provider.GetRequiredService<HostSettings>(), provider.GetRequiredService<HostTransport>(),
+            provider.GetRequiredService<IHostAccessTokens>(), pageBytes));
         services.AddKeyedSingleton(IndexStorage.Connected, static (provider, _) =>
         {
             IndexApi api = provider.GetRequiredService<IndexApi>();
