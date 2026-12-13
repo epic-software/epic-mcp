@@ -44,7 +44,8 @@ namespace Epic.Infra.Hosted.SignIn.Cache;
 internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenStore store, TokenEndpoint tokenEndpoint, TimeProvider clock)
     : IHostAccessTokens
 {
-    // A token that expires within this time is renewed first, so that it does not expire on its way to the host.
+    // A token that can be renewed and expires within this time is renewed first, so that it does not expire on its way
+    // to the host.
     private static readonly TimeSpan s_margin = TimeSpan.FromSeconds(60);
 
     /// <summary>
@@ -151,5 +152,8 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
     [return: NotNullIfNotNull(nameof(tokens))]
     private static HostAccess? Access(HostTokens? tokens) => tokens is null ? null : new(tokens.AccessToken, tokens.SignIn);
 
-    private bool IsExpiring(HostTokens tokens) => tokens.ExpiresAt is { } expiry && expiry - s_margin <= clock.GetUtcNow();
+    // Without a refresh token nothing can renew the access token, so there is no early renewal to make room for, and the
+    // token is used until it expires.
+    private bool IsExpiring(HostTokens tokens) =>
+        tokens.ExpiresAt is { } expiry && (tokens.RefreshToken is null ? expiry : expiry - s_margin) <= clock.GetUtcNow();
 }

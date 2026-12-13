@@ -105,13 +105,42 @@ public sealed class CachedHostAccessTokensTests : IDisposable
             .IsEqualTo((TestAuthorizationServer.RenewedAccessToken, TestAuthorizationServer.RefreshToken));
     }
 
+    /// <summary>
+    /// Without a refresh token nothing renews the access token, so an early renewal gains nothing. The token is given
+    /// for as long as the authorization server said it is valid, also when that is a minute in all.
+    /// </summary>
+    /// <param name="secondsLeft">How long the kept access token is still valid.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    [EpicRequirement("REQ-C11")]
-    public async Task CurrentAsync_ExpiredWithoutARefreshToken_GivesNoTokenAndAsksNobody(CancellationToken cancellationToken)
+    [EpicRequirement("REQ-C09")]
+    [Arguments(60)]
+    [Arguments(30)]
+    [Arguments(1)]
+    public async Task CurrentAsync_AboutToExpireWithoutARefreshToken_GivesTheTokenUntilItExpires(int secondsLeft,
+        CancellationToken cancellationToken)
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddMinutes(-1), refreshToken: null) };
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
+
+        // Assert
+        await Assert.That((token, server.Requests.Count)).IsEqualTo((TestAuthorizationServer.AccessToken, 0));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(0)]
+    [Arguments(-60)]
+    public async Task CurrentAsync_ExpiredWithoutARefreshToken_GivesNoTokenAndAsksNobody(int secondsLeft, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
