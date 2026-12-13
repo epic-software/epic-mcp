@@ -95,7 +95,8 @@ const pageDraft = shape<PageDraft>({
   markdown: text,
   embeds: list(shape<PageDraft["embeds"][number]>({ statementRevisionId: text, offset: number })),
 })
-const dossierDraft = shape<DossierDraft>({
+const noticedDraft = shape<DossierDraft & { dataNotice?: string }>({
+  dataNotice: optional(text),
   dossierId: text,
   revisionId: text,
   expectedRevisionId: nullable(text),
@@ -108,6 +109,12 @@ const dossierDraft = shape<DossierDraft>({
   sourceIds: list(text),
   statements: list(statement),
 })
+
+/** The server puts a notice for a model in front of the text of a draft. It is no part of the draft, so a save does not send it back. */
+const dossierDraft: Parser<DossierDraft> = (value, path) => {
+  const { dataNotice: _notice, ...draft } = noticedDraft(value, path)
+  return draft
+}
 
 const upload = shape<UploadResult>({
   receipt: shape<UploadReceipt>({
