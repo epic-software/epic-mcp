@@ -131,6 +131,39 @@ public sealed class RemoteIndexAnswerTests
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
     }
 
+    /// <summary>
+    /// The largest document has 10 MiB, and its text has no more bytes than it.
+    /// </summary>
+    /// <param name="size">The number of bytes of the text.</param>
+    /// <param name="given">Whether the text is a document.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments(10 * 1024 * 1024, true)]
+    [Arguments((10 * 1024 * 1024) + 1, false)]
+    public async Task ReadMarkdownAsync_TextLongerThanADocumentCanBe_IsUnavailable(int size, bool given, CancellationToken cancellationToken)
+    {
+        // Arrange
+        byte[] text = new byte[size];
+        Array.Fill(text, (byte)'#');
+        ScriptedHost host = new ScriptedHost().Answer(200, text, "text/markdown; charset=utf-8");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        int? length = null;
+        try
+        {
+            length = (await index.Documents.ReadMarkdownAsync(s_workspace, "research", "0123abcd", cancellationToken)).Length;
+        }
+        catch (IndexStorageException)
+        {
+            // The answer was refused, so there is no length.
+        }
+
+        // Assert
+        await Assert.That((length is not null, length ?? 0)).IsEqualTo((given, given ? size : 0));
+    }
+
     [Test]
     [EpicRequirement("REQ-C15")]
     public async Task ReadMarkdownAsync_AnswerThatIsNotMarkdown_IsUnavailable(CancellationToken cancellationToken)

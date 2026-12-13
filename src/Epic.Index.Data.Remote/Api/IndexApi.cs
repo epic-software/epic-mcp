@@ -220,12 +220,13 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
     /// for a document of the first slice.
     /// </param>
     /// <returns>The text as the host gave it.</returns>
+    /// <exception cref="IndexStorageException">The host gave no usable answer, or a longer text than a document can have.</exception>
     internal async Task<string> ReadTextAsync(string path, CancellationToken cancellationToken, IndexApiRefusals? words = null)
     {
         (HostConnection connection, SentTokens sent) = Open();
         KeptText? held = _texts.Find(path);
         HostAnswer answer = await SendAsync(IndexApiCall.Read,
-            () => connection.ReadAsync(path, Markdown, held?.EntityTag, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
+            () => connection.ReadAsync(path, Markdown, held?.EntityTag, (int)MarkdownDocument.MaximumSize, cancellationToken)).ConfigureAwait(false);
         if (held is not null && answer.Status == NotModified)
         {
             // The text was held against the tokens of the call that read it. This call can have sent a newer one.

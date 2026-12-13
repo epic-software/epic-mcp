@@ -63,6 +63,22 @@ public sealed class RemoteIndexDossierAnswerTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C01")]
+    public async Task ReadDossierActivityAsync_NothingBeforeThePlaceAsked_IsAnEmptyBatch(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = DossierWire.Host().Answer(200, DossierWire.Json(new DossierActivityResult([], null)));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        DossierActivityResult activity = await index.Dossiers.ReadDossierActivityAsync(DossierWire.Workspace, DossierWire.Key, DossierWire.Dossier, 1,
+            cancellationToken);
+
+        // Assert
+        await Assert.That(activity.Revisions).IsEmpty();
+    }
+
+    [Test]
     [EpicRequirement("REQ-C05")]
     [MethodDataSource(nameof(WritesAboutSomethingElse))]
     public async Task Write_AnswerAboutSomethingElse_LeavesTheOutcomeUnknownAndIsNotRepeated(string operation, string answer,
@@ -163,7 +179,7 @@ public sealed class RemoteIndexDossierAnswerTests
         (IndexContractOperations.ReadDossier, DossierWire.Json(DossierWire.Read with { Dossier = DossierWire.Entry with { Id = DossierWire.Other } })),
         (IndexContractOperations.ReadDossierPage, DossierWire.Json(DossierWire.PageRead with { Id = DossierWire.Other })),
         (IndexContractOperations.ReadDossierDraft, DossierWire.Json(DossierWire.Draft with { DossierId = DossierWire.Other })),
-        // A draft follows the revision it was read at. Saved as it stands, each of these would conflict with nothing.
+        // A draft follows the revision it was read at. A save that follows none of these is refused without a cause.
         (IndexContractOperations.ReadDossierDraft, DossierWire.Json(DossierWire.Draft with { ExpectedRevisionId = null })),
         (IndexContractOperations.ReadDossierDraft, DossierWire.Json(DossierWire.Draft with { ExpectedRevisionId = DossierWire.Other })),
         (IndexContractOperations.ReadDossierDraft,
@@ -174,6 +190,8 @@ public sealed class RemoteIndexDossierAnswerTests
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(DossierWire.Activity with { NextBeforeSequence = 4 })),
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(DossierWire.Activity with { NextBeforeSequence = 0 })),
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(new DossierActivityResult([], 3))),
+        // A dossier that is there has at least the revision that made it.
+        (IndexContractOperations.ReadDossierActivity, DossierWire.Json(new DossierActivityResult([], null))),
         // A place behind the oldest revision of the batch would skip the revisions between them.
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(DossierWire.Activity with { NextBeforeSequence = 2 })),
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(new DossierActivityResult(

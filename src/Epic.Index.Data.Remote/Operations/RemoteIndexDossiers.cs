@@ -114,9 +114,10 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
     // A history carries no dossier ID. What it can be held to is its size and its order: the newest revision first, each
     // older than the one before it and all older than the place that was asked for, and a continuation from the oldest
     // of them. A continuation that does not move on would be followed without end, and one further back skips revisions.
+    // A dossier that is there was saved, so its history asked for from the start is never empty.
     private static bool GoesBackFrom(DossierActivityResult activity, int? beforeSequence)
     {
-        if (activity.Revisions.Length > DossierActivityResult.MaximumRevisions)
+        if (activity.Revisions.Length > DossierActivityResult.MaximumRevisions || (beforeSequence is null && activity.Revisions.Length == 0))
         {
             return false;
         }
