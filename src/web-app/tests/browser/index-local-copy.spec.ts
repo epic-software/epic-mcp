@@ -397,8 +397,11 @@ test("a document whose answer was lost is shown apart from what was left, and a 
   const notes = thing("document", "7k3m9q2d", "onlyLocal", { name: "Notes.md", folder: "Evidence" })
   const planned = comparison({ index: copy, things: [notes], plan: "plan-1", wouldSend: [{ ...step("document", notes.id), name: "Notes.md" }] })
   const reason = "The host did not answer, so it may or may not be stored there."
-  await answerLocalCopy(page, {
-    host: held, pc: held, comparisons: [planned],
+  // The document turned out to be stored. What is left to send has a plan of its own.
+  const found = comparison({ index: copy, things: [{ ...notes, state: "same" }], plan: "plan-2", wouldSend: [step("dossier", "Handbook")] })
+  const calls = await answerLocalCopy(page, {
+    // The page compares, the dialog compares, and both compare again after the publish.
+    host: held, pc: held, comparisons: [planned, planned, found],
     publishes: [transfer({ index: copy, complete: false, stopped: "The host did not answer.",
       steps: [{ ...step("document", notes.id, "unconfirmed", reason), name: "Notes.md" }, step("dossier", "Handbook", "left", "The run stopped before this step.")] })],
   })
@@ -414,7 +417,27 @@ test("a document whose answer was lost is shown apart from what was left, and a 
   await expect(dialog.getByRole("region", { name: "Left as it is" })).not.toContainText("Notes.md")
   await expect(dialog.getByRole("region", { name: "Sent", exact: true })).toHaveCount(0)
   await dialog.getByRole("button", { name: "Publish the rest" }).click()
-  await expect(dialog.getByRole("region", { name: "Will be sent" })).toContainText("Notes.md")
+  await expect(dialog.getByRole("region", { name: "Will be sent" })).toContainText("Handbook")
+  await expect(dialog.getByRole("region", { name: "Will be sent" })).not.toContainText("Notes.md")
+  await dialog.getByRole("button", { name: "Publish", exact: true }).click()
+  await expect.poll(() => calls("index_local_copy_publish")).toEqual([{ plan: "plan-1" }, { plan: "plan-2" }])
+})
+
+test("a publish whose answer never came compares again and says that some of it may be on the host", async ({ page }) => {
+  const things = [thing("folder", "Evidence", "onlyLocal"), thing("folder", "Notes", "onlyLocal")]
+  const planned = comparison({ index: copy, things, plan: "plan-1", wouldSend: [step("folder", "Evidence"), step("folder", "Notes")] })
+  const differs = comparison({ index: copy, things: [things[1]], plan: "plan-2", wouldSend: [step("folder", "Notes")] })
+  await answerLocalCopy(page, { host: held, pc: held, comparisons: [planned, planned, differs], lost: ["index_local_copy_publish"], publishes: [transfer({ index: copy })] })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Publish", exact: true }).click()
+  const dialog = app.getByRole("dialog", { name: "Publish Guide" })
+  await dialog.getByRole("button", { name: "Publish", exact: true }).click()
+
+  await expect(dialog).toContainText("The answer to the last publish was lost, so some of it may be on the host. This is what differs now.")
+  await expect(dialog.getByRole("alert")).toContainText("The answer was lost.")
+  await expect(dialog.getByRole("region", { name: "Will be sent" })).not.toContainText("Evidence")
+  await expect(dialog).not.toContainText("nothing was sent")
 })
 
 test("a dialog that the page opens gives the focus back to the button that the person used", async ({ page }) => {
