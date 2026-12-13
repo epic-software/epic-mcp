@@ -1,0 +1,139 @@
+using Epic.Index;
+using Epic.Index.Domain;
+
+namespace Epic.Modules.Index.Pairing;
+
+/// <summary>
+/// Runs one fetch: brings into the local storage what a comparison found only on the host, and the newest revision of
+/// a dossier where the host is ahead.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The order is the index, the folders, the documents and the dossiers, because the local storage checks a dossier
+/// revision against its sources. A document keeps the ID and the bytes it has on the host, and a dossier revision
+/// keeps its ID.
+/// </para>
+/// <para>
+/// Every write goes to the local storage. The host is only read. One instance serves one run.
+/// </para>
+/// </remarks>
+/// <param name="local">The Index operations over the database on this PC, where a fetch writes.</param>
+/// <param name="host">The Index operations over the host, which a fetch reads.</param>
+/// <param name="comparison">The comparison of the index, or of one dossier with its sources.</param>
+/// <param name="onHost">What the host lists of the index: the comparison was computed from it.</param>
+/// <param name="takeHost">
+/// For the one dossier of the comparison, when it changed in both places: whether the version of the host is saved as
+/// the next local revision.
+/// </param>
+/// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
+internal sealed class IndexFetch(IndexOperations local, IndexOperations host, IndexComparison comparison, PlaceListing onHost, bool takeHost,
+    CancellationToken cancellationToken)
+{
+    private readonly TransferRun _run = new(PairingTexts.IndexNotMadeOnThisPc, cancellationToken);
+
+    private Guid Workspace => comparison.Index.WorkspaceId;
+
+    private string Key => comparison.Index.ShortKey;
+
+    /// <summary>
+    /// Carries out the fetch.
+    /// </summary>
+    /// <returns>
+    /// What was brought and what was already there, in the order of the run, and then what the comparison left: a
+    /// clash, and a dossier that changed in both places without the choice of the person.
+    /// </returns>
+    /// <exception cref="OperationCanceledException">The run was cancelled.</exception>
+    internal async Task<IndexTransfer> RunAsync()
+    {
+        List<TransferStep> left = [];
+        foreach (PairedThing thing in comparison.Things)
+        {
+            switch (thing)
+            {
+                case { State: PairedState.Clash }:
+                    left.Add(thing.ToStep().Left(thing.Note ?? PairingTexts.Clashes));
+                    if (thing.Kind == PairedKind.Document)
+                    {
+                        _run.LeaveDocument(thing.Id, thing.Name);
+                    }
+
+                    break;
+                case { Kind: PairedKind.Dossier, State: PairedState.ChangedInBoth } when !takeHost:
+                    left.Add(thing.ToStep(thing.LocalRevision).Left(PairingTexts.ChangedInBoth));
+                    break;
+                case { Kind: PairedKind.Dossier, State: PairedState.OnlyOnHost or PairedState.HostAhead or PairedState.ChangedInBoth }:
+                    await _run.StepAsync(thing.ToStep(thing.LocalRevision, thing.HostRevision), null, () => BringDossierAsync(thing));
+                    break;
+                case { Kind: PairedKind.Index, State: PairedState.OnlyOnHost }:
+                    await _run.StepAsync(thing.ToStep(), null, () => MakeIndexAsync(thing));
+                    break;
+                case { Kind: PairedKind.Folder, State: PairedState.OnlyOnHost }:
+                    await _run.StepAsync(thing.ToStep(), null, () => MakeFolderAsync(thing));
+                    break;
+                case { Kind: PairedKind.Document, State: PairedState.OnlyOnHost }:
+                    await _run.StepAsync(thing.ToStep(), thing.Folder ?? "", () => BringDocumentAsync(thing));
+                    break;
+                default:
+                    // The same in both places, only on this PC, or newer on this PC: a fetch has nothing to bring.
+                    break;
+            }
+        }
+
+        return new(comparison.Index, comparison.DossierId, [.. _run.Steps, .. left], _run.Stopped);
+    }
+
+    private async Task<TransferStep> MakeIndexAsync(PairedThing thing)
+    {
+        try
+        {
+            await local.Catalogs.CreateIndexAsync(Workspace, Key, onHost.Index?.Title ?? thing.Name, onHost.Index?.Description ?? "", cancellationToken);
+            return thing.ToStep();
+        }
+        catch (IndexConflictException)
+        {
+            // The key is in use: the index was made here since the comparison.
+            return thing.ToStep().AlreadyThere();
+        }
+    }
+
+    private async Task<TransferStep> MakeFolderAsync(PairedThing thing)
+    {
+        try
+        {
+            await local.Catalogs.CreateFolderAsync(Workspace, Key, thing.Name, cancellationToken);
+            return thing.ToStep();
+        }
+        catch (IndexConflictException)
+        {
+            // The name is in use: the folder is there.
+            return thing.ToStep().AlreadyThere();
+        }
+    }
+
+    // The bytes as they were uploaded, so that the copy has the size of the original and compares as the same.
+    private async Task<TransferStep> BringDocumentAsync(PairedThing thing)
+    {
+        IndexDocument? listed = onHost.Documents.FirstOrDefault(document => string.Equals(document.Id, thing.Id, StringComparison.Ordinal));
+        byte[] bytes = await host.Documents.ReadOriginalAsync(Workspace, Key, thing.Id, cancellationToken);
+        AdmitDocumentResult admitted = await local.Documents.AdmitDocumentAsync(new(comparison.Index, thing.Id, thing.Folder ?? "",
+            thing.Name, listed?.Title, listed?.Description, Convert.ToBase64String(bytes)), cancellationToken);
+        return admitted.Created ? thing.ToStep() : thing.ToStep().AlreadyThere();
+    }
+
+    // The newest revision of the host, saved here under the ID it has there, after the newest local revision. So the
+    // local work stays readable as earlier revisions, also when the person took the version of the host.
+    private async Task<TransferStep> BringDossierAsync(PairedThing thing)
+    {
+        TransferStep step = thing.ToStep(thing.LocalRevision, thing.HostRevision);
+        var dossierId = Guid.Parse(thing.Id);
+        DossierDraft draft = await host.Dossiers.EditDossierAsync(Workspace, Key, dossierId, cancellationToken);
+        if (_run.LeftAmong(draft.SourceIds) is { Count: > 0 } left)
+        {
+            return step.Left(PairingTexts.NamesLeftSources(left));
+        }
+
+        await local.Dossiers.SaveDossierAsync(Workspace, Key, draft with { DossierId = dossierId, ExpectedRevisionId = thing.LocalRevision },
+            cancellationToken);
+        return step with { Revision = draft.RevisionId };
+    }
+}
