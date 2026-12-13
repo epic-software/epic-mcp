@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using System.Threading.RateLimiting;
 using Epic.Mcp;
+using Epic.Requests;
 
 namespace Epic.Mcp.Host;
 
@@ -15,6 +16,13 @@ namespace Epic.Mcp.Host;
 /// action in <see cref="SharingActions"/> draws on a third, because each of those calls can store a document
 /// where other people read it. Concurrent calls share the limiters. Dispose ends timer ownership after active
 /// operations stop.
+/// <para>
+/// A typed request draws in two places. Its permission step takes the permit of the shared limit, through
+/// <see cref="Demand(string, string, CapabilityContext)"/>. The budget of its effect is drawn later, by
+/// <see cref="Charge"/>, inside the write and only for a request that is new, so a request that its contract
+/// refuses and a repeat cost nothing of that budget. A limiter cannot take a draw back, so a write that fails after
+/// the draw has spent it.
+/// </para>
 /// </remarks>
 public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDisposable
 {
@@ -159,6 +167,57 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
             throw new OperationBudgetExceededException();
         }
 
+        foreach (ActionBudget budget in _budgets)
+        {
+            if (budget.Actions.Contains(action))
+            {
+                budget.Draw();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Checks underlying permission for one target without acquiring or queuing a permit.
+    /// </summary>
+    /// <param name="action">Ordinal action identifier.</param>
+    /// <param name="target">The address the action would act on.</param>
+    /// <param name="context">The request type, the kind of installation and the door.</param>
+    /// <returns>The underlying permission decision.</returns>
+    public bool Allows(string action, string target, CapabilityContext context) => _permissions.Allows(action, target, context);
+
+    /// <summary>
+    /// Denies a forbidden action of a typed request before requesting one shared permit. The budget of the effect
+    /// is not drawn here.
+    /// </summary>
+    /// <param name="action">Ordinal action identifier.</param>
+    /// <param name="target">The address the action acts on.</param>
+    /// <param name="context">The request type, the kind of installation and the door.</param>
+    /// <exception cref="CapabilityDeniedException">Permission is denied; no limiter is called.</exception>
+    /// <exception cref="OperationBudgetExceededException">No shared permit was acquired; callers may retry later.</exception>
+    public void Demand(string action, string target, CapabilityContext context)
+    {
+        _permissions.Demand(action, target, context);
+        using RateLimitLease lease = _limiter.AttemptAcquire();
+        if (!lease.IsAcquired)
+        {
+            throw new OperationBudgetExceededException();
+        }
+    }
+
+    /// <summary>
+    /// Draws the budget of the effect for an action that has one, for a typed request that is new.
+    /// </summary>
+    /// <param name="action">Ordinal action identifier.</param>
+    /// <param name="target">The address the action acts on.</param>
+    /// <param name="context">The request type, the kind of installation and the door.</param>
+    /// <exception cref="PublishBudgetExceededException">
+    /// The publishing budget is spent; the exception states how long to wait.
+    /// </exception>
+    /// <exception cref="ShareBudgetExceededException">
+    /// The sharing budget is spent; the exception states how long to wait.
+    /// </exception>
+    public void Charge(string action, string target, CapabilityContext context)
+    {
         foreach (ActionBudget budget in _budgets)
         {
             if (budget.Actions.Contains(action))

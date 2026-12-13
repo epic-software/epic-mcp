@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Requests;
 using Epic.Testing;
 
 namespace Epic.UnitTests;
@@ -39,6 +40,60 @@ public sealed class SharingBudgetTests
 
         // Assert
         await Assert.That((shared.Requests, sharing.Requests, publishing.Requests)).IsEqualTo((1, sharingPermits, publishingPermits));
+    }
+
+    /// <summary>
+    /// A typed request draws in two places. Its permission step takes one permit from the shared budget and leaves
+    /// the budget of the effect alone. The write of a request that is new draws the budget of the effect, and only
+    /// for an action that has one.
+    /// </summary>
+    /// <param name="action">The action of the request type.</param>
+    /// <param name="sharingPermits">The permits the sharing limiter must have been asked for by the write.</param>
+    /// <param name="publishingPermits">The permits the publishing limiter must have been asked for by the write.</param>
+    [Test]
+    [Arguments(Share, 1, 0)]
+    [Arguments("index.write", 0, 0)]
+    [Arguments("reviews.publish", 0, 1)]
+    public async Task TypedRequest_Action_TakesItsPermitAtThePermissionStepAndTheEffectBudgetInTheWrite(string action, int sharingPermits,
+        int publishingPermits)
+    {
+        // Arrange
+        var shared = new LimiterDouble(granted: true);
+        var publishing = new LimiterDouble(granted: true);
+        var sharing = new LimiterDouble(granted: true);
+        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null), shared, publishing, sharing);
+        var context = new CapabilityContext("index.add_document", InstallationKind.Connected, RequestDoor.ModelTool);
+
+        // Act
+        bool allowed = subject.Allows(action, "epic://index/target", context);
+        subject.Demand(action, "epic://index/target", context);
+        (int Shared, int Sharing, int Publishing) afterThePermission = (shared.Requests, sharing.Requests, publishing.Requests);
+        subject.Charge(action, "epic://index/target", context);
+
+        // Assert
+        await Assert.That(allowed).IsTrue();
+        await Assert.That(afterThePermission).IsEqualTo((1, 0, 0));
+        await Assert.That((shared.Requests, sharing.Requests, publishing.Requests)).IsEqualTo((1, sharingPermits, publishingPermits));
+    }
+
+    /// <summary>
+    /// A spent budget of the effect refuses the write of a typed request with the same refusal as a call of a tool.
+    /// </summary>
+    [Test]
+    public async Task TypedRequest_SharingBudgetSpent_RefusesInTheWrite()
+    {
+        // Arrange
+        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: true),
+            new LimiterDouble(granted: true), new LimiterDouble(granted: false, TimeSpan.FromSeconds(3)));
+        var context = new CapabilityContext("index.add_document", InstallationKind.Connected, RequestDoor.ModelTool);
+        subject.Demand(Share, "epic://index/target", context);
+
+        // Act
+        Action act = () => subject.Charge(Share, "epic://index/target", context);
+
+        // Assert
+        ShareBudgetExceededException refusal = (await Assert.That(act).ThrowsExactly<ShareBudgetExceededException>())!;
+        await Assert.That(refusal is IBudgetRefusal).IsTrue();
     }
 
     /// <summary>
