@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -35,17 +36,65 @@ public static class ToolResults
     public static CallToolResult Ok<T>(T value, string? summary = null)
     {
         JsonElement content = JsonSerializer.SerializeToElement(value, ModuleContract.Json);
-        if (value is IThirdPartyTextResult thirdParty)
-        {
-            RequireLeadingNotice(thirdParty, content);
-        }
-
+        RequireLeadingNotice(value, content);
         var json = new TextContentBlock { Text = content.GetRawText() };
         return new()
         {
             StructuredContent = content,
             Content = string.IsNullOrWhiteSpace(summary) ? [json] : [new TextContentBlock { Text = summary }, json]
         };
+    }
+
+    /// <summary>
+    /// Builds the JSON of a result that states one member more than its value has, after the members of the value.
+    /// </summary>
+    /// <remarks>
+    /// The member goes into the JSON before the structured content or the text is built from it, so the value is
+    /// written once and its own members read as they do in a result without the member. The checks of
+    /// <see cref="Ok{T}(T, string?)"/> hold here too.
+    /// </remarks>
+    /// <typeparam name="T">Serializable type of the value. Its JSON is an object without the member.</typeparam>
+    /// <typeparam name="TMember">Serializable type of what the member states.</typeparam>
+    /// <param name="value">The value that the operation returned, serialized with <see cref="ModuleContract.Json"/>.</param>
+    /// <param name="member">The name of the member, as it stands in the JSON.</param>
+    /// <param name="stated">What the member states.</param>
+    /// <returns>The JSON that a tool returns as structured content and as its text block.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// The JSON of the value is not an object or already has the member, or the value breaks a rule of
+    /// <see cref="IThirdPartyTextResult"/>. This is a programming error and never a caller fault.
+    /// </exception>
+    public static JsonElement JsonWith<T, TMember>(T value, string member, TMember stated)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(member);
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(value, ModuleContract.Json);
+        if (json is not [(byte)'{', .., (byte)'}'])
+        {
+            throw MemberRefused(member);
+        }
+
+        // The second object continues the first: its opening brace becomes the comma, and its closing brace closes both.
+        byte[] addition = JsonSerializer.SerializeToUtf8Bytes(new Dictionary<string, TMember> { [member] = stated }, ModuleContract.Json);
+        bool empty = json.Length == 2;
+        addition[0] = empty ? (byte)'{' : (byte)',';
+        int kept = empty ? 0 : json.Length - 1;
+        byte[] joined = ArrayPool<byte>.Shared.Rent(kept + addition.Length);
+        try
+        {
+            json.AsSpan(0, kept).CopyTo(joined);
+            addition.CopyTo(joined.AsSpan(kept));
+            var content = JsonElement.Parse(joined.AsSpan(0, kept + addition.Length));
+            if (content.EnumerateObject().Count(property => property.NameEquals(member)) != 1)
+            {
+                throw MemberRefused(member);
+            }
+
+            RequireLeadingNotice(value, content);
+            return content;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(joined);
+        }
     }
 
     /// <summary>
@@ -155,9 +204,17 @@ public static class ToolResults
             : null;
     }
 
-    // A reader must meet the notice before the text it frames, so it leads the JSON of the result.
-    private static void RequireLeadingNotice(IThirdPartyTextResult result, JsonElement content)
+    private static InvalidOperationException MemberRefused(string member) =>
+        new($"A result that states '{member}' must be a JSON object without a member of that name.");
+
+    // A reader must meet the notice before the text it frames, so it leads the JSON of a result that carries such text.
+    private static void RequireLeadingNotice<T>(T value, JsonElement content)
     {
+        if (value is not IThirdPartyTextResult result)
+        {
+            return;
+        }
+
         if (string.IsNullOrWhiteSpace(result.DataNotice))
         {
             throw new InvalidOperationException("A result that carries third-party text must state its notice. Use ThirdPartyText.Notice.");
