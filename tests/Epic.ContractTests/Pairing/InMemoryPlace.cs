@@ -65,6 +65,11 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     internal IReadOnlyCollection<string> Offered { get; set; } = IndexContractOperations.All;
 
     /// <summary>
+    /// Gets how often callers read the catalog. Each reading of a place for a comparison begins with it.
+    /// </summary>
+    internal int CatalogReads { get; private set; }
+
+    /// <summary>
     /// Gets the number of originals that callers read.
     /// </summary>
     internal int OriginalReads { get; private set; }
@@ -200,8 +205,12 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     }, cancellationToken);
 
     /// <inheritdoc/>
-    public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => ReadAsync(() => new IndexCatalog([.. _workspaces],
-        [.. _indexes.Values.Select(index => index.Entry).OrderBy(entry => entry.Title, StringComparer.Ordinal)]), cancellationToken);
+    public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => ReadAsync(() =>
+    {
+        CatalogReads++;
+        return new IndexCatalog([.. _workspaces],
+            [.. _indexes.Values.Select(index => index.Entry).OrderBy(entry => entry.Title, StringComparer.Ordinal)]);
+    }, cancellationToken);
 
     /// <inheritdoc/>
     public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) => ReadAsync(() =>

@@ -435,6 +435,75 @@ public sealed class PublishPlanTests
     }
 
     /// <summary>
+    /// A comparison of what only the host holds comes without a plan, from one reading of each place.
+    /// </summary>
+    /// <param name="onThisPc">Whether this PC holds the index, and only the dossier is missing.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task CompareWithPlan_OfWhatOnlyTheHostHolds_HasNoPlanAndReadsEachPlaceOnce(bool onThisPc, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces(onThisPc: onThisPc);
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null));
+
+        // Act
+        ComparedPlan compared = await places.Pairing.CompareWithPlanAsync(s_index, s_dossier, false, cancellationToken);
+
+        // Assert
+        await Assert.That(compared.Plan).IsNull();
+        await Assert.That(PairedPlaces.Thing(compared.Comparison, PairedKind.Dossier, "Hosted MCP").State).IsEqualTo(PairedState.OnlyOnHost);
+        await Assert.That((places.ThisPc.CatalogReads, places.Host.CatalogReads)).IsEqualTo((1, 1));
+    }
+
+    /// <summary>
+    /// A comparison with its plan names the plan that a publish computes again for the same state.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task CompareWithPlan_OfLocalWork_HasThePlanOfAPublish(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+
+        // Act
+        ComparedPlan compared = await places.Pairing.CompareWithPlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(compared.Plan!.Text).IsEqualTo(plan.Text);
+        await Assert.That(compared.Plan.WouldSend).IsEquivalentTo(plan.WouldSend, CollectionOrdering.Matching);
+        await Assert.That(compared.Comparison).IsSameReferenceAs(compared.Plan.Comparison);
+    }
+
+    /// <summary>
+    /// A host that does not take what a publish would send can still be compared with and fetched from. The plan then
+    /// sends nothing and gives each thing the reason.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task CompareWithPlan_ForAHostThatTakesNoDocument_ComparesAndWouldSendNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+        places.Host.Offered = [.. IndexContractOperations.All.Where(operation => operation != IndexContractOperations.AdmitDocument)];
+
+        // Act
+        ComparedPlan compared = await places.Pairing.CompareWithPlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(PairedPlaces.Thing(compared.Comparison, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.OnlyLocal);
+        await Assert.That(compared.Plan!.WouldSend).IsEmpty();
+        await Assert.That(compared.Plan.WouldLeave.Select(step => (step.Kind, step.Fate, step.Reason))).IsEquivalentTo(new[]
+        {
+            (PairedKind.Folder, TransferFate.Left, (string?)InMemoryPlace.NotOffered),
+            (PairedKind.Document, TransferFate.Left, (string?)InMemoryPlace.NotOffered),
+            (PairedKind.Dossier, TransferFate.Left, (string?)InMemoryPlace.NotOffered)
+        }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
     /// The choice to publish the local version is a choice for one dossier: a plan of a whole index with it is refused.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>

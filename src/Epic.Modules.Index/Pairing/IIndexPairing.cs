@@ -47,7 +47,11 @@ internal interface IIndexPairing
     /// <param name="dossierId">One dossier to compare with the sources it names, or <see langword="null"/> for the whole index.</param>
     /// <param name="publishMine">As in <see cref="PlanAsync"/>.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
-    /// <returns>The comparison, and the plan when this PC holds what was asked.</returns>
+    /// <returns>
+    /// The comparison, and the plan when this PC holds what was asked. Where <see cref="PlanAsync"/> refuses because the
+    /// host does not offer an operation, the plan here sends nothing and leaves each thing with that reason: the
+    /// comparison still holds, and what is on the host can still be fetched.
+    /// </returns>
     /// <exception cref="Epic.Index.Domain.IndexRuleException"><paramref name="publishMine"/> is set without a dossier.</exception>
     /// <exception cref="IndexNotFoundException">Neither place holds the index, or neither holds the dossier.</exception>
     Task<ComparedPlan> CompareWithPlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken);

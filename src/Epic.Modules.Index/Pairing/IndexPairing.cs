@@ -36,17 +36,28 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
     public async Task<ComparedPlan> CompareWithPlanAsync(IndexDestination index, Guid? dossierId, bool publishMine,
         CancellationToken cancellationToken)
     {
+        IndexOperations host = Host();
+        RequireADossierFor(publishMine, dossierId);
+        PairedListings places = await ReadAsync(host, index, dossierId, cancellationToken);
+        if (WhyNothingToPublish(places, dossierId) is not null)
+        {
+            return new(places.Comparison, null);
+        }
+
+        PublishPlan plan = await PlanFromAsync(places, publishMine, cancellationToken);
         try
         {
-            PublishPlan plan = await PlanAsync(index, dossierId, publishMine, cancellationToken);
-            return new(plan.Comparison, plan);
+            await NeededOperations.RequireAsync(host, NeededOperations.OfPublish(plan.WouldSend), cancellationToken);
+            return new(places.Comparison, plan);
         }
-        catch (IndexNotFoundException)
+        catch (IndexRuleException refusal)
         {
-            return new(await CompareAsync(index, dossierId, cancellationToken), null);
+            // The comparison holds, and so does a fetch. Only the way to this host is closed, and each thing says why.
+            return new(places.Comparison, PublishPlanner.LeaveAll(plan, refusal.Message));
         }
     }
 
+    /// <inheritdoc/>
     public async Task<IndexTransfer> FetchAsync(IndexDestination index, Guid? dossierId, bool takeHost, CancellationToken cancellationToken)
     {
         IndexOperations host = Host();
@@ -79,31 +90,14 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
     public async Task<PublishPlan> PlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken)
     {
         IndexOperations host = Host();
-        if (publishMine && dossierId is null)
-        {
-            throw new IndexRuleException(PairingTexts.PublishMineNeedsADossier, nameof(publishMine));
-        }
-
+        RequireADossierFor(publishMine, dossierId);
         PairedListings places = await ReadAsync(host, index, dossierId, cancellationToken);
-        if (!places.Comparison.OnThisPc)
+        if (WhyNothingToPublish(places, dossierId) is { } missing)
         {
-            throw new IndexNotFoundException(PairingTexts.NoIndexOnThisPc);
+            throw new IndexNotFoundException(missing);
         }
 
-        if (dossierId is { } dossier && !places.Local.Holds(dossier))
-        {
-            throw new IndexNotFoundException(PairingTexts.NoDossierOnThisPc);
-        }
-
-        // A dossier that names a document that is left is left too, so the plan needs the sources of what it would send.
-        var local = new PlaceReader(storages.Local, _onThisPc);
-        Dictionary<Guid, IReadOnlyList<string>> sources = [];
-        foreach (Guid candidate in PublishPlanner.DossiersToCheck(places.Comparison, publishMine))
-        {
-            sources[candidate] = await local.SourceIdsOfAsync(index, places.Local.Dossier(candidate), cancellationToken);
-        }
-
-        PublishPlan plan = PublishPlanner.Plan(places.Comparison, publishMine, sources);
+        PublishPlan plan = await PlanFromAsync(places, publishMine, cancellationToken);
         await NeededOperations.RequireAsync(host, NeededOperations.OfPublish(plan.WouldSend), cancellationToken);
         return plan;
     }
@@ -115,6 +109,32 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
         ArgumentNullException.ThrowIfNull(beforeHostWrite);
         IndexOperations host = Host();
         return await new IndexPublish(storages.Local, host, plan, _onTheHost, beforeHostWrite, cancellationToken).RunAsync();
+    }
+
+    private static void RequireADossierFor(bool publishMine, Guid? dossierId)
+    {
+        if (publishMine && dossierId is null)
+        {
+            throw new IndexRuleException(PairingTexts.PublishMineNeedsADossier, nameof(publishMine));
+        }
+    }
+
+    // What this PC does not hold of what was asked, or null when it holds it.
+    private static string? WhyNothingToPublish(PairedListings places, Guid? dossierId) => !places.Comparison.OnThisPc
+        ? PairingTexts.NoIndexOnThisPc
+        : dossierId is { } dossier && !places.Local.Holds(dossier) ? PairingTexts.NoDossierOnThisPc : null;
+
+    // A dossier that names a document that is left is left too, so the plan needs the sources of what it would send.
+    private async Task<PublishPlan> PlanFromAsync(PairedListings places, bool publishMine, CancellationToken cancellationToken)
+    {
+        var local = new PlaceReader(storages.Local, _onThisPc);
+        Dictionary<Guid, IReadOnlyList<string>> sources = [];
+        foreach (Guid candidate in PublishPlanner.DossiersToCheck(places.Comparison, publishMine))
+        {
+            sources[candidate] = await local.SourceIdsOfAsync(places.Comparison.Index, places.Local.Dossier(candidate), cancellationToken);
+        }
+
+        return PublishPlanner.Plan(places.Comparison, publishMine, sources);
     }
 
     // These operations take no storage, so the refusal of a storage argument would name something the caller did not pass.

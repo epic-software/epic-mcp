@@ -81,6 +81,18 @@ internal static class PublishPlanner
     }
 
     /// <summary>
+    /// Turns a plan into one that sends nothing, for a host that cannot take what the plan would send.
+    /// </summary>
+    /// <param name="plan">The plan.</param>
+    /// <param name="reason">Why the host cannot take it.</param>
+    /// <returns>The plan with each thing that it would send among those it would leave, with the reason.</returns>
+    internal static PublishPlan LeaveAll(PublishPlan plan, string reason)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        return plan with { WouldSend = [], WouldLeave = [.. plan.WouldSend.Select(step => step.Left(reason)), .. plan.WouldLeave] };
+    }
+
+    /// <summary>
     /// Derives the ID of the revision that carries the local version of a dossier to the host when both places changed
     /// it.
     /// </summary>
