@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using Epic.ContractTests.ConnectedMode;
+using Epic.ContractTests.IndexPublishing;
 using Epic.Index;
 using Epic.Testing;
 using ModelContextProtocol.Protocol;
@@ -257,6 +258,85 @@ public sealed class LocalCopyWorkflowTests
         await Assert.That(sentByTheFirst).IsEqualTo(2);
         await Assert.That(finished.GetProperty("outcome").GetString()).IsEqualTo("applied");
         await Assert.That(States(await CompareAsync(sut, cancellationToken)).Distinct()).IsEquivalentTo(["same"]);
+    }
+
+    /// <summary>
+    /// Somebody else signs in on this PC while the question to the person is open. The yes is the answer of the first
+    /// person, so nothing is sent as the second: the plan no longer holds.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task Publish_SomebodyElseSignsInWhileTheQuestionIsOpen_SendsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var person = new PersonOnThisPc();
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken, person: person);
+        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        person.SignIn = () => sut.Server.Asked.Count == 0 ? "first" : "second";
+
+        // Act
+        JsonElement receipt = await PublishAsync(sut, Index, publishMine: false, cancellationToken);
+
+        // Assert
+        await Assert.That(sut.Server.Asked.Count).IsEqualTo(1);
+        await Assert.That(receipt.GetProperty("outcome").GetString()).IsEqualTo("rejected");
+        await Assert.That(receipt.GetProperty("message").GetString()).Contains("somebody signed in again on this PC");
+        await Assert.That(sut.Network.Writes).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// The same for the view of a client that cannot ask: its dialog shows the question that the first call returned, and
+    /// by the time of the second call somebody else is signed in. The view is told to compare again.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task ViewPublish_SomebodyElseSignsInBeforeTheYesOfTheDialog_SendsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var person = new PersonOnThisPc();
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(answer: null, cancellationToken, person: person);
+        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        CallToolResult compared = await CompareAsync(sut, cancellationToken);
+        string plan = compared.StructuredContent!.Value.GetProperty("plan").GetString()!;
+        CallToolResult asked = await sut.Server.CallAsync("index_local_copy_publish", new { plan }, cancellationToken);
+        person.SignIn = () => "second";
+
+        // Act
+        CallToolResult confirmed = await sut.Server.CallAsync("index_local_copy_publish", new { plan, confirmed = true }, cancellationToken);
+
+        // Assert
+        await Assert.That(asked.StructuredContent!.Value.GetProperty("requiresConfirmation").GetBoolean()).IsTrue();
+        await Assert.That(confirmed.IsError ?? false).IsTrue();
+        await Assert.That(IndexPublishingSession.MemberOf(confirmed)).IsEqualTo("plan");
+        await Assert.That(sut.Network.Writes).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// What goes to the host along with a document is part of what the person sees: the preview, the question and the view
+    /// all show its title and its description.
+    /// </summary>
+    [Test]
+    public async Task Publish_OfADocumentWithATitleAndADescription_ShowsThemBeforeTheyAreSent(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
+        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await sut.OnThisPc.Documents.AdmitDocumentAsync(new(new(CatalogSeed.Workspace, Key), "0a1b2c3d", "Sources", "adr-0099.md", "Gateway timeouts",
+            "Why the gateway gives up after 45 seconds.", Convert.ToBase64String(Encoding.UTF8.GetBytes("# ADR 99"))), cancellationToken);
+
+        // Act
+        JsonElement preview = await sut.AskAsync("index_publish_preview", new { address = Index }, cancellationToken);
+        CallToolResult compared = await CompareAsync(sut, cancellationToken);
+        await sut.AskAsync("index_publish", new { plan = preview.GetProperty("plan").GetString() }, cancellationToken);
+
+        // Assert
+        (string?, string?) expected = ("Gateway timeouts", "Why the gateway gives up after 45 seconds.");
+        JsonElement sent = preview.GetProperty("wouldSend").EnumerateArray().Single(thing => thing.GetProperty("name").GetString() == "adr-0099.md");
+        JsonElement listed = compared.StructuredContent!.Value.GetProperty("things").EnumerateArray()
+            .Single(thing => thing.GetProperty("name").GetString() == "adr-0099.md");
+        await Assert.That((sent.GetProperty("title").GetString(), sent.GetProperty("description").GetString())).IsEqualTo(expected);
+        await Assert.That((listed.GetProperty("title").GetString(), listed.GetProperty("description").GetString())).IsEqualTo(expected);
+        await Assert.That(sut.Server.Asked.Single()).Contains("Their titles and descriptions are sent with them.");
     }
 
     /// <summary>

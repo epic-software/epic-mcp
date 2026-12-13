@@ -68,8 +68,8 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         "That text is not a plan. A plan is the member plan of a result of " + PreviewName + ", passed unchanged.";
 
     private const string PlanChanged =
-        "Either place changed since the preview, so the plan no longer says what would be sent. This call sent nothing. " +
-        "An earlier publish of this plan that stopped halfway is such a change.";
+        "Either place changed since the preview, or somebody signed in again on this PC, so the plan no longer holds. " +
+        "This call sent nothing. An earlier publish of this plan that stopped halfway is such a change.";
 
     private const string Declined = "The person declined the publish. Nothing was sent.";
 
@@ -178,6 +178,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
                 field: nameof(plan), next: "Run " + PreviewName + " and pass the plan it returns."), confirmed: false);
         }
 
+        string keptUnder = PublishPlanText.KeptUnder(text, storages.HostAddress);
         bool confirmed = false;
         RequestReceipt receipt = await IndexToolEnvelope.Invocation.InvokeAsync(authorization, PublishSteps.Actions, writes: true, async () =>
         {
@@ -194,7 +195,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             // The plan again. A plan that no longer holds is not asked about.
             if (await steps.FindPlanAsync(reference, cancellationToken) is not { } current)
             {
-                return await ChangedAsync(requestId, text, cancellationToken);
+                return await ChangedAsync(requestId, keptUnder, cancellationToken);
             }
 
             if (current.WouldSend.Count == 0)
@@ -221,13 +222,20 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             // The plan after the yes. The person agreed to what the question named, and that is sent or nothing is.
             if (await steps.PlanAfterTheYesAsync(current, reference, requestContext, cancellationToken) is not { } agreed)
             {
-                return await ChangedAsync(requestId, text, cancellationToken);
+                return await ChangedAsync(requestId, keptUnder, cancellationToken);
             }
 
-            // The run. Each write to the host demands its permission first, which draws on the budget of such writes.
-            IndexTransfer transfer = await steps.SendAsync(agreed, cancellationToken);
+            // The run. A receipt that is kept although the plan holds is of a publish that the host no longer has, and it must
+            // not answer for this one. Each write to the host demands its permission first, which draws on the budget of
+            // such writes.
+            if (receipts is not null)
+            {
+                await receipts.ForgetAsync(keptUnder, cancellationToken);
+            }
+
+            IndexTransfer transfer = await SendAsync(steps, agreed, requestId, cancellationToken);
             RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer);
-            return transfer.Stopped is null && !transfer.FellShort ? await KeepAsync(text, sent) : sent;
+            return transfer.Stopped is null && !transfer.FellShort ? await KeepAsync(keptUnder, sent) : sent;
         }) switch
         {
             ModuleResult<RequestReceipt>.Succeeded decided => decided.Value,
@@ -236,20 +244,37 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         return Answer(TransferVocabulary.Publish, receipt, confirmed);
     }
 
+    // A caller who gives up halfway gets no receipt, and what was sent stays on the host. So the log says that this publish
+    // ran and that its end is not known, before the cancellation goes on.
+    private async Task<IndexTransfer> SendAsync(PublishSteps steps, PublishPlan plan, Guid requestId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await steps.SendAsync(plan, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            Record(TransferVocabulary.Publish, requestId, RequestOutcome.Unknown, RequestCode.OutcomeUnknown, confirmed: true);
+            throw;
+        }
+    }
+
     // The last two steps of every fetch and publish: the log line, and the receipt as the result of the tool.
     private CallToolResult Answer(TransferVocabulary words, RequestReceipt receipt, bool confirmed)
     {
-        // The record names a fixed type, an ID and fixed names, so the log line holds no text that a client sent.
-        recorder.Record(new(words.Type, TransferVocabulary.Version, receipt.RequestId, receipt.Outcome, receipt.Code, RequestDoor.ModelTool, confirmed,
-            Fingerprint: null));
+        Record(words, receipt.RequestId, receipt.Outcome, receipt.Code, confirmed);
         return ToolResults.Receipt(receipt);
     }
+
+    // The record names a fixed type, an ID and fixed names, so the log line holds no text that a client sent.
+    private void Record(TransferVocabulary words, Guid requestId, RequestOutcome outcome, RequestCode? code, bool confirmed) =>
+        recorder.Record(new(words.Type, TransferVocabulary.Version, requestId, outcome, code, RequestDoor.ModelTool, confirmed, Fingerprint: null));
 
     // Answers a plan that no longer holds. The publish of the plan is itself such a change: when it completed, in an
     // earlier call or in one that ran beside this one, its receipt is answered. The receipt is looked up now and not
     // before the plan is computed, so a publish that completes in between is found.
-    private async ValueTask<RequestReceipt> ChangedAsync(Guid requestId, string plan, CancellationToken cancellationToken) =>
-        receipts is not null && await receipts.FindAsync(PublishPlanText.KeptUnder(plan, storages.HostAddress), cancellationToken) is { } kept
+    private async ValueTask<RequestReceipt> ChangedAsync(Guid requestId, string keptUnder, CancellationToken cancellationToken) =>
+        receipts is not null && await receipts.FindAsync(keptUnder, cancellationToken) is { } kept
             ? TransferReceipts.Repeat(requestId, ReadKept(kept))
             : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
                 next: "Run " + PreviewName + " again and show the person what would be sent now.", member: PairingRefusals.Plan);
@@ -260,14 +285,14 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     // The host holds what was sent whether or not this write works, so a failure here does not turn the receipt into a
     // refusal: it says that a repeat will not find it. A caller who gave up in this last step is the one whose repeat
     // needs the receipt, so the write is not cancelled with the call.
-    private async ValueTask<RequestReceipt> KeepAsync(string plan, RequestReceipt sent)
+    private async ValueTask<RequestReceipt> KeepAsync(string keptUnder, RequestReceipt sent)
     {
         try
         {
             if (receipts is not null)
             {
-                RequestMade made = ReadKept(await receipts.KeepAsync(PublishPlanText.KeptUnder(plan, storages.HostAddress),
-                    new RequestMade(sent.Effects, sent.Difference ?? "").ToJson(), CancellationToken.None));
+                RequestMade made = ReadKept(await receipts.KeepAsync(keptUnder, new RequestMade(sent.Effects, sent.Difference ?? "").ToJson(),
+                    CancellationToken.None));
                 return sent with { Effects = made.Effects, Difference = made.Difference };
             }
         }

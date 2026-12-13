@@ -77,7 +77,10 @@ internal static class TransferSamples
     /// Gets a document that a publish of the sample index would leave.
     /// </summary>
     internal static TransferStep LeftDocument { get; } =
-        new(PairedKind.Document, OtherDocument, "adr-0043.md", TransferFate.Left, "The host holds another document with that filename in that folder.");
+        new(PairedKind.Document, OtherDocument, "adr-0043.md", TransferFate.Left, "The host holds another document with that filename in that folder.")
+        {
+            Folder = "Decisions"
+        };
 
     /// <summary>
     /// Names what happened to the index itself.
@@ -100,7 +103,7 @@ internal static class TransferSamples
     /// <param name="id">ID of the document.</param>
     /// <returns>The step.</returns>
     internal static TransferStep OfDocument(TransferFate fate = TransferFate.Done, string id = Document) =>
-        new(PairedKind.Document, id, "adr-0042.md", fate);
+        new(PairedKind.Document, id, "adr-0042.md", fate) { Folder = "Decisions" };
 
     /// <summary>
     /// Names the dossier as a run that stores its newest revision.

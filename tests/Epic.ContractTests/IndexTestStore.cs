@@ -132,4 +132,12 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
     /// <inheritdoc/>
     public Task<string> KeepAsync(string plan, string receipt, CancellationToken cancellationToken) =>
         UseAsync<IIndexPublishReceipts, string>(receipts => receipts.KeepAsync(plan, receipt, cancellationToken));
+
+    /// <inheritdoc/>
+    public Task ForgetAsync(string plan, CancellationToken cancellationToken) =>
+        UseAsync<IIndexPublishReceipts, bool>(async receipts =>
+        {
+            await receipts.ForgetAsync(plan, cancellationToken);
+            return true;
+        });
 }

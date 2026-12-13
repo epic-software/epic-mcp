@@ -12,9 +12,17 @@ namespace Epic.Modules.Index.Publishing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The text holds the address, what would be sent, what would be left and why, one line that counts both, the plan
-/// that a publish takes, and the next step. The plan is absent when nothing would be sent, so a model cannot publish
-/// nothing.
+/// The text holds the address, one line that counts what would be sent and left, the plan that a publish takes, the
+/// next step, and then the things themselves, each left one with the reason. The plan is absent when nothing would be
+/// sent, so a model cannot publish nothing.
+/// </para>
+/// <para>
+/// A client can cut a long result off at its end. So the plan comes before the lists, and each list names at most
+/// <see cref="MaxThings"/> things and counts the rest.
+/// </para>
+/// <para>
+/// The title and the description of an index and of a document go to the host with it, and everyone there reads them.
+/// So a thing that would be sent shows them, a long description by its start.
 /// </para>
 /// <para>
 /// The text is not placed in HTML, so only what JSON demands is escaped, as in a receipt.
@@ -22,6 +30,16 @@ namespace Epic.Modules.Index.Publishing;
 /// </remarks>
 internal static class PublishPreviewText
 {
+    /// <summary>
+    /// The most things that one list names.
+    /// </summary>
+    internal const int MaxThings = 100;
+
+    /// <summary>
+    /// The most characters of a description that the text shows.
+    /// </summary>
+    internal const int MaxDescription = 200;
+
     private const string WithPlan =
         "Show the person what would be sent, and call " + IndexPublishTools.PublishName + " with this plan only when they ask for it.";
 
@@ -43,8 +61,6 @@ internal static class PublishPreviewText
         {
             writer.WriteStartObject();
             writer.WriteString("address", new TransferTarget(plan.Index, plan.DossierId).Address);
-            WriteSteps(writer, "wouldSend", plan.Index, plan.WouldSend);
-            WriteSteps(writer, "wouldLeave", plan.Index, plan.WouldLeave);
             writer.WriteString("difference", Difference(plan));
             if (sends)
             {
@@ -52,6 +68,8 @@ internal static class PublishPreviewText
             }
 
             writer.WriteString("next", sends ? WithPlan : plan.WouldLeave.Count > 0 ? OnlyLeft : NothingLeft);
+            WriteSteps(writer, "wouldSend", "moreToSend", plan, plan.WouldSend);
+            WriteSteps(writer, "wouldLeave", "moreToLeave", plan, plan.WouldLeave);
             writer.WriteEndObject();
             writer.Flush();
         }
@@ -68,17 +86,25 @@ internal static class PublishPreviewText
         return leave.Length == 0 ? line : $"{line} Would leave {leave}.";
     }
 
-    // Each thing with its kind, the name a person calls it, its address unless it is a folder, the revisions of a
-    // dossier and the reason of a thing that would be left.
-    private static void WriteSteps(Utf8JsonWriter writer, string name, IndexDestination index, IReadOnlyList<TransferStep> steps)
+    // Each thing with its kind, the name a person calls it, the folder of a document, what is sent along with it, its
+    // address unless it is a folder, the revisions of a dossier and the reason of a thing that would be left.
+    private static void WriteSteps(Utf8JsonWriter writer, string name, string rest, PublishPlan plan, IReadOnlyList<TransferStep> steps)
     {
         writer.WriteStartArray(name);
-        foreach (TransferStep step in steps)
+        foreach (TransferStep step in steps.Take(MaxThings))
         {
             writer.WriteStartObject();
             writer.WriteString("kind", TransferWords.NameOf(step.Kind));
             writer.WriteString("name", step.Name);
-            WriteOptional(writer, "address", TransferReceipts.AddressOf(index, step));
+            WriteOptional(writer, "folder", step.Folder);
+            if (step.Fate != TransferFate.Left && plan.DetailsOf(step) is { } details)
+            {
+                // The title of an index is its name here already.
+                WriteOptional(writer, "title", step.Kind == PairedKind.Document ? details.Title : null);
+                WriteOptional(writer, "description", Start(details.Description));
+            }
+
+            WriteOptional(writer, "address", TransferReceipts.AddressOf(plan.Index, step));
             WriteOptional(writer, "previousRevision", step.PreviousRevision?.ToString("D"));
             WriteOptional(writer, "revision", step.Revision?.ToString("D"));
             WriteOptional(writer, "reason", step.Reason);
@@ -86,11 +112,28 @@ internal static class PublishPreviewText
         }
 
         writer.WriteEndArray();
+        if (steps.Count > MaxThings)
+        {
+            writer.WriteNumber(rest, steps.Count - MaxThings);
+        }
+    }
+
+    // The start of a description in one line, or null for none. It is not cut in the middle of a surrogate pair.
+    private static string? Start(string description)
+    {
+        string line = string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (line.Length <= MaxDescription)
+        {
+            return line;
+        }
+
+        int end = char.IsHighSurrogate(line[MaxDescription - 1]) ? MaxDescription - 1 : MaxDescription;
+        return line[..end] + "…";
     }
 
     private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
     {
-        if (value is not null)
+        if (!string.IsNullOrEmpty(value))
         {
             writer.WriteString(name, value);
         }

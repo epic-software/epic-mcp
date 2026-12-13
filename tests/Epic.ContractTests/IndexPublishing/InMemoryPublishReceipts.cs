@@ -42,4 +42,11 @@ internal sealed class InMemoryPublishReceipts : IIndexPublishReceipts
         _kept.TryAdd(plan, receipt);
         return Task.FromResult(_kept[plan]);
     }
+
+    /// <inheritdoc/>
+    public Task ForgetAsync(string plan, CancellationToken cancellationToken)
+    {
+        _kept.Remove(plan);
+        return Task.CompletedTask;
+    }
 }

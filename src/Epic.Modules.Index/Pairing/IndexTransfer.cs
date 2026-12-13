@@ -26,4 +26,10 @@ internal sealed record IndexTransfer(IndexDestination Index, Guid? DossierId, IR
     /// A thing that the comparison already left, such as a clash, does not count. False by default.
     /// </summary>
     public bool FellShort { get; init; }
+
+    /// <summary>
+    /// Gets whether a thing was left because it is not as it was compared: it changed in between, or did not arrive whole.
+    /// A new comparison finds out what holds now. False by default.
+    /// </summary>
+    public bool ComparisonPassed { get; init; }
 }

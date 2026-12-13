@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using Epic.Index;
+using Epic.Infra.Hosted.Http;
 using Epic.Mcp;
 using Epic.Modules.Index.Pairing;
 using Epic.Requests;
@@ -39,9 +40,12 @@ internal static class TransferReceipts
     private const string AlreadyThere = "already_there";
     private const string Left = "left";
     private const string Unconfirmed = "unconfirmed";
+    private const string HostIsBusy = "The host is handling too many requests, so this stopped before its end.";
+    private const string HostUnreachable = "The host could not be reached any more, so this stopped before its end.";
+    private const string SignInUnavailable = "The sign-in for the host could not be used any more, so this stopped before its end.";
 
-    private const string AnswerLost =
-        "The answer to the last write was lost, so what it wrote may or may not be stored. Nothing was tried after it.";
+    private const string SignInChanged =
+        "Somebody signed in again on this PC while this ran, so it stopped: what one person started does not go on as another.";
 
     /// <summary>
     /// Derives the request ID of a publish from its plan.
@@ -179,8 +183,9 @@ internal static class TransferReceipts
     /// </summary>
     /// <remarks>
     /// <para>
-    /// A spent budget and a host that throttles speak of one call: nothing was stored, so repeat it as it was. Both are
-    /// wrong for a run that changed something, whose plan no longer fits, so such a run gets a sentence of its own.
+    /// What a storage or a budget says is about one call: nothing was stored, so repeat it as it was. That is wrong for a
+    /// run that changed something, whose plan no longer fits, so such a run gets a sentence of its own. It names what
+    /// stopped the run and claims nothing about what came before it: the effects and the steps say that.
     /// </para>
     /// <para>
     /// A write whose answer was lost gets one too. The sentence of the storage tells the caller of one write to repeat
@@ -195,24 +200,54 @@ internal static class TransferReceipts
     {
         ArgumentNullException.ThrowIfNull(transfer);
         ArgumentNullException.ThrowIfNull(failure);
-        (string Limit, TimeSpan Wait)? paced = transfer.Stopped switch
-        {
-            ShareBudgetExceededException budget => ("The limit on writes to the host was reached before everything was sent.", budget.RetryAfter),
-            IndexThrottledException { RetryAfter: { } wait } => ("The host is handling too many requests, so this stopped before its end.", wait),
-            _ => null
-        };
         if (failure.WriteOutcome == WriteOutcome.Unknown)
         {
-            return AnswerLost;
+            return AnswerLost(transfer);
         }
 
-        if (paced is not { } stop || !MayHaveChanged(transfer, failure))
+        if (!MayHaveChanged(transfer, failure))
         {
             return failure.Message;
         }
 
-        long seconds = Math.Max(1, (long)Math.Ceiling(stop.Wait.TotalSeconds));
-        return string.Create(CultureInfo.InvariantCulture, $"{stop.Limit} Wait {seconds} second{(seconds == 1 ? "" : "s")}, then go on with the rest.");
+        return transfer.Stopped switch
+        {
+            ShareBudgetExceededException budget => BudgetSpent(transfer, budget),
+            IndexThrottledException { RetryAfter: { } wait } => $"{HostIsBusy} {Wait(wait)}, then go on with the rest.",
+            IndexThrottledException => $"{HostIsBusy} Wait a minute, then go on with the rest.",
+            { InnerException: HostUnavailableException { Reason: HostUnavailableReason.SignInChanged } } => SignInChanged,
+            { InnerException: HostUnavailableException { Reason: HostUnavailableReason.SignInUnavailable or HostUnavailableReason.KeptSignInUnavailable } } =>
+                SignInUnavailable,
+            { InnerException: HostUnavailableException } => HostUnreachable,
+            _ => $"This stopped before its end, at a step that failed. What was said about that step: {failure.Message}"
+        };
+    }
+
+    // A folder has no address and so no effect, so the sentence names the one thing whose answer was lost.
+    private static string AnswerLost(IndexTransfer transfer)
+    {
+        TransferStep? lost = transfer.Steps.FirstOrDefault(step => step.Fate == TransferFate.Unconfirmed);
+        string what = lost is null ? "what it wrote" : $"the {TransferWords.NameOf(lost.Kind)} \"{TransferWords.OneLine(lost.Name)}\"";
+        return $"The answer to the last write was lost, so {what} may or may not be stored. Nothing was tried after it.";
+    }
+
+    // The budget gives back one write at a time. A caller who comes back after the first one gets to send one thing, and
+    // asks the person again for it. So the time is that for everything that is left, or for a full budget when that is less.
+    private static string BudgetSpent(IndexTransfer transfer, ShareBudgetExceededException budget)
+    {
+        const string Limit = "The limit on writes to the host was reached before everything was sent.";
+        int left = transfer.Steps.Count(step => step.Fate == TransferFate.Left && step.Reason == PairingTexts.RunStopped);
+        int next = Math.Clamp(left, 1, Math.Max(1, budget.Burst));
+        string wait = Wait(budget.RetryAfter + ((next - 1) * budget.Replenishment));
+        return next >= left
+            ? $"{Limit} {wait}, then go on with the rest."
+            : string.Create(CultureInfo.InvariantCulture, $"{Limit} {wait}, then go on: the next {next} of the {left} that are left can go then.");
+    }
+
+    private static string Wait(TimeSpan wait)
+    {
+        long seconds = Math.Max(1, (long)Math.Ceiling(wait.TotalSeconds));
+        return string.Create(CultureInfo.InvariantCulture, $"Wait {seconds} second{(seconds == 1 ? "" : "s")}");
     }
 
     // Whether a place can hold something else than when the request was made: the run stored something, found something
@@ -229,7 +264,9 @@ internal static class TransferReceipts
         if (!transfer.StoredSomething)
         {
             RequestReceipt refusal = Refuse(words, requestId, RequestCode.RuleViolated, $"Nothing was {words.Done}. {reasons}", next: words.AfterLeft);
-            return MayHaveChanged(transfer, stopped: null) ? refusal with { Retry = RequestRetry.Refresh } : refusal;
+            // A thing that is not as it was compared leaves nothing to mend in the request: the same call compares again.
+            return transfer.ComparisonPassed ? refusal with { Retry = RequestRetry.Refresh, Next = words.AfterStop }
+                : MayHaveChanged(transfer, stopped: null) ? refusal with { Retry = RequestRetry.Refresh } : refusal;
         }
 
         string message = $"Not everything was {words.Done}. {reasons}";

@@ -27,4 +27,14 @@ internal sealed record IndexComparison(IndexDestination Index, Guid? DossierId, 
     /// installation can be connected to another host later and keep its database.
     /// </remarks>
     internal string? HostAddress { get; init; }
+
+    /// <summary>
+    /// Gets the name of the sign-in that the host was read as, or <see langword="null"/> when the sign-in has none.
+    /// </summary>
+    /// <remarks>
+    /// The digest of a plan covers it too. A client can call again with the person's yes, or the view after its dialog, and
+    /// by then somebody else can have signed in on this PC. The plan then no longer holds, so nothing is sent as a person
+    /// who was not asked.
+    /// </remarks>
+    internal string? SignIn { get; init; }
 }

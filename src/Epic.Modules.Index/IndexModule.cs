@@ -150,7 +150,7 @@ public sealed class IndexModule : IMcpModule
         server.Services.AddSingleton(provider => new IndexStorages(
             new(provider.GetRequiredService<IIndexCatalogs>(), provider.GetRequiredService<IIndexDocuments>(),
                 provider.GetRequiredService<IndexSummaries>(), provider.GetRequiredService<IIndexDossiers>()),
-            provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress));
+            provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress, static () => SignInScope.SentAs));
         server.Services.AddTransient<IndexReads>();
         server.Services.TryAddSingleton<IIndexPairing>(static provider => new IndexPairing(provider.GetRequiredService<IndexStorages>()));
         // A typed request changes the indexes on this PC, also on an installation that is connected to a host.
@@ -161,13 +161,22 @@ public sealed class IndexModule : IMcpModule
             new(provider.GetRequiredService<IndexChanges>()), provider.GetRequiredService<IRequestRecorder>()));
         if (Connected)
         {
-            // One call of a tool is one operation of one person. A publish sends many requests and waits for the person in
-            // between, so without this its later requests could go out as somebody who signed in meanwhile.
-            server.WithRequestFilters(static filters => filters.AddCallToolFilter(static next => async (context, cancellationToken) =>
+            // One call of a tool, and one read of a resource, is one operation of one person. A publish sends many requests and
+            // can wait for the person in between, so without this its later requests could go out as somebody who signed in
+            // meanwhile. When the client calls again with the answer, the digest of the plan holds the two calls together.
+            server.WithRequestFilters(static filters =>
             {
-                using var scope = SignInScope.Begin();
-                return await next(context, cancellationToken);
-            }));
+                filters.AddCallToolFilter(static next => async (context, cancellationToken) =>
+                {
+                    using var scope = SignInScope.Begin();
+                    return await next(context, cancellationToken);
+                });
+                filters.AddReadResourceFilter(static next => async (context, cancellationToken) =>
+                {
+                    using var scope = SignInScope.Begin();
+                    return await next(context, cancellationToken);
+                });
+            });
         }
 
         IndexToolSurface.Register(server, Connected, requests);

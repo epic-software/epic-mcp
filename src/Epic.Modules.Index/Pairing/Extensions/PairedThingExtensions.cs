@@ -13,5 +13,5 @@ internal static class PairedThingExtensions
     /// <param name="revision">For a dossier, the revision the run would store, or <see langword="null"/>.</param>
     /// <returns>The step, with the fate of a step that was carried out.</returns>
     internal static TransferStep ToStep(this PairedThing thing, Guid? previousRevision = null, Guid? revision = null) =>
-        new(thing.Kind, thing.Id, thing.Name, TransferFate.Done, null, previousRevision, revision);
+        new(thing.Kind, thing.Id, thing.Name, TransferFate.Done, null, previousRevision, revision) { Folder = thing.Folder };
 }

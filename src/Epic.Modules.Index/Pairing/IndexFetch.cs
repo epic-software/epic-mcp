@@ -53,6 +53,9 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
         {
             switch (thing)
             {
+                case { HeldOnly: PairedState.OnlyLocal }:
+                    // A document of this PC alone. That it clashes with one of the host is said with the one of the host.
+                    break;
                 case { State: PairedState.Clash }:
                     left.Add(thing.ToStep().Left(thing.Note ?? PairingTexts.Clashes));
                     if (thing.Kind == PairedKind.Document)
@@ -82,7 +85,11 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
             }
         }
 
-        return new(comparison.Index, comparison.DossierId, [.. _run.Steps, .. left], _run.Stopped) { FellShort = _run.FellShort };
+        return new(comparison.Index, comparison.DossierId, [.. _run.Steps, .. left], _run.Stopped) 
+        {
+            FellShort = _run.FellShort,
+            ComparisonPassed = _run.ComparisonPassed
+        };
     }
 
     private async Task<TransferStep> MakeIndexAsync(PairedThing thing)
@@ -122,7 +129,7 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
         byte[] bytes = await host.ReadOriginalAsync(Workspace, Key, thing.Id, cancellationToken);
         if (thing.Details?.Size is { } listed && listed != bytes.Length)
         {
-            return _run.FallShort(thing.ToStep(), PairingTexts.NotArrivedWhole(listed, bytes.Length));
+            return _run.FallShort(thing.ToStep(), PairingTexts.NotArrivedWhole(listed, bytes.Length), comparisonPassed: true);
         }
 
         AdmitDocumentResult admitted = await local.AdmitDocumentAsync(new(comparison.Index, thing.Id, thing.Folder ?? "",
@@ -140,7 +147,7 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
         if (draft.RevisionId != thing.HostRevision)
         {
             // Its sources are not the ones that were compared, so nothing shows that this PC holds the same content.
-            return _run.FallShort(step, PairingTexts.ChangedOnTheHostSinceComparison);
+            return _run.FallShort(step, PairingTexts.ChangedOnTheHostSinceComparison, comparisonPassed: true);
         }
 
         if (_run.LeftAmong(draft.SourceIds) is { Count: > 0 } left)

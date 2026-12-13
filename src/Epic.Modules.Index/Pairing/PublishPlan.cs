@@ -26,4 +26,19 @@ internal sealed record PublishPlan(IndexDestination Index, Guid? DossierId, bool
     /// Gets the plan as the one string that a publish takes.
     /// </summary>
     public string Text => PublishPlanText.Write(new(Index, DossierId, PublishMine, Digest));
+
+    /// <summary>
+    /// Gets what goes to the host along with a thing that the plan sends, beside its name and its content.
+    /// </summary>
+    /// <param name="step">A step of the plan.</param>
+    /// <returns>
+    /// The title and the description of an index or a document that only this PC holds, or <see langword="null"/> for
+    /// anything else.
+    /// </returns>
+    internal ThingDetails? DetailsOf(TransferStep step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return Comparison.Things.FirstOrDefault(thing =>
+            thing.Kind == step.Kind && thing.State == PairedState.OnlyLocal && string.Equals(thing.Id, step.Id, StringComparison.Ordinal))?.Details;
+    }
 }

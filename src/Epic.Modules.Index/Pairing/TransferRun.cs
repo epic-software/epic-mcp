@@ -51,6 +51,11 @@ internal sealed class TransferRun(string indexLeft, CancellationToken cancellati
     internal bool FellShort { get; private set; }
 
     /// <summary>
+    /// Gets whether a thing was left because it is not as it was compared.
+    /// </summary>
+    internal bool ComparisonPassed { get; private set; }
+
+    /// <summary>
     /// Tells whether a failure is a storage that refuses one thing: a rule, a conflict or a thing that is missing.
     /// </summary>
     /// <param name="failure">The failure of a step.</param>
@@ -113,10 +118,12 @@ internal sealed class TransferRun(string indexLeft, CancellationToken cancellati
     /// </summary>
     /// <param name="step">The step as it was planned.</param>
     /// <param name="reason">Why the thing is left, in one sentence.</param>
+    /// <param name="comparisonPassed">Whether it is left because it is not as it was compared, so that a new comparison helps.</param>
     /// <returns>The step as it was left.</returns>
-    internal TransferStep FallShort(TransferStep step, string reason)
+    internal TransferStep FallShort(TransferStep step, string reason, bool comparisonPassed = false)
     {
         FellShort = true;
+        ComparisonPassed |= comparisonPassed;
         return step.Left(reason);
     }
 

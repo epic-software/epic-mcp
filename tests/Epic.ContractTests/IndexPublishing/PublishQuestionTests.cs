@@ -59,6 +59,28 @@ public sealed class PublishQuestionTests
     }
 
     /// <summary>
+    /// Two documents with one filename and two dossiers with one title are told apart, and other names stay as they are.
+    /// </summary>
+    [Test]
+    public async Task Of_ThingsThatShareAName_TellsThemApart()
+    {
+        // Arrange
+        TransferStep other = TransferSamples.OfDossier() with { Id = "75000000-0000-0000-0000-000000000005" };
+        PublishPlan plan = TransferSamples.Plan(
+        [
+            TransferSamples.OfDocument(), TransferSamples.OfDocument(id: TransferSamples.OtherDocument) with { Name = "ADR-0042.md", Folder = "Drafts" },
+            TransferSamples.OfDocument(id: "c9d0e1f2") with { Name = "notes.md" }, TransferSamples.OfDossier(), other
+        ]);
+
+        // Act
+        string actual = PublishQuestion.Of(plan);
+
+        // Assert
+        await Assert.That(actual).Contains("Documents: adr-0042.md (Decisions), ADR-0042.md (Drafts), notes.md.");
+        await Assert.That(actual).Contains($"Dossiers: Payment architecture ({TransferSamples.Dossier}), Payment architecture ({other.Id}).");
+    }
+
+    /// <summary>
     /// The length is bounded whatever the index holds: a few names are spelled out and the rest is counted.
     /// </summary>
     [Test]

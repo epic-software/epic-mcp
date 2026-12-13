@@ -25,7 +25,9 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="thisPc">This PC.</param>
 /// <param name="connected">The host, or <see langword="null"/> when the installation is not connected to one.</param>
 /// <param name="hostAddress">The address of the host, or <see langword="null"/> when the composition names none.</param>
-internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected, string? hostAddress = null) : IIndexPairing
+/// <param name="signedInAs">Names the sign-in that the call in progress reached the host as. Without it, no plan names one.</param>
+internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected, string? hostAddress = null, Func<string?>? signedInAs = null)
+    : IIndexPairing
 {
     private readonly DocumentDigests _onThisPc = new();
     private readonly DocumentDigests _onTheHost = new();
@@ -38,7 +40,7 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
     internal IndexPairing(IndexStorages storages)
         : this(new StoragePlace(storages.Local),
             storages.Connected ? new StoragePlace(storages.For(IndexStorage.Connected)) : null,
-            storages.HostAddress)
+            storages.HostAddress, storages.SignedInAs)
     {
     }
 
@@ -192,7 +194,8 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
         IReadOnlyDictionary<string, string> clashes =
             await new SourceContents(here, there, local, onHost).ClashesAsync(index, dossierId, cancellationToken);
         IndexComparison comparison = IndexComparer.Compare(index, dossierId, local, onHost, held, sources, clashes);
-        return new(comparison with { HostAddress = hostAddress }, local, onHost);
+        // The name is asked for now: the host was read, so the call has a sign-in.
+        return new(comparison with { HostAddress = hostAddress, SignIn = signedInAs?.Invoke() }, local, onHost);
     }
 
     // Asks each place for the newest revision of the other. When neither holds it, the host is also asked for the

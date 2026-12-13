@@ -15,6 +15,8 @@ namespace Epic.Infra.Hosted.SignIn;
 /// <para>
 /// The scope follows the asynchronous flow of its caller, so the code that sends the requests takes no argument for it.
 /// A request outside every scope is held to nothing but its own sign-in. Scopes can be nested: the innermost counts.
+/// A scope ends with the call of its caller. An operation that goes on in a later call, such as a publish whose client
+/// calls again with the answer of the person, compares <see cref="SentAs"/> of the two calls itself.
 /// Safe for requests that run at the same time within one operation.
 /// </para>
 /// </remarks>
@@ -37,6 +39,27 @@ public sealed class SignInScope : IDisposable
         var scope = new SignInScope(s_current.Value);
         s_current.Value = scope;
         return scope;
+    }
+
+    /// <summary>
+    /// Gets the name of the sign-in that the operation in progress sends its requests as, or <see langword="null"/> when
+    /// it has sent none yet, when that sign-in has no name, and outside every scope.
+    /// </summary>
+    /// <remarks>
+    /// An operation that the person carries on later, in another scope, can hold on to this name and compare it then.
+    /// The name is no secret. It is another one after the same person signed in again.
+    /// </remarks>
+    public static string? SentAs => s_current.Value?.First;
+
+    private string? First
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _first?.SignIn;
+            }
+        }
     }
 
     /// <summary>

@@ -15,6 +15,8 @@ namespace Epic.Modules.Index.Publishing;
 /// <param name="HostRevision">The newest revision of a dossier on the host.</param>
 /// <param name="Folder">The folder of a document.</param>
 /// <param name="Note">What clashes.</param>
+/// <param name="Title">The title that a publish would send along.</param>
+/// <param name="Description">The description that a publish would send along.</param>
 internal sealed record LocalCopyThing(
     [property: Description("What kind of thing it is.")] LocalCopyKind Kind,
     [property: Description("What pairs it in the two places: the short key of an index, the name of a folder, the ID of a document, or the ID of a dossier.")] string Id,
@@ -23,7 +25,9 @@ internal sealed record LocalCopyThing(
     [property: Description("For a dossier that this PC holds, the ID of its newest revision there; otherwise null.")] Guid? LocalRevision,
     [property: Description("For a dossier that the host holds, the ID of its newest revision there; otherwise null.")] Guid? HostRevision,
     [property: Description("For a document, the name of the folder that holds it; otherwise null.")] string? Folder,
-    [property: Description("For a clash, what clashes, in one sentence; otherwise null.")] string? Note)
+    [property: Description("For a clash, what clashes, in one sentence; otherwise null.")] string? Note,
+    [property: Description("For an index or a document that is only on this PC, the title that a publish would send along; null for anything else, and for a document whose title is its filename without the ending.")] string? Title,
+    [property: Description("For an index or a document that is only on this PC, the description that a publish would send along; null for anything else and for none.")] string? Description)
 {
     /// <summary>
     /// Projects one thing of a comparison.
@@ -33,7 +37,8 @@ internal sealed record LocalCopyThing(
     internal static LocalCopyThing From(PairedThing thing)
     {
         ArgumentNullException.ThrowIfNull(thing);
+        ThingDetails? sent = thing.State == PairedState.OnlyLocal ? thing.Details : null;
         return new(LocalCopyWire.KindOf(thing.Kind), thing.Id, thing.Name, LocalCopyWire.StateOf(thing.State), thing.LocalRevision,
-            thing.HostRevision, thing.Folder, thing.Note);
+            thing.HostRevision, thing.Folder, thing.Note, sent?.Title, string.IsNullOrEmpty(sent?.Description) ? null : sent.Description);
     }
 }

@@ -134,7 +134,7 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
         _budgets =
         [
             new(PublishingActions, publishing, PublishReplenishment, static wait => new PublishBudgetExceededException(wait)),
-            new(SharingActions, sharing, ShareReplenishment, static wait => new ShareBudgetExceededException(wait))
+            new(SharingActions, sharing, ShareReplenishment, static wait => new ShareBudgetExceededException(wait, ShareBurst, ShareReplenishment))
         ];
     }
 

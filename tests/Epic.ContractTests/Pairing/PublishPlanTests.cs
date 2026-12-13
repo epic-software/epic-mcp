@@ -1,6 +1,7 @@
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Modules.Index.Pairing;
+using Epic.Testing;
 
 namespace Epic.ContractTests.Pairing;
 
@@ -74,7 +75,8 @@ public sealed class PublishPlanTests
 
     /// <summary>
     /// What would be left has its reason: a document that clashes, the dossier that names it, a dossier that changed
-    /// in both places and a dossier where the host is ahead.
+    /// in both places and a dossier where the host is ahead. The document of the host in the clash is not among them: a
+    /// publish never set out to send it.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
@@ -105,8 +107,6 @@ public sealed class PublishPlanTests
         [
             new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left,
                 "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2."),
-            new TransferStep(PairedKind.Document, Second, "adr-0042.md", TransferFate.Left,
-                "This PC has another document named adr-0042.md in folder Reports, under the ID aaaaaaa1."),
             new TransferStep(PairedKind.Dossier, naming.ToString("D"), "A names the clash", TransferFate.Left,
                 "It names a source that was left: adr-0042.md."),
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "B changed in both", TransferFate.Left,
@@ -383,6 +383,31 @@ public sealed class PublishPlanTests
         await Assert.That(again.Digest).IsEqualTo(first.Digest);
         await Assert.That(second.Digest).IsNotEqualTo(first.Digest);
         await Assert.That(second.WouldSend).IsEquivalentTo(first.WouldSend);
+    }
+
+    /// <summary>
+    /// The plan that one person was asked about is not the plan of another who signed in since, although the two places
+    /// hold the same. So a yes that comes back in a later call sends nothing as the second person.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task Plan_AfterSomebodyElseSignedIn_HasAnotherDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+        string? person = "first";
+        var sut = new IndexPairing(places.ThisPc, places.Host, "https://one.test", () => person);
+
+        // Act
+        PublishPlan first = await sut.PlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan again = await sut.PlanAsync(s_index, null, false, cancellationToken);
+        person = "second";
+        PublishPlan second = await sut.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(again.Digest).IsEqualTo(first.Digest);
+        await Assert.That(second.Digest).IsNotEqualTo(first.Digest);
     }
 
     /// <summary>

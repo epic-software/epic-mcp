@@ -71,11 +71,16 @@ internal sealed class IndexStorages
     /// <param name="local">The operations over the database on this PC.</param>
     /// <param name="connected">The operations over the host, or <see langword="null"/> when no host is configured.</param>
     /// <param name="hostAddress">The address of the host, or <see langword="null"/> when no host is configured.</param>
-    internal IndexStorages(IndexOperations local, IndexOperations? connected, string? hostAddress = null)
+    /// <param name="signedInAs">
+    /// Gives the name of the sign-in that the call in progress reached the host as, or <see langword="null"/> when no host is
+    /// configured.
+    /// </param>
+    internal IndexStorages(IndexOperations local, IndexOperations? connected, string? hostAddress = null, Func<string?>? signedInAs = null)
     {
         ArgumentNullException.ThrowIfNull(local);
         Local = local;
         HostAddress = hostAddress;
+        SignedInAs = signedInAs ?? (static () => null);
         _offered = new() { [IndexStorage.Local] = local };
         if (connected is not null)
         {
@@ -98,6 +103,12 @@ internal sealed class IndexStorages
     /// Gets the address of the host that the connected storage is on, or <see langword="null"/> without one.
     /// </summary>
     internal string? HostAddress { get; }
+
+    /// <summary>
+    /// Gets what names the sign-in that the call in progress reached the host as. It gives <see langword="null"/> before
+    /// the first request of the call, for a sign-in without a name and without a host.
+    /// </summary>
+    internal Func<string?> SignedInAs { get; }
 
     /// <summary>
     /// Gets the operations of a storage.

@@ -60,7 +60,8 @@ internal static class PublishPlanner
         List<TransferStep> leave = [];
         var leftDocuments = comparison.Things.Where(IsLeftDocument)
             .ToDictionary(thing => thing.Id, thing => thing.Name, StringComparer.Ordinal);
-        foreach (PairedThing thing in comparison.Things.Where(thing => thing.State is not (PairedState.Same or PairedState.OnlyOnHost)))
+        foreach (PairedThing thing in comparison.Things.Where(thing =>
+            thing.State is not (PairedState.Same or PairedState.OnlyOnHost) && thing.HeldOnly != PairedState.OnlyOnHost))
         {
             TransferStep step = thing.ToStep(thing.Kind == PairedKind.Dossier ? thing.HostRevision : null);
             if (!comparison.WorkspaceOnTheHost)
@@ -139,6 +140,7 @@ internal static class PublishPlanner
             writer.WriteStartObject();
             writer.WriteString("layout", Layout);
             writer.WriteString("host", comparison.HostAddress);
+            writer.WriteString("signIn", comparison.SignIn);
             writer.WriteString("address", comparison.DossierId is { } dossier
                 ? IndexAddress.OfDossier(comparison.Index.WorkspaceId, comparison.Index.ShortKey, dossier)
                 : IndexAddress.OfIndex(comparison.Index.WorkspaceId, comparison.Index.ShortKey));

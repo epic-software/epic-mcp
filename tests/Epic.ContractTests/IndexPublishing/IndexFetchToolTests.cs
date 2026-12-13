@@ -141,7 +141,8 @@ public sealed class IndexFetchToolTests
         (string? actualKind, _, string? actualOutcome) = ConnectedIndexServer.FailureOf(result);
         await Assert.That(result.IsError).IsTrue();
         await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"), Text(receipt, "message")))
-            .IsEqualTo(("partly_applied", code, "refresh", unknown ? AnswerLost : Stop(unknown).Message));
+            .IsEqualTo(("partly_applied", code, "refresh", unknown ? AnswerLost
+                : "This stopped before its end, at a step that failed. What was said about that step: The host could not be reached."));
         await Assert.That(receipt["effects"]!.AsArray().Select(effect => effect!["kind"]!.GetValue<string>()))
             .IsEquivalentTo(new[] { "fetched_document", "left_dossier" }, CollectionOrdering.Matching);
         await Assert.That(Text(receipt, "difference")).IsEqualTo("Fetched 1 document. Left 1 dossier.");

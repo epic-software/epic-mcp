@@ -32,6 +32,11 @@ internal static class PublishQuestion
     internal const string Readers = "Everyone who signs in to the host can read what is sent.";
 
     /// <summary>
+    /// What the question says about the titles and the descriptions that go along.
+    /// </summary>
+    internal const string Along = "Their titles and descriptions are sent with them.";
+
+    /// <summary>
     /// Writes the question for a plan.
     /// </summary>
     /// <param name="plan">The plan that a publish would run, computed in this call.</param>
@@ -43,7 +48,12 @@ internal static class PublishQuestion
         question.Append(TransferWords.Count(plan.WouldSend)).Append(" from the index ").Append(IndexName(plan)).Append(" to the host?");
         foreach (PairedKind kind in TransferWords.Kinds)
         {
-            AppendNames(question, kind, [.. plan.WouldSend.Where(step => step.Kind == kind).Select(step => TransferWords.OneLine(step.Name))]);
+            AppendNames(question, kind, NamesOf([.. plan.WouldSend.Where(step => step.Kind == kind)]));
+        }
+
+        if (plan.WouldSend.Count > 0 && plan.Comparison.Things.Any(GoesWithMoreThanItsName))
+        {
+            question.Append(' ').Append(Along);
         }
 
         if (plan.PublishMine)
@@ -57,6 +67,24 @@ internal static class PublishQuestion
         }
 
         return question.Append(' ').Append(Readers).ToString();
+    }
+
+    // Whatever only this PC holds is sent when anything is, and an index or a document brings its title and description.
+    private static bool GoesWithMoreThanItsName(PairedThing thing) =>
+        thing is { State: PairedState.OnlyLocal, Details: { } details } && (details.Title is not null || details.Description.Length > 0);
+
+    // The names of things of one kind. Two documents can have one filename and two dossiers one title, and the person has to
+    // tell them apart: such a document gets its folder behind its name, and such a dossier its ID.
+    private static string[] NamesOf(TransferStep[] steps)
+    {
+        var shared = steps.GroupBy(step => step.Name, StringComparer.OrdinalIgnoreCase).Where(named => named.Count() > 1).Select(named => named.Key)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return [.. steps.Select(step =>
+        {
+            string name = TransferWords.OneLine(step.Name);
+            string? apart = !shared.Contains(step.Name) ? null : step.Kind == PairedKind.Dossier ? step.Id : step.Folder;
+            return string.IsNullOrEmpty(apart) ? name : $"{name} ({TransferWords.OneLine(apart)})";
+        })];
     }
 
     // The index as a person knows it: its title, when the comparison holds it, and its short key.

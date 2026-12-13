@@ -50,8 +50,8 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     private const string NotAPlan = "That text is not a plan. Compare again and pass the plan of the comparison unchanged.";
 
     private const string PlanChanged =
-        "Either place changed since the comparison, so the plan no longer says what would be sent. This call sent nothing: compare " +
-        "again to see what a publish would send now.";
+        "Either place changed since the comparison, or somebody signed in again on this PC, so the plan no longer holds. This call " +
+        "sent nothing: compare again to see what a publish would send now.";
 
     private const string Declined = "The person declined the publish. Nothing was sent.";
 

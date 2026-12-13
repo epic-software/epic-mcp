@@ -56,6 +56,25 @@ internal sealed class SqliteIndexPublishReceipts(IDbContextFactory<IndexDbContex
             "The Index commit could not be confirmed. Keep the receipt of the publish again under the same plan."), cancellationToken));
     }
 
+    /// <inheritdoc/>
+    /// <exception cref="IndexStorageException">The Index database cannot be read or updated.</exception>
+    /// <exception cref="IndexCommitUnknownException">The commit could not be confirmed. Removing the receipt again is safe.</exception>
+    public Task ForgetAsync(string plan, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(plan);
+        return CompleteAsync(() => _work.Write<bool>(db =>
+        {
+            if (db.IndexPublishReceipts.SingleOrDefault(row => row.Plan == plan) is not { } kept)
+            {
+                return new(false, HasWrite: false);
+            }
+
+            db.IndexPublishReceipts.Remove(kept);
+            return new(true, HasWrite: true);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            "The Index commit could not be confirmed. Publish the same plan again."), cancellationToken));
+    }
+
     // SQLite writes run where they are called. The result, a failure or a cancellation reaches the caller through the task.
     private static Task<T> CompleteAsync<T>(Func<T> write)
     {

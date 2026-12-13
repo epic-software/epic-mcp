@@ -27,4 +27,16 @@ public interface IIndexPublishReceipts
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The receipt that is kept under the plan: the given one, or an earlier one.</returns>
     Task<string> KeepAsync(string plan, string receipt, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Removes the receipt that is kept under a plan, if there is one.
+    /// </summary>
+    /// <remarks>
+    /// A plan that holds although its receipt is kept says that the host no longer has what was sent, as after its data
+    /// was restored. The plan is then run again, and until that run ends the earlier receipt would claim too much.
+    /// </remarks>
+    /// <param name="plan">The plan that is about to run and the host it goes to, as one text.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits.</param>
+    /// <returns>A task that completes when no receipt is kept under the plan.</returns>
+    Task ForgetAsync(string plan, CancellationToken cancellationToken);
 }

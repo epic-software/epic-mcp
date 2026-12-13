@@ -65,6 +65,26 @@ public sealed class IndexPublishReceiptTests : IDisposable
     }
 
     [Test]
+    public async Task Forget_AKeptReceipt_RemovesThatOneAndLetsALaterOneBeKept(CancellationToken cancellationToken)
+    {
+        // Arrange
+        string other = Plan.Replace("research", "architecture", StringComparison.Ordinal);
+        await TestDatabase.CreateAsync(Database, cancellationToken);
+        await Sut.KeepAsync(Plan, Receipt, cancellationToken);
+        await Sut.KeepAsync(other, Receipt, cancellationToken);
+
+        // Act
+        await Sut.ForgetAsync(Plan, cancellationToken);
+        await Sut.ForgetAsync(Plan, cancellationToken);
+        string? found = await Sut.FindAsync(Plan, cancellationToken);
+        string kept = await Sut.KeepAsync(Plan, LaterReceipt, cancellationToken);
+
+        // Assert
+        await Assert.That((found, kept)).IsEqualTo(((string?)null, LaterReceipt));
+        await Assert.That(await Sut.FindAsync(other, cancellationToken)).IsEqualTo(Receipt);
+    }
+
+    [Test]
     public async Task Find_PlanThatWasNeverKept_FindsNothing(CancellationToken cancellationToken)
     {
         // Arrange

@@ -36,9 +36,12 @@ public sealed class IndexPublishPreviewToolTests
         await Assert.That(preview.ToJsonString()).IsEqualTo(IndexPublishingSession.Compact($$"""
             {
               "address": "{{TransferSamples.IndexAddressText}}",
+              "difference": "Would send 1 folder, 1 document and 1 dossier. Would leave 1 document.",
+              "plan": "publish-v1.plain.{{TransferSamples.Digest}}@{{TransferSamples.IndexAddressText}}",
+              "next": "Show the person what would be sent, and call index_publish with this plan only when they ask for it.",
               "wouldSend": [
                 { "kind": "folder", "name": "Decisions" },
-                { "kind": "document", "name": "adr-0042.md", "address": "{{TransferSamples.IndexAddressText}}/documents/a1b2c3d4" },
+                { "kind": "document", "name": "adr-0042.md", "folder": "Decisions", "address": "{{TransferSamples.IndexAddressText}}/documents/a1b2c3d4" },
                 {
                   "kind": "dossier", "name": "Payment architecture", "address": "{{TransferSamples.DossierAddressText}}",
                   "previousRevision": "{{TransferSamples.Earlier}}", "revision": "{{TransferSamples.Newest}}"
@@ -46,13 +49,10 @@ public sealed class IndexPublishPreviewToolTests
               ],
               "wouldLeave": [
                 {
-                  "kind": "document", "name": "adr-0043.md", "address": "{{TransferSamples.IndexAddressText}}/documents/e5f6a7b8",
+                  "kind": "document", "name": "adr-0043.md", "folder": "Decisions", "address": "{{TransferSamples.IndexAddressText}}/documents/e5f6a7b8",
                   "reason": "The host holds another document with that filename in that folder."
                 }
-              ],
-              "difference": "Would send 1 folder, 1 document and 1 dossier. Would leave 1 document.",
-              "plan": "publish-v1.plain.{{TransferSamples.Digest}}@{{TransferSamples.IndexAddressText}}",
-              "next": "Show the person what would be sent, and call index_publish with this plan only when they ask for it."
+              ]
             }
             """));
         await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });

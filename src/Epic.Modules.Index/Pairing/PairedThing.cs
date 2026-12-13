@@ -22,4 +22,15 @@ internal sealed record PairedThing(PairedKind Kind, string Id, string Name, Pair
     /// does not clash. Otherwise <see langword="null"/>.
     /// </summary>
     internal ThingDetails? Details { get; init; }
+
+    /// <summary>
+    /// Gets, for a document that only one place holds and that clashes with another document of the same name in the other,
+    /// which place that is: <see cref="PairedState.OnlyLocal"/> or <see cref="PairedState.OnlyOnHost"/>. Otherwise
+    /// <see langword="null"/>.
+    /// </summary>
+    /// <remarks>
+    /// Such a clash is two things of a comparison, one for each document. A publish leaves the local one and a fetch the
+    /// one of the host. Neither ever set out to carry the other.
+    /// </remarks>
+    internal PairedState? HeldOnly { get; init; }
 }

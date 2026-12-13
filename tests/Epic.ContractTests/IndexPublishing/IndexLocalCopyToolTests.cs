@@ -25,16 +25,16 @@ public sealed class IndexLocalCopyToolTests
     private const string IndexJson = """{ "workspaceId": "71000000-0000-0000-0000-000000000001", "shortKey": "arch" }""";
 
     private const string FolderStep =
-        """{ "kind": "folder", "id": "Decisions", "name": "Decisions", "fate": "done", "reason": null, "previousRevision": null, "revision": null }""";
+        """{ "kind": "folder", "id": "Decisions", "name": "Decisions", "fate": "done", "reason": null, "previousRevision": null, "revision": null, "folder": null }""";
 
     private const string DocumentStep =
-        """{ "kind": "document", "id": "a1b2c3d4", "name": "adr-0042.md", "fate": "done", "reason": null, "previousRevision": null, "revision": null }""";
+        """{ "kind": "document", "id": "a1b2c3d4", "name": "adr-0042.md", "fate": "done", "reason": null, "previousRevision": null, "revision": null, "folder": "Decisions" }""";
 
     private const string DossierStep =
         """
         {
           "kind": "dossier", "id": "72000000-0000-0000-0000-000000000002", "name": "Payment architecture", "fate": "done", "reason": null,
-          "previousRevision": "73000000-0000-0000-0000-000000000003", "revision": "74000000-0000-0000-0000-000000000004"
+          "previousRevision": "73000000-0000-0000-0000-000000000003", "revision": "74000000-0000-0000-0000-000000000004", "folder": null
         }
         """;
 
@@ -42,7 +42,7 @@ public sealed class IndexLocalCopyToolTests
         """
         {
           "kind": "document", "id": "e5f6a7b8", "name": "adr-0043.md", "fate": "left",
-          "reason": "The host holds another document with that filename in that folder.", "previousRevision": null, "revision": null
+          "reason": "The host holds another document with that filename in that folder.", "previousRevision": null, "revision": null, "folder": "Decisions"
         }
         """;
 
@@ -82,16 +82,17 @@ public sealed class IndexLocalCopyToolTests
               "things": [
                 {
                   "kind": "index", "id": "arch", "name": "Architecture", "state": "same",
-                  "localRevision": null, "hostRevision": null, "folder": null, "note": null
+                  "localRevision": null, "hostRevision": null, "folder": null, "note": null, "title": null, "description": null
                 },
                 {
                   "kind": "document", "id": "e5f6a7b8", "name": "adr-0043.md", "state": "clash",
                   "localRevision": null, "hostRevision": null, "folder": "Decisions",
-                  "note": "The host holds another document with that filename in that folder."
+                  "note": "The host holds another document with that filename in that folder.", "title": null, "description": null
                 },
                 {
                   "kind": "dossier", "id": "{{TransferSamples.Dossier}}", "name": "Payment architecture", "state": "localAhead",
-                  "localRevision": "{{TransferSamples.Newest}}", "hostRevision": "{{TransferSamples.Earlier}}", "folder": null, "note": null
+                  "localRevision": "{{TransferSamples.Newest}}", "hostRevision": "{{TransferSamples.Earlier}}", "folder": null, "note": null,
+                  "title": null, "description": null
                 }
               ],
               "plan": "publish-v1.plain.{{TransferSamples.Digest}}@{{TransferSamples.IndexAddressText}}",

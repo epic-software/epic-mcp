@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Epic.ContractTests.LocalCopy;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Testing;
@@ -284,6 +285,31 @@ public sealed class ConnectedIndexAddressTests : IDisposable
     }
 
     // The database of the local storage, seeded with the same workspace as the host and no index.
+    /// <summary>
+    /// A read of a dossier by address asks the host what it offers and then for the dossier. When somebody else signs in
+    /// between the two, the second request is not sent: one read is one operation of one person.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task DossierAddress_SomebodyElseSignsInDuringTheRead_SendsNothingMore(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        var person = new PersonOnThisPc { SignIn = () => host.Exchanges.Count == 0 ? "first" : "second" };
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken, tokens: person,
+            localDatabase: await LocalDatabaseAsync(cancellationToken));
+        string address = IndexAddress.OfDossier(CatalogSeed.Workspace, Key, Guid.NewGuid());
+
+        // Act
+        McpException refused = (await Assert.That(() => server.Client.ReadResourceAsync(address, cancellationToken: cancellationToken).AsTask())
+            .Throws<McpException>())!;
+
+        // Assert
+        await Assert.That(string.Join(',', host.Exchanges.Select(static exchange => exchange.Request["path"]))).IsEqualTo("/api/index/contract");
+        await Assert.That(refused.Message).Contains("a new sign-in has replaced it since");
+    }
+
     private async Task<string> LocalDatabaseAsync(CancellationToken cancellationToken)
     {
         await TestDatabase.CreateAsync(LocalDatabase, cancellationToken);

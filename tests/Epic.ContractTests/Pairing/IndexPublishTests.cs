@@ -643,8 +643,6 @@ public sealed class IndexPublishTests
             new TransferStep(PairedKind.Dossier, s_other.ToString("D"), "Other dossier", TransferFate.Done, null, null, s_otherRevision),
             new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left,
                 "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2."),
-            new TransferStep(PairedKind.Document, Second, "adr-0042.md", TransferFate.Left,
-                "This PC has another document named adr-0042.md in folder Reports, under the ID aaaaaaa1."),
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
                 "It names a source that was left: adr-0042.md.")
         ], CollectionOrdering.Matching);

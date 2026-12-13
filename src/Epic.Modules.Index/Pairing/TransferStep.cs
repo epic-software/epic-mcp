@@ -14,4 +14,11 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="PreviousRevision">For a dossier, the newest revision in the place it was going to before the run; otherwise <see langword="null"/>.</param>
 /// <param name="Revision">For a dossier that was stored or was already there, its newest revision in that place after the run; otherwise <see langword="null"/>.</param>
 internal sealed record TransferStep(PairedKind Kind, string Id, string Name, TransferFate Fate, string? Reason = null,
-    Guid? PreviousRevision = null, Guid? Revision = null);
+    Guid? PreviousRevision = null, Guid? Revision = null)
+{
+    /// <summary>
+    /// Gets the name of the folder of a document, or <see langword="null"/> for another kind. Two documents of one index can
+    /// have one filename, and the folder tells them apart.
+    /// </summary>
+    internal string? Folder { get; init; }
+}

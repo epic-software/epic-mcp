@@ -143,7 +143,10 @@ internal static class IndexComparer
                 Details = new(document.TitleToSend(), document.Description, document.Size)
             }
             : new(PairedKind.Document, document.Id, document.OriginalFileName, PairedState.Clash, Folder: folder,
-                Note: note(document.OriginalFileName, folder, sameName.Id));
+                Note: note(document.OriginalFileName, folder, sameName.Id))
+            {
+                HeldOnly = state
+            };
 
     private static IEnumerable<PairedThing> Dossiers(PlaceListing local, PlaceListing host, IReadOnlyDictionary<Guid, HeldRevisions> held,
         Guid? dossierId)

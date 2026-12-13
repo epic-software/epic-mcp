@@ -8,6 +8,7 @@ using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
+using Epic.Requests;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -135,6 +136,70 @@ public sealed class IndexPublishToolTests
         await Assert.That(Text(IndexRequestDoor.ReceiptOf(result), "outcome")).IsEqualTo("applied");
         await Assert.That(session.Questions.Count).IsEqualTo(1);
         await Assert.That(pairing.Calls).Contains(ScriptedIndexPairing.Published);
+    }
+
+    /// <summary>
+    /// The host lost what was sent, the same plan runs again and stops halfway. A repeat after that does not get the receipt
+    /// of the first run, which says that everything was sent.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_RunAgainAfterTheHostLostIt_DoesNotKeepTheReceiptOfTheFirstRun(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var receipts = new InMemoryPublishReceipts();
+        await using (IndexPublishingSession before = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), receipts, cancellationToken, "accept"))
+        {
+            await before.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        }
+
+        var halfway = new ScriptedIndexPairing
+        {
+            Publish = (_, _) => TransferSamples.Run([TransferSamples.OfDocument(), TransferSamples.OfLeftDossier()], new IndexStorageException("The host is gone."))
+        };
+        await using (IndexPublishingSession again = await IndexPublishingSession.StartAsync(halfway, receipts, cancellationToken, "accept"))
+        {
+            await again.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        }
+
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(ScriptedIndexPairing.AfterThePublish(), receipts, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"))).IsEqualTo(("rejected", "head_changed"));
+    }
+
+    /// <summary>
+    /// A caller that gives up while the publish runs gets no receipt, and what was sent stays. The log still says that the
+    /// publish ran and that its end is not known.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_CancelledWhileItRuns_IsRecordedWithAnUnknownOutcome(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var recorder = new RecordedRequests();
+        var pairing = new ScriptedIndexPairing { Publish = (_, _) => throw new OperationCanceledException() };
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken, "accept",
+            recorder: recorder);
+
+        // Act
+        try
+        {
+            await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        }
+        catch (ModelContextProtocol.McpException)
+        {
+            // How the client hears of it is not what this test is about.
+        }
+
+        // Assert
+        RequestRecord record = recorder.Records.Single();
+        await Assert.That((record.Type, record.RequestId, record.Outcome, record.Code, record.Confirmed)).IsEqualTo(("index.publish",
+            TransferReceipts.PublishRequestId(Plan), RequestOutcome.Unknown, (RequestCode?)RequestCode.OutcomeUnknown, true));
     }
 
     /// <summary>
