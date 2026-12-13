@@ -428,6 +428,43 @@ public sealed class IndexFetchTests
     }
 
     /// <summary>
+    /// An original that comes with another size than the host lists is not stored, and the dossier that names it is
+    /// left. A fetch after that brings both, because this PC kept nothing under the ID.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Fetch_ADocumentThatDoesNotArriveWhole_IsLeftAndComesWithTheNextFetch(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.Host.ServesOriginalAs(First, PairedPlaces.Bytes("# ADR"));
+
+        // Act
+        IndexTransfer first = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+        places.Host.ServesOriginalAs(First, null);
+        IndexTransfer second = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(first.Steps.Select(step => (step.Name, step.Fate, step.Reason))).IsEquivalentTo(new[]
+        {
+            (Reports, TransferFate.Done, (string?)null),
+            ("adr-0042.md", TransferFate.Left,
+                (string?)"The host lists 8 bytes for it and sent 5, so it did not arrive whole and was not stored: fetch it again."),
+            ("Hosted MCP", TransferFate.Left, (string?)"It names a source that was left: adr-0042.md.")
+        }, CollectionOrdering.Matching);
+        await Assert.That(first.FellShort).IsTrue();
+        await Assert.That(second.Steps.Select(step => (step.Name, step.Fate))).IsEquivalentTo(new[]
+        {
+            ("adr-0042.md", TransferFate.Done),
+            ("Hosted MCP", TransferFate.Done)
+        }, CollectionOrdering.Matching);
+        await Assert.That(await places.ThisPc.ReadOriginalAsync(PairedPlaces.Workspace, "designs", First, cancellationToken))
+            .IsEquivalentTo(PairedPlaces.Bytes("# ADR 42"), CollectionOrdering.Matching);
+    }
+
+    /// <summary>
     /// A dossier that got a new revision on the host after the comparison is left: nobody compared the sources that the
     /// new revision names.
     /// </summary>

@@ -113,10 +113,17 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
         }
     }
 
-    // The bytes as they were uploaded, so that the copy has the size of the original and compares as the same.
+    // The bytes as they were uploaded, so that the copy has the size of the original and compares as the same. A document
+    // does not change after it is stored, so bytes that are not the whole original must not become the copy: the next
+    // comparison would find two documents under one ID.
     private async Task<TransferStep> BringDocumentAsync(PairedThing thing)
     {
         byte[] bytes = await host.Documents.ReadOriginalAsync(Workspace, Key, thing.Id, cancellationToken);
+        if (thing.Details?.Size is { } listed && listed != bytes.Length)
+        {
+            return _run.FallShort(thing.ToStep(), PairingTexts.NotArrivedWhole(listed, bytes.Length));
+        }
+
         AdmitDocumentResult admitted = await local.Documents.AdmitDocumentAsync(new(comparison.Index, thing.Id, thing.Folder ?? "",
             thing.Name, thing.Details?.Title, thing.Details?.Description, Convert.ToBase64String(bytes)), cancellationToken);
         return admitted.Created ? thing.ToStep() : thing.ToStep().AlreadyThere();

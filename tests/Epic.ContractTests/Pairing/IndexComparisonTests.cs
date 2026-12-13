@@ -99,7 +99,7 @@ public sealed class IndexComparisonTests
         await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md"))
             .IsEqualTo(new PairedThing(PairedKind.Document, First, "adr-0042.md", PairedState.OnlyLocal, Folder: Reports)
             {
-                Details = new(null, "")
+                Details = new(null, "", 8)
             });
     }
 
@@ -121,7 +121,7 @@ public sealed class IndexComparisonTests
         await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md"))
             .IsEqualTo(new PairedThing(PairedKind.Document, First, "adr-0042.md", PairedState.OnlyOnHost, Folder: Reports)
             {
-                Details = new(null, "")
+                Details = new(null, "", 8)
             });
     }
 
@@ -239,6 +239,31 @@ public sealed class IndexComparisonTests
         // Assert
         await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.Same);
         await Assert.That((places.ThisPc.OriginalReads, places.Host.OriginalReads)).IsEqualTo((0, readsOfTheHost));
+    }
+
+    /// <summary>
+    /// An original that the host does not give whole has a digest that says nothing. The document is a clash with that
+    /// note, and a comparison after the host gives it whole finds it the same.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
+    [Test]
+    public async Task Compare_ASourceWhoseOriginalComesShort_IsAClashUntilItComesWhole(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.BothHaveDocument(First, Reports, "adr-0042.md", "# ADR 42");
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.Host.ServesOriginalAs(First, PairedPlaces.Bytes("# ADR"));
+
+        // Act
+        IndexComparison shortened = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+        places.Host.ServesOriginalAs(First, null);
+        IndexComparison whole = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+
+        // Assert
+        PairedThing document = PairedPlaces.Thing(shortened, PairedKind.Document, "adr-0042.md");
+        await Assert.That((document.State, document.Note)).IsEqualTo((PairedState.Clash, (string?)PairingTexts.NotReadWhole));
+        await Assert.That(PairedPlaces.Thing(whole, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.Same);
     }
 
     /// <summary>

@@ -137,6 +137,15 @@ internal static class PairingTexts
         $"It names a source that was left: {string.Join(", ", fileNames)}.";
 
     /// <summary>
+    /// Says why a fetch leaves a document whose original came with another size than the host lists.
+    /// </summary>
+    /// <param name="listed">The size that the host lists, in bytes.</param>
+    /// <param name="received">The size of what arrived, in bytes.</param>
+    /// <returns>The reason.</returns>
+    internal static string NotArrivedWhole(long listed, long received) => string.Create(CultureInfo.InvariantCulture,
+        $"The host lists {listed} bytes for it and sent {received}, so it did not arrive whole and was not stored: fetch it again.");
+
+    /// <summary>
     /// Notes that one document ID holds content of two sizes.
     /// </summary>
     /// <param name="localSize">The size on this PC, in bytes.</param>

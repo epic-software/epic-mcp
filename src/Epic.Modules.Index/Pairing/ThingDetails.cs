@@ -9,4 +9,5 @@ namespace Epic.Modules.Index.Pairing;
 /// </remarks>
 /// <param name="Title">The title, or <see langword="null"/> for a document whose title is its filename without the ending.</param>
 /// <param name="Description">The description; empty when there is none.</param>
-internal sealed record ThingDetails(string? Title, string Description);
+/// <param name="Size">For a document, the size of its original in bytes as the place lists it; otherwise <see langword="null"/>.</param>
+internal sealed record ThingDetails(string? Title, string Description, long? Size = null);
