@@ -39,9 +39,9 @@ public sealed class ModuleInvocation(string deniedMessage, Func<Exception, Modul
             Demand(authorization, actions);
             return new ModuleResult<T>.Succeeded(operation());
         }
-        catch (Exception error) when (Classify(error) is { } known)
+        catch (Exception error) when (Recognize<T>(error, writes) is { } failed)
         {
-            return Failure<T>(known, writes);
+            return failed;
         }
     }
 
@@ -57,9 +57,9 @@ public sealed class ModuleInvocation(string deniedMessage, Func<Exception, Modul
             Demand(authorization, actions);
             return new ModuleResult<T>.Succeeded(await operation().ConfigureAwait(false));
         }
-        catch (Exception error) when (Classify(error) is { } known)
+        catch (Exception error) when (Recognize<T>(error, writes) is { } failed)
         {
-            return Failure<T>(known, writes);
+            return failed;
         }
     }
 
@@ -87,10 +87,28 @@ public sealed class ModuleInvocation(string deniedMessage, Func<Exception, Modul
 
             return new ModuleResult<T>.Succeeded(await operation().ConfigureAwait(false));
         }
-        catch (Exception error) when (Classify(error) is { } known)
+        catch (Exception error) when (Recognize<T>(error, writes) is { } failed)
         {
-            return Failure<T>(known, writes);
+            return failed;
         }
+    }
+
+    /// <summary>
+    /// Classifies a failure that an operation reports in its result and does not throw, such as what stopped a run
+    /// that had stored a part before.
+    /// </summary>
+    /// <remarks>
+    /// Every invocation classifies through this method, so a reported failure gets the kind, the message and the write
+    /// outcome that it gets when the operation throws it.
+    /// </remarks>
+    /// <param name="error">The failure.</param>
+    /// <param name="writes">True when the operation writes, so that the failure states what it settled.</param>
+    /// <typeparam name="T">The value the operation returns when it succeeds.</typeparam>
+    /// <returns>The classified failure, or <see langword="null"/> for a cancellation and for a failure that the module does not know.</returns>
+    public ModuleResult<T>.Failed? Recognize<T>(Exception error, bool writes)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return Classify(error) is { } known ? Failure<T>(known, writes) : null;
     }
 
     private static void Demand(ICapabilityAuthorization authorization, IReadOnlyList<string> actions)

@@ -102,7 +102,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             receipt = await IndexToolEnvelope.Invocation.InvokeAsync(authorization, [IndexActions.Read, IndexActions.Write], writes: true,
                 async () => await pairing.FetchAsync(target.Index, target.DossierId, takeHost, cancellationToken)) switch
             {
-                ModuleResult<IndexTransfer>.Succeeded ran => TransferReceipts.Of(TransferVocabulary.Fetch, requestId, ran.Value, authorization),
+                ModuleResult<IndexTransfer>.Succeeded ran => TransferReceipts.Of(TransferVocabulary.Fetch, requestId, ran.Value),
                 ModuleResult<IndexTransfer>.Failed failed => TransferReceipts.Refuse(TransferVocabulary.Fetch, requestId, failed.Failure, failed.Cause)
             };
         }
@@ -197,7 +197,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             if (current.WouldSend.Count == 0)
             {
                 // A preview hands out no plan for this. Nothing would be sent, so nobody is asked and the pairing is not run.
-                return TransferReceipts.Of(TransferVocabulary.Publish, requestId, new(current.Index, current.DossierId, current.WouldLeave), authorization);
+                return TransferReceipts.Of(TransferVocabulary.Publish, requestId, new(current.Index, current.DossierId, current.WouldLeave));
             }
 
             // The person's yes. Nothing above wrote anything, and nothing is sent below without it.
@@ -222,7 +222,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
 
             // The run. Each write to the host demands its permission first, which draws on the budget of such writes.
             IndexTransfer transfer = await steps.SendAsync(agreed, cancellationToken);
-            RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer, authorization);
+            RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer);
             return transfer.Stopped is null && !transfer.FellShort ? await KeepAsync(text, sent) : sent;
         }) switch
         {

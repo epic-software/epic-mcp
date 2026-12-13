@@ -107,15 +107,14 @@ internal static class TransferReceipts
     /// <param name="words">The words of the fetch or of the publish.</param>
     /// <param name="requestId">The ID of the request.</param>
     /// <param name="transfer">What the run reports.</param>
-    /// <param name="authorization">The permissions of the caller, for the classification of what stopped the run.</param>
     /// <returns>
     /// The receipt. A run that stopped, or in which a step was refused that the run set out to do, is partly applied
     /// when it stored something and refused when it did not.
     /// </returns>
-    internal static RequestReceipt Of(TransferVocabulary words, Guid requestId, IndexTransfer transfer, ICapabilityAuthorization authorization)
+    internal static RequestReceipt Of(TransferVocabulary words, Guid requestId, IndexTransfer transfer)
     {
         RequestMade made = Made(words, transfer);
-        if (Stopped(transfer, authorization) is not { } stopped)
+        if (Stopped(transfer) is not { } stopped)
         {
             if (transfer.FellShort)
             {
@@ -271,14 +270,13 @@ internal static class TransferReceipts
     /// Classifies what stopped a run.
     /// </summary>
     /// <remarks>
-    /// The failure is thrown once more inside the invocation of the module. So it gets the kind, the message and the
-    /// write outcome that it would have got had the tool thrown it, and no second policy exists for a run.
+    /// The invocation of the module classifies it. So it gets the kind, the message and the write outcome that it
+    /// would have got had the tool thrown it, and no second policy exists for a run.
     /// </remarks>
     /// <param name="transfer">What the run reports.</param>
-    /// <param name="authorization">The permissions of the caller. Nothing is demanded here.</param>
     /// <returns>The classified failure, or <see langword="null"/> for a run that reached its end.</returns>
     /// <exception cref="Exception">What stopped the run is a failure that the module does not know. It leaves as the exception it is.</exception>
-    internal static ModuleResult<IndexTransfer>.Failed? Stopped(IndexTransfer transfer, ICapabilityAuthorization authorization)
+    internal static ModuleResult<IndexTransfer>.Failed? Stopped(IndexTransfer transfer)
     {
         ArgumentNullException.ThrowIfNull(transfer);
         if (transfer.Stopped is not { } stopped)
@@ -286,11 +284,13 @@ internal static class TransferReceipts
             return null;
         }
 
-        return IndexToolEnvelope.Invocation.Invoke(authorization, [], writes: true, () =>
+        ModuleResult<IndexTransfer>.Failed? failed = IndexToolEnvelope.Invocation.Recognize<IndexTransfer>(stopped, writes: true);
+        if (failed is null)
         {
             ExceptionDispatchInfo.Throw(stopped);
-            return transfer;
-        }) as ModuleResult<IndexTransfer>.Failed;
+        }
+
+        return failed;
     }
 
     private static string FateOf(TransferVocabulary words, TransferFate fate) => fate switch
