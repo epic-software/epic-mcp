@@ -46,3 +46,8 @@ export function openedWorkspace(context: PageContext, hash: string): string | un
   const workspaceId = destinationsOf(context.scopes.workspace).workspaceOf(hash)
   return workspaceId === context.workspace?.id ? undefined : workspaceId
 }
+
+/** The person chose another workspace for the pages of a storage without selecting it on this PC, so Back does not change that choice. */
+export function forgetOpened(context: PageContext) {
+  destinationsOf(context.scopes.workspace).forget()
+}

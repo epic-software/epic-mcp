@@ -8,7 +8,7 @@ import { indexWorkspace, type IndexLocation, type IndexStorage, type KnowledgeIn
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href, navigateHash } from "@epic/web-ui/router"
 import { RegisterViewPicker } from "../../lib/view-picker"
-import { LocalCopyServicesProvider, openedWorkspace } from "./local-copy/local-copy-services"
+import { forgetOpened, LocalCopyServicesProvider, openedWorkspace } from "./local-copy/local-copy-services"
 
 const home = href(indexHome, {})
 type IndexScope = {
@@ -100,11 +100,12 @@ function IndexStorageScope({ context, storage, opened, children }: {
   const held = hasDraft && lastSelection ? catalog.find(item => item.id === lastSelection.workspaceId) : undefined
   const workspace = held ?? candidate
 
-  const current = useRef({ leavePage, selectWorkspace, shared, sharedCatalog })
-  useLayoutEffect(() => { current.current = { leavePage, selectWorkspace, shared, sharedCatalog } })
+  const current = useRef({ context, leavePage, selectWorkspace, shared, sharedCatalog })
+  useLayoutEffect(() => { current.current = { context, leavePage, selectWorkspace, shared, sharedCatalog } })
 
   const openLocally = useCallback((id?: string) => {
     current.current.leavePage(() => {
+      forgetOpened(current.current.context)
       setOverride(id)
       navigateHash(indexHref({ view: "home" }, storage), true)
     })

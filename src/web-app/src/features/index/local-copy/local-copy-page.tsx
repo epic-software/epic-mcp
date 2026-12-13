@@ -94,6 +94,10 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
   useEffect(() => {
     if (local && arrival) arrivals.visit(shownKey)
   }, [arrival, arrivals, local, shownKey])
+  // Back can lead to this page from the other storage, and only here its workspace is known for sure.
+  useEffect(() => {
+    if (index) destinations.open(index, local ? "local" : undefined)
+  }, [destinations, index, local])
 
   function settled(target: IndexScope, changed: NamedStorage) {
     if (local) void pageComparison.settled(target)

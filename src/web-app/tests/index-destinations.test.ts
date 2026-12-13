@@ -17,3 +17,11 @@ test("an index that the person opened in its other place keeps its workspace for
   destinations.open(handbook)
   assert.equal(destinations.workspaceOf("#/index/host-1/handbook"), "host-1")
 })
+
+test("a choice of another workspace forgets the pages from before it", () => {
+  const destinations = createDestinations()
+  destinations.open(handbook)
+  destinations.open(handbook, "local")
+  destinations.forget()
+  assert.deepEqual(["#/index/host-1/handbook", "#/index/local/host-1/handbook"].map(destinations.workspaceOf), [undefined, undefined])
+})

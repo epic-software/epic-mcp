@@ -278,6 +278,46 @@ test("the link to the host opens the index in its own workspace, and the start p
   }
 })
 
+test("Back from a new local copy leads to the index on the host in its workspace, until the person chooses another one", async ({ page }) => {
+  const handbook = { workspaceId: shared.id, shortKey: "handbook", title: "Handbook", description: "" }
+  const target = { workspaceId: handbook.workspaceId, shortKey: handbook.shortKey }
+  await answerLocalCopy(page, {
+    host: { catalog: { workspaces: [research, shared], indexes: [handbook] } }, pc: { catalog: { workspaces: [research, shared], indexes: [] } },
+    comparisons: [comparison({ index: target, onThisPc: false }), comparison({ index: target })],
+    fetches: [transfer({ index: target, steps: [step("index", "Handbook")] })],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const current = rail(app).getByRole("button", { name: "Handbook", exact: true })
+  const choose = async (workspace: string) => {
+    await picker(app).click()
+    await app.getByRole("option", { name: workspace }).click()
+    await expect(picker(app)).toHaveText(workspace)
+  }
+  await expect(picker(app)).toHaveText("Research")
+  await choose("Shared team")
+  await current.click()
+  await expect.poll(() => hash(app)).toBe("#/index/host-1/handbook")
+  await app.getByRole("button", { name: "Work on a local copy" }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/local/host-1/handbook")
+
+  await back(app)
+  await expect.poll(() => hash(app)).toBe("#/index/host-1/handbook")
+  await expect(current).toHaveAttribute("aria-current", "page")
+  await expect(picker(app)).toHaveText("Shared team")
+  await expect(app.getByRole("heading", { name: "Index not found" })).toHaveCount(0)
+
+  // After a choice of another workspace an address from before it changes nothing, as in an installation without a host.
+  await pages(app).getByRole("link", { name: "Local indexes", exact: true }).click()
+  await expect(picker(app)).toHaveText("Research")
+  await choose("Shared team")
+  await choose("Research")
+  await back(app)
+  await expect.poll(() => hash(app)).toBe("#/index/host-1/handbook")
+  await expect(picker(app)).toHaveText("Research")
+  await expect(app.getByRole("heading", { name: "Index not found" })).toBeVisible()
+})
+
 test("the local page marks what is not published, and Publish sends only after the person's yes to the question of the server", async ({ page }) => {
   const things = [thing("index", "GUIDE", "same", { name: "Guide" }), thing("dossier", briefId, "onlyLocal", { name: "Brief", localRevision: brief.revisionId })]
   const planned = comparison({ index: copy, things, plan: "plan-1",
