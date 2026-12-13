@@ -594,7 +594,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
         refused["input"]!.AsObject()[Marker] = Marker;
         JsonObject unregistered = applied.DeepClone().AsObject();
         unregistered["requestId"] = "c2a9d4f0-6b17-4e3a-8f52-1d0e7b9a4c68";
-        // The boundary reads the name of a type without regard to case, as it reads every listed value. The registry does not.
+        // The boundary leaves the name of a type to the registry, which reads it as it is registered.
         unregistered["type"] = type.ToUpperInvariant();
 
         // Act

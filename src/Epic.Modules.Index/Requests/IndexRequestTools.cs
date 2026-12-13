@@ -26,6 +26,11 @@ namespace Epic.Modules.Index.Requests;
 /// carries the failure, as every other failed Index tool call does.
 /// </para>
 /// <para>
+/// The schema of <see cref="Change"/> lists the names of the request types for a model, and the registry of the
+/// installation answers for every name. So a name that the installation does not offer gets the same receipt in
+/// every spelling.
+/// </para>
+/// <para>
 /// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of a
 /// method into the input schema, where a model reads it. <see cref="Declare"/> completes what the registry of the
 /// installation decides: the names of the request types and the words that say what they do.
@@ -65,8 +70,8 @@ internal sealed partial class IndexRequestTools(IndexRequests requests, ICapabil
     /// <returns>The receipt as one block of JSON text: what the request made, or why it was refused and what that settled.</returns>
     [McpServerTool(Name = ChangeName, Title = "Change Epic Index", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Changes Epic Index on this PC with one typed request.")]
-    public async partial ValueTask<CallToolResult> Change(string type, int version, Guid requestId, string target, JsonElement input,
-        JsonElement? preconditions = null, CancellationToken cancellationToken = default) =>
+    public async partial ValueTask<CallToolResult> Change([ResolvedByTool] string type, int version, Guid requestId, string target,
+        JsonElement input, JsonElement? preconditions = null, CancellationToken cancellationToken = default) =>
         ToolResults.Receipt(await requests.Pipeline.RunAsync(new(type, version, requestId, target, preconditions, input), s_origin, authorization,
             requests.Local, cancellationToken));
 

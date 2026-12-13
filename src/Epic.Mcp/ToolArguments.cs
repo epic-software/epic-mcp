@@ -16,9 +16,10 @@ namespace Epic.Mcp;
 /// passes in another letter case and with spaces around it, where binding reads it so. A number, a number as text and
 /// a comma-separated list of names do not pass, although binding reads each as a member of an enumeration: the
 /// schema lists no number, and the member that a number selects follows the order of the members in the code.
-/// So a caller that fills in zero does not choose what the first member happens to be. A schema says
-/// <c>integer</c> for a whole number of every width, so the check takes the width from the method of the tool and
-/// reports a number that the parameter, or a member below it, cannot hold. It does not enforce the
+/// So a caller that fills in zero does not choose what the first member happens to be. A parameter that the tool
+/// marks with <see cref="ResolvedByToolAttribute"/> takes any text, because the tool resolves its names itself. A
+/// schema says <c>integer</c> for a whole number of every width, so the check takes the width from the method of the
+/// tool and reports a number that the parameter, or a member below it, cannot hold. It does not enforce the
 /// <c>required</c> list of a nested object or reject its unknown members, because binding accepts both and the
 /// tool reports them in its own words. Other schema rules are left to binding and the tool. Stateless and safe
 /// for concurrent use.
@@ -83,7 +84,9 @@ public static class ToolArguments
                 continue;
             }
 
-            Check(name, schema, value, Array.Find(bound, parameter => parameter.Name == name)?.ParameterType, problems);
+            ParameterInfo? parameter = Array.Find(bound, candidate => candidate.Name == name);
+            Check(name, schema, value, parameter?.ParameterType, problems,
+                anyName: parameter?.IsDefined(typeof(ResolvedByToolAttribute), inherit: false) is true);
         }
 
         return Limit(problems);
@@ -92,8 +95,9 @@ public static class ToolArguments
     private static List<string> Limit(List<string> problems) =>
         problems.Count <= MaxProblems ? problems : problems.GetRange(0, MaxProblems);
 
-    // The type is what binding reads the value into, or null when that is not known.
-    private static void Check(string path, JsonElement schema, JsonElement value, Type? type, List<string> problems)
+    // The type is what binding reads the value into, or null when that is not known. With any name, the names that the
+    // schema lists are not judged, because the tool resolves them.
+    private static void Check(string path, JsonElement schema, JsonElement value, Type? type, List<string> problems, bool anyName = false)
     {
         if (problems.Count >= MaxProblems || schema.ValueKind != JsonValueKind.Object)
         {
@@ -123,7 +127,7 @@ public static class ToolArguments
             }
         }
 
-        if (schema.TryGetProperty("enum", out JsonElement choices) && Names(choices) is { Length: > 0 } allowed
+        if (!anyName && schema.TryGetProperty("enum", out JsonElement choices) && Names(choices) is { Length: > 0 } allowed
             && !(IsName(allowed, value) && IsReadInto(type, value)))
         {
             problems.Add($"'{path}' must be one of: {string.Join(", ", allowed)}.");
