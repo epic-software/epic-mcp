@@ -62,7 +62,7 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
             });
         }
 
-        return new(plan.Index, plan.DossierId, [.. _run.Steps, .. plan.WouldLeave], _run.Stopped);
+        return new(plan.Index, plan.DossierId, [.. _run.Steps, .. plan.WouldLeave], _run.Stopped) { FellShort = _run.FellShort };
     }
 
     private async Task<TransferStep> SendIndexAsync(TransferStep step)
@@ -125,7 +125,7 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
         DossierDraft draft = await local.Dossiers.EditDossierAsync(Workspace, Key, Guid.Parse(step.Id), cancellationToken);
         if (step.Revision is not { } revision || draft.RevisionId != plannedLocalRevision)
         {
-            return step.Left(PairingTexts.ChangedSinceComparison);
+            return _run.FallShort(step, PairingTexts.ChangedSinceComparison);
         }
 
         if (_run.LeftAmong(draft.SourceIds) is { Count: > 0 } left)

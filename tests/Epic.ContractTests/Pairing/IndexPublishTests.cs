@@ -276,6 +276,7 @@ public sealed class IndexPublishTests
 
         // Assert
         await Assert.That(transfer.Steps.Where(step => step.Fate != TransferFate.Done)).IsEmpty();
+        await Assert.That(transfer.FellShort).IsFalse();
         IndexComparison after = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
         await Assert.That(after.Things.Count).IsEqualTo(8);
         await Assert.That(after.Things.Where(thing => thing.State != PairedState.Same)).IsEmpty();
@@ -600,6 +601,7 @@ public sealed class IndexPublishTests
             new TransferStep(PairedKind.Dossier, s_other.ToString("D"), "Other dossier", TransferFate.Done, null, null, s_otherRevision)
         ], CollectionOrdering.Matching);
         await Assert.That(transfer.Stopped).IsNull();
+        await Assert.That(transfer.FellShort).IsTrue();
         await Assert.That((places.Host.RevisionsOf(s_index, s_dossier).Count, places.Host.RevisionsOf(s_index, s_other).Count)).IsEqualTo((0, 1));
     }
 
@@ -624,6 +626,7 @@ public sealed class IndexPublishTests
         // Assert
         await Assert.That(transfer.Steps).IsEquivalentTo([new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP",
             TransferFate.Left, "It changed on this PC since the comparison, so compare again.", s_one)]);
+        await Assert.That(transfer.FellShort).IsTrue();
         await Assert.That(places.Host.Writes).IsEqualTo(0);
     }
 

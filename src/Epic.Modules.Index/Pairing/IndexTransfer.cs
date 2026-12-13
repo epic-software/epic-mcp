@@ -19,4 +19,10 @@ internal sealed record IndexTransfer(IndexDestination Index, Guid? DossierId, IR
     /// Gets whether this run stored at least one thing.
     /// </summary>
     public bool StoredSomething => Steps.Any(step => step.Fate == TransferFate.Done);
+
+    /// <summary>
+    /// Gets whether a storage refused a step that the run set out to do, so that a thing the person asked for was left.
+    /// A thing that the comparison already left, such as a clash, does not count. False by default.
+    /// </summary>
+    public bool FellShort { get; init; }
 }

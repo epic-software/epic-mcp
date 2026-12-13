@@ -79,7 +79,7 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
             }
         }
 
-        return new(comparison.Index, comparison.DossierId, [.. _run.Steps, .. left], _run.Stopped);
+        return new(comparison.Index, comparison.DossierId, [.. _run.Steps, .. left], _run.Stopped) { FellShort = _run.FellShort };
     }
 
     private async Task<TransferStep> MakeIndexAsync(PairedThing thing)

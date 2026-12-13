@@ -42,6 +42,11 @@ internal sealed class TransferRun(string indexLeft, CancellationToken cancellati
     internal IReadOnlyList<TransferStep> Steps => _steps;
 
     /// <summary>
+    /// Gets whether a step that the run set out to do was refused.
+    /// </summary>
+    internal bool FellShort { get; private set; }
+
+    /// <summary>
     /// Tells whether a failure is a storage that refuses one thing: a rule, a conflict or a thing that is missing.
     /// </summary>
     /// <param name="failure">The failure of a step.</param>
@@ -100,6 +105,18 @@ internal sealed class TransferRun(string indexLeft, CancellationToken cancellati
     internal void Stop(Exception failure) => Stopped ??= failure;
 
     /// <summary>
+    /// Leaves a thing that the run set out to carry over.
+    /// </summary>
+    /// <param name="step">The step as it was planned.</param>
+    /// <param name="reason">Why the thing is left, in one sentence.</param>
+    /// <returns>The step as it was left.</returns>
+    internal TransferStep FallShort(TransferStep step, string reason)
+    {
+        FellShort = true;
+        return step.Left(reason);
+    }
+
+    /// <summary>
     /// Carries out one step and keeps what it came to.
     /// </summary>
     /// <param name="step">The step as it was planned.</param>
@@ -142,7 +159,7 @@ internal sealed class TransferRun(string indexLeft, CancellationToken cancellati
         }
         catch (Exception refusal) when (IsRefusalOfOneStep(refusal))
         {
-            return step.Left(refusal.Message);
+            return FallShort(step, refusal.Message);
         }
         catch (Exception failure) when (IsFailureOfTheStorage(failure))
         {
