@@ -169,7 +169,7 @@ internal sealed partial class IndexTools
         string fileName, Guid? folderId = null, string? contentText = null, string? contentBase64 = null, string? title = null,
         string? executiveSummary = null, [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null,
         CancellationToken cancellationToken = default) =>
-        RunWrite(storage, () => storages.For(storage).Dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
+        RunLocalOnlyWrite(storage, () => storages.For(storage).Dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
             folderId, fileName, contentBase64, contentText, title, executiveSummary, cancellationToken));
 
     /// <summary>
@@ -207,5 +207,5 @@ internal sealed partial class IndexTools
     [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
     public partial CallToolResult SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        RunWrite(storage, () => storages.For(storage).Dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken));
+        RunLocalOnlyWrite(storage, () => storages.For(storage).Dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken));
 }

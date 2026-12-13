@@ -27,6 +27,7 @@ namespace Epic.Modules.Index;
 /// A tool that takes a storage names in its result the storage that answered, through <see cref="StorageNamedResult"/>.
 /// A write goes through <see cref="Admit"/> first: a connected installation refuses a write that names no storage,
 /// and a write for the host demands <see cref="IndexActions.Share"/> next to <see cref="IndexActions.Write"/>.
+/// A write that only the local storage offers is refused for the host before that demand.
 /// </para>
 /// <para>
 /// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of a
@@ -231,7 +232,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     [Description("Reserves an Index summary request for a stored Markdown document. A new request replaces an earlier pending request for the same document.")]
     public partial ValueTask<CallToolResult> RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        WriteAsync([IndexActions.Write, IndexActions.Read], storage, () =>
+        WriteAsync([IndexActions.Write, IndexActions.Read], storage, localOnly: true, () =>
             storages.For(storage).Summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken));
 
     /// <summary>
@@ -268,20 +269,21 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     private CallToolResult RunWrite<T>(Func<T> operation) =>
         IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, operation);
 
-    private CallToolResult RunWrite<T>(IndexStorage? storage, Func<T> operation) =>
+    // A write of an operation that only the local storage offers, which is refused for the host before it is let through.
+    private CallToolResult RunLocalOnlyWrite<T>(IndexStorage? storage, Func<T> operation) =>
         IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, () =>
         {
-            IndexStorage written = Admit(storage);
+            IndexStorage written = Admit(storage, localOnly: true);
             return StorageNamedResult.Ok(operation(), written);
         });
 
     private ValueTask<CallToolResult> WriteAsync<T>(IndexStorage? storage, Func<Task<T>> operation) =>
-        WriteAsync([IndexActions.Write], storage, operation);
+        WriteAsync([IndexActions.Write], storage, localOnly: false, operation);
 
-    private ValueTask<CallToolResult> WriteAsync<T>(string[] actions, IndexStorage? storage, Func<Task<T>> operation) =>
+    private ValueTask<CallToolResult> WriteAsync<T>(string[] actions, IndexStorage? storage, bool localOnly, Func<Task<T>> operation) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, actions, writes: true, async () =>
         {
-            IndexStorage written = Admit(storage);
+            IndexStorage written = Admit(storage, localOnly);
             return StorageNamedResult.Ok(await operation(), written);
         });
 
@@ -301,17 +303,21 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <remarks>
     /// Called inside the envelope of the tool, after the envelope has demanded <see cref="IndexActions.Write"/>, so a
     /// refusal is classified like every other one. A write for the host also demands <see cref="IndexActions.Share"/>:
-    /// the installation may leave that action out, and the host program gives it a budget of its own.
+    /// the installation may leave that action out, and the host program gives it a budget of its own. A write of an
+    /// operation that only the local storage offers, a summary request or a dossier write, is refused for the host
+    /// before that demand, so a refusal that could never reach the host does not draw on the budget for writes to it.
     /// </remarks>
     /// <param name="storage">The storage that the call names, or <see langword="null"/> when it names none.</param>
+    /// <param name="localOnly"><see langword="true"/> when only the local storage offers the operation.</param>
     /// <returns>The storage that the write goes to.</returns>
     /// <exception cref="IndexRuleException">
-    /// The call names a storage that this installation does not have, or it names none on a connected installation.
+    /// The call names a storage that this installation does not have, it names none on a connected installation, or
+    /// it names the connected storage for an operation that only the local storage offers.
     /// </exception>
     /// <exception cref="CapabilityDeniedException">The write is for the host and the installation does not allow that.</exception>
-    private IndexStorage Admit(IndexStorage? storage)
+    private IndexStorage Admit(IndexStorage? storage, bool localOnly = false)
     {
-        IndexStorage written = storages.OfWrite(storage);
+        IndexStorage written = localOnly ? storages.OfLocalOnlyWrite(storage) : storages.OfWrite(storage);
         if (written == IndexStorage.Connected)
         {
             authorization.Demand(IndexActions.Share);
