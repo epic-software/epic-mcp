@@ -1,7 +1,10 @@
 using System.Reflection;
 using Epic.Index;
+using Epic.Index.Requests;
 using Epic.Mcp;
+using Epic.Modules.Index.Requests;
 using Epic.Modules.Index.SchemaText;
+using Epic.Requests;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
@@ -12,11 +15,17 @@ namespace Epic.Modules.Index;
 /// Declares which Index tools the model and the app view may call, apart from the tools themselves.
 /// </summary>
 /// <remarks>
+/// <para>
 /// A tool that takes a storage gets two things here that its attribute cannot state. Its output schema declares the
 /// member that names the storage of a result (<see cref="StorageNamedResult"/>). And in a connected installation it
 /// declares the open world: its call can send a document to a host that other people read, or return text that
 /// other people wrote there. The hint belongs to the tool and not to the call, so it also holds for a call that
 /// passes the local storage. Names, inputs and outputs are the same in both modes.
+/// </para>
+/// <para>
+/// The two tools of typed requests (<see cref="IndexRequestTools"/>) are for a model only. The tool that takes a
+/// request gets the names of the request types of the installation here, from the registry.
+/// </para>
 /// </remarks>
 internal static class IndexToolSurface
 {
@@ -39,7 +48,9 @@ internal static class IndexToolSurface
         Describe(nameof(IndexTools.CreateFolder), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Upload), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         AppOnly(nameof(IndexTools.RequestSummary)),
-        AppOnly(nameof(IndexTools.SummaryStatus))
+        AppOnly(nameof(IndexTools.SummaryStatus)),
+        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Read), [McpUiToolVisibility.Model]),
+        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Change), [McpUiToolVisibility.Model])
     ];
 
     /// <summary>
@@ -52,24 +63,27 @@ internal static class IndexToolSurface
     /// </summary>
     /// <param name="server">The server builder to add the tools to.</param>
     /// <param name="connected">Whether the installation offers the indexes on a host next to its local ones.</param>
-    internal static void Register(IMcpServerBuilder server, bool connected) =>
-        server.WithTools(Tools.Select(tool => Create(tool, connected)));
+    /// <param name="requests">The request types that the installation offers.</param>
+    internal static void Register(IMcpServerBuilder server, bool connected, RequestRegistry<IndexRequestOperations> requests) =>
+        server.WithTools(Tools.Select(tool => Create(tool, connected, requests)));
 
     private static ToolMethod AppOnly(string methodName) => Describe(methodName, [McpUiToolVisibility.App]);
 
-    private static ToolMethod Describe(string methodName, string[]? visibility = null)
+    private static ToolMethod Describe(string methodName, string[]? visibility = null) => Describe(typeof(IndexTools), methodName, visibility);
+
+    private static ToolMethod Describe(Type tools, string methodName, string[]? visibility = null)
     {
-        MethodInfo method = typeof(IndexTools).GetMethod(methodName)
+        MethodInfo method = tools.GetMethod(methodName)
             ?? throw new InvalidOperationException($"Missing Index tool method '{methodName}'.");
         var name = method.GetCustomAttribute<McpServerToolAttribute>()?.Name
             ?? throw new InvalidOperationException($"Index tool '{methodName}' must declare its wire name.");
         return new(method, name, visibility, method.GetParameters().Any(parameter => parameter.ParameterType == typeof(IndexStorage?)));
     }
 
-    private static McpServerTool Create(ToolMethod registration, bool connected)
+    private static McpServerTool Create(ToolMethod registration, bool connected, RequestRegistry<IndexRequestOperations> requests)
     {
         var tool = McpServerTool.Create(registration.Method,
-            context => ActivatorUtilities.CreateInstance<IndexTools>(context.Services!),
+            context => ActivatorUtilities.CreateInstance(context.Services!, registration.Method.DeclaringType!),
             new McpServerToolCreateOptions { SchemaCreateOptions = IndexSchemaText.Descriptions.SchemaOptions });
         if (registration.Visibility is { } visibility)
         {
@@ -83,6 +97,11 @@ internal static class IndexToolSurface
             {
                 (tool.ProtocolTool.Annotations ??= new()).OpenWorldHint = true;
             }
+        }
+
+        if (registration.Name == IndexRequestTools.ChangeName)
+        {
+            IndexRequestTools.Declare(tool.ProtocolTool, requests, connected);
         }
 
         return tool;

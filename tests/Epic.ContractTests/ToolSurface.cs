@@ -26,6 +26,12 @@ internal static class ToolSurface
         """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""")!;
 
     /// <summary>
+    /// The tools that return text only, because only a model reads them. Such a tool has one form of result and
+    /// declares no output schema, so that no client hands a model another form than the one the tool wrote.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> TextOnly = new HashSet<string>(StringComparer.Ordinal) { "index_change", "index_read" };
+
+    /// <summary>
     /// Lists what one module's tools lack, including a difference between the tools it declares and the tools it lists.
     /// </summary>
     /// <param name="module">
@@ -108,7 +114,8 @@ internal static class ToolSurface
 
     /// <summary>
     /// Lists what the given tools lack: a title, a description, a description on a parameter, an explicit
-    /// read-only, destructive or open-world annotation, or an output schema.
+    /// read-only, destructive or open-world annotation, or an output schema. A tool in <see cref="TextOnly"/> lacks
+    /// nothing without an output schema, and may not declare one.
     /// </summary>
     /// <remarks>
     /// A member of an object parameter, at any depth and inside a list, counts as a parameter and is named by
@@ -153,7 +160,14 @@ internal static class ToolSurface
                 problems.Add($"{tool.Name}: openWorldHint is not set.");
             }
 
-            if (tool.OutputSchema is null)
+            if (TextOnly.Contains(tool.Name))
+            {
+                if (tool.OutputSchema is not null)
+                {
+                    problems.Add($"{tool.Name}: declares an output schema, but returns text only.");
+                }
+            }
+            else if (tool.OutputSchema is null)
             {
                 problems.Add($"{tool.Name}: no output schema.");
             }

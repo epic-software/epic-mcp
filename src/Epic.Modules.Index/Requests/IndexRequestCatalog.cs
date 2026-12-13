@@ -1,0 +1,116 @@
+using Epic.Index;
+using Epic.Index.Requests;
+using Epic.Requests;
+
+namespace Epic.Modules.Index.Requests;
+
+/// <summary>
+/// Builds the registry of the request types of Index for one kind of installation, with the text a model reads
+/// about each type.
+/// </summary>
+/// <remarks>
+/// The request types come from the application layer, which holds no text for a model. The text is written here,
+/// next to the tools, because it depends on the kind of installation: a request to a PC stores what it adds on
+/// that PC. A request type without text here stops the composition of the module.
+/// </remarks>
+internal static class IndexRequestCatalog
+{
+    private const string ExampleWorkspace = "9a8d0e88-16d9-4a3c-8d7a-5bd6ff26b902";
+
+    private static readonly RequestText s_createIndex = new(
+        Phrase: "create an index",
+        Summary: "Starts a knowledge index in a workspace.",
+        Does: "Starts a knowledge index in a workspace on this PC. Refused when the workspace already has an index with that key.",
+        Target: "Address of the workspace.",
+        Example: new(new("5d0c2a4e-8f1b-4c7a-9e63-2b7f0a1c9d44"), IndexAddress.OfWorkspace(new(ExampleWorkspace)),
+            new CreateIndexInput("arch", "Architecture decisions")))
+    {
+        Fields = new Dictionary<string, string>
+        {
+            ["shortKey"] = "1 to 20 lowercase letters, digits or hyphens. It cannot change later."
+        }
+    };
+
+    private static readonly RequestText s_addDocument = new(
+        Phrase: "add a document",
+        Summary: "Stores one Markdown document in an index. Makes the folder when it is missing.",
+        Does: "Stores one Markdown document in an index on this PC. Makes the folder when the index has none with that name. " +
+            "A document never changes after it is stored.",
+        Target: "Address of the index.",
+        Example: new(new("0b6f3c1d-2a57-4e0a-b1c8-6d2f9e4a7c10"), IndexAddress.OfIndex(new(ExampleWorkspace), "arch"),
+            new AddDocumentInput("Decisions", "adr-0042.md", "# ADR 42\n\nThe gateway times out after 45 seconds.", "ADR 42")))
+    {
+        Fields = new Dictionary<string, string>
+        {
+            ["folder"] = "Folder name.",
+            ["fileName"] = "Ends in .md and is unused in the folder.",
+            ["content"] = "The Markdown, at most 10 MiB.",
+            ["title"] = "Omit to use the filename without .md."
+        }
+    };
+
+    /// <summary>
+    /// Builds the registry for a kind of installation.
+    /// </summary>
+    /// <param name="kind">The kind of installation that the module is composed in.</param>
+    /// <returns>The request types that the kind offers, with their contracts.</returns>
+    /// <exception cref="InvalidOperationException">
+    /// A request type of Index has no text here, its text does not fit it, or it does not complete in one commit.
+    /// </exception>
+    internal static RequestRegistry<IndexRequestOperations> Create(InstallationKind kind) =>
+        new(IndexRequestTypes.Module, kind,
+            IndexRequestTypes.All.Select(type => new RequestRegistration<IndexRequestOperations>(InOneCommit(type), TextOf(type))));
+
+    // The hints of index_change say that a repeat is safe and that nothing is destroyed. They rest on one commit for each request.
+    private static RequestType<IndexRequestOperations> InOneCommit(RequestType<IndexRequestOperations> type) =>
+        type.Completion == RequestCompletion.InOneCommit
+            ? type
+            : throw new InvalidOperationException($"The request type '{type.Name}' does not complete in one commit, so index_change cannot take it.");
+
+    private static RequestText TextOf(RequestType<IndexRequestOperations> type) => type.Name switch
+    {
+        CreateIndexRequest.TypeName => s_createIndex,
+        AddDocumentRequest.TypeName => s_addDocument,
+        _ => throw new InvalidOperationException($"The request type '{type.Name}' has no text for a model.")
+    };
+}
+
+/// <summary>
+/// Holds what the tools of typed requests need in one installation: the request types, the pipeline that runs
+/// them, and the operations of the storage that a request changes.
+/// </summary>
+/// <remarks>
+/// A typed request changes the indexes on this PC in every kind of installation that this module is composed in
+/// today, so there is one set of operations. Immutable after construction and safe for concurrent use.
+/// </remarks>
+internal sealed class IndexRequests
+{
+    /// <summary>
+    /// Composes the pipeline over the request types of the installation.
+    /// </summary>
+    /// <param name="registry">The request types that the installation offers.</param>
+    /// <param name="local">The operations over the database on this PC.</param>
+    /// <param name="recorder">Takes the record of each request.</param>
+    internal IndexRequests(RequestRegistry<IndexRequestOperations> registry, IndexRequestOperations local, IRequestRecorder recorder)
+    {
+        ArgumentNullException.ThrowIfNull(local);
+        Registry = registry;
+        Local = local;
+        Pipeline = new(registry, IndexToolEnvelope.Invocation, recorder);
+    }
+
+    /// <summary>
+    /// Gets the request types that the installation offers.
+    /// </summary>
+    internal RequestRegistry<IndexRequestOperations> Registry { get; }
+
+    /// <summary>
+    /// Gets the pipeline that runs a request.
+    /// </summary>
+    internal RequestPipeline<IndexRequestOperations> Pipeline { get; }
+
+    /// <summary>
+    /// Gets the operations over the database on this PC.
+    /// </summary>
+    internal IndexRequestOperations Local { get; }
+}

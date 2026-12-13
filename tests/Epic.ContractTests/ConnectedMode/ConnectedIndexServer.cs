@@ -92,6 +92,7 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
         builder.Services.AddSingleton<IIndexDocuments>(local.Documents);
         builder.Services.AddSingleton(local.Summaries);
         builder.Services.AddSingleton(local.Dossiers);
+        builder.Services.AddSingleton(local.Changes);
         module.ConfigureMcp(mcp);
         IHost host = builder.Build();
         await host.StartAsync(cancellationToken);

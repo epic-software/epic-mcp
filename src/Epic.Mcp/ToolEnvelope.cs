@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Epic.Requests;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Mcp;
@@ -48,6 +49,40 @@ public static class ToolResults
     }
 
     /// <summary>
+    /// Returns a result of text only, for a tool that a model reads.
+    /// </summary>
+    /// <remarks>
+    /// A model tool has one form of result. It carries no structured content and its tool declares no output schema,
+    /// because no client documents which of the two forms it hands a model.
+    /// </remarks>
+    /// <param name="text">The text a model reads, in one block.</param>
+    /// <returns>A successful result with one text block and no structured content.</returns>
+    public static CallToolResult Text(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return new() { Content = [new TextContentBlock { Text = text }] };
+    }
+
+    /// <summary>
+    /// Returns the receipt of a typed request as the result of the tool that took the request.
+    /// </summary>
+    /// <remarks>
+    /// The receipt is the one text block, for a success and for a refusal. A refusal is an error result: its
+    /// <c>_meta</c> carries the failure under <see cref="FailureKey"/> and its outcome under
+    /// <see cref="WriteOutcomeKey"/>, as every other failed tool call does, so a view and the log read what they read
+    /// today. The cause of a refusal never reaches the wire. It is kept for the log when the store failed.
+    /// </remarks>
+    /// <param name="receipt">The receipt that the pipeline built.</param>
+    /// <returns>A result of text only.</returns>
+    public static CallToolResult Receipt(RequestReceipt receipt)
+    {
+        ArgumentNullException.ThrowIfNull(receipt);
+        return receipt.Failure is { } failure
+            ? Error(failure, receipt.ToJson(), failure.Failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown ? receipt.Cause : null)
+            : Text(receipt.ToJson());
+    }
+
+    /// <summary>
     /// Names the result metadata member that states the write outcome of a failed call.
     /// </summary>
     /// <remarks>
@@ -80,7 +115,10 @@ public static class ToolResults
     public static CallToolResult Error(ModuleFailure failure, string message, WriteOutcome? outcome = null, Exception? cause = null) =>
         Error(ToolFailure.Create(failure, message, outcome), cause);
 
-    internal static CallToolResult Error(ToolFailure failure, Exception? cause)
+    internal static CallToolResult Error(ToolFailure failure, Exception? cause) => Error(failure, failure.Message, cause);
+
+    // The text is what the caller reads. The failure in the metadata and in the log is the same for every text.
+    private static CallToolResult Error(ToolFailure failure, string text, Exception? cause)
     {
         var metadata = new JsonObject { [FailureKey] = JsonSerializer.SerializeToNode(failure, ModuleContract.Json) };
         if (failure.WriteOutcome is { } outcome)
@@ -92,7 +130,7 @@ public static class ToolResults
         {
             IsError = true,
             Meta = metadata,
-            Content = [new TextContentBlock { Text = failure.Message }]
+            Content = [new TextContentBlock { Text = text }]
         };
         s_failures.Add(result, new ToolFailureRecord(failure, cause));
         return result;

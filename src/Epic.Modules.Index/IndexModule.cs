@@ -2,10 +2,13 @@ using Epic.Index;
 using Epic.Index.Data.Remote;
 using Epic.Index.Data.Remote.Api;
 using Epic.Index.Data.Sql;
+using Epic.Index.Requests;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Index.Requests;
+using Epic.Requests;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Extensions.Apps;
@@ -113,6 +116,7 @@ public sealed class IndexModule : IMcpModule
         services.AddSingleton<IIndexDocuments, IndexDocuments>();
         services.AddSingleton<IndexSummaries>();
         services.AddSingleton<IndexDossiers>();
+        services.AddSingleton<IndexChanges>();
         if (_hosted is not null)
         {
             services.AddHostConnection(_hosted);
@@ -132,7 +136,13 @@ public sealed class IndexModule : IMcpModule
                 provider.GetRequiredService<IndexSummaries>(), provider.GetRequiredService<IndexDossiers>()),
             provider.GetKeyedService<IndexOperations>(IndexStorage.Connected)));
         server.Services.AddTransient<IndexReads>();
-        IndexToolSurface.Register(server, Connected);
+        // A typed request changes the indexes on this PC, also on an installation that is connected to a host.
+        RequestRegistry<IndexRequestOperations> requests = IndexRequestCatalog.Create(
+            Connected ? InstallationKind.Connected : InstallationKind.Standalone);
+        server.Services.AddRequestLog();
+        server.Services.AddSingleton(provider => new IndexRequests(requests,
+            new(provider.GetRequiredService<IndexChanges>()), provider.GetRequiredService<IRequestRecorder>()));
+        IndexToolSurface.Register(server, Connected, requests);
         server.WithResources<IndexResources>().WithPrompts([typeof(IndexPrompts)]).WithMcpApps();
     }
 
