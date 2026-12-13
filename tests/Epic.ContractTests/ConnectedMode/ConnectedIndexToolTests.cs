@@ -318,7 +318,9 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
-    /// The two tests above name every Index tool that is not in the first slice.
+    /// The two tests above name every Index tool that is not in the first slice. The two tools of typed requests
+    /// are left out: they take no storage and act on this PC, and <see cref="IndexRequestConformanceTests"/> holds
+    /// them in a connected installation.
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
@@ -332,7 +334,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
         IList<McpClientTool> tools = await server.Client.ListToolsAsync(cancellationToken: cancellationToken);
 
         // Assert
-        await Assert.That(tools.Select(tool => tool.Name).Except(s_slice))
+        await Assert.That(tools.Select(tool => tool.Name).Except(s_slice).Except(ToolSurface.TextOnly))
             .IsEquivalentTo(ToolsRefusedForAConnectedIndex().Concat(ToolsKeyedByARequest()));
     }
 
