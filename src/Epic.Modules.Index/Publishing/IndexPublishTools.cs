@@ -251,17 +251,21 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
                 next: "Run " + PreviewName + " again and show the person what would be sent now.");
 
-    // Keeps the receipt of a run that reached its end. The host holds what was sent whether or not this write works,
-    // so a failure here does not turn the receipt into a refusal: it says that a repeat will not find it. A caller who
-    // gave up in this last step is the one whose repeat needs the receipt, so the write is not cancelled with the call.
-    private async ValueTask<RequestReceipt> KeepAsync(string plan, RequestReceipt receipt)
+    // Keeps the receipt of a run that reached its end. Two calls can run one plan side by side: each then sends a part
+    // or finds it there, and the first one to get here keeps its receipt. A plan is one request, so both answer what
+    // that receipt names, as every later repeat does. The outcome stays the one of this call.
+    // The host holds what was sent whether or not this write works, so a failure here does not turn the receipt into a
+    // refusal: it says that a repeat will not find it. A caller who gave up in this last step is the one whose repeat
+    // needs the receipt, so the write is not cancelled with the call.
+    private async ValueTask<RequestReceipt> KeepAsync(string plan, RequestReceipt sent)
     {
         try
         {
             if (receipts is not null)
             {
-                await receipts.KeepAsync(plan, new RequestMade(receipt.Effects, receipt.Difference ?? "").ToJson(), CancellationToken.None);
-                return receipt;
+                RequestMade made = ReadKept(await receipts.KeepAsync(plan, new RequestMade(sent.Effects, sent.Difference ?? "").ToJson(),
+                    CancellationToken.None));
+                return sent with { Effects = made.Effects, Difference = made.Difference };
             }
         }
         catch (IndexStorageException)
@@ -269,7 +273,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             // The receipt below says that nothing was kept.
         }
 
-        return receipt with { Next = receipt.Next is null ? NotKept : $"{receipt.Next} {NotKept}" };
+        return sent with { Next = sent.Next is null ? NotKept : $"{sent.Next} {NotKept}" };
     }
 
     // A kept receipt that cannot be read is invalid data of the storage on this PC, and is reported as such.

@@ -250,6 +250,39 @@ public sealed class IndexPublishToolTests
     }
 
     /// <summary>
+    /// Two calls run one plan side by side. The other one sent the document and kept its receipt first, so this one
+    /// found the document there. Both calls and every later repeat name the same effects of that one request.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_AnotherCallKeepsItsReceiptFirst_AnswersWhatThatReceiptNames(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var receipts = new InMemoryPublishReceipts();
+        string made = TransferReceipts.Made(TransferVocabulary.Publish, TransferSamples.Run([TransferSamples.OfDocument()])).ToJson();
+        var pairing = new ScriptedIndexPairing
+        {
+            Publish = (_, _) =>
+            {
+                _ = receipts.KeepAsync(Plan, made, CancellationToken.None);
+                return TransferSamples.Run([TransferSamples.OfDocument(TransferFate.AlreadyThere)]);
+            }
+        };
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept");
+        await using IndexPublishingSession later = await IndexPublishingSession.StartAsync(ScriptedIndexPairing.AfterThePublish(), receipts, cancellationToken,
+            "decline");
+
+        // Act
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(await session.CallAsync(Tool, new { plan = Plan }, cancellationToken));
+        JsonObject repeat = IndexRequestDoor.ReceiptOf(await later.CallAsync(Tool, new { plan = Plan }, cancellationToken));
+
+        // Assert
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "difference"))).IsEqualTo(("already_applied", "Sent 1 document."));
+        await Assert.That(receipt["effects"]!.AsArray().Select(effect => effect!["kind"]!.GetValue<string>())).IsEquivalentTo(new[] { "sent_document" });
+        await Assert.That(repeat.ToJsonString()).IsEqualTo(receipt.ToJsonString());
+    }
+
+    /// <summary>
     /// A person who declines or dismisses the question refuses the publish: nothing is sent and no receipt is kept.
     /// </summary>
     /// <param name="protocolVersion">The revision the client connects with.</param>
