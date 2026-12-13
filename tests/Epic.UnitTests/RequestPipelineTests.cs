@@ -598,6 +598,10 @@ public sealed class RequestPipelineTests
     [Arguments("""{"other":"1"}""", """{"text":"x"}""", "preconditions.other", "preconditions.other is not a precondition of this request type.")]
     [Arguments("""{"expectedRevision":4}""", """{"text":"x"}""", "preconditions.expectedRevision", "preconditions.expectedRevision must be a string.")]
     [Arguments("[]", """{}""", "preconditions", "preconditions must be an object. input.text is required.")]
+    [Arguments(null, """{"text":"x","text":"y"}""", "input.text", "input.text is given more than once. Give it once.")]
+    [Arguments(null, """{"text":"x","text":"x","text":"z"}""", "input.text", "input.text is given more than once. Give it once.")]
+    [Arguments(null, """{"text":"x","body":"y","body":"z"}""", "input.body", "input.body is not a field of this request type. input.body is given more than once. Give it once.")]
+    [Arguments("""{"expectedRevision":"r1","expectedRevision":"r2"}""", """{"text":"x"}""", "preconditions.expectedRevision", "preconditions.expectedRevision is given more than once. Give it once.")]
     public async Task Request_ThatBreaksTheContract_IsRefusedWithTheFieldAndTheContractAddress(string? preconditions, string input, string field,
         string message)
     {

@@ -95,8 +95,11 @@ public sealed class RegisteredRequest<TServices>
                 foreach (JsonProperty member in stated.EnumerateObject())
                 {
                     string field = $"{RequestEnvelope.Names.Preconditions}.{member.Name}";
-                    given.Add(member.Name);
-                    if (!Type.Preconditions.Any(precondition => precondition.Name == member.Name))
+                    if (!given.Add(member.Name))
+                    {
+                        faults.Add(new(field, InputSchema.GivenTwice));
+                    }
+                    else if (!Type.Preconditions.Any(precondition => precondition.Name == member.Name))
                     {
                         faults.Add(new(field, "is not a precondition of this request type."));
                     }

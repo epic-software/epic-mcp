@@ -23,8 +23,8 @@ internal sealed record SchemaFault(string Field, string Reason);
 /// </para>
 /// <para>
 /// A contract has no null. A member of the record that may be null is published as a member that may be absent:
-/// a value is given or the member is left out. An object accepts only the members that the record declares, so a
-/// misspelt member is refused and not dropped.
+/// a value is given or the member is left out. An object accepts only the members that the record declares, and each of
+/// them once, so a misspelt member is refused and not dropped, and no value is lost because another one follows it.
 /// </para>
 /// <para>
 /// Immutable after construction and safe for concurrent checks.
@@ -36,6 +36,11 @@ internal sealed class InputSchema
     {
         "type", "properties", "required", "additionalProperties", "items", "enum", "description", "default"
     };
+
+    /// <summary>
+    /// What is wrong with a field that a request gives more than once, as the rest of a sentence that starts with its path.
+    /// </summary>
+    internal const string GivenTwice = "is given more than once. Give it once.";
 
     private InputSchema(JsonElement document) => Document = document;
 
@@ -178,9 +183,20 @@ internal sealed class InputSchema
 
         bool hasMembers = schema.TryGetProperty("properties", out JsonElement members);
         bool closed = schema.TryGetProperty("additionalProperties", out JsonElement others) && others.ValueKind == JsonValueKind.False;
+        var given = new HashSet<string>(StringComparer.Ordinal);
+        var repeated = new HashSet<string>(StringComparer.Ordinal);
         foreach (JsonProperty member in value.EnumerateObject())
         {
-            if (hasMembers && members.TryGetProperty(member.Name, out JsonElement memberSchema))
+            // JSON lets a name stand twice, and reading keeps the last value only. So the caller is asked which one is
+            // meant. The name is told once, however often it stands there.
+            if (!given.Add(member.Name))
+            {
+                if (repeated.Add(member.Name))
+                {
+                    faults.Add(new($"{path}.{member.Name}", GivenTwice));
+                }
+            }
+            else if (hasMembers && members.TryGetProperty(member.Name, out JsonElement memberSchema))
             {
                 Check(memberSchema, member.Value, $"{path}.{member.Name}", faults);
             }

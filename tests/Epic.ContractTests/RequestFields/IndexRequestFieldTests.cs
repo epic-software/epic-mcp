@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Index.Domain;
 using Epic.Index.Requests;
@@ -85,6 +86,31 @@ public sealed class IndexRequestFieldTests : IDisposable
         {
             await Assert.That((await application.Catalogs.SourcesAsync(s_exampleWorkspace, "arch", cancellationToken)).Folders).IsEmpty();
         }
+    }
+
+    /// <summary>
+    /// An input that gives a field twice is refused with the name of the field, over the wire as well. JSON allows it,
+    /// and reading would keep the last value and lose the first.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Field_GivenTwice_IsRefusedWithItsName(CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
+        await using IndexRequestDoor door = await OpenAsync(cancellationToken);
+        JsonObject example = await door.ExampleAsync(Create, 1, cancellationToken);
+        var request = JsonSerializer.SerializeToElement(example).EnumerateObject().ToDictionary(member => member.Name, member => (object?)member.Value);
+        request["input"] = JsonElement.Parse("""{"shortKey":"first","title":"Decisions","shortKey":"second"}""");
+
+        // Act
+        CallToolResult result = await door.Client.CallToolAsync(IndexRequestDoor.ChangeTool, request, cancellationToken: cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That((Text(receipt, "code"), Text(receipt, "field"), Text(receipt, "message")))
+            .IsEqualTo(("invalid_input", "input.shortKey", "input.shortKey is given more than once. Give it once."));
+        await Assert.That((await application.Catalogs.CatalogAsync(cancellationToken)).Indexes).IsEmpty();
     }
 
     /// <summary>
