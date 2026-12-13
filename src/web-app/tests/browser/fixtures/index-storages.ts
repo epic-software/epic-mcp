@@ -10,7 +10,7 @@ export type StorageCatalog = {
 export type StorageCall = { tool: string; storage: string; workspaceId?: string; shortKey?: string }
 
 /** A dossier save as the test host received it. */
-export type StorageSave = { storage: string; workspaceId: string; shortKey: string; title: string }
+type StorageSave = { storage: string; workspaceId: string; shortKey: string; title: string }
 
 type StorageLog = { calls: StorageCall[]; saves: StorageSave[] }
 
