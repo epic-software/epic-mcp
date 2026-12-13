@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ToolError } from "@epic/web-ui/tools"
 import {
-  asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, needsAttention, notBrought, notPublished,
+  asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, nameAmong, needsAttention, notBrought, notPublished,
   refusedWithoutHost, stepsByFate, unknownTo,
 } from "../src/features/index/local-copy/local-copy.ts"
 import { comparison, step, thing } from "./index-local-copy-fixtures.ts"
@@ -71,6 +71,27 @@ test("things are sorted by who has to act, and one clash is named once", () => {
   assert.deepEqual(ids(needsAttention(comparison({ things }))), ["behind", "both", "mine"])
   assert.match(attentionAdvice(things[4]), /stays readable as an earlier revision/)
   assert.equal(attentionAdvice(things[5]), note + " It is not published. You can upload the text again under another filename.")
+})
+
+test("two dossiers with one title each wait for their own choice, and their IDs tell them apart", () => {
+  const first = thing("dossier", "20000000-0000-0000-0000-000000000001", "changedInBoth", { name: "Brief" })
+  const second = thing("dossier", "20000000-0000-0000-0000-000000000002", "changedInBoth", { name: "brief " })
+  const plan = thing("dossier", "20000000-0000-0000-0000-000000000003", "hostAhead", { name: "Plan" })
+  const file = thing("document", "7k3m9q2d", "same", { name: "Plan" })
+  const things = [first, second, plan, file]
+  assert.deepEqual(needsAttention(comparison({ things })), [first, second, plan])
+  assert.deepEqual([first, second, plan, file].map(item => nameAmong(item, things)),
+    [`Brief (${first.id})`, `brief  (${second.id})`, "Plan", "Plan"])
+  // One dossier in two lists is one dossier, however its ID is written.
+  assert.equal(nameAmong(plan, [{ ...plan, id: plan.id.replaceAll("-", "").toUpperCase() }]), "Plan")
+})
+
+test("the two sides of a filename clash have a note each and are one thing to look at", () => {
+  // What the server says of such a clash: each document names the other one.
+  const mine = thing("document", "7k3m9q2d", "clash", { name: "Notes.md", folder: "Evidence", note: "The host has another document named Notes.md in folder Evidence, under the ID 9q2d7k3m." })
+  const theirs = thing("document", "9q2d7k3m", "clash", { name: "notes.md", folder: "evidence", note: "This PC has another document named notes.md in folder evidence, under the ID 7k3m9q2d." })
+  const elsewhere = thing("document", "3m9q2d7k", "clash", { name: "Notes.md", folder: "Drafts", note: "Two sizes." })
+  assert.deepEqual(needsAttention(comparison({ things: [mine, theirs, elsewhere] })), [mine, elsewhere])
 })
 
 test("a comparison does not cover a page that shows a new folder, a new document or another revision of a dossier", () => {

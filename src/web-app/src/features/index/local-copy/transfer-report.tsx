@@ -1,14 +1,19 @@
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
-import { kindLabel, stepsByFate, type IndexTransfer, type TransferStep } from "./local-copy"
+import { kindLabel, nameAmong, stepsByFate, type IndexTransfer, type PairedThing, type TransferStep } from "./local-copy"
 
 /** Names the things of a fetch or a publish under one heading, each with the reason when it was left. */
-export function TransferSteps({ title, steps }: { title: string; steps: readonly TransferStep[] }) {
+export function TransferSteps({ title, steps, among }: {
+  title: string
+  steps: readonly TransferStep[]
+  /** Everything that the person sees next to these, so that two dossiers with one title are told apart. */
+  among: readonly Pick<PairedThing, "kind" | "id" | "name">[]
+}) {
   if (!steps.length) return null
   return <section aria-label={title} className="space-y-1.5">
     <h3 className="text-sm font-medium">{title} ({steps.length})</h3>
     <ul className="divide-y rounded-md border text-sm">
       {steps.map(step => <li key={step.kind + "/" + step.id} className="px-3 py-2">
-        <span className="wrap-anywhere"><span className="text-muted-foreground">{kindLabel(step.kind)}</span> {step.name}</span>
+        <span className="wrap-anywhere"><span className="text-muted-foreground">{kindLabel(step.kind)}</span> {nameAmong(step, among)}</span>
         {step.reason && <span className="block wrap-anywhere text-xs text-muted-foreground">{step.reason}</span>}
       </li>)}
     </ul>
@@ -33,8 +38,8 @@ export function TransferReport({ result, done, alreadyThere, nothing, rest }: {
       <AlertDescription><p>{result.stopped}</p><p>{rest}</p></AlertDescription>
     </Alert>}
     {result.stopped === null && !result.steps.length && <p className="text-sm">{nothing}</p>}
-    <TransferSteps title={done} steps={steps.done} />
-    <TransferSteps title={alreadyThere} steps={steps.alreadyThere} />
-    <TransferSteps title="Left as it is" steps={steps.left} />
+    <TransferSteps title={done} steps={steps.done} among={result.steps} />
+    <TransferSteps title={alreadyThere} steps={steps.alreadyThere} among={result.steps} />
+    <TransferSteps title="Left as it is" steps={steps.left} among={result.steps} />
   </div>
 }

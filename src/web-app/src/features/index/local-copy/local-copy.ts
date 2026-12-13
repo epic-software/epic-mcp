@@ -37,6 +37,8 @@ export type TransferStep = {
   revision: string | null
 }
 
+type NamedThing = Pick<PairedThing, "kind" | "id" | "name">
+
 /** A comparison of one index, or of one dossier with its sources, and what a publish of it would do. */
 export type IndexComparison = {
   index: IndexScope
@@ -118,16 +120,29 @@ export function notPublished(comparison: IndexComparison): PairedThing[] {
   return comparison.things.filter(thing => thing.state === "onlyLocal" || thing.state === "localAhead")
 }
 
-/** What a person has to look at: dossiers where the host is ahead or both places changed, and clashes. One clash is named once. */
+/**
+ * What a person has to look at: dossiers where the host is ahead or both places changed, and clashes. Dossiers are
+ * paired by ID, so each of them is named, also when two have one title. Two documents with one filename in one folder
+ * are the two sides of one clash, and it is named once.
+ */
 export function needsAttention(comparison: IndexComparison): PairedThing[] {
-  const seen = new Set<string>()
+  const clashes = new Set<string>()
   return comparison.things.filter(thing => {
     if (thing.state !== "hostAhead" && thing.state !== "changedInBoth" && thing.state !== "clash") return false
-    const key = JSON.stringify([thing.kind, thing.state, thing.folder, thing.name.toLowerCase(), thing.note])
-    if (seen.has(key)) return false
-    seen.add(key)
+    if (thing.kind !== "document" || thing.state !== "clash") return true
+    const filename = JSON.stringify([thing.folder?.toLowerCase(), thing.name.toLowerCase()])
+    if (clashes.has(filename)) return false
+    clashes.add(filename)
     return true
   })
+}
+
+/** What a row or a dialog calls a thing. Two dossiers can have one title. Each then has its ID behind it, so a choice for one is not taken for the other. */
+export function nameAmong(thing: NamedThing, things: readonly NamedThing[]): string {
+  const title = thing.name.trim().toLowerCase()
+  const shared = thing.kind === "dossier" && things.some(other => other.kind === "dossier"
+    && guidKey(other.id) !== guidKey(thing.id) && other.name.trim().toLowerCase() === title)
+  return shared ? `${thing.name} (${thing.id})` : thing.name
 }
 
 /** What the host holds and this PC does not: things that are only there, and dossiers with a newer version there. */

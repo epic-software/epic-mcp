@@ -1,8 +1,8 @@
-import { useContext } from "react"
+import { useContext, useId } from "react"
 import { RefreshCw, X } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { indexHref } from "../routes"
-import { attentionAdvice, kindLabel, localCopySummary, markOf, needsAttention, notBrought, type PairedThing } from "./local-copy"
+import { attentionAdvice, kindLabel, localCopySummary, markOf, nameAmong, needsAttention, notBrought, type PairedThing } from "./local-copy"
 import { LocalCopyBadge } from "./local-copy-mark"
 import { LocalCopyPageContext, type LocalCopyPage } from "./local-copy-page"
 import { lastComparison } from "./page-comparison"
@@ -53,22 +53,24 @@ function ComparisonNotice({ page }: { page: LocalCopyPage }) {
       </Button>
     </div>
     {attention.length > 0 && <ul aria-label="Needs your attention" className="divide-y rounded-md border">
-      {attention.map(thing => <AttentionRow key={thing.kind + "/" + thing.id} thing={thing} page={page} />)}
+      {attention.map(thing => <AttentionRow key={thing.kind + "/" + thing.id} thing={thing} name={nameAmong(thing, compared?.things ?? [])} page={page} />)}
     </ul>}
   </section>
 }
 
-function AttentionRow({ thing, page }: { thing: PairedThing; page: LocalCopyPage }) {
+function AttentionRow({ thing, name, page }: { thing: PairedThing; name: string; page: LocalCopyPage }) {
   const mark = markOf(thing)
+  // Every row has the same two buttons, so each button says which thing it is for.
+  const label = useId()
   return <li className="space-y-2 px-3 py-2.5">
     <div className="flex flex-wrap items-center gap-2">
-      <span className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{kindLabel(thing.kind)}</span> {thing.name}</span>
+      <span id={label} className="min-w-0 wrap-anywhere"><span className="text-muted-foreground">{kindLabel(thing.kind)}</span> {name}</span>
       {mark && <LocalCopyBadge state={mark.state} label={mark.label} />}
     </div>
     <p className="wrap-anywhere text-muted-foreground">{attentionAdvice(thing)}</p>
     {thing.kind === "dossier" && thing.state === "changedInBoth" && <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" size="sm" disabled={page.busy} onClick={() => page.takeHost(thing)}>Take the version of the host</Button>
-      <Button type="button" variant="outline" size="sm" disabled={page.busy} onClick={() => page.publishMine(thing)}>Publish mine</Button>
+      <Button type="button" variant="outline" size="sm" aria-describedby={label} disabled={page.busy} onClick={() => page.takeHost(thing)}>Take the version of the host</Button>
+      <Button type="button" variant="outline" size="sm" aria-describedby={label} disabled={page.busy} onClick={() => page.publishMine(thing)}>Publish mine</Button>
     </div>}
   </li>
 }

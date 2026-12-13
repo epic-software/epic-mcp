@@ -5,7 +5,7 @@ import { indexDocuments, indexKey, type IndexLocation, type IndexScope, type Ind
 import { indexHref } from "../routes"
 import { FetchDialog } from "./fetch-dialog"
 import { createFetchFlow, type FetchFlow } from "./fetch-flow"
-import { localCopyMarks, type CompareRequest, type IndexTransfer, type LocalCopyMarks, type PairedThing } from "./local-copy"
+import { localCopyMarks, nameAmong, type CompareRequest, type IndexTransfer, type LocalCopyMarks, type PairedThing } from "./local-copy"
 import { LocalCopyServicesContext, type LocalCopyServices } from "./local-copy-services"
 import { createPageComparison, lastComparison, type PageComparison } from "./page-comparison"
 import { PublishDialog } from "./publish-dialog"
@@ -139,8 +139,10 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
     void flow.start()
   }
 
+  const nameOf = (dossier: PairedThing) => nameAmong(dossier, lastComparison(comparison)?.things ?? [])
+
   function openTakeHost(target: KnowledgeIndex, dossier: PairedThing) {
-    open({ kind: "take-host", title: `Take the version of the host for ${dossier.name}`,
+    open({ kind: "take-host", title: `Take the version of the host for ${nameOf(dossier)}`,
       description: "Epic saves the version of the host as the next revision of this dossier on this PC. Your version stays readable as an earlier revision.",
       flow: createFetchFlow({
         tools,
@@ -157,7 +159,7 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
     dismissArrival: arrivals.dismiss,
     workOnLocalCopy: () => { if (workspace) openFetch(index, workspace) },
     publish: () => openPublish(index, `Publish ${index.title}`),
-    publishMine: dossier => openPublish(index, `Publish your version of ${dossier.name}`, { dossierId: dossier.id, publishMine: true }),
+    publishMine: dossier => openPublish(index, `Publish your version of ${nameOf(dossier)}`, { dossierId: dossier.id, publishMine: true }),
     takeHost: dossier => openTakeHost(index, dossier),
   }
   return <LocalCopyPageContext.Provider value={page}>

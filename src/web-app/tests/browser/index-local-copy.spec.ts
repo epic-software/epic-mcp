@@ -299,6 +299,29 @@ test("a dossier that changed in both places waits for the person's choice of a v
   expect(await calls("index_local_copy_publish")).toEqual([{ plan: "plan-mine" }])
 })
 
+test("two dossiers with one title that changed in both places each have a choice of their own", async ({ page }) => {
+  const otherId = "20000000-0000-0000-0000-000000000002"
+  const both = [briefId, otherId].map(id => thing("dossier", id, "changedInBoth", { name: "Brief", localRevision: brief.revisionId, hostRevision: "30000000-0000-0000-0000-000000000002" }))
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: { ...held, dossiers: [brief, { ...brief, id: otherId }] },
+    comparisons: [comparison({ index: copy, things: both })],
+    fetches: [transfer({ index: copy, dossierId: otherId, steps: [{ ...step("dossier", otherId), name: "Brief" }] })],
+  })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  const rows = notice(app).getByRole("list", { name: "Needs your attention" }).getByRole("listitem")
+  await expect(rows).toHaveCount(2)
+  await expect(rows.first()).toContainText(`Brief (${briefId})`)
+
+  const other = rows.filter({ hasText: otherId })
+  await expect(other.getByRole("button", { name: "Publish mine" })).toHaveAccessibleDescription(`Dossier Brief (${otherId})`)
+  await other.getByRole("button", { name: "Take the version of the host" }).click()
+  const dialog = app.getByRole("dialog", { name: `Take the version of the host for Brief (${otherId})` })
+  await dialog.getByRole("button", { name: "Take the version of the host" }).click()
+  await expect(dialog.getByRole("region", { name: "Brought to this PC" })).toContainText("Brief")
+  expect(await calls("index_local_copy_fetch")).toEqual([{ ...copy, dossierId: otherId, takeHost: true }])
+})
+
 test("a document that clashes shows its note on the Sources page and offers no choice", async ({ page }) => {
   const note = "The host holds another Notes.md in Evidence."
   const folder = { id: "folder-1", workspaceId: guide.workspaceId, indexKey: guide.shortKey, name: "Evidence" }
