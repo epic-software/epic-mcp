@@ -70,7 +70,8 @@ public closed record class RequestResult
         public RequestOutcome Outcome { get; init; } = RequestOutcome.Rejected;
 
         /// <summary>
-        /// Gets the field that the fault is in, for a refusal of the input, or <see langword="null"/>.
+        /// Gets the field that the fault is in, as its path in the request such as <c>input.fileName</c>, for a refusal of
+        /// the input or of a value in it that breaks a rule. Otherwise <see langword="null"/>.
         /// </summary>
         public string? Field { get; init; }
 

@@ -36,7 +36,7 @@ internal static class MarkdownContent
         ArgumentNullException.ThrowIfNull(contentBase64);
         if (contentBase64.Length > (MarkdownDocument.MaximumSize + 2) / 3 * 4)
         {
-            throw new IndexRuleException(SizeError);
+            throw new IndexRuleException(SizeError, nameof(contentBase64));
         }
 
         byte[] bytes;
@@ -50,11 +50,11 @@ internal static class MarkdownContent
         }
         if (bytes.Length > MarkdownDocument.MaximumSize)
         {
-            throw new IndexRuleException(SizeError);
+            throw new IndexRuleException(SizeError, nameof(contentBase64));
         }
 
         try { s_utf8.GetCharCount(bytes); }
-        catch (DecoderFallbackException) { throw new IndexRuleException("The Markdown file must contain valid UTF-8."); }
+        catch (DecoderFallbackException) { throw new IndexRuleException("The Markdown file must contain valid UTF-8.", nameof(contentBase64)); }
         return bytes;
     }
 
@@ -69,12 +69,12 @@ internal static class MarkdownContent
     {
         if (contentText.Length > MarkdownDocument.MaximumSize)
         {
-            throw new IndexRuleException(SizeError);
+            throw new IndexRuleException(SizeError, nameof(contentText));
         }
 
         byte[] bytes;
         try { bytes = s_utf8.GetBytes(contentText); }
-        catch (EncoderFallbackException) { throw new IndexRuleException("The Markdown text must be valid Unicode."); }
-        return bytes.Length > MarkdownDocument.MaximumSize ? throw new IndexRuleException(SizeError) : bytes;
+        catch (EncoderFallbackException) { throw new IndexRuleException("The Markdown text must be valid Unicode.", nameof(contentText)); }
+        return bytes.Length > MarkdownDocument.MaximumSize ? throw new IndexRuleException(SizeError, nameof(contentText)) : bytes;
     }
 }

@@ -79,14 +79,14 @@ public sealed record RequestReceipt
     public string? Message { get; init; }
 
     /// <summary>
-    /// Gets the field that the fault is in, for a refusal of the preconditions or the input, or <see langword="null"/>.
+    /// Gets the field that the fault is in, for a refusal of the preconditions or the input and for a value of the input
+    /// that breaks a rule, or <see langword="null"/>.
     /// </summary>
     public string? Field { get; init; }
 
     /// <summary>
-    /// Gets the address of a contract that the caller reads next: the contract that the request broke, for a
-    /// refusal of the preconditions or the input, or the contract that follows a retired version. Otherwise
-    /// <see langword="null"/>.
+    /// Gets the address of a contract that the caller reads next: the contract of the request, for a refusal that names
+    /// a <see cref="Field"/>, or the contract that follows a retired version. Otherwise <see langword="null"/>.
     /// </summary>
     public string? Contract { get; init; }
 

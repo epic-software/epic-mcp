@@ -165,7 +165,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
-    /// <param name="name">Folder name: not blank, at most 255 characters, no surrounding spaces, no trailing period, no characters a Windows filename forbids, unused in the index without regard to case.</param>
+    /// <param name="name">Folder name: not blank, at most 255 characters, no surrounding spaces, no trailing period, no characters a Windows filename forbids, unused in the index without regard to case. Names that differ in Unicode form count as different.</param>
     /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The new folder.</returns>

@@ -261,7 +261,9 @@ public sealed class RequestPipeline<TServices>
                 }
                 : throw new InvalidOperationException(
                     $"The request type '{request.Type.Name}' completes in one commit, so its handler cannot answer that a request is accepted."),
-            RequestResult.Refused refused => Refuse(envelope, refused, refused.Code == RequestCode.InvalidInput ? request.ContractAddress : null)
+            // A refusal that names a field sends the caller to the contract, which states the rule of that field.
+            RequestResult.Refused refused => Refuse(envelope, refused,
+                refused.Code == RequestCode.InvalidInput || refused.Field is not null ? request.ContractAddress : null)
         };
     }
 

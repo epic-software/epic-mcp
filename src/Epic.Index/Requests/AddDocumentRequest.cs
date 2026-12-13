@@ -41,6 +41,18 @@ public sealed class AddDocumentRequest() : RequestType<IndexRequestOperations, I
 
     private static readonly string[] s_actions = [IndexActions.Write];
 
+    // The field of the input for each member that a rule of a folder, of a document or of its content names.
+    private static readonly Dictionary<string, string> s_fields = new(StringComparer.Ordinal)
+    {
+        ["folderName"] = "folder",
+        ["name"] = "folder",
+        ["originalFileName"] = "fileName",
+        ["content"] = "content",
+        ["contentText"] = "content",
+        ["title"] = "title",
+        ["description"] = "description"
+    };
+
     /// <inheritdoc/>
     /// <remarks>Every kind of installation offers the type and demands <see cref="IndexActions.Write"/>.</remarks>
     public override IReadOnlyList<string>? ActionsIn(InstallationKind kind) => s_actions;
@@ -61,10 +73,16 @@ public sealed class AddDocumentRequest() : RequestType<IndexRequestOperations, I
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(request);
+        return ValueTask.FromResult(IndexRefusals.ByField(s_fields, () => Run(services, request, cancellationToken)));
+    }
+
+    private static RequestResult Run(IndexRequestOperations services, RequestCall<IndexDestination, AddDocumentInput> request,
+        CancellationToken cancellationToken)
+    {
         AddDocumentInput input = request.Input;
         IndexChange change = services.Changes.AddDocument(new(request.Entry, request.Budget), request.Target, input.Folder, input.FileName,
             input.Content, input.Title, input.Description, cancellationToken);
-        RequestResult result = change switch
+        return change switch
         {
             IndexChange.Committed committed => new RequestResult.Applied(committed.Made.Effects, committed.Made.Difference, committed.Repeated),
             IndexChange.Refused { Reason: IndexChangeRefusal.RequestIdReused } =>
@@ -84,6 +102,5 @@ public sealed class AddDocumentRequest() : RequestType<IndexRequestOperations, I
             IndexChange.Refused { Reason: IndexChangeRefusal.IdentityCollision } =>
                 throw new InvalidOperationException("A collision of document identities reached the handler.")
         };
-        return ValueTask.FromResult(result);
     }
 }

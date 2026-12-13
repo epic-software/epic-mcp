@@ -33,6 +33,14 @@ public sealed class CreateIndexRequest() : RequestType<IndexRequestOperations, I
 
     private static readonly string[] s_actions = [IndexActions.Write];
 
+    // The field of the input for each member that a rule of an index names.
+    private static readonly Dictionary<string, string> s_fields = new(StringComparer.Ordinal)
+    {
+        ["shortKey"] = "shortKey",
+        ["title"] = "title",
+        ["description"] = "description"
+    };
+
     /// <inheritdoc/>
     /// <remarks>Every kind of installation offers the type and demands <see cref="IndexActions.Write"/>.</remarks>
     public override IReadOnlyList<string>? ActionsIn(InstallationKind kind) => s_actions;
@@ -53,10 +61,16 @@ public sealed class CreateIndexRequest() : RequestType<IndexRequestOperations, I
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(request);
+        return ValueTask.FromResult(IndexRefusals.ByField(s_fields, () => Run(services, request, cancellationToken)));
+    }
+
+    private static RequestResult Run(IndexRequestOperations services, RequestCall<IndexWorkspaceScope, CreateIndexInput> request,
+        CancellationToken cancellationToken)
+    {
         Guid workspaceId = request.Target.WorkspaceId;
         IndexChange change = services.Changes.CreateIndex(new(request.Entry, request.Budget), workspaceId, request.Input.ShortKey,
             request.Input.Title, request.Input.Description ?? "", cancellationToken);
-        RequestResult result = change switch
+        return change switch
         {
             IndexChange.Committed committed => new RequestResult.Applied(committed.Made.Effects, committed.Made.Difference, committed.Repeated)
             {
@@ -74,24 +88,5 @@ public sealed class CreateIndexRequest() : RequestType<IndexRequestOperations, I
                 RequestCode.NotFound, missing.Message),
             IndexChange.Refused => throw new InvalidOperationException("The store refused an index for a reason that an index does not have.")
         };
-        return ValueTask.FromResult(result);
     }
-}
-
-/// <summary>
-/// Builds the refusals that the request types of Index share.
-/// </summary>
-internal static class IndexRefusals
-{
-    /// <summary>
-    /// Refuses a request whose ID is kept for a request with other content.
-    /// </summary>
-    /// <param name="outcome">What the refusal settles about the write of this request type.</param>
-    /// <returns>The refusal.</returns>
-    internal static RequestResult.Refused RequestIdReused(RequestOutcome outcome) =>
-        new(RequestCode.RequestIdReused, "This request ID was already used for a different request.")
-        {
-            Outcome = outcome,
-            Next = "Send a changed request with a new requestId. Reuse a requestId only to repeat the identical request."
-        };
 }

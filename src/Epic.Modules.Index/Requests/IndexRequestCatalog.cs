@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Domain;
 using Epic.Index.Requests;
 using Epic.Requests;
 
@@ -13,10 +14,17 @@ namespace Epic.Modules.Index.Requests;
 /// next to the tools, because it depends on the kind of installation: a request to a PC stores what it adds on
 /// that PC. Each version of a request type has a text of its own, because its example has the input of that
 /// version. A version without text here stops the composition of the module.
+/// <para>
+/// The text of a field states the rules and the bounds that the domain holds the value to. The schema of a contract
+/// states types only, and a refusal names the field and sends the caller to this text.
+/// </para>
 /// </remarks>
 internal static class IndexRequestCatalog
 {
     private const string ExampleWorkspace = "9a8d0e88-16d9-4a3c-8d7a-5bd6ff26b902";
+
+    // Windows keeps these names for itself, with and without an extension, so no file or folder of an index has one.
+    private const string DeviceName = "Windows device name such as con";
 
     /// <summary>
     /// Gets the text of each version of each request type of Index, by the name and the version of the type.
@@ -33,7 +41,9 @@ internal static class IndexRequestCatalog
         {
             Fields = new Dictionary<string, string>
             {
-                ["shortKey"] = "1 to 20 lowercase letters, digits or hyphens. It cannot change later."
+                ["shortKey"] = "1 to 20 of a-z, 0-9 and hyphen, and no " + DeviceName + ". It cannot change later.",
+                ["title"] = $"Not blank, at most {KnowledgeIndex.MaximumTitleLength} characters.",
+                ["description"] = $"At most {KnowledgeIndex.MaximumDescriptionLength} characters."
             }
         },
         [(AddDocumentRequest.TypeName, 1)] = new(
@@ -47,10 +57,12 @@ internal static class IndexRequestCatalog
         {
             Fields = new Dictionary<string, string>
             {
-                ["folder"] = "Folder name.",
-                ["fileName"] = "Ends in .md and is unused in the folder.",
+                ["folder"] = $"Name of at most {Folder.MaximumNameLength} characters, without < > : \" / \\ | ? * and control characters, " +
+                    "no space at either end, no period at the end, and no " + DeviceName + ". Case does not tell two names apart; Unicode form does.",
+                ["fileName"] = "As folder, ends in .md, and is unused in the folder.",
                 ["content"] = "The Markdown, at most 10 MiB.",
-                ["title"] = "Omit to use the filename without .md."
+                ["title"] = $"Not blank, at most {MarkdownDocument.MaximumTitleLength} characters. Omit to use the filename without .md.",
+                ["description"] = $"At most {MarkdownDocument.MaximumDescriptionLength} characters."
             }
         }
     };
