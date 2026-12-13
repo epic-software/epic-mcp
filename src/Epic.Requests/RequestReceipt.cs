@@ -34,7 +34,8 @@ public sealed record RequestReceipt
     public required RequestOutcome Outcome { get; init; }
 
     /// <summary>
-    /// Gets what the request made or changed. Empty for a refusal.
+    /// Gets what the request made or changed, and for a request that writes in more than one commit also what it
+    /// left as it is, each with its reason. Empty for a refusal.
     /// </summary>
     public IReadOnlyList<RequestEffect> Effects { get; init; } = [];
 
@@ -116,7 +117,8 @@ public sealed record RequestReceipt
     /// the effects, the difference and the next step. An accepted request holds the operation in place of the
     /// effects and the difference. A refusal holds the type, the version, the request ID, the outcome, the code, the
     /// retry class, the message, and where they apply the field, the address of a contract, the current state and
-    /// the next step.
+    /// the next step. A request that was partly applied holds the effects and the difference of what committed, and
+    /// then the members of a refusal for what stopped the rest.
     /// </returns>
     public string ToJson() => RequestJson.Write(writer =>
     {
@@ -132,7 +134,7 @@ public sealed record RequestReceipt
             writer.WriteString("state", Operation?.State.Name());
             writer.WriteEndObject();
         }
-        else if (Succeeded)
+        else if (Succeeded || Outcome == RequestOutcome.PartlyApplied)
         {
             writer.WriteStartArray("effects");
             foreach (RequestEffect effect in Effects)
@@ -142,13 +144,16 @@ public sealed record RequestReceipt
                 writer.WriteString("address", effect.Address);
                 WriteOptional(writer, "previousRevision", effect.PreviousRevision);
                 WriteOptional(writer, "revision", effect.Revision);
+                WriteOptional(writer, "reason", effect.Reason);
                 writer.WriteEndObject();
             }
 
             writer.WriteEndArray();
             WriteOptional(writer, "difference", Difference);
         }
-        else
+
+        // A request that was partly applied names what committed and, like a refusal, what stopped the rest.
+        if (!Succeeded)
         {
             WriteOptional(writer, "code", Code?.Name());
             WriteOptional(writer, "retry", Retry?.Name());

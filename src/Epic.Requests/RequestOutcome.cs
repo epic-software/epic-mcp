@@ -35,7 +35,13 @@ public enum RequestOutcome
     /// <summary>
     /// May or may not have committed. The caller sends the request again with the same request ID.
     /// </summary>
-    Unknown
+    Unknown,
+
+    /// <summary>
+    /// Some steps committed and the others did not, for a request that writes in more than one commit. The receipt
+    /// names what committed and says what stopped the rest. Nothing is undone.
+    /// </summary>
+    PartlyApplied
 }
 
 /// <summary>
@@ -57,6 +63,7 @@ public static class RequestOutcomes
         RequestOutcome.Rejected => "rejected",
         RequestOutcome.NotCommitted => "not_committed",
         RequestOutcome.Unknown => "unknown",
+        RequestOutcome.PartlyApplied => "partly_applied",
         _ => throw new ArgumentOutOfRangeException(nameof(outcome))
     };
 

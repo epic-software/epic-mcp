@@ -56,6 +56,7 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
             writer.WriteString(KeptAddress, effect.Address);
             RequestJson.WriteOptional(writer, KeptPreviousRevision, effect.PreviousRevision);
             RequestJson.WriteOptional(writer, KeptRevision, effect.Revision);
+            RequestJson.WriteOptional(writer, KeptReason, effect.Reason);
             writer.WriteEndObject();
         }
 
@@ -70,6 +71,7 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
     private const string KeptAddress = "address";
     private const string KeptPreviousRevision = "previousRevision";
     private const string KeptRevision = "revision";
+    private const string KeptReason = "reason";
 
     /// <summary>
     /// Reads what a request made from the text a store kept.
@@ -97,7 +99,7 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
                 throw new JsonException("An effect in the kept receipt of a request has no kind or no address.");
             }
 
-            read.Add(new(kind, address, Text(effect, KeptPreviousRevision), Text(effect, KeptRevision)));
+            read.Add(new(kind, address, Text(effect, KeptPreviousRevision), Text(effect, KeptRevision)) { Reason = Text(effect, KeptReason) });
         }
 
         return new(read, difference.GetString()!);

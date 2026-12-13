@@ -7,7 +7,14 @@ namespace Epic.Requests;
 /// <param name="Address">Address of the thing, which a caller reads it by.</param>
 /// <param name="PreviousRevision">The revision it had before, or <see langword="null"/> when it has no revisions or is new.</param>
 /// <param name="Revision">The revision it has now, or <see langword="null"/> when it has no revisions.</param>
-public sealed record RequestEffect(string Kind, string Address, string? PreviousRevision = null, string? Revision = null);
+public sealed record RequestEffect(string Kind, string Address, string? PreviousRevision = null, string? Revision = null)
+{
+    /// <summary>
+    /// Gets why a thing was left as it is, for an effect that names a thing the request did not change, or
+    /// <see langword="null"/>.
+    /// </summary>
+    public string? Reason { get; init; }
+}
 
 /// <summary>
 /// What the handler of a request type answers after its one operation: the request was applied, it was accepted
