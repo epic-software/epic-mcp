@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
@@ -191,6 +192,52 @@ public sealed class HostConnectionRefusalTests
         await Assert.That(host.Requests.Select(request => request.Token ?? "")).IsEquivalentTo([Token, Renewed, Renewed]);
     }
 
+    /// <summary>
+    /// Status 401 says that nothing was carried out, whatever comes with it. A body that is too large or that breaks
+    /// off does not turn the refusal into an answer that is missing, so the token is renewed and the write sent again.
+    /// </summary>
+    /// <param name="body">What is wrong with the body of the refusal.</param>
+    /// <param name="cancellationToken">Cancels the write when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments("above the limit, with its length stated")]
+    [Arguments("above the limit, without a stated length")]
+    [Arguments("broken off")]
+    public async Task WriteAsync_RefusalWhoseBodyCannotBeRead_IsStillARefusalAndIsSentAgainWithTheRenewedToken(string body,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Answer((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                Content = body switch
+                {
+                    "above the limit, with its length stated" => new ByteArrayContent(new byte[101]),
+                    "above the limit, without a stated length" => new StreamContent(new UnseekableStream(new byte[101])),
+                    _ => new StreamContent(new BrokenStream())
+                }
+            }))
+            .Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Sut(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        int? status = null;
+        HostUnavailableReason? reason = null;
+        try
+        {
+            status = (await connection.WriteAsync(HttpMethod.Put, Path, s_body, 100, cancellationToken)).Status;
+        }
+        catch (HostUnavailableException unavailable)
+        {
+            reason = unavailable.Reason;
+        }
+
+        // Assert
+        await Assert.That((status, reason)).IsEqualTo((200, null));
+        await Assert.That(host.Requests.Select(request => (request.Method, request.Token ?? ""))).IsEquivalentTo([("PUT", Token), ("PUT", Renewed)]);
+    }
+
     private static ScriptedHost Transient(ScriptedHost host, string failure) => failure == "status 503"
         ? host.Answer(503)
         : host.Fail(new IOException("The connection was closed."));
@@ -236,5 +283,30 @@ public sealed class HostConnectionRefusalTests
 
             base.Dispose(disposing);
         }
+    }
+
+    private sealed class UnseekableStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override bool CanSeek => false;
+    }
+
+    /// <summary>
+    /// A body whose connection closes before its first byte arrives.
+    /// </summary>
+    private sealed class BrokenStream() : MemoryStream(new byte[1])
+    {
+        public override bool CanSeek => false;
+
+        public override int Read(byte[] buffer, int offset, int count) => throw Lost();
+
+        public override int Read(Span<byte> buffer) => throw Lost();
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            Task.FromException<int>(Lost());
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(Lost());
+
+        private static IOException Lost() => new("The connection was closed.");
     }
 }

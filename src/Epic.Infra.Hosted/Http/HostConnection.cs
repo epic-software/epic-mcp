@@ -14,7 +14,8 @@ namespace Epic.Infra.Hosted.Http;
 /// itself, with one exception: the host carried nothing out for a request that it answered with 401, so after a
 /// renewed token that request is sent once more, whether it reads or writes. Each of the two repeats happens once
 /// for one request at most, so a read is sent three times at most and a write twice: a renewed token gives a read no
-/// second repeat for a failure of the first kind.</para>
+/// second repeat for a failure of the first kind. Status 401 counts as soon as it arrives: its body is not read, so
+/// nothing about that body can hide the refusal.</para>
 /// <para>A request is sent as one sign-in: the one that is kept when the request starts. The token for the repeat
 /// after a 401 comes from that same sign-in. When the person signed in again in between, perhaps as somebody else, the
 /// request is not sent again, and the caller learns that the sign-in changed
@@ -140,9 +141,12 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
             request.Content = new ReadOnlyMemoryContent(json) { Headers = { ContentType = new(JsonMediaType) } };
         }
 
+        // Status 401 says by itself that the host carried nothing out and that the token is refused. Its body is not
+        // read: one that is too large or that breaks off would make a missing answer of a refusal, and for a write an
+        // outcome that nobody knows.
         return await transport.ExchangeAsync(request, exchange.MaximumAnswerBytes,
             static (response, body) => new HostAnswer((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType, body),
-            cancellationToken).ConfigureAwait(false);
+            cancellationToken, statusWithoutBody: Unauthorized).ConfigureAwait(false);
     }
 
     private sealed record Exchange(HttpMethod Method, Uri Target, string Accept, ReadOnlyMemory<byte>? Json, int MaximumAnswerBytes);
