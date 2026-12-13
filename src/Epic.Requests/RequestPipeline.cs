@@ -281,10 +281,10 @@ public sealed class RequestPipeline<TServices>
     // A failure that the permission step or the classifier of the module gave a kind. The kind selects the code.
     private static RequestReceipt Refuse(RequestEnvelope envelope, ToolFailure failure, Exception? cause)
     {
-        RequestOutcome outcome = RequestOutcomes.Of(failure.WriteOutcome ?? WriteOutcome.Rejected);
+        var outcome = (failure.WriteOutcome ?? WriteOutcome.Rejected).ToRequestOutcome();
         return Head(envelope, outcome) with
         {
-            Code = RequestCodes.Of(failure.Failure),
+            Code = failure.Failure.ToRequestCode(),
             Message = failure.Message,
             Next = outcome == RequestOutcome.Unknown
                 ? "Send the same request again with the same requestId. A repeat returns the first result."
