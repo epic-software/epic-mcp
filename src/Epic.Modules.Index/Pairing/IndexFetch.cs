@@ -20,13 +20,12 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="local">The Index operations over the database on this PC, where a fetch writes.</param>
 /// <param name="host">The Index operations over the host, which a fetch reads.</param>
 /// <param name="comparison">The comparison of the index, or of one dossier with its sources.</param>
-/// <param name="onHost">What the host lists of the index: the comparison was computed from it.</param>
 /// <param name="takeHost">
 /// For the one dossier of the comparison, when it changed in both places: whether the version of the host is saved as
 /// the next local revision.
 /// </param>
 /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
-internal sealed class IndexFetch(IndexOperations local, IndexOperations host, IndexComparison comparison, PlaceListing onHost, bool takeHost,
+internal sealed class IndexFetch(IndexOperations local, IndexOperations host, IndexComparison comparison, bool takeHost,
     CancellationToken cancellationToken)
 {
     private readonly TransferRun _run = new(PairingTexts.IndexNotMadeOnThisPc, cancellationToken);
@@ -89,7 +88,8 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
     {
         try
         {
-            await local.Catalogs.CreateIndexAsync(Workspace, Key, onHost.Index?.Title ?? thing.Name, onHost.Index?.Description ?? "", cancellationToken);
+            await local.Catalogs.CreateIndexAsync(Workspace, Key, thing.Details?.Title ?? thing.Name, thing.Details?.Description ?? "",
+                cancellationToken);
             return thing.ToStep();
         }
         catch (IndexConflictException)

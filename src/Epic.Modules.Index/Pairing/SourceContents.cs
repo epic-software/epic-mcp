@@ -70,11 +70,10 @@ internal sealed class SourceContents(PlaceReader here, PlaceReader there, PlaceL
     // The documents that both places list with one ID and one size, without those that were found to be the same before.
     private Dictionary<string, (IndexDocument Mine, IndexDocument Theirs)> Unsettled(IndexDestination index)
     {
-        IReadOnlyDictionary<string, IndexDocument> onTheHost = new DocumentsOfPlace(host).ById;
         Dictionary<string, (IndexDocument Mine, IndexDocument Theirs)> open = new(StringComparer.Ordinal);
-        foreach (IndexDocument mine in new DocumentsOfPlace(local).ById.Values)
+        foreach (IndexDocument mine in local.Lookup.ById.Values)
         {
-            if (onTheHost.TryGetValue(mine.Id, out IndexDocument? theirs) && mine.Size == theirs.Size
+            if (host.Lookup.ById.TryGetValue(mine.Id, out IndexDocument? theirs) && mine.Size == theirs.Size
                 && !(here.KnownDigestOf(index, mine) is { } one && there.KnownDigestOf(index, theirs) is { } other && AreEqual(one, other)))
             {
                 open.Add(mine.Id, (mine, theirs));
@@ -87,13 +86,11 @@ internal sealed class SourceContents(PlaceReader here, PlaceReader there, PlaceL
     // What the newest revision in either place names, for each dossier whose newest revisions are not the same one.
     private async Task<HashSet<string>> NamedByDifferingDossiersAsync(IndexDestination index, Guid? dossierId, CancellationToken cancellationToken)
     {
-        Dictionary<Guid, DossierEntry> onThisPc = IndexComparer.FirstByKey(local.Dossiers, dossier => dossier.Id);
-        Dictionary<Guid, DossierEntry> onTheHost = IndexComparer.FirstByKey(host.Dossiers, dossier => dossier.Id);
         HashSet<string> named = new(StringComparer.Ordinal);
-        foreach (Guid id in onThisPc.Keys.Union(onTheHost.Keys).Where(id => dossierId is null || id == dossierId))
+        foreach (Guid dossier in local.DossiersById.Keys.Union(host.DossiersById.Keys).Where(id => dossierId is null || id == dossierId))
         {
-            DossierEntry? mine = onThisPc.GetValueOrDefault(id);
-            DossierEntry? theirs = onTheHost.GetValueOrDefault(id);
+            DossierEntry? mine = local.Dossier(dossier);
+            DossierEntry? theirs = host.Dossier(dossier);
             if (mine?.RevisionId == theirs?.RevisionId)
             {
                 continue;

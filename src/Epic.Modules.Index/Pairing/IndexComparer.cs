@@ -36,11 +36,10 @@ internal static class IndexComparer
     {
         ArgumentNullException.ThrowIfNull(local);
         ArgumentNullException.ThrowIfNull(host);
-        Dictionary<Guid, DossierEntry> there = FirstByKey(host.Dossiers, dossier => dossier.Id);
-        return [.. FirstByKey(local.Dossiers, dossier => dossier.Id).Values
+        return [.. local.DossiersById.Values
             .Where(mine => (dossierId is null || mine.Id == dossierId)
-                && there.TryGetValue(mine.Id, out DossierEntry? theirs) && theirs.RevisionId != mine.RevisionId)
-            .Select(mine => new DifferingDossier(mine.Id, mine.RevisionId, there[mine.Id].RevisionId))];
+                && host.DossiersById.TryGetValue(mine.Id, out DossierEntry? theirs) && theirs.RevisionId != mine.RevisionId)
+            .Select(mine => new DifferingDossier(mine.Id, mine.RevisionId, host.DossiersById[mine.Id].RevisionId))];
     }
 
     /// <summary>
@@ -108,8 +107,8 @@ internal static class IndexComparer
     private static List<PairedThing> Documents(PlaceListing local, PlaceListing host, IReadOnlySet<string>? sources,
         IReadOnlyDictionary<string, string> clashes)
     {
-        var here = new DocumentsOfPlace(local);
-        var there = new DocumentsOfPlace(host);
+        DocumentsOfPlace here = local.Lookup;
+        DocumentsOfPlace there = host.Lookup;
         return [.. InOrder(here.ById.Keys.Union(there.ById.Keys, StringComparer.Ordinal)
             .Where(id => sources is null || sources.Contains(id))
             .Select(id =>
@@ -149,14 +148,12 @@ internal static class IndexComparer
     private static IEnumerable<PairedThing> Dossiers(PlaceListing local, PlaceListing host, IReadOnlyDictionary<Guid, HeldRevisions> held,
         Guid? dossierId)
     {
-        Dictionary<Guid, DossierEntry> here = FirstByKey(local.Dossiers, dossier => dossier.Id);
-        Dictionary<Guid, DossierEntry> there = FirstByKey(host.Dossiers, dossier => dossier.Id);
-        return InOrder(here.Keys.Union(there.Keys)
+        return InOrder(local.DossiersById.Keys.Union(host.DossiersById.Keys)
             .Where(id => dossierId is null || id == dossierId)
             .Select(id =>
             {
-                DossierEntry? mine = here.GetValueOrDefault(id);
-                DossierEntry? theirs = there.GetValueOrDefault(id);
+                DossierEntry? mine = local.Dossier(id);
+                DossierEntry? theirs = host.Dossier(id);
                 return new PairedThing(PairedKind.Dossier, id.ToString("D"), (mine ?? theirs)!.Title,
                     StateOf(mine, theirs, held.GetValueOrDefault(id)), mine?.RevisionId, theirs?.RevisionId);
             }));

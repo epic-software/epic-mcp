@@ -83,7 +83,7 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
             throw new IndexRuleException(PairingTexts.JoinTheWorkspaceFirst(index.WorkspaceId));
         }
 
-        return await new IndexFetch(storages.Local, host, places.Comparison, places.Host, takeHost, cancellationToken).RunAsync();
+        return await new IndexFetch(storages.Local, host, places.Comparison, takeHost, cancellationToken).RunAsync();
     }
 
     /// <inheritdoc/>

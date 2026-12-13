@@ -18,12 +18,14 @@ internal sealed class DocumentsOfPlace
     /// <summary>
     /// Creates the lookups over what a place lists.
     /// </summary>
-    /// <param name="place">What the place lists of the index.</param>
-    internal DocumentsOfPlace(PlaceListing place)
+    /// <param name="folders">The folders that the place lists of the index.</param>
+    /// <param name="documents">The documents that the place lists of the index.</param>
+    internal DocumentsOfPlace(IReadOnlyList<IndexFolder> folders, IReadOnlyList<IndexDocument> documents)
     {
-        ArgumentNullException.ThrowIfNull(place);
-        _folders = IndexComparer.FirstByKey(place.Folders, folder => folder.Id);
-        ById = IndexComparer.FirstByKey(place.Documents, document => document.Id, StringComparer.Ordinal);
+        ArgumentNullException.ThrowIfNull(folders);
+        ArgumentNullException.ThrowIfNull(documents);
+        _folders = IndexComparer.FirstByKey(folders, folder => folder.Id);
+        ById = IndexComparer.FirstByKey(documents, document => document.Id, StringComparer.Ordinal);
         _byName = IndexComparer.FirstByKey(ById.Values, document => NameKey(FolderOf(document), document.OriginalFileName));
     }
 
