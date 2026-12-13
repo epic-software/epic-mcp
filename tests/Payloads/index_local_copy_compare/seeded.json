@@ -17,7 +17,9 @@
       "localRevision": null,
       "hostRevision": null,
       "folder": null,
-      "note": null
+      "note": null,
+      "title": "Published",
+      "description": "An index with a copy"
     },
     {
       "kind": "folder",
@@ -27,7 +29,9 @@
       "localRevision": null,
       "hostRevision": null,
       "folder": null,
-      "note": null
+      "note": null,
+      "title": null,
+      "description": null
     },
     {
       "kind": "document",
@@ -37,7 +41,9 @@
       "localRevision": null,
       "hostRevision": null,
       "folder": "Sources",
-      "note": null
+      "note": null,
+      "title": null,
+      "description": "What was measured"
     },
     {
       "kind": "dossier",
@@ -47,7 +53,9 @@
       "localRevision": "30000000-0000-0000-0000-000000000011",
       "hostRevision": null,
       "folder": null,
-      "note": null
+      "note": null,
+      "title": null,
+      "description": null
     }
   ],
   "plan": "publish-v1.plain.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA@epic://index/10000000-0000-0000-0000-000000000010/published",
@@ -59,7 +67,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": null
+      "revision": null,
+      "folder": null
     },
     {
       "kind": "folder",
@@ -68,7 +77,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": null
+      "revision": null,
+      "folder": null
     },
     {
       "kind": "document",
@@ -77,7 +87,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": null
+      "revision": null,
+      "folder": "Sources"
     },
     {
       "kind": "dossier",
@@ -86,7 +97,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": "30000000-0000-0000-0000-000000000011"
+      "revision": "30000000-0000-0000-0000-000000000011",
+      "folder": null
     }
   ],
   "wouldLeave": []

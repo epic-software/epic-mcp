@@ -12,7 +12,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": null
+      "revision": null,
+      "folder": null
     },
     {
       "kind": "folder",
@@ -21,7 +22,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": null
+      "revision": null,
+      "folder": null
     },
     {
       "kind": "document",
@@ -30,7 +32,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": null
+      "revision": null,
+      "folder": "Sources"
     },
     {
       "kind": "dossier",
@@ -39,7 +42,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": null,
-      "revision": "30000000-0000-0000-0000-000000000011"
+      "revision": "30000000-0000-0000-0000-000000000011",
+      "folder": null
     }
   ],
   "complete": true,

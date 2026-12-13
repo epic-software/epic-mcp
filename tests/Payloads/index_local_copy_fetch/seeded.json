@@ -12,7 +12,8 @@
       "fate": "done",
       "reason": null,
       "previousRevision": "30000000-0000-0000-0000-000000000011",
-      "revision": "30000000-0000-0000-0000-000000000013"
+      "revision": "30000000-0000-0000-0000-000000000013",
+      "folder": null
     }
   ],
   "complete": true,
