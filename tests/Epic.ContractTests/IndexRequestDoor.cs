@@ -110,7 +110,7 @@ internal sealed class IndexRequestDoor : IAsyncDisposable
             services.AddSingleton<IIndexCatalogs>(local.Catalogs);
             services.AddSingleton<IIndexDocuments>(local.Documents);
             services.AddSingleton(local.Summaries);
-            services.AddSingleton(local.Dossiers);
+            services.AddSingleton<IIndexDossiers>(local.Dossiers);
             services.AddSingleton(local.Changes);
             services.AddSingleton(authorization);
         }, cancellationToken);

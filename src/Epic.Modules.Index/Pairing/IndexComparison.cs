@@ -17,4 +17,14 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="WorkspaceOnTheHost">Whether the host has a workspace with that ID, which a publish needs.</param>
 /// <param name="Things">The index, its folders, its documents and its dossiers, each with its state.</param>
 internal sealed record IndexComparison(IndexDestination Index, Guid? DossierId, bool OnThisPc, bool OnTheHost, bool WorkspaceOnThisPc,
-    bool WorkspaceOnTheHost, IReadOnlyList<PairedThing> Things);
+    bool WorkspaceOnTheHost, IReadOnlyList<PairedThing> Things)
+{
+    /// <summary>
+    /// Gets the address of the host that was compared with, or <see langword="null"/> when the composition names none.
+    /// </summary>
+    /// <remarks>
+    /// The digest of a plan covers it, so the plan and the kept receipt of a publish belong to one host. An
+    /// installation can be connected to another host later and keep its database.
+    /// </remarks>
+    internal string? HostAddress { get; init; }
+}

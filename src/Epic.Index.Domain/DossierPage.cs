@@ -8,6 +8,16 @@ namespace Epic.Index.Domain;
 public sealed class DossierPage
 {
     /// <summary>
+    /// The most text that the statements placed on one page may add to it, in UTF-16 characters.
+    /// </summary>
+    /// <remarks>
+    /// A statement is sent once and can be placed many times, so without a bound a small draft makes a page of any
+    /// size. A page is read whole before a part of it is taken, and local Epic reads at most 10 MiB of one answer of a
+    /// host. JSON writes a character in at most six bytes, so this adds at most 3 MiB to what the draft itself holds.
+    /// </remarks>
+    public const int MaximumPlacedText = 512 * 1024;
+
+    /// <summary>
     /// Keeps the page identifiable across saved dossier compositions.
     /// </summary>
     public Guid Id { get; }

@@ -131,7 +131,7 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
             held[differing.DossierId] = await HeldAsync(here, there, index, differing, cancellationToken);
         }
 
-        return new(IndexComparer.Compare(index, dossierId, local, onHost, held, sources), local, onHost);
+        return new(IndexComparer.Compare(index, dossierId, local, onHost, held, sources) with { HostAddress = storages.HostAddress }, local, onHost);
     }
 
     // Asks each place for the newest revision of the other. When neither holds it, the host is also asked for the

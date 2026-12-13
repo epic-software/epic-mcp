@@ -75,6 +75,37 @@ public sealed class RemoteIndexDossierFailureTests
         await Assert.That(failure.ToString()).DoesNotContain(ConnectedIndex.Token).And.DoesNotContain(TraceId);
     }
 
+    /// <summary>
+    /// An admission can conflict in two ways, and the person resolves each in another way. A host names which one in a
+    /// member of its refusal. From a host that names none, or one that local Epic does not know, the refusal says both.
+    /// </summary>
+    /// <param name="member">What the host states.</param>
+    /// <param name="message">What local Epic says.</param>
+    /// <param name="passed">The member that local Epic passes on.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C02")]
+    [EpicRequirement("REQ-C08")]
+    [Arguments("documentId", "The host holds other content under this document ID.", "documentId")]
+    [Arguments("fileName", "The host holds another document with this filename in that folder.", "fileName")]
+    [Arguments(ConnectedIndex.Token, "The host holds other content under this document ID, or another document with this filename in that folder.", null)]
+    [Arguments(null, "The host holds other content under this document ID, or another document with this filename in that folder.", null)]
+    public async Task AdmitDocumentAsync_Conflict_IsToldByTheMemberThatTheHostNames(string? member, string message, string? passed,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = DossierWire.Host().Answer(409,
+            DossierWire.Json(new { code = "MOD105", failure = "Conflict", message = ConnectedIndex.Token, writeOutcome = "Rejected", member }));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => DossierWire.CallAsync(index, IndexContractOperations.AdmitDocument, cancellationToken);
+
+        // Assert
+        IndexConflictException failure = (await Assert.That(act).ThrowsExactly<IndexConflictException>())!;
+        await Assert.That((failure.Message, failure.Member)).IsEqualTo((message, passed));
+    }
+
     [Test]
     [EpicRequirement("REQ-C05")]
     [MethodDataSource(typeof(DossierWire), nameof(DossierWire.Writes))]

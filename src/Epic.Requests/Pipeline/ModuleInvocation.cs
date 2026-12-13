@@ -121,6 +121,6 @@ public sealed class ModuleInvocation(string deniedMessage, Func<Exception, Modul
             ModuleFailure.OutcomeUnknown => WriteOutcome.Unknown,
             _ => WriteOutcome.Rejected
         });
-        return new(ToolFailure.Create(failure.Failure, failure.Message, outcome), failure.Cause);
+        return new(ToolFailure.Create(failure.Failure, failure.Message, outcome, failure.Member), failure.Cause);
     }
 }

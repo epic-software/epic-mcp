@@ -169,6 +169,42 @@ public sealed class ConnectedIndexAddressTests : IDisposable
     }
 
     /// <summary>
+    /// A draft without the place of a statement or the time a source was read is refused by the name of the missing
+    /// member. Read as their defaults they would be a place and a time that nobody gave.
+    /// </summary>
+    /// <param name="leftOut">The member that the draft does not hold.</param>
+    /// <param name="expected">What the caller is told.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C02")]
+    [Arguments("offset", "'draft.mainPage.embeds[0].offset' is required.")]
+    [Arguments("retrievedAt", "'draft.statements[0].sources[0].retrievedAt' is required.")]
+    public async Task DossierSave_DraftWithoutAValueThatHasNoDefault_NamesTheMissingMember(string leftOut, string expected,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken,
+            localDatabase: await LocalDatabaseAsync(cancellationToken));
+        Guid workspaceId = CatalogSeed.Workspace;
+        await server.CallAsync("index_create", new { workspaceId, shortKey = Key, title = "Notes", storage = "local" }, cancellationToken);
+        var statement = Guid.NewGuid();
+        JsonNode draft = JsonSerializer.SerializeToNode(new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Gateway", "", "Summary",
+            new(Guid.NewGuid(), "Main", "Body", [new(statement, 4)]), [], [],
+            [new(Guid.NewGuid(), statement, " claim", [new("Report", "https://epic.test/report", "Passage", DateTimeOffset.UnixEpoch)])]),
+            JsonSerializerOptions.Web)!;
+        draft["mainPage"]!["embeds"]![0]!.AsObject().Remove(leftOut);
+        draft["statements"]![0]!["sources"]![0]!.AsObject().Remove(leftOut);
+
+        // Act
+        CallToolResult refused = await server.CallAsync("index_dossier_save", new { workspaceId, shortKey = Key, draft, storage = "local" }, cancellationToken);
+
+        // Assert
+        await Assert.That(refused.IsError).IsTrue();
+        await Assert.That(ConnectedIndexServer.MessageOf(refused)).Contains(expected);
+    }
+
+    /// <summary>
     /// With the host stopped, what this PC holds is still read, because the local storage asks nothing of the host.
     /// An address that this PC does not hold is reported as unavailable: the host decides it, and no local data
     /// stands in for the answer.

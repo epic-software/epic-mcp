@@ -16,7 +16,8 @@
       "code": "MOD105",
       "failure": "Conflict",
       "message": "The document ID 0000000a already holds other content in this index.",
-      "writeOutcome": "Rejected"
+      "writeOutcome": "Rejected",
+      "member": "documentId"
     }
   },
   "connector": {

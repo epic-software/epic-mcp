@@ -61,7 +61,9 @@ public enum ModuleFailure
 /// <param name="Message">Caller-readable message without secrets or internal paths.</param>
 /// <param name="Cause">The original failure for local diagnostics only.</param>
 /// <param name="WriteOutcome">Evidence from the operation that takes precedence over the invocation default.</param>
-public sealed record ModuleOperationFailure(ModuleFailure Failure, string Message, Exception? Cause = null, WriteOutcome? WriteOutcome = null);
+/// <param name="Member">The input member the failure is about, where a caller needs it to tell two failures of one kind apart.</param>
+public sealed record ModuleOperationFailure(ModuleFailure Failure, string Message, Exception? Cause = null, WriteOutcome? WriteOutcome = null,
+    string? Member = null);
 
 /// <summary>
 /// Names the stable module error codes that operators and clients may match on.
@@ -129,8 +131,20 @@ public static class ModuleErrorCodes
 public sealed record ToolFailure(string Code, ModuleFailure Failure, string Message, WriteOutcome? WriteOutcome)
 {
     /// <summary>
+    /// Names the input member the failure is about, where a caller needs it to tell two failures of one kind apart.
+    /// </summary>
+    /// <value>The member, or null when the operation names none. JSON leaves a null out.</value>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Member { get; init; }
+
+    /// <summary>
     /// Builds the same failure details for both MCP results and HTTP responses.
     /// </summary>
-    public static ToolFailure Create(ModuleFailure failure, string message, WriteOutcome? outcome = null) =>
-        new(ModuleErrorCodes.For(failure), failure, message, outcome);
+    /// <param name="failure">The classification.</param>
+    /// <param name="message">The safe explanation for the caller.</param>
+    /// <param name="outcome">The settled write outcome, or null when the operation has no stated outcome.</param>
+    /// <param name="member">The input member the failure is about, or null.</param>
+    /// <returns>The failure with the code of its classification.</returns>
+    public static ToolFailure Create(ModuleFailure failure, string message, WriteOutcome? outcome = null, string? member = null) =>
+        new(ModuleErrorCodes.For(failure), failure, message, outcome) { Member = member };
 }

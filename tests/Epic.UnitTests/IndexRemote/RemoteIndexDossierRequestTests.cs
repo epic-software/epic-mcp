@@ -19,7 +19,8 @@ public sealed class RemoteIndexDossierRequestTests
     public async Task ListDossiersAsync_AnswerInTwoPages_AsksForBothJoinsThemAndReportsEach(CancellationToken cancellationToken)
     {
         // Arrange
-        DossierEntry other = DossierWire.Entry with { Id = DossierWire.Other, Title = "Review" };
+        // A host gives the pages in the order of the IDs. The list is in the order of the titles.
+        DossierEntry other = DossierWire.Entry with { Id = DossierWire.Other, Title = "Analysis" };
         ScriptedHost host = DossierWire.Host().Answer(200, DossierWire.Json(new IndexDossiersPage([DossierWire.Entry], "o.1")))
             .Answer(200, DossierWire.Json(new IndexDossiersPage([other])));
         await using var index = new ConnectedIndex(host);
@@ -30,7 +31,7 @@ public sealed class RemoteIndexDossierRequestTests
             .ListDossiersAsync(DossierWire.Workspace, DossierWire.Key, reports, cancellationToken);
 
         // Assert
-        await Assert.That(listed).IsEquivalentTo([DossierWire.Entry, other]);
+        await Assert.That(listed).IsEquivalentTo([other, DossierWire.Entry], CollectionOrdering.Matching);
         await Assert.That(reports.Seen).IsEquivalentTo([new IndexListProgress(1, 1), new IndexListProgress(2, 2)]);
         await Assert.That(host.Requests.Skip(1)).IsEquivalentTo([
             Get($"{DossierWire.IndexAddress}/dossiers?maxBytes=4194304", Json),

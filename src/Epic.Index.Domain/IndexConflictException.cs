@@ -9,4 +9,14 @@ namespace Epic.Index.Domain;
 /// present it to callers can keep <see cref="InvalidOperationException"/> as an internal fault.
 /// </remarks>
 /// <param name="message">Caller-readable explanation of the conflict.</param>
-public class IndexConflictException(string message) : Exception(message);
+/// <param name="member">
+/// The input member that conflicts, or null. It is given where one request can conflict in more than one way, so a
+/// caller that does not pass on the message can still tell the conflicts apart.
+/// </param>
+public class IndexConflictException(string message, string? member = null) : Exception(message)
+{
+    /// <summary>
+    /// Names the input member that conflicts, when the operation tells its conflicts apart.
+    /// </summary>
+    public string? Member { get; } = member;
+}

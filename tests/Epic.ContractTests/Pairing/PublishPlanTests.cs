@@ -259,6 +259,29 @@ public sealed class PublishPlanTests
     }
 
     /// <summary>
+    /// An installation can be connected to another host and keep its database. The plan for one host is not the plan for
+    /// another that holds the same, so a receipt that is kept for the first is never found for the second.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_ForAnotherHostThatHoldsTheSame_HasAnotherDigest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithLocalWork();
+        IndexPairing For(string hostAddress) => new(new(places.ThisPc.Operations, places.Host.Operations, hostAddress));
+
+        // Act
+        PublishPlan first = await For("https://one.test").PlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan again = await For("https://one.test").PlanAsync(s_index, null, false, cancellationToken);
+        PublishPlan second = await For("https://two.test").PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(again.Digest).IsEqualTo(first.Digest);
+        await Assert.That(second.Digest).IsNotEqualTo(first.Digest);
+        await Assert.That(second.WouldSend).IsEquivalentTo(first.WouldSend);
+    }
+
+    /// <summary>
     /// The choice to publish the local version is a choice for one dossier: a plan of a whole index with it is refused.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>

@@ -137,10 +137,15 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// <para>
     /// The order of the steps is the body of this method, and a step that moves, moves here. It reads the plan. It
     /// demands the permission to read and checks that the installation allows a write to the host, which draws nothing
-    /// from the budget of such writes. It refuses a workspace that this installation may not serve. It returns the
-    /// receipt that is kept under the plan, and then asks nobody. It computes the plan again and refuses when either
-    /// place changed. It asks the person once. Only after the yes it sends, and each write to the host then demands
-    /// its permission and draws on its budget. A run that reached its end keeps its receipt under the plan.
+    /// from the budget of such writes. It refuses a workspace that this installation may not serve. It computes the
+    /// plan again. When either place changed, it returns the receipt that is kept under the plan and asks nobody, and
+    /// it refuses when none is kept. It asks the person once. Only after the yes it sends, and each write to the host
+    /// then demands its permission and draws on its budget. A run that reached its end keeps its receipt under the plan.
+    /// </para>
+    /// <para>
+    /// A completed publish changes the host, so the plan computed afterwards is another one. A plan that still holds
+    /// although its receipt is kept says that the host does not have what was sent, as after its data was restored
+    /// or removed. The receipt then says nothing about this host, and the plan is run as if none was kept.
     /// </para>
     /// <para>
     /// The request ID follows from the plan, so a repeat of the same plan carries the same ID. On the protocol
@@ -177,18 +182,18 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
                 throw new CapabilityDeniedException(IndexActions.Share);
             }
 
-            // The kept receipt. A publish that completed under this plan is answered again, and nobody is asked.
-            if (await FindKeptAsync(reference.Index, text, cancellationToken) is { } kept)
-            {
-                return TransferReceipts.Repeat(requestId, kept);
-            }
+            // The kept receipt, which also refuses a workspace outside the operator's limit.
+            RequestMade? kept = await FindKeptAsync(reference.Index, text, cancellationToken);
 
-            // The plan again. A digest that differs means that either place changed since the preview.
+            // The plan again. A digest that differs means that either place changed since the preview. The publish of this
+            // plan is such a change: when it completed, its receipt is answered again and nobody is asked.
             PublishPlan current = await pairing.PlanAsync(reference.Index, reference.DossierId, reference.PublishMine, cancellationToken);
             if (!string.Equals(current.Digest, reference.Digest, StringComparison.OrdinalIgnoreCase))
             {
-                return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
-                    next: "Run " + PreviewName + " again and show the person what would be sent now.");
+                return kept is not null
+                    ? TransferReceipts.Repeat(requestId, kept)
+                    : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
+                        next: "Run " + PreviewName + " again and show the person what would be sent now.");
             }
 
             if (current.WouldSend.Count == 0)

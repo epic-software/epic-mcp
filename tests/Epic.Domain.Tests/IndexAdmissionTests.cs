@@ -181,6 +181,36 @@ public sealed class IndexAdmissionTests
     }
 
     /// <summary>
+    /// Bounds what the statements add to one page, counting a statement each time it is placed. The same statements on
+    /// two pages count for each page alone.
+    /// </summary>
+    [Test]
+    [Arguments(DossierPage.MaximumPlacedText / 4, 4, true)]
+    [Arguments((DossierPage.MaximumPlacedText / 4) + 1, 4, false)]
+    [Arguments(DossierPage.MaximumPlacedText + 1, 1, false)]
+    public async Task Composition_BoundsTheTextThatStatementsAddToAPage(int length, int placements, bool admitted)
+    {
+        // Arrange
+        Dossier dossier = Sut;
+        var statement = new StatementRevision(dossier.Id, Guid.NewGuid(), new string('x', length), [], CapturedAt);
+        StatementPlacement[] placed = [.. Enumerable.Repeat(new StatementPlacement(statement.RevisionId, 0), placements)];
+        var main = new DossierPage(Guid.NewGuid(), "Main", "Body", placed);
+        var other = new DossierPage(Guid.NewGuid(), "Other", "Body", placed);
+
+        // Act
+        Func<DossierRevision> act = () => dossier.Compose(Guid.NewGuid(), null, main, [new(other)], [], [statement], CapturedAt);
+
+        // Assert
+        if (admitted)
+        {
+            await Assert.That(act().Statements.Length).IsEqualTo(1);
+            return;
+        }
+
+        await Assert.That((await Assert.That(act).ThrowsExactly<IndexRuleException>())!.Message).Contains("may add at most 524288 characters");
+    }
+
+    /// <summary>
     /// Rejects orphaned, cyclic or otherwise invalid dossier subpage hierarchies.
     /// </summary>
     [Test]

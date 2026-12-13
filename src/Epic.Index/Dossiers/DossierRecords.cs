@@ -50,9 +50,12 @@ public sealed record DossierLinkDraft(
 /// <summary>
 /// Pins a statement revision at a zero-based UTF-16 insertion offset in the authored Markdown.
 /// </summary>
+/// <remarks>
+/// JSON without the offset is refused: read as its default, it would place the statement at the start of the page.
+/// </remarks>
 /// <param name="StatementRevisionId">Revision ID of the statement to embed, as listed in statements.</param>
 /// <param name="Offset">Character position in the page Markdown where the statement text is inserted, counted from 0 in UTF-16 code units.</param>
-public sealed record DossierEmbedDraft(Guid StatementRevisionId, int Offset);
+public sealed record DossierEmbedDraft(Guid StatementRevisionId, [property: JsonRequired] int Offset);
 
 /// <summary>
 /// Supplies the exact wording and captured sources of a statement revision used by a page.

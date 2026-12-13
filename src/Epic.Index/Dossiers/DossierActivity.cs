@@ -41,13 +41,24 @@ public sealed record DossierActivityEntry(
 /// <summary>
 /// Returns recent revisions and an exclusive sequence cursor, or null when no older batch remains.
 /// </summary>
-/// <param name="Revisions">At most 25 revisions, newest first.</param>
-/// <param name="NextBeforeSequence">Pass as beforeSequence to read older revisions; null when no older revision remains.</param>
-public sealed record DossierActivityResult(DossierActivityEntry[] Revisions, int? NextBeforeSequence);
+/// <param name="Revisions">At most <see cref="MaximumRevisions"/> revisions, newest first.</param>
+/// <param name="NextBeforeSequence">Pass as beforeSequence to read older revisions; null when no older revision remains. It is the sequence of the oldest revision of this batch.</param>
+public sealed record DossierActivityResult(DossierActivityEntry[] Revisions, int? NextBeforeSequence)
+{
+    /// <summary>
+    /// The most revisions that one batch holds.
+    /// </summary>
+    public const int MaximumRevisions = 25;
+}
 
 public sealed partial class IndexDossiers
 {
-    private const int ActivityPageSize = 25;
+    // A change names a title or a filename, and a title has no bound. A batch ends before its names pass this many
+    // characters, so it stays below the 10 MiB that local Epic reads of one answer of a host.
+    private const int MaximumActivityText = 1024 * 1024;
+
+    // What a change takes beside the name it carries: its kind and the JSON around it.
+    private const int ChangeText = 64;
 
     /// <summary>
     /// Compares each revision with its predecessor, including the predecessor beyond the visible batch.
@@ -58,6 +69,10 @@ public sealed partial class IndexDossiers
     /// <param name="beforeSequence">A positive exclusive upper bound, or null for the newest revisions.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>At most 25 revisions in descending sequence order and an optional continuation cursor.</returns>
+    /// <remarks>
+    /// A batch holds fewer revisions when the names of their changes are long, and always at least one while revisions
+    /// remain. The cursor then continues behind the last revision that it holds.
+    /// </remarks>
     /// <exception cref="IndexRuleException">The cursor is zero or negative.</exception>
     public async Task<DossierActivityResult> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence,
         CancellationToken cancellationToken)
@@ -68,10 +83,22 @@ public sealed partial class IndexDossiers
         }
 
         DossierActivitySnapshot[] snapshots = await store.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence,
-            ActivityPageSize + 1, cancellationToken).ConfigureAwait(false);
-        DossierActivityEntry[] revisions = snapshots.Take(ActivityPageSize).Select((current, index) => new DossierActivityEntry(
-            current.RevisionId, current.Sequence, current.CreatedAtUtc, Changes(current, snapshots.ElementAtOrDefault(index + 1)))).ToArray();
-        return new(revisions, snapshots.Length > ActivityPageSize ? revisions[^1].Sequence : null);
+            DossierActivityResult.MaximumRevisions + 1, cancellationToken).ConfigureAwait(false);
+        var revisions = new List<DossierActivityEntry>();
+        long text = 0;
+        foreach ((int index, DossierActivitySnapshot current) in snapshots.Take(DossierActivityResult.MaximumRevisions).Index())
+        {
+            DossierActivityChange[] changes = Changes(current, snapshots.ElementAtOrDefault(index + 1));
+            text += changes.Sum(change => ChangeText + (long)(change.Subject?.Length ?? 0));
+            if (revisions.Count > 0 && text > MaximumActivityText)
+            {
+                break;
+            }
+
+            revisions.Add(new(current.RevisionId, current.Sequence, current.CreatedAtUtc, changes));
+        }
+
+        return new([.. revisions], snapshots.Length > revisions.Count ? revisions[^1].Sequence : null);
     }
 
     private static DossierActivityChange[] Changes(DossierActivitySnapshot current, DossierActivitySnapshot? previous)

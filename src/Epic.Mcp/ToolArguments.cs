@@ -19,10 +19,11 @@ namespace Epic.Mcp;
 /// So a caller that fills in zero does not choose what the first member happens to be. A parameter that the tool
 /// marks with <see cref="ResolvedByToolAttribute"/> takes any text, because the tool resolves its names itself. A
 /// schema says <c>integer</c> for a whole number of every width, so the check takes the width from the method of the
-/// tool and reports a number that the parameter, or a member below it, cannot hold. It does not enforce the
-/// <c>required</c> list of a nested object or reject its unknown members, because binding accepts both and the
-/// tool reports them in its own words. Other schema rules are left to binding and the tool. Stateless and safe
-/// for concurrent use.
+/// tool and reports a number that the parameter, or a member below it, cannot hold. In a nested object it reports a
+/// missing member only when the type that binding reads it into cannot be read without it. It does not enforce the
+/// rest of the <c>required</c> list there or reject unknown members, because binding accepts both and the tool
+/// reports them in its own words. Other schema rules are left to binding and the tool. Stateless and safe for
+/// concurrent use.
 /// </remarks>
 public static class ToolArguments
 {
@@ -149,6 +150,7 @@ public static class ToolArguments
         if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties)
             && properties.ValueKind == JsonValueKind.Object)
         {
+            problems.AddRange(RequiredBy(type).Where(name => !value.TryGetProperty(name, out _)).Select(name => $"'{path}.{name}' is required."));
             foreach (JsonProperty member in value.EnumerateObject())
             {
                 if (properties.TryGetProperty(member.Name, out JsonElement memberSchema))
@@ -238,6 +240,11 @@ public static class ToolArguments
     private static Type? MemberOf(Type? type, string name) => type is null
         ? null
         : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).Properties.FirstOrDefault(member => member.Name == name)?.PropertyType;
+
+    // The members without which binding does not read an object into its type, or none when the type is not known.
+    private static IEnumerable<string> RequiredBy(Type? type) => type is null
+        ? []
+        : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).Properties.Where(member => member.IsRequired).Select(member => member.Name);
 
     // The whole numbers that a type holds, or null for a type that is no whole number.
     private static (Int128 Low, Int128 High)? WidthOf(Type? type) =>

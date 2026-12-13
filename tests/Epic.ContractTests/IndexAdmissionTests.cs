@@ -142,6 +142,44 @@ public sealed class IndexAdmissionTests : IDisposable
     }
 
     /// <summary>
+    /// A batch of the history ends before its titles grow past what one answer of a host may hold. The continuation then
+    /// starts behind the last revision that was given, so following it gives every revision once.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task DossierActivity_WithLongTitles_ComesInSmallerBatchesThatTogetherHoldEveryRevision(CancellationToken cancellationToken)
+    {
+        // Arrange
+        (_, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
+        var dossier = Guid.NewGuid();
+        var page = new DossierPageDraft(Guid.NewGuid(), "Main", "Body");
+        Guid? head = null;
+        const int Saves = 6;
+        for (int save = 0; save < Saves; save++)
+        {
+            var revision = Guid.NewGuid();
+            documents.Dossiers.SaveDossier(workspace, "research",
+                new(dossier, revision, head, new string((char)('a' + save), 400_000), "", "Summary", page, [], []), cancellationToken);
+            head = revision;
+        }
+
+        // Act
+        List<DossierActivityResult> batches = [];
+        do
+        {
+            batches.Add(await documents.Dossiers.ReadDossierActivityAsync(workspace, "research", dossier,
+                batches.LastOrDefault()?.NextBeforeSequence, cancellationToken));
+        }
+        while (batches[^1].NextBeforeSequence is not null);
+
+        // Assert
+        await Assert.That(batches.SelectMany(batch => batch.Revisions).Select(revision => revision.Sequence))
+            .IsEquivalentTo(new[] { 6, 5, 4, 3, 2, 1 }, CollectionOrdering.Matching);
+        await Assert.That(batches.Select(batch => batch.Revisions.Length)).IsEquivalentTo(new[] { 2, 2, 2 }, CollectionOrdering.Matching);
+        await Assert.That(batches.SkipLast(1).All(batch => batch.NextBeforeSequence == batch.Revisions[^1].Sequence)).IsTrue();
+    }
+
+    /// <summary>
     /// Separates a dossier request that addresses an index or a dossier the workspace does not hold from a draft
     /// that cites a document the index does not hold: the first is not found, the second breaks a rule of the draft.
     /// </summary>

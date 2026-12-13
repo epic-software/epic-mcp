@@ -130,7 +130,12 @@ public sealed class RemoteIndexDossierAnswerTests
             [DossierWire.Activity.Revisions[1], DossierWire.Activity.Revisions[0]], null))),
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(DossierWire.Activity with { NextBeforeSequence = 4 })),
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(DossierWire.Activity with { NextBeforeSequence = 0 })),
-        (IndexContractOperations.ReadDossierActivity, DossierWire.Json(new DossierActivityResult([], 3)))
+        (IndexContractOperations.ReadDossierActivity, DossierWire.Json(new DossierActivityResult([], 3))),
+        // A place behind the oldest revision of the batch would skip the revisions between them.
+        (IndexContractOperations.ReadDossierActivity, DossierWire.Json(DossierWire.Activity with { NextBeforeSequence = 2 })),
+        (IndexContractOperations.ReadDossierActivity, DossierWire.Json(new DossierActivityResult(
+            [.. Enumerable.Range(0, DossierActivityResult.MaximumRevisions + 1).Select(static place =>
+                new DossierActivityEntry(DossierWire.Other, 100 - place, null, [new("revisionSaved")]))], null)))
     ];
 
     /// <summary>
@@ -142,6 +147,7 @@ public sealed class RemoteIndexDossierAnswerTests
         (IndexContractOperations.SaveDossier, DossierWire.Json(DossierWire.Entry with { Id = DossierWire.Other })),
         (IndexContractOperations.SaveDossier, DossierWire.Json(DossierWire.Entry with { RevisionId = DossierWire.Other })),
         (IndexContractOperations.UploadDossierSource, DossierWire.Json(DossierWire.Entry with { Id = DossierWire.Other })),
+        (IndexContractOperations.UploadDossierSource, DossierWire.Json(DossierWire.Entry with { RevisionId = DossierWire.Other })),
         (IndexContractOperations.AdmitDocument,
             DossierWire.Json(new AdmitDocumentResult(DossierWire.DocumentEntry with { Id = "0123abce" }, true)))
     ];

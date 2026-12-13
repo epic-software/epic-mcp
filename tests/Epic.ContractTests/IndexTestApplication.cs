@@ -27,7 +27,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
                 services.AddSingleton<IIndexCatalogs>(Application.Catalogs);
                 services.AddSingleton<IIndexDocuments>(Application.Documents);
                 services.AddSingleton(Application.Summaries);
-                services.AddSingleton(Application.Dossiers);
+                services.AddSingleton<IIndexDossiers>(Application.Dossiers);
                 services.AddSingleton(Application.Changes);
                 services.AddSingleton(Authorization);
             }, name, arguments, token).GetAwaiter().GetResult();

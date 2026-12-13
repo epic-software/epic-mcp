@@ -11,11 +11,12 @@ internal sealed partial class IndexApi
     // The longest wait that local Epic passes on. A host is untrusted, and a wait of days helps nobody.
     private static readonly TimeSpan s_longestWait = TimeSpan.FromHours(1);
 
-    // The status and the stated write outcome choose the sentence. Nothing that the host wrote is shown: not its
-    // message and not its trace ID.
+    // The status, the stated write outcome and, for a conflict, the stated member choose the sentence. Nothing that
+    // the host wrote is shown: not its message and not its trace ID.
     private static Exception OwnFailure(HostAnswer answer, IndexApiCall call, IndexApiRefusals words)
     {
-        WriteOutcome? settled = Settled(Stated(answer), call);
+        HostFailureBody? stated = Stated(answer);
+        WriteOutcome? settled = Settled(stated, call);
         var cause = new HostAnswerException($"The host answered with status {answer.Status}.");
         bool upload = call == IndexApiCall.Upload;
         return answer.Status switch
@@ -28,7 +29,7 @@ internal sealed partial class IndexApi
             404 when upload && settled == WriteOutcome.NotCommitted => new UploadDestinationNotFoundException(words.NotFound),
             404 => new IndexNotFoundException(words.NotFound),
             409 when upload && settled == WriteOutcome.NotCommitted => new UploadConflictException(words.Conflict),
-            409 => new IndexConflictException(words.Conflict),
+            409 => words.Conflicting(stated?.Member),
             >= 200 and < 300 when call != IndexApiCall.Read => new IndexCommitUnknownException(words.Unconfirmed, cause),
             >= 500 when call != IndexApiCall.Read && settled is null => new IndexCommitUnknownException(words.Unconfirmed, cause),
             429 => Throttled(answer, cause, settled),

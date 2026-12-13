@@ -129,7 +129,7 @@ public sealed class IndexModule : IMcpModule
         services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
         services.AddSingleton<IIndexDocuments, IndexDocuments>();
         services.AddSingleton<IndexSummaries>();
-        services.AddSingleton<IndexDossiers>();
+        services.AddSingleton<IIndexDossiers, IndexDossiers>();
         services.AddSingleton<IndexChanges>();
         if (_hosted is not null)
         {
@@ -145,10 +145,11 @@ public sealed class IndexModule : IMcpModule
     /// </remarks>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
-        server.Services.AddSingleton(static provider => new IndexStorages(
+        string? hostAddress = _hosted?.Address.ToString();
+        server.Services.AddSingleton(provider => new IndexStorages(
             new(provider.GetRequiredService<IIndexCatalogs>(), provider.GetRequiredService<IIndexDocuments>(),
-                provider.GetRequiredService<IndexSummaries>(), provider.GetRequiredService<IndexDossiers>()),
-            provider.GetKeyedService<IndexOperations>(IndexStorage.Connected)));
+                provider.GetRequiredService<IndexSummaries>(), provider.GetRequiredService<IIndexDossiers>()),
+            provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress));
         server.Services.AddTransient<IndexReads>();
         server.Services.TryAddSingleton<IIndexPairing>(static provider => new IndexPairing(provider.GetRequiredService<IndexStorages>()));
         // A typed request changes the indexes on this PC, also on an installation that is connected to a host.

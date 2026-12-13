@@ -34,7 +34,7 @@ public static class IndexFailures
             UploadDestinationNotFoundException => new(ModuleFailure.NotFound, error.Message) { WriteOutcome = WriteOutcome.NotCommitted },
             UploadConflictException => new(ModuleFailure.Conflict, error.Message) { WriteOutcome = WriteOutcome.NotCommitted },
             IndexNotFoundException => new(ModuleFailure.NotFound, error.Message),
-            IndexConflictException => new(ModuleFailure.Conflict, error.Message),
+            IndexConflictException conflict => new(ModuleFailure.Conflict, error.Message) { Member = conflict.Member },
             // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
             IndexCommitUnknownException => new(ModuleFailure.OutcomeUnknown, error.Message, error),
             // The storage asked to slow down and carried nothing out. Its message names the time to wait, as the message

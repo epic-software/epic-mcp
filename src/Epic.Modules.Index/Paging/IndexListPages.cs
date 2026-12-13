@@ -19,6 +19,10 @@ namespace Epic.Modules.Index.Paging;
 /// workspace in the list, and every document its folder.</para>
 /// <para>A cursor names the list and the identity of the last entry of its page. The next page starts behind that
 /// entry in the list as it is then, so an entry that was created in between shifts nothing.</para>
+/// <para>The title of a dossier can change between two pages, and in the order of the titles a dossier that moves to the
+/// end would take the cursor along past the ones that were not listed yet. So the pages of dossiers are cut in the order
+/// of their IDs, whatever order the caller gives, and the reader sorts the whole list. The entries of the other lists do
+/// not change after they were created.</para>
 /// <para>The caller gives lists in which no two entries have the same identity (an index: workspace and short key;
 /// a workspace, a folder, a document, a dossier: its ID), compared by ordinal, and gives them in the same order for every
 /// page of one read. The Index operations give such lists. With two entries of one identity the pages after the
@@ -83,14 +87,14 @@ public static class IndexListPages
     /// </summary>
     /// <param name="dossiers">Every dossier of the index, as the application operation gives them.</param>
     /// <param name="request">The size and the start of the page.</param>
-    /// <returns>The page.</returns>
+    /// <returns>The page, in the order of the dossier IDs.</returns>
     /// <exception cref="IndexRuleException">The cursor of the request names no dossier of this list.</exception>
     public static IndexDossiersPage Cut(IReadOnlyList<DossierEntry> dossiers, IndexPageRequest request)
     {
         ArgumentNullException.ThrowIfNull(dossiers);
         ArgumentNullException.ThrowIfNull(request);
         // An answer with one list is measured as one whose second list is empty.
-        var listed = new Listed<DossierEntry>(Dossiers, dossiers, static dossier => dossier.Id.ToString("D"));
+        var listed = new Listed<DossierEntry>(Dossiers, [.. dossiers.OrderBy(static dossier => dossier.Id)], static dossier => dossier.Id.ToString("D"));
         Places places = Measure(listed, listed with { Entries = [] }, request, s_emptyDossiersBytes);
         return new(places.First(listed), places.Next);
     }

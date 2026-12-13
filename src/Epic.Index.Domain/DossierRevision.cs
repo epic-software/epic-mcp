@@ -108,14 +108,23 @@ public sealed class DossierRevision
         var usedClaims = new HashSet<Guid>();
         foreach (DossierPage page in Subpages.Select(link => link.Page).Prepend(mainPage))
         {
+            long placed = 0;
             foreach (StatementPlacement embed in page.StatementEmbeds)
             {
-                if (!claims.ContainsKey(embed.RevisionId))
+                if (!claims.TryGetValue(embed.RevisionId, out StatementRevision? claim))
                 {
                     throw new IndexRuleException("Supply the exact statement revision for every embed.", nameof(statements));
                 }
 
                 usedClaims.Add(embed.RevisionId);
+                placed += claim.Content.Length;
+            }
+
+            if (placed > DossierPage.MaximumPlacedText)
+            {
+                throw new IndexRuleException(
+                    $"The statements placed on one page may add at most {DossierPage.MaximumPlacedText} characters to it, and a statement counts each time it is placed.",
+                    nameof(statements));
             }
         }
 

@@ -16,7 +16,8 @@
       "code": "MOD105",
       "failure": "Conflict",
       "message": "A document with that filename already exists in this folder.",
-      "writeOutcome": "Rejected"
+      "writeOutcome": "Rejected",
+      "member": "fileName"
     }
   },
   "connector": {

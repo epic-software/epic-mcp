@@ -356,7 +356,7 @@ public sealed class WorkItemIndexTests : IDisposable
             services.AddIndexDataSql(database);
             services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
             services.AddSingleton<IndexSummaries>();
-            services.AddSingleton<IndexDossiers>();
+            services.AddSingleton<IIndexDossiers, IndexDossiers>();
             services.AddSingleton<IIndexDocuments, IndexDocuments>();
             services.AddSingleton(new WorkItemReports(source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);

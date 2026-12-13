@@ -6,6 +6,9 @@ namespace Epic.Index;
 /// <summary>
 /// Keeps citation wire fields separate from the validated domain identity.
 /// </summary>
+/// <remarks>
+/// JSON without the time of retrieval is refused: read as its default, it would state a time that nobody gave.
+/// </remarks>
 /// <param name="Title">Title of the source.</param>
 /// <param name="Locator">Where the source can be found, such as a URL or a document reference.</param>
 /// <param name="ExactPassage">The passage that supports the statement, quoted exactly. For an uploaded document it must occur verbatim in that document.</param>
@@ -18,7 +21,7 @@ public sealed record SourceReferenceDraft(
     [property: JsonPropertyOrder(0)] string Title,
     [property: JsonPropertyOrder(3)] string Locator,
     [property: JsonPropertyOrder(6)] string ExactPassage,
-    [property: JsonPropertyOrder(7)] DateTimeOffset RetrievedAt,
+    [property: JsonPropertyOrder(7), JsonRequired] DateTimeOffset RetrievedAt,
     [property: JsonPropertyOrder(1)] string? Publication = null,
     [property: JsonPropertyOrder(2)] DateOnly? PublishedOn = null,
     [property: JsonPropertyOrder(5)] string? PassageLocation = null,

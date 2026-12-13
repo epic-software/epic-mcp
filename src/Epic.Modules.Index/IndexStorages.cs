@@ -70,10 +70,12 @@ internal sealed class IndexStorages
     /// </summary>
     /// <param name="local">The operations over the database on this PC.</param>
     /// <param name="connected">The operations over the host, or <see langword="null"/> when no host is configured.</param>
-    internal IndexStorages(IndexOperations local, IndexOperations? connected)
+    /// <param name="hostAddress">The address of the host, or <see langword="null"/> when no host is configured.</param>
+    internal IndexStorages(IndexOperations local, IndexOperations? connected, string? hostAddress = null)
     {
         ArgumentNullException.ThrowIfNull(local);
         Local = local;
+        HostAddress = hostAddress;
         _offered = new() { [IndexStorage.Local] = local };
         if (connected is not null)
         {
@@ -91,6 +93,11 @@ internal sealed class IndexStorages
     /// writes here.
     /// </remarks>
     internal IndexOperations Local { get; }
+
+    /// <summary>
+    /// Gets the address of the host that the connected storage is on, or <see langword="null"/> without one.
+    /// </summary>
+    internal string? HostAddress { get; }
 
     /// <summary>
     /// Gets the operations of a storage.

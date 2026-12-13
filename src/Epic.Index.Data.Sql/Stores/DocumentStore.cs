@@ -104,12 +104,13 @@ internal sealed class DocumentStore(IndexDbContext db)
         {
             return string.Equals(retained.Digest, digest, StringComparison.Ordinal)
                 ? new AdmitDocumentResult(ToDocument(retained), Created: false)
-                : throw new IndexConflictException($"The document ID {documentId} already holds other content in this index.");
+                : throw new IndexConflictException($"The document ID {documentId} already holds other content in this index.",
+                    AdmitDocumentConflicts.DocumentId);
         }
 
         if (db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey))
         {
-            throw new IndexConflictException(FileNameTaken);
+            throw new IndexConflictException(FileNameTaken, AdmitDocumentConflicts.FileName);
         }
 
         IndexDocumentRow staged = DocumentRowMapper.ToRow(document, workspace, shortKey, folderId, digest);

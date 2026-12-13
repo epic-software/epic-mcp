@@ -10,9 +10,9 @@ namespace Epic.Modules.Index.Pairing;
 /// Says what a publish would send and what it would leave, from one comparison and the choice of the person.
 /// </summary>
 /// <remarks>
-/// The plan is a function of what it is given: it reads no storage and writes nothing. Its digest covers the address,
-/// the choice and every thing of the comparison, so a change in either place within the scope gives another digest,
-/// and the plan of a preview cannot be run on another state than the one the person saw.
+/// The plan is a function of what it is given: it reads no storage and writes nothing. Its digest covers the host, the
+/// address, the choice and every thing of the comparison, so a change in either place within the scope gives another
+/// digest, and the plan of a preview cannot be run on another host or another state than the one the person saw.
 /// </remarks>
 internal static class PublishPlanner
 {
@@ -124,6 +124,7 @@ internal static class PublishPlanner
             // The canonical text: one JSON object with its members in this order and the things in theirs.
             writer.WriteStartObject();
             writer.WriteString("layout", Layout);
+            writer.WriteString("host", comparison.HostAddress);
             writer.WriteString("address", comparison.DossierId is { } dossier
                 ? IndexAddress.OfDossier(comparison.Index.WorkspaceId, comparison.Index.ShortKey, dossier)
                 : IndexAddress.OfIndex(comparison.Index.WorkspaceId, comparison.Index.ShortKey));

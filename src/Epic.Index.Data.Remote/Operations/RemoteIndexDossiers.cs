@@ -32,7 +32,10 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
             // An entry names its dossier and no index, so the answer cannot be held to the index that was asked.
             static _ => true,
             static page => new(page.Dossiers.Count, page.Next), progress, DossierRefusals.List, cancellationToken).ConfigureAwait(false);
-        return [.. pages.SelectMany(static page => page.Dossiers)];
+        // A host gives the pages in the order of the IDs, which a new title does not change. The list is in the order of
+        // the titles, as the one of this PC is.
+        return [.. pages.SelectMany(static page => page.Dossiers).OrderBy(static dossier => dossier.Title, StringComparer.Ordinal)
+            .ThenBy(static dossier => dossier.Id)];
     }
 
     public async Task<DossierEntry> SaveDossierAsync(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken)
@@ -52,7 +55,7 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
         await api.RequireAsync(IndexContractOperations.UploadDossierSource, cancellationToken).ConfigureAwait(false);
         return await api.PutAsync<DossierUploadBody, DossierEntry>(path,
             new(folderId, fileName, contentText, contentBase64, title, executiveSummary), IndexApiCall.Upload,
-            entry => entry.Id == dossierId, DossierRefusals.Upload, cancellationToken).ConfigureAwait(false);
+            entry => entry.Id == dossierId && entry.RevisionId == uploadRevisionId, DossierRefusals.Upload, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<DossierRead> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId,
@@ -103,11 +106,16 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
             .ConfigureAwait(false);
     }
 
-    // A history carries no dossier ID. What it can be held to is its order: the newest revision first, each older than
-    // the one before it and all older than the place that was asked for, and a continuation that moves on. Without the
-    // last, a caller that follows the continuation would read without end.
+    // A history carries no dossier ID. What it can be held to is its size and its order: the newest revision first, each
+    // older than the one before it and all older than the place that was asked for, and a continuation from the oldest
+    // of them. A continuation that does not move on would be followed without end, and one further back skips revisions.
     private static bool GoesBackFrom(DossierActivityResult activity, int? beforeSequence)
     {
+        if (activity.Revisions.Length > DossierActivityResult.MaximumRevisions)
+        {
+            return false;
+        }
+
         long bound = beforeSequence ?? long.MaxValue;
         foreach (DossierActivityEntry revision in activity.Revisions)
         {
@@ -119,6 +127,6 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
             bound = revision.Sequence;
         }
 
-        return activity.NextBeforeSequence is not { } next || (activity.Revisions.Length > 0 && next >= 1 && next <= bound);
+        return activity.NextBeforeSequence is not { } next || (activity.Revisions.Length > 0 && next == bound);
     }
 }

@@ -86,7 +86,7 @@ public sealed class IndexPublishToolTests
         var receipts = new InMemoryPublishReceipts();
         await using IndexPublishingSession before = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), receipts, cancellationToken, "accept");
         JsonObject first = IndexRequestDoor.ReceiptOf(await before.CallAsync(Tool, new { plan = Plan }, cancellationToken));
-        var pairing = new ScriptedIndexPairing();
+        var pairing = ScriptedIndexPairing.AfterThePublish();
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "decline");
 
         // Act
@@ -97,8 +97,35 @@ public sealed class IndexPublishToolTests
         first["outcome"] = "already_applied";
         await Assert.That(result.IsError == true).IsFalse();
         await Assert.That(repeat.ToJsonString()).IsEqualTo(first.ToJsonString());
-        await Assert.That(pairing.Calls).IsEmpty();
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
         await Assert.That(session.Questions).IsEmpty();
+    }
+
+    /// <summary>
+    /// A receipt is kept and the plan still holds: the host does not have what was sent, as after its data was removed.
+    /// The person is asked again and everything is sent again, and nobody is told that it is already there.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ReceiptKeptButTheHostLacksWhatWasSent_AsksAndSendsAgain(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var receipts = new InMemoryPublishReceipts();
+        await using (IndexPublishingSession before = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), receipts, cancellationToken, "accept"))
+        {
+            await before.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        }
+
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        await Assert.That(Text(IndexRequestDoor.ReceiptOf(result), "outcome")).IsEqualTo("applied");
+        await Assert.That(session.Questions.Count).IsEqualTo(1);
+        await Assert.That(pairing.Calls).Contains(ScriptedIndexPairing.Published);
     }
 
     /// <summary>
@@ -331,7 +358,7 @@ public sealed class IndexPublishToolTests
         }
 
         // Epic does not start in connected mode while the limit is set, so the limited installation is a standalone one.
-        var pairing = new ScriptedIndexPairing();
+        var pairing = ScriptedIndexPairing.AfterThePublish();
         await using IndexPublishingSession outside = await IndexPublishingSession.StartAsync(pairing, limited, cancellationToken, "accept",
             connected: false, catalogs: new IndexCatalogs(limited));
         await using IndexPublishingSession inside = await IndexPublishingSession.StartAsync(pairing, unlimited, cancellationToken, "accept",
@@ -350,7 +377,7 @@ public sealed class IndexPublishToolTests
         await Assert.That((ConnectedIndexServer.FailureOf(refused).Kind, ConnectedIndexServer.FailureOf(sources).Kind)).IsEqualTo(("NotFound", "NotFound"));
         await Assert.That(receipt.ContainsKey("effects")).IsFalse();
         await Assert.That(Text(IndexRequestDoor.ReceiptOf(repeated), "outcome")).IsEqualTo("already_applied");
-        await Assert.That(pairing.Calls).IsEmpty();
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
     }
 
     /// <summary>
@@ -410,7 +437,9 @@ public sealed class IndexPublishToolTests
     public async Task Publish_ThePlanInAnotherCase_IsTheSameRequest(CancellationToken cancellationToken)
     {
         // Arrange
-        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), new InMemoryPublishReceipts(),
+        var pairing = new ScriptedIndexPairing();
+        pairing.Plan = () => TransferSamples.Plan(digest: pairing.Sent is null ? null : new string('B', 64));
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(),
             cancellationToken, "accept");
         JsonObject first = IndexRequestDoor.ReceiptOf(await session.CallAsync(Tool, new { plan = Plan }, cancellationToken));
         string lower = Plan.Replace(TransferSamples.Digest, TransferSamples.Digest.ToLowerInvariant(), StringComparison.Ordinal);

@@ -58,6 +58,12 @@ internal sealed class ScriptedIndexPairing : IIndexPairing
     internal Func<PublishPlan> Plan { get; set; } = () => TransferSamples.Plan();
 
     /// <summary>
+    /// Makes a pairing over a host that holds what the sample plan sent, so a plan computed now is another one.
+    /// </summary>
+    /// <returns>The pairing.</returns>
+    internal static ScriptedIndexPairing AfterThePublish() => new() { Plan = () => TransferSamples.Plan([], digest: new string('B', 64)) };
+
+    /// <summary>
     /// Gets or sets how a publish is answered.
     /// </summary>
     internal Func<PublishPlan, Action, IndexTransfer> Publish { get; set; } = Send;

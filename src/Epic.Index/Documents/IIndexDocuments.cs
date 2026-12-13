@@ -51,7 +51,8 @@ public interface IIndexDocuments
     /// <exception cref="Epic.Index.Domain.IndexRuleException">The ID, the filename, the metadata or the content is invalid.</exception>
     /// <exception cref="IndexNotFoundException">The storage holds no such index or no folder of that name in it.</exception>
     /// <exception cref="Epic.Index.Domain.IndexConflictException">
-    /// The ID holds other content, or another document has that filename in that folder. The message says which.
+    /// The ID holds other content, or another document has that filename in that folder. The message says which, and
+    /// <see cref="Epic.Index.Domain.IndexConflictException.Member"/> names it as <see cref="AdmitDocumentConflicts"/> does.
     /// </exception>
     /// <remarks>
     /// The operation is safe to repeat: the same ID with the same content is answered as already there. A storage does

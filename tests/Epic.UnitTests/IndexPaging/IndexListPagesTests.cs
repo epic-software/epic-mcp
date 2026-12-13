@@ -66,17 +66,35 @@ public sealed class IndexListPagesTests
 
     [Test]
     [EpicRequirement("REQ-C16")]
-    public async Task Cut_DossiersInPagesOfOneByte_GivesOneEntryAPageInTheOrderOfTheList()
+    public async Task Cut_DossiersInPagesOfOneByte_GivesOneEntryAPageInTheOrderOfTheIds()
     {
         // Arrange
-        DossierEntry[] dossiers = [new(s_folderOne, s_workspace, "Plan", ""), new(s_folderTwo, s_workspace, "Review", "")];
+        DossierEntry[] dossiers = [new(s_folderTwo, s_workspace, "Analysis", ""), new(s_folderOne, s_workspace, "Plan", "")];
 
         // Act
         List<string> pages = Walk(after => IndexListPages.Cut(dossiers, Page("1", after)),
             static page => (Describe(page.Dossiers.Select(static dossier => dossier.Title), []), page.Next));
 
         // Assert
-        await Assert.That(pages).IsEquivalentTo(["Plan||more", "Review||end"]);
+        await Assert.That(pages).IsEquivalentTo(["Plan||more", "Analysis||end"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task Cut_DossierThatGetsAnotherTitleBetweenTwoPages_LeavesOutNoOther()
+    {
+        // Arrange: in the order of the titles the renamed dossier moves from the first place to the last.
+        DossierEntry first = new(s_folderOne, s_workspace, "A", "");
+        DossierEntry second = new(s_folderTwo, s_workspace, "B", "");
+        IndexDossiersPage before = IndexListPages.Cut([first, second], Page("1"));
+
+        // Act
+        IndexDossiersPage after = IndexListPages.Cut([second, first with { Title = "Z" }], Page("1", before.Next));
+
+        // Assert
+        await Assert.That(before.Dossiers).IsEquivalentTo([first]);
+        await Assert.That(after.Dossiers).IsEquivalentTo([second]);
+        await Assert.That(after.Next).IsNull();
     }
 
     [Test]
