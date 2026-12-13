@@ -5,11 +5,11 @@ import type { IndexTransfer } from "./local-copy.ts"
 import type { PublishFlow } from "./publish-flow.ts"
 
 /** The dialog of a fetch or a publish, with everything it shows, so that another page can show it too. */
-export type RunDialog = { kind: "publish"; title: string; flow: PublishFlow }
+type RunDialog = { kind: "publish"; title: string; flow: PublishFlow }
   | { kind: "fetch" | "take-host"; title: string; description: string; workspaceName: string; flow: FetchFlow }
 
 /** What a page of the indexes does for a run that ends. */
-export interface RunPage {
+interface RunPage {
   /** Reads the index again, because a run may have changed what `changed` holds of it. */
   settled: (index: IndexScope, changed: NamedStorage) => void
   /** Opens the copy that a fetch made on this PC. */
