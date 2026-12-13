@@ -51,7 +51,19 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
         AnotherKind,
 
         /// <summary>The effect names an index that the request did not create or add to.</summary>
-        AnotherAddress
+        AnotherAddress,
+
+        /// <summary>The effect names the thing by its own key or ID, in another index.</summary>
+        AnotherIndex,
+
+        /// <summary>The effect names the thing by its own key or ID, in another workspace.</summary>
+        AnotherWorkspace,
+
+        /// <summary>The effect names a dossier of the right index.</summary>
+        AnotherKindOfThing,
+
+        /// <summary>The effect names something below the thing that was created.</summary>
+        SomethingBelow
     }
 
     /// <summary>
@@ -105,6 +117,41 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
     }
 
     /// <summary>
+    /// A kept receipt that names another document of the same index is refused like any other damage, also when that
+    /// document exists. Its address has the form that the caller expects, so nothing else would show that it is wrong.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Repeat_WhoseKeptReceiptNamesAnotherDocumentOfTheIndex_IsRefusedAsAStorageFailure(CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
+        application.Catalogs.CreateIndex(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
+        IIndexCatalogs catalogs = application.Catalogs;
+        IIndexDocuments documents = application.Documents;
+        IndexFolder folder = await catalogs.CreateFolderAsync(s_exampleWorkspace, Index, "Other", cancellationToken);
+        UploadResult other = await documents.UploadAsync(new(Guid.NewGuid(), new(s_exampleWorkspace, Index), folder.Id, "other.md", null, "Other", null,
+            "# Other"), cancellationToken);
+        await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, Database, new CapabilityAuthorization(null),
+            cancellationToken);
+        JsonObject request = await door.ExampleAsync(AddDocumentRequest.TypeName, 1, cancellationToken);
+        await door.ChangeAsync(request, cancellationToken);
+        JsonObject receipt = JsonNode.Parse(await KeptReceiptAsync(cancellationToken))!.AsObject();
+        receipt["effects"]![0]!["address"] = IndexAddress.OfDocument(s_exampleWorkspace, Index, other.Receipt.DocumentId);
+        await KeepAsync(receipt.ToJsonString(), cancellationToken);
+
+        // Act
+        CallToolResult refused = await door.ChangeAsync(request, cancellationToken);
+
+        // Assert
+        JsonObject refusal = IndexRequestDoor.ReceiptOf(refused);
+        await Assert.That(refused.IsError is true).IsTrue().Because(refusal.ToJsonString());
+        await Assert.That(refusal["code"]!.GetValue<string>()).IsEqualTo("storage_unavailable");
+        await Assert.That(refusal["message"]!.GetValue<string>()).Contains(request["requestId"]!.GetValue<string>()).And.Contains("committed");
+        await Assert.That(refusal.ToJsonString()).DoesNotContain(other.Receipt.DocumentId);
+    }
+
+    /// <summary>
     /// A repeat whose kept receipt holds text that nothing can decode is refused as a storage failure with a stated
     /// outcome, as every other damage of a receipt is. JSON, and with it the check of the database, takes half of a
     /// surrogate pair as an escape in any string.
@@ -150,6 +197,8 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
     {
         JsonObject receipt = JsonNode.Parse(kept)!.AsObject();
         JsonArray effects = receipt["effects"]!.AsArray();
+        // The parts of an address: epic:, nothing, index, the workspace, the key and, for a document, documents and its ID.
+        string[] address = effects[0]!["address"]!.GetValue<string>().Split('/');
         switch (damage)
         {
             case Damage.NoEffect:
@@ -164,12 +213,26 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
             case Damage.AnotherAddress:
                 effects[0]!["address"] = s_otherIndex;
                 break;
+            case Damage.AnotherIndex:
+                effects[0]!["address"] = Join([.. address[..4], "other", .. address[5..]]);
+                break;
+            case Damage.AnotherWorkspace:
+                effects[0]!["address"] = Join([.. address[..3], Guid.NewGuid().ToString("D"), .. address[4..]]);
+                break;
+            case Damage.AnotherKindOfThing:
+                effects[0]!["address"] = Join([.. address[..5], "dossiers", address is [.., "documents", var id] ? id : Guid.NewGuid().ToString("D")]);
+                break;
+            case Damage.SomethingBelow:
+                effects[0]!["address"] = Join([.. address, "more"]);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(damage), damage, "Say how this damage changes a receipt.");
         }
 
         return receipt.ToJsonString();
     }
+
+    private static string Join(string[] parts) => string.Join('/', parts);
 
     private async Task<string> KeptReceiptAsync(CancellationToken cancellationToken)
     {

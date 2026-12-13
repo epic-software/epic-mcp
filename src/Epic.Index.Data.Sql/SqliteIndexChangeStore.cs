@@ -37,7 +37,7 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
         {
             Guid workspace = catalog.RequireWorkspace(index.WorkspaceId, cancellationToken);
             string created = IndexAddress.OfIndex(workspace, index.ShortKey);
-            if (Settled(db, request.Entry, address => address == created) is { } settled)
+            if (Settled(db, request.Entry, created) is { } settled)
             {
                 return new(settled, HasWrite: false);
             }
@@ -61,16 +61,19 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
         {
             Guid workspace = catalog.RequireWorkspace(document.Destination.WorkspaceId, cancellationToken);
             string shortKey = document.Destination.ShortKey;
-            // The first send derived the ID of the document, so only the part before it is known here.
-            string anyDocument = IndexAddress.OfDocument(workspace, shortKey, documentId: "");
-            if (Settled(db, request.Entry, address => address.Length > anyDocument.Length
-                && address.StartsWith(anyDocument, StringComparison.Ordinal)) is { } settled)
+            var documents = new DocumentStore(db);
+            // The first send derived the ID of the document. The upload that it wrote in the same commit, under the request
+            // ID, still says which one that was, so a repeat answers with the address of that document and of no other.
+            IndexUploadReceiptRow? upload = documents.FindReceipt(workspace, document.RequestId);
+            string? stored = upload is not null && upload.IndexKey == shortKey
+                ? IndexAddress.OfDocument(workspace, shortKey, upload.DocumentId)
+                : null;
+            if (Settled(db, request.Entry, stored) is { } settled)
             {
                 return new(settled, HasWrite: false);
             }
 
-            var documents = new DocumentStore(db);
-            if (documents.FindReceipt(workspace, document.RequestId) is not null)
+            if (upload is not null)
             {
                 // The ID has no row in the record of requests, so an upload through another door used it.
                 return new(Refuse(new IndexChangeRefusal.RequestIdReused()), HasWrite: false);
@@ -102,12 +105,14 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
         }, (error, phase) => IndexStorageFailures.Translate(error, phase, Unconfirmed(request.Entry.RequestId)), cancellationToken);
 
     // The first step inside the write: what the record of requests settles about this request ID, or null for a new request.
-    // Every operation here creates one thing. A kept receipt that does not name it gives the caller no address to go on
-    // with, so it is reported as invalid data and never as a repeat that succeeded.
-    private static IndexChange? Settled(IndexDbContext db, RequestEntry request, Func<string, bool> namesWhatWasCreated) =>
+    // Every operation here creates one thing, and the address is that of the thing that this request ID created, as far as
+    // the rest of the database knows it; null when it knows none. A kept receipt that names anything else gives the caller
+    // a wrong address to go on with, so it is reported as invalid data and never as a repeat that succeeded.
+    private static IndexChange? Settled(IndexDbContext db, RequestEntry request, string? created) =>
         RequestLedger.Find(db, request) switch
         {
-            RequestLookup.Repeat { Made: { Effects: [{ Kind: "created" } effect] } made } when namesWhatWasCreated(effect.Address) =>
+            RequestLookup.Repeat { Made: { Effects: [{ Kind: "created" } effect] } made }
+                when created is not null && string.Equals(effect.Address, created, StringComparison.Ordinal) =>
                 new IndexChange.Committed(made, Repeated: true),
             RequestLookup.Repeat => throw new IndexStorageException(
                 $"Request {request.RequestId} is committed, but its kept receipt does not name what it created. " +

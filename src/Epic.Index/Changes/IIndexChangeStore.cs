@@ -24,8 +24,11 @@ public sealed record IndexRequest(RequestEntry Entry, RequestBudget Budget);
 /// the row of the request, and commits once. A refusal writes nothing.
 /// </para>
 /// <para>
-/// Every operation creates one thing, and a repeat answers with the address of it. A retained receipt that does not
-/// name exactly that one thing is invalid data, which an operation reports as an <see cref="IndexStorageException"/>.
+/// Every operation creates one thing, and a repeat answers with the address of it. A store knows that thing from the
+/// request and from what the first send wrote beside the receipt: an index by the key that the request names, and a
+/// document by the upload that is kept under the workspace and the request ID. A retained receipt that names another
+/// thing, also one of the same kind in the same index, is invalid data, which an operation reports as an
+/// <see cref="IndexStorageException"/>.
 /// </para>
 /// <para>
 /// The port is separate from <see cref="IIndexCatalogStore"/> and <see cref="IIndexDocumentStore"/>, which the
