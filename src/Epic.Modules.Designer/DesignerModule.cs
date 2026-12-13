@@ -57,13 +57,13 @@ public sealed class DesignerModule : IMcpModule
     /// Tells a model where Designer IDs come from and the two rules its edits and evidence depend on.
     /// </summary>
     internal const string Instructions =
-        "Designer tools model business processes in an Epic workspace: context definitions with concepts, scenarios with process flows and steps, " +
-        "shared requirements linked to steps, and implementation evidence read from hosted Git repositories. Start with " + DesignerDefinitionTools.WorkspaceListName +
-        " and " + DesignerDefinitionTools.DomainListName + "; resolve existing IDs from reads. A catalogue scenario and a child process flow are different records. " +
-        "Every edit carries the version or wording version of the latest read; " +
-        "when a save reports that the model changed, read it again instead of guessing the version. To record evidence for a scenario, read " +
-        DesignerTraceTools.ScenarioTraceName + ", take the branch head from " + DesignerSourceTools.GitSourceInspectName + ", preview the code with " +
-        DesignerEvidenceTools.GitCodeInspectName + " and pass its previewId to " + DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
+        "Designer models business processes in an Epic workspace: contexts with concepts, scenarios with flows and steps, shared " +
+        "requirements, and evidence from Git repositories. Start with " + DesignerDefinitionTools.WorkspaceListName + " and " +
+        DesignerDefinitionTools.DomainListName + ". A catalogue scenario and a child process flow are different records. An edit carries " +
+        "the version of the latest read: when the model changed, read it again. To record evidence, read " +
+        DesignerTraceTools.ScenarioTraceName + ", take the branch head from " + DesignerSourceTools.GitSourceInspectName +
+        ", preview the code with " + DesignerEvidenceTools.GitCodeInspectName + " and pass its previewId to " +
+        DesignerEvidenceTools.ImplementationUpdateRecordName + ".";
 
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services) => ConfigureServices(services, _databasePath);

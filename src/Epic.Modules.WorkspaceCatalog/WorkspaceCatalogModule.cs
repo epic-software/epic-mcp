@@ -23,8 +23,7 @@ public sealed class WorkspaceCatalogModule : IMcpModule
     /// Tells a model where the identifiers other tools ask for come from.
     /// </summary>
     private const string Instructions =
-        "To find a workspace ID, a repository ID or a repository short key that another tool asks for, call " +
-        WorkspaceCatalogTools.ToolName + ". Never invent an ID.";
+        "Find workspace IDs, repository IDs and repository short keys with " + WorkspaceCatalogTools.ToolName + ". Never invent an ID.";
 
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services) => services.AddServerInstructions(Instructions);

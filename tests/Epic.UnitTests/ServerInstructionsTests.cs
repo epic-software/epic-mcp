@@ -113,7 +113,7 @@ public sealed class ServerInstructionsTests
         });
 
         // Assert
-        await Assert.That(actual).IsEqualTo("Earlier module guidance.\n\nTo find a workspace ID, a repository ID or a repository short key " +
-            "that another tool asks for, call workspace_catalog. Never invent an ID.");
+        await Assert.That(actual).IsEqualTo("Earlier module guidance.\n\nFind workspace IDs, repository IDs and repository short keys with " +
+            "workspace_catalog. Never invent an ID.");
     }
 }
