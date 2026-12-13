@@ -65,7 +65,8 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         "That text is not a plan. A plan is the member plan of a result of " + PreviewName + ", passed unchanged.";
 
     private const string PlanChanged =
-        "Either place changed since the preview, so the plan no longer says what would be sent. Nothing was sent.";
+        "Either place changed since the preview, so the plan no longer says what would be sent. This call sent nothing. " +
+        "An earlier publish of this plan that stopped halfway is such a change.";
 
     private const string Declined = "The person declined the publish. Nothing was sent.";
 
@@ -137,10 +138,12 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// <para>
     /// The order of the steps is the body of this method, and a step that moves, moves here. It reads the plan. It
     /// demands the permissions to read and to write and checks that the installation allows a write to the host, which
-    /// draws nothing from the budget of such writes. It refuses a workspace that this installation may not serve. It computes the
-    /// plan again. When either place changed, it returns the receipt that is kept under the plan and asks nobody, and
-    /// it refuses when none is kept. It asks the person once. Only after the yes it sends, and each write to the host
-    /// then demands its permission and draws on its budget. A run that reached its end keeps its receipt under the plan.
+    /// draws nothing from the budget of such writes. It refuses a workspace that this installation may not serve. It
+    /// computes the plan again. When either place changed, it returns the receipt that is kept under the plan and asks
+    /// nobody, and it refuses when none is kept. It asks the person once. After the yes it makes sure that the plan
+    /// still holds, because either place can change while the question is open, and ends as before when it does not.
+    /// Only then it sends, and each write to the host demands its permission and draws on its budget. A run that
+    /// reached its end keeps its receipt under the plan.
     /// </para>
     /// <para>
     /// A completed publish changes the host, so the plan computed afterwards is another one. A plan that still holds
@@ -180,18 +183,13 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             var steps = new PublishSteps(pairing, authorization);
             steps.RequireShare();
 
-            // The kept receipt, which also refuses a workspace outside the operator's limit.
-            RequestMade? kept = await FindKeptAsync(reference.Index, text, cancellationToken);
+            // The workspace. One outside the operator's limit is refused before its receipt could be answered.
+            await RequireIndexAsync(reference.Index, cancellationToken);
 
-            // The plan again. A digest that differs means that either place changed since the preview. The publish of this
-            // plan is such a change: when it completed, its receipt is answered again and nobody is asked.
-            PublishPlan current = await pairing.PlanAsync(reference.Index, reference.DossierId, reference.PublishMine, cancellationToken);
-            if (!string.Equals(current.Digest, reference.Digest, StringComparison.OrdinalIgnoreCase))
+            // The plan again. A plan that no longer holds is not asked about.
+            if (await steps.FindPlanAsync(reference, cancellationToken) is not { } current)
             {
-                return kept is not null
-                    ? TransferReceipts.Repeat(requestId, kept)
-                    : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
-                        next: "Run " + PreviewName + " again and show the person what would be sent now.");
+                return await ChangedAsync(requestId, text, cancellationToken);
             }
 
             if (current.WouldSend.Count == 0)
@@ -200,10 +198,11 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
                 return TransferReceipts.Of(TransferVocabulary.Publish, requestId, new(current.Index, current.DossierId, current.WouldLeave), authorization);
             }
 
-            // The person's yes. Nothing above wrote anything, and nothing below runs without it.
+            // The person's yes. Nothing above wrote anything, and nothing is sent below without it.
             switch (await PersonConfirmation.AskAsync(requestContext, PublishQuestion.Of(current), cancellationToken))
             {
                 case PersonAnswer.Yes:
+                    confirmed = true;
                     break;
                 case PersonAnswer.No:
                     return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.Declined, Declined,
@@ -213,10 +212,14 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
                         next: "The person can publish from the Index view of Epic, which asks them itself.");
             }
 
-            confirmed = true;
+            // The plan after the yes. The person agreed to what the question named, and that is sent or nothing is.
+            if (await steps.PlanAfterTheYesAsync(current, reference, requestContext, cancellationToken) is not { } agreed)
+            {
+                return await ChangedAsync(requestId, text, cancellationToken);
+            }
 
             // The run. Each write to the host demands its permission first, which draws on the budget of such writes.
-            IndexTransfer transfer = await steps.SendAsync(current, cancellationToken);
+            IndexTransfer transfer = await steps.SendAsync(agreed, cancellationToken);
             RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer, authorization);
             return transfer.Stopped is null && !transfer.FellShort ? await KeepAsync(text, sent) : sent;
         }) switch
@@ -236,19 +239,20 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         return ToolResults.Receipt(receipt);
     }
 
-    // Finds what an earlier publish under this plan made. Receipts are kept by the text of the plan alone, so nothing
-    // in their table knows the operator's workspace limit. The local catalog knows it: reading the index there refuses
-    // a workspace outside the limit, and an index that this PC does not hold, as it does for every other Index tool.
-    private async ValueTask<RequestMade?> FindKeptAsync(IndexDestination index, string plan, CancellationToken cancellationToken)
-    {
-        if (receipts is null)
-        {
-            return null;
-        }
+    // Receipts are kept by the text of the plan alone, so nothing in their table knows the operator's workspace limit.
+    // The local catalog knows it: reading the index there refuses a workspace outside the limit, and an index that
+    // this PC does not hold, as it does for every other Index tool.
+    private Task RequireIndexAsync(IndexDestination index, CancellationToken cancellationToken) =>
+        storages.Local.Catalogs.SourcesAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
 
-        _ = await storages.Local.Catalogs.SourcesAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
-        return await receipts.FindAsync(plan, cancellationToken) is { } kept ? ReadKept(kept) : null;
-    }
+    // Answers a plan that no longer holds. The publish of the plan is itself such a change: when it completed, in an
+    // earlier call or in one that ran beside this one, its receipt is answered. The receipt is looked up now and not
+    // before the plan is computed, so a publish that completes in between is found.
+    private async ValueTask<RequestReceipt> ChangedAsync(Guid requestId, string plan, CancellationToken cancellationToken) =>
+        receipts is not null && await receipts.FindAsync(plan, cancellationToken) is { } kept
+            ? TransferReceipts.Repeat(requestId, ReadKept(kept))
+            : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
+                next: "Run " + PreviewName + " again and show the person what would be sent now.");
 
     // Keeps the receipt of a run that reached its end. The host holds what was sent whether or not this write works,
     // so a failure here does not turn the receipt into a refusal: it says that a repeat will not find it. A caller who

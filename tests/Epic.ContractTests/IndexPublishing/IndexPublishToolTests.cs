@@ -29,19 +29,23 @@ public sealed class IndexPublishToolTests
     private static string Plan => TransferSamples.Plan().Text;
 
     /// <summary>
-    /// After the person's yes the plan is sent once, on either protocol revision. The receipt names what was sent and
-    /// what was left, and it is kept under the plan.
+    /// After the person's yes the plan is computed again and sent once, on either protocol revision. The receipt names
+    /// what was sent and what was left, and it is kept under the plan.
     /// </summary>
+    /// <remarks>
+    /// A client of the handshake revision answers within the call, and the tool then computes the plan again. With
+    /// per-request capabilities the tool runs again with the answer, and that run computes the plan after the yes.
+    /// </remarks>
     /// <param name="protocolVersion">The revision the client connects with.</param>
-    /// <param name="steps">The order of the steps. With per-request capabilities the tool runs again with the answer.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    [Arguments(WorkspaceWire.Handshake, "plan ask publish")]
-    [Arguments(WorkspaceWire.PerRequest, "plan ask plan publish")]
-    public async Task Publish_PersonSaysYes_SendsThePlanOnceAndKeepsTheReceipt(string protocolVersion, string steps, CancellationToken cancellationToken)
+    [Arguments(WorkspaceWire.Handshake)]
+    [Arguments(WorkspaceWire.PerRequest)]
+    public async Task Publish_PersonSaysYes_SendsThePlanOnceAndKeepsTheReceipt(string protocolVersion, CancellationToken cancellationToken)
     {
         // Arrange
-        var pairing = new ScriptedIndexPairing();
+        PublishPlan? computedLast = null;
+        var pairing = new ScriptedIndexPairing { Plan = () => computedLast = TransferSamples.Plan() };
         var receipts = new InMemoryPublishReceipts();
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept", protocolVersion);
 
@@ -69,7 +73,8 @@ public sealed class IndexPublishToolTests
               "next": "Read why each thing was left; where the host is ahead, run index_fetch first and then index_publish_preview again."
             }
             """));
-        await Assert.That(string.Join(' ', pairing.Calls)).IsEqualTo(steps);
+        await Assert.That(string.Join(' ', pairing.Calls)).IsEqualTo("plan ask plan publish");
+        await Assert.That(pairing.Sent).IsSameReferenceAs(computedLast);
         await Assert.That(session.Questions).IsEquivalentTo(new[] { PublishQuestion.Of(TransferSamples.Plan()) });
         await Assert.That(receipts.Kept.Keys).IsEquivalentTo(new[] { Plan });
     }
@@ -175,6 +180,73 @@ public sealed class IndexPublishToolTests
         await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("rejected", "head_changed", "refresh"));
         await Assert.That(Text(receipt, "next")).StartsWith("Run index_publish_preview again");
         await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
+    }
+
+    /// <summary>
+    /// A question can stay open for a long time. When either place changes before the person says yes, the plan that
+    /// they said yes to no longer says what would be sent, so nothing is sent.
+    /// </summary>
+    /// <param name="protocolVersion">The revision the client connects with.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments(WorkspaceWire.Handshake)]
+    [Arguments(WorkspaceWire.PerRequest)]
+    public async Task Publish_EitherPlaceChangesWhileTheQuestionIsOpen_SendsNothing(string protocolVersion, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        pairing.Plan = () => pairing.Calls.Contains(ScriptedIndexPairing.Asked)
+            ? TransferSamples.Plan(digest: new string('B', 64))
+            : TransferSamples.Plan();
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept", protocolVersion);
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("rejected", "head_changed", "refresh"));
+        await Assert.That(string.Join(' ', pairing.Calls)).IsEqualTo("plan ask plan");
+        await Assert.That(receipts.Kept).IsEmpty();
+    }
+
+    /// <summary>
+    /// Two calls ask about one plan. The other one completes while this question is open, so this call sends nothing
+    /// and answers what the other one sent.
+    /// </summary>
+    /// <param name="protocolVersion">The revision the client connects with.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments(WorkspaceWire.Handshake)]
+    [Arguments(WorkspaceWire.PerRequest)]
+    public async Task Publish_AnotherCallCompletesWhileTheQuestionIsOpen_AnswersItsReceipt(string protocolVersion, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var receipts = new InMemoryPublishReceipts();
+        string made = TransferReceipts.Made(TransferVocabulary.Publish, TransferSamples.Run([TransferSamples.OfDocument()])).ToJson();
+        var pairing = new ScriptedIndexPairing();
+        pairing.Plan = () =>
+        {
+            if (!pairing.Calls.Contains(ScriptedIndexPairing.Asked))
+            {
+                return TransferSamples.Plan();
+            }
+
+            _ = receipts.KeepAsync(Plan, made, CancellationToken.None);
+            return TransferSamples.Plan([], digest: new string('B', 64));
+        };
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept", protocolVersion);
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError == true).IsFalse();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "difference"))).IsEqualTo(("already_applied", "Sent 1 document."));
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
     }
 
     /// <summary>

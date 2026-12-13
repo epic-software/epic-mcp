@@ -291,6 +291,45 @@ public sealed class IndexLocalCopyToolTests
     }
 
     /// <summary>
+    /// Either place changes after the view got its plan and before the person agreed, in the question of the client or
+    /// in the dialog of the view. The plan no longer says what would be sent, so nothing is sent and the view compares
+    /// again.
+    /// </summary>
+    /// <param name="protocolVersion">The revision the client connects with.</param>
+    /// <param name="answer">What the person answers the client with, or null for a client that cannot ask.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(WorkspaceWire.Handshake, "accept")]
+    [Arguments(WorkspaceWire.PerRequest, "accept")]
+    [Arguments(WorkspaceWire.Handshake, null)]
+    [Arguments(WorkspaceWire.PerRequest, null)]
+    public async Task Publish_EitherPlaceChangesWhileTheQuestionIsOpen_SendsNothing(string protocolVersion, string? answer, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        bool inTheDialog = false;
+        pairing.Plan = () => inTheDialog || pairing.Calls.Contains(ScriptedIndexPairing.Asked)
+            ? TransferSamples.Plan(digest: new string('B', 64))
+            : TransferSamples.Plan();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken,
+            answer, protocolVersion, apps: true);
+
+        // Act
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan }, cancellationToken);
+        if (answer is null)
+        {
+            inTheDialog = true;
+            result = await session.CallAsync(PublishTool, new { plan = Plan, confirmed = true }, cancellationToken);
+        }
+
+        // Assert
+        (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(result);
+        await Assert.That((kind, writeOutcome)).IsEqualTo(("Validation", "Rejected"));
+        await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains("compare again", StringComparison.OrdinalIgnoreCase);
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
+    }
+
+    /// <summary>
     /// When the client can ask, the person's no holds against a view that claims the yes.
     /// </summary>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>

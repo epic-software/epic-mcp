@@ -50,8 +50,8 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     private const string NotAPlan = "That text is not a plan. Compare again and pass the plan of the comparison unchanged.";
 
     private const string PlanChanged =
-        "Either place changed since the comparison, so the plan no longer says what would be sent. Nothing was sent: compare again " +
-        "to see what a publish would send now.";
+        "Either place changed since the comparison, so the plan no longer says what would be sent. This call sent nothing: compare " +
+        "again to see what a publish would send now.";
 
     private const string Declined = "The person declined the publish. Nothing was sent.";
 
@@ -110,9 +110,16 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     /// Sends what a plan names to the host, after the person said yes.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// The installation must allow a write, and a write to the host, before anything else happens. That check draws
     /// nothing from the budget of writes to the host: each write demands its permission and draws on the budget, after
     /// the yes. Nothing is kept of a publish from the view, so a repeat compares again.
+    /// </para>
+    /// <para>
+    /// What is sent is a plan that was computed after the yes and has the digest of the plan that the person saw. When
+    /// the client answers within the call, the plan is computed again after the answer. When the yes comes with the
+    /// call, from a client that brings its answer along or from the dialog of the view, the plan of this call is it.
+    /// </para>
     /// </remarks>
     /// <param name="plan">The plan from index_local_copy_compare, unchanged.</param>
     /// <param name="requestContext">The request, which carries what the client can do and the person's answer.</param>
@@ -129,12 +136,7 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
             var steps = new PublishSteps(pairing, authorization);
             steps.RequireShare();
             PublishPlanReference reference = PublishPlanText.Read(plan) ?? throw new IndexRuleException(NotAPlan, nameof(plan));
-            PublishPlan current = await pairing.PlanAsync(reference.Index, reference.DossierId, reference.PublishMine, cancellationToken);
-            if (!string.Equals(current.Digest, reference.Digest, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new IndexRuleException(PlanChanged, nameof(plan));
-            }
-
+            PublishPlan current = await steps.FindPlanAsync(reference, cancellationToken) ?? throw new IndexRuleException(PlanChanged, nameof(plan));
             if (current.WouldSend.Count == 0)
             {
                 // A comparison hands out no plan for this. Nothing would be sent, so nobody is asked and the pairing is not run.
@@ -142,15 +144,23 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
             }
 
             string question = PublishQuestion.Of(current);
-            return await PersonConfirmation.AskAsync(requestContext, question, cancellationToken) switch
+            switch (await PersonConfirmation.AskAsync(requestContext, question, cancellationToken))
             {
-                PersonAnswer.Yes => ToolResults.Ok(Report(await steps.SendAsync(current, cancellationToken))),
-                PersonAnswer.No => ToolResults.Error(ModuleFailure.Forbidden, Declined, WriteOutcome.Rejected),
-                _ when confirmed => ToolResults.Ok(Report(await steps.SendAsync(current, cancellationToken))),
-                _ => ToolResults.Ok(LocalCopyTransferResult.Pending(current, question))
-            };
-        });
+                case PersonAnswer.Yes:
+                    current = await steps.PlanAfterTheYesAsync(current, reference, requestContext, cancellationToken)
+                        ?? throw new IndexRuleException(PlanChanged, nameof(plan));
+                    break;
+                case PersonAnswer.No:
+                    return ToolResults.Error(ModuleFailure.Forbidden, Declined, WriteOutcome.Rejected);
+                case PersonAnswer.CannotAsk when confirmed:
+                    // The yes of the dialog came with this call, so the plan above was computed after it.
+                    break;
+                default:
+                    return ToolResults.Ok(LocalCopyTransferResult.Pending(current, question));
+            }
 
+            return ToolResults.Ok(Report(await steps.SendAsync(current, cancellationToken)));
+        });
 
     // A run that stopped is a result: the view shows what was stored and the message of what stopped it.
     private LocalCopyTransferResult Report(IndexTransfer transfer) =>
