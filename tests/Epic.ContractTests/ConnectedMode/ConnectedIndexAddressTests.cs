@@ -104,6 +104,37 @@ public sealed class ConnectedIndexAddressTests : IDisposable
     }
 
     /// <summary>
+    /// When both storages hold what an address names, the resource returns the copy on this PC, says so and asks the
+    /// host nothing. The copy on the host is read with the tool, which takes a storage.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C21")]
+    public async Task DocumentAddress_ThatBothStoragesHold_IsReadOnThisPcAndTheToolReadsTheHost(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        // The host and this PC read one database here, so every address names something in both.
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken, localDatabase: Database);
+        Guid workspaceId = CatalogSeed.Workspace;
+        await ChangeAsync(server, "index.create_index", IndexAddress.OfWorkspace(workspaceId),
+            new JsonObject { ["shortKey"] = Key, ["title"] = "Notes" }, cancellationToken);
+        JsonObject receipt = await ChangeAsync(server, "index.add_document", IndexAddress.OfIndex(workspaceId, Key),
+            new JsonObject { ["folder"] = "Decisions", ["fileName"] = "adr-0042.md", ["content"] = Content }, cancellationToken);
+        string address = receipt["effects"]![0]!["address"]!.GetValue<string>();
+
+        // Act
+        JsonElement byAddress = await ReadAsync(server, address, cancellationToken);
+        int askedByTheAddress = host.Exchanges.Count;
+        CallToolResult onTheHost = await server.CallAsync("index_document_read",
+            new { workspaceId, shortKey = Key, documentId = address.Split('/')[^1], storage = "connected" }, cancellationToken);
+
+        // Assert
+        await Assert.That((byAddress.GetProperty("storage").GetString(), askedByTheAddress)).IsEqualTo(("local", 0));
+        await Assert.That((onTheHost.StructuredContent!.Value.GetProperty("storage").GetString(), host.Exchanges.Count)).IsEqualTo(("connected", 1));
+    }
+
+    /// <summary>
     /// Dossiers exist on this PC only, so the address of a dossier is read here and the host is asked nothing. A
     /// dossier address that this PC does not hold gets the refusal of the connected storage, again without a request.
     /// </summary>
