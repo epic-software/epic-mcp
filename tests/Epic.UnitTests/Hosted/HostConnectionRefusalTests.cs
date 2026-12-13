@@ -13,6 +13,8 @@ namespace Epic.UnitTests.Hosted;
 /// </summary>
 public sealed class HostConnectionRefusalTests
 {
+    private const string Token = "access-token-one";
+    private const string Renewed = "access-token-two";
     private const string Path = "/api/index/catalog";
     private const string Json = "application/json";
     private static readonly byte[] s_body = Encoding.UTF8.GetBytes("""{"name":"Sources"}""");
@@ -132,9 +134,74 @@ public sealed class HostConnectionRefusalTests
             .IsEqualTo((TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken));
     }
 
+    /// <summary>
+    /// One read is sent once more after a transient failure and once more after a renewed token (DEC-C07). The renewal
+    /// gives it no second repeat for a transient failure.
+    /// </summary>
+    /// <param name="failure">How the host fails for a moment.</param>
+    /// <param name="cancellationToken">Cancels the read when the test run stops.</param>
+    [Test]
+    [EpicRequirement("DEC-C07")]
+    [Arguments("status 503")]
+    [Arguments("connection lost")]
+    public async Task ReadAsync_TransientFailureBeforeAndAfterARenewal_IsSentThreeTimesAndNoMore(string failure, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var host = new ScriptedHost();
+        Transient(host, failure).Answer(401);
+        Transient(host, failure).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Sut(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        int? status = null;
+        HostUnavailableReason? reason = null;
+        try
+        {
+            status = (await connection.ReadAsync(Path, Json, 1024, cancellationToken)).Status;
+        }
+        catch (HostUnavailableException unavailable)
+        {
+            reason = unavailable.Reason;
+        }
+
+        // Assert
+        await Assert.That(host.Requests.Select(request => request.Token ?? "")).IsEquivalentTo([Token, Token, Renewed]);
+        await Assert.That((status, reason)).IsEqualTo(failure == "status 503" ? (503, null) : (null, HostUnavailableReason.NoAnswer));
+    }
+
+    /// <summary>
+    /// A read that was not repeated before the renewal still has its one repeat after it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when the test run stops.</param>
+    [Test]
+    [EpicRequirement("DEC-C07")]
+    public async Task ReadAsync_TransientStatusOnlyAfterARenewal_IsSentOnceMore(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(401).Answer(503).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Sut(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(answer.Status).IsEqualTo(200);
+        await Assert.That(host.Requests.Select(request => request.Token ?? "")).IsEquivalentTo([Token, Renewed, Renewed]);
+    }
+
+    private static ScriptedHost Transient(ScriptedHost host, string failure) => failure == "status 503"
+        ? host.Answer(503)
+        : host.Fail(new IOException("The connection was closed."));
+
     private static Task<HostAnswer> SendAsync(HostConnection connection, string method, CancellationToken cancellationToken) => method == "GET"
         ? connection.ReadAsync(Path, Json, 1024, cancellationToken)
         : connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);
+
+    private static HostTransport Transport(ScriptedHost host) => new(host, TimeSpan.FromSeconds(30));
+
+    private static HostConnection Sut(HostTransport transport, IHostAccessTokens tokens) => new(ConnectedIndex.Settings, transport, tokens);
 
     // The connection as local Epic runs it, with the token source that reads the kept sign-in: the host and the
     // authorization server are the only things that the network holds.

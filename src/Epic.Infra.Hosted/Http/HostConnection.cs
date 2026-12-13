@@ -12,7 +12,9 @@ namespace Epic.Infra.Hosted.Http;
 /// <see cref="HostAddress.Resolve(string)"/>, and no redirect is followed. The token appears in no exception of this class.</para>
 /// <para>A read is sent once more after a failure that an immediate repeat can cure. A write is never repeated by
 /// itself, with one exception: the host carried nothing out for a request that it answered with 401, so after a
-/// renewed token that request is sent once more, whether it reads or writes.</para>
+/// renewed token that request is sent once more, whether it reads or writes. Each of the two repeats happens once
+/// for one request at most, so a read is sent three times at most and a write twice: a renewed token gives a read no
+/// second repeat for a failure of the first kind.</para>
 /// <para>A request is sent as one sign-in: the one that is kept when the request starts. The token for the repeat
 /// after a 401 comes from that same sign-in. When the person signed in again in between, perhaps as somebody else, the
 /// request is not sent again, and the caller learns that the sign-in changed
@@ -87,39 +89,44 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(exchange.MaximumAnswerBytes);
         HostAccess access = await tokens.CurrentAsync(cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
-        HostAnswer answer = await SendWithRepeatAsync(exchange, access.Token, cancellationToken).ConfigureAwait(false);
-        if (answer.Status != Unauthorized)
-        {
-            return answer;
-        }
 
-        // The renewed access comes from the sign-in that sent the request, or there is none.
-        HostAccess renewed = await tokens.RenewAsync(access, cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
-        answer = await SendWithRepeatAsync(exchange, renewed.Token, cancellationToken).ConfigureAwait(false);
-        return answer.Status == Unauthorized ? throw HostSignInRequiredException.For(settings) : answer;
-    }
-
-    private async Task<HostAnswer> SendWithRepeatAsync(Exchange exchange, string token, CancellationToken cancellationToken)
-    {
-        if (exchange.Json is not null)
+        // Each of the two repeats is allowed once for the whole request, whatever the order they come in. A renewed
+        // token gives a read no second repeat for a transient failure, so a request is sent three times at most.
+        bool mayRepeat = exchange.Json is null;
+        bool mayRenew = true;
+        while (true)
         {
-            return await SendOnceAsync(exchange, token, cancellationToken).ConfigureAwait(false);
-        }
+            HostAnswer answer;
+            try
+            {
+                answer = await SendOnceAsync(exchange, access.Token, cancellationToken).ConfigureAwait(false);
+            }
+            catch (HostUnavailableException failure) when (mayRepeat && failure.IsTransient)
+            {
+                mayRepeat = false;
+                continue;
+            }
 
-        try
-        {
-            HostAnswer answer = await SendOnceAsync(exchange, token, cancellationToken).ConfigureAwait(false);
-            if (answer.Status is not (502 or 503 or 504))
+            if (mayRepeat && answer.Status is (502 or 503 or 504))
+            {
+                mayRepeat = false;
+                continue;
+            }
+
+            if (answer.Status != Unauthorized)
             {
                 return answer;
             }
-        }
-        catch (HostUnavailableException failure) when (failure.IsTransient)
-        {
-            // The repeat below answers for this attempt.
-        }
 
-        return await SendOnceAsync(exchange, token, cancellationToken).ConfigureAwait(false);
+            if (!mayRenew)
+            {
+                throw HostSignInRequiredException.For(settings);
+            }
+
+            // The renewed access comes from the sign-in that sent the request, or there is none.
+            mayRenew = false;
+            access = await tokens.RenewAsync(access, cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
+        }
     }
 
     private async Task<HostAnswer> SendOnceAsync(Exchange exchange, string token, CancellationToken cancellationToken)
