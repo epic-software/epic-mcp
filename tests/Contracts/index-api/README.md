@@ -1,6 +1,6 @@
 # Index API fixtures
 
-These files describe the HTTP contract between local Epic in connected mode and a host: the Index API of [the connected-mode design](../../../docs/connected-mode-technical-design.md), section 4.2. Each file is one request and its answer. Local Epic's remote Index operations are tested against them, and a host replays them against itself.
+These files describe the HTTP contract between local Epic in connected mode and a host: the Index API, section 4.2 of the connected-mode design. That design is `docs/local-mcp-technical-design.md` in the platform repository; [where the design is kept](../../../docs/connected-mode-technical-design.md) names its four documents. Each file is one request and its answer. Local Epic's remote Index operations are tested against them, and a host replays them against itself.
 
 ## Format
 

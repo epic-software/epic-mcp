@@ -12,9 +12,10 @@ using Epic.Modules.Index.Paging;
 namespace Epic.ContractTests.ConnectedMode;
 
 /// <summary>
-/// A host in miniature: it serves the Index API over the Index operations it is given, the way the contract in
-/// <c>docs/connected-mode-technical-design.md</c> describes. It stands in for a real host in this repository's tests,
-/// and the fixtures under <c>tests/Contracts/index-api</c> record what it exchanges.
+/// A host in miniature: it serves the Index API over the Index operations it is given, the way section 4.2 of the
+/// connected-mode design describes it. That design is <c>docs/local-mcp-technical-design.md</c> in the platform
+/// repository. The reference host stands in for a real host in this repository's tests, and the fixtures under
+/// <c>tests/Contracts/index-api</c> record what it exchanges.
 /// </summary>
 /// <remarks>
 /// It classifies failures with the public policy of the Index module, as a real host over the same operations does,
