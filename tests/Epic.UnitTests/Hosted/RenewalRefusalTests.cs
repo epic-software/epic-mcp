@@ -85,16 +85,20 @@ public sealed class RenewalRefusalTests
     }
 
     /// <summary>
-    /// An authorization server can ask for a step that only the person can take, such as a second factor. The refresh
-    /// token does not work until then, so the person is asked to sign in.
+    /// An authorization server can ask for a step that only the person can take: to sign in, to give consent, or another
+    /// one such as a second factor. The refresh token does not work until then, so the person is asked to sign in.
     /// </summary>
+    /// <param name="error">The error code of the answer.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C11")]
-    public async Task CurrentAsync_AuthorizationServerNeedsThePerson_GivesNoTokenAndRemovesTheSignIn(CancellationToken cancellationToken)
+    [Arguments("interaction_required")]
+    [Arguments("login_required")]
+    [Arguments("consent_required")]
+    public async Task CurrentAsync_AuthorizationServerNeedsThePerson_GivesNoTokenAndRemovesTheSignIn(string error, CancellationToken cancellationToken)
     {
         // Arrange
-        using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(400, """{"error":"interaction_required"}""") };
+        using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(400, $$"""{"error":"{{error}}"}""") };
         using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();

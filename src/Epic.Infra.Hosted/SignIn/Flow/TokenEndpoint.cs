@@ -39,8 +39,8 @@ internal sealed class TokenEndpoint(SignInHttp http)
     /// Exchanges a refresh token for new tokens.
     /// </summary>
     /// <returns>
-    /// The new tokens, or <see langword="null"/> when the authorization server says that it refuses the refresh token, so
-    /// the person has to sign in again.
+    /// The new tokens, or <see langword="null"/> when the authorization server says that it refuses the refresh token or
+    /// needs the person for a step, so the person has to sign in again.
     /// </returns>
     /// <exception cref="HostSignInException">
     /// The answer is neither tokens nor a refusal of the refresh token, so it does not tell whether the refresh token
@@ -63,11 +63,13 @@ internal sealed class TokenEndpoint(SignInHttp http)
     }
 
     // RFC 6749, section 5.2: the error code says what is refused, and only invalid_grant is about the refresh token. The
-    // other codes are about the request or the client, which a new sign-in does not repair. Microsoft Entra adds
-    // interaction_required, for a step that only the person can take, such as a second factor. An answer without a code
-    // does not come from the authorization server as RFC 6749 describes it: a proxy on the way can answer with the same
-    // status and a page of its own.
-    private static bool RefusesRefreshToken(SignInAnswer answer) => answer.Text("error") is "invalid_grant" or "interaction_required";
+    // other codes of that section are about the request or the client, which a new sign-in does not repair. OpenID
+    // Connect names three codes for a step that only the person can take: to sign in, to give consent, or another one
+    // such as a second factor. An authorization server can answer a renewal with them, and until the person took the
+    // step, every renewal fails. An answer without a code does not come from the authorization server as RFC 6749
+    // describes it: a proxy on the way can answer with the same status and a page of its own.
+    private static bool RefusesRefreshToken(SignInAnswer answer) =>
+        answer.Text("error") is "invalid_grant" or "interaction_required" or "login_required" or "consent_required";
 }
 
 /// <summary>

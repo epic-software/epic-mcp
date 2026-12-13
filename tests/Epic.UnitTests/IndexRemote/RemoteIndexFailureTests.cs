@@ -182,6 +182,35 @@ public sealed class RemoteIndexFailureTests
         await Assert.That(host.Requests).IsEmpty();
     }
 
+    /// <summary>
+    /// The server that the person signs in at does not renew the sign-in now. The host has no part in that, so the
+    /// person is told what did not work and how to sign in again when it does not pass.
+    /// </summary>
+    /// <param name="writes">True for a write, false for a read.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Call_SignInCannotBeRenewedNow_SaysThatAndHowToSignInAgain(bool writes, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var host = new ScriptedHost();
+        await using var index = new ConnectedIndex(host, new SignInThatIsNotRenewed());
+
+        // Act
+        Func<Task> act = writes
+            ? () => index.Documents.UploadAsync(Upload(), cancellationToken)
+            : () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.Message).IsEqualTo("The sign-in for https://epic.test could not be renewed now, so this request was not sent. "
+            + $"Try again in a moment. If this keeps happening, sign in again: run this command in a terminal on this PC: {ConnectedIndex.SignInCommand}");
+        await Assert.That(((failure.InnerException as HostUnavailableException)?.Reason, host.Requests.Count))
+            .IsEqualTo(((HostUnavailableReason?)HostUnavailableReason.SignInUnavailable, 0));
+    }
+
     [Test]
     [EpicRequirement("REQ-C04")]
     public async Task CatalogAsync_HostNeverAnswers_IsUnavailableAfterOneRepeatAndKeepsTheCause(CancellationToken cancellationToken)
@@ -280,4 +309,14 @@ public sealed class RemoteIndexFailureTests
 
     private static UploadCommand Upload() =>
         new(s_upload, new(s_workspace, "research"), s_folder, "evidence.md", null, "Evidence", null, "# Evidence");
+
+    // A token source whose kept sign-in is about to expire while the server that renews it cannot be reached.
+    private sealed class SignInThatIsNotRenewed : IHostAccessTokens
+    {
+        public ValueTask<HostAccess?> CurrentAsync(CancellationToken cancellationToken) =>
+            throw new HostUnavailableException(HostUnavailableReason.SignInUnavailable);
+
+        public ValueTask<HostAccess?> RenewAsync(HostAccess refused, CancellationToken cancellationToken) =>
+            throw new HostUnavailableException(HostUnavailableReason.SignInUnavailable);
+    }
 }

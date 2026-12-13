@@ -291,7 +291,7 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
         return (new(settings, transport, sent), sent);
     }
 
-    private static async Task<HostAnswer> SendAsync(IndexApiCall call, Func<Task<HostAnswer>> send)
+    private async Task<HostAnswer> SendAsync(IndexApiCall call, Func<Task<HostAnswer>> send)
     {
         try
         {
@@ -313,6 +313,15 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
             throw new IndexStorageException(
                 "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing "
                 + "was sent to the host. Try again in a moment.",
+                unavailable);
+        }
+        catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInUnavailable)
+        {
+            // The server that did not answer is the one that the person signs in at, and not the host. Often that
+            // passes. When it does not, a new sign-in is what repairs it, so the person gets the command at once.
+            throw new IndexStorageException(
+                $"The sign-in for {settings.Address} could not be renewed now, so this request was not sent. Try again in a moment. If this keeps "
+                + $"happening, sign in again: run this command in {settings.SignInShell ?? "a terminal"} on this PC: {settings.SignInCommand}",
                 unavailable);
         }
         catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInChanged)

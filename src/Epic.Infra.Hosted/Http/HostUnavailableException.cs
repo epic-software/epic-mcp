@@ -84,7 +84,7 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.TimedOut => "The host did not answer in time.",
         HostUnavailableReason.Redirected => "The host answered with a redirect, which local Epic does not follow.",
         HostUnavailableReason.AnswerTooLarge => "The answer of the host is larger than local Epic accepts.",
-        HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so nothing was sent to the host.",
+        HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so this request was not sent.",
         HostUnavailableReason.KeptSignInUnavailable =>
             "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing was sent to the host.",
         HostUnavailableReason.SignInChanged =>
