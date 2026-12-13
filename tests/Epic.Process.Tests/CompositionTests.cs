@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Epic.Testing;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -315,7 +314,9 @@ public sealed class CompositionTests
     /// <summary>
     /// Connected to a host and not signed in: the published program starts, offers the same Index tools, and a tool
     /// of the slice names the command that signs in. The address is one that no machine answers. The test runs the
-    /// program with the .NET host, so the command starts with dotnet and the full path of the program's file.
+    /// program with the .NET host, so the command starts with dotnet and the full path of the program's file. The path
+    /// and the shell that the message names depend on the folder of the checkout, and <see cref="SignInInstruction"/>
+    /// reads the two together.
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C11")]
@@ -333,11 +334,10 @@ public sealed class CompositionTests
         string[] standaloneTools = [.. (await standalone.Client.ListToolsAsync(cancellationToken: cancellationToken)).Select(tool => tool.Name).Order()];
         string[] connectedTools = [.. (await connected.Client.ListToolsAsync(cancellationToken: cancellationToken)).Select(tool => tool.Name).Order()];
         await Assert.That(connectedTools).IsEquivalentTo(standaloneTools);
-        Match command = Regex.Match(string.Join(' ', result.Content.OfType<TextContentBlock>().Select(block => block.Text)),
-            @"Run this command in a terminal on this PC, then try again: dotnet (?<program>""[^""]+""|\S+) sign-in --host https://epic\.invalid --client-id client-one$");
-        string program = command.Groups["program"].Value.Trim('"');
-        await Assert.That((command.Success, Path.IsPathFullyQualified(program), Path.GetFileName(program), File.Exists(program)))
-            .IsEqualTo((true, true, "Epic.Mcp.Host.dll", true));
+        string report = string.Join(' ', result.Content.OfType<TextContentBlock>().Select(block => block.Text));
+        (string program, string arguments) = SignInInstruction.Read(report) ?? ("", "");
+        await Assert.That((Path.IsPathFullyQualified(program), Path.GetFileName(program), File.Exists(program), arguments))
+            .IsEqualTo((true, "Epic.Mcp.Host.dll", true, "sign-in --host https://epic.invalid --client-id client-one")).Because(report);
     }
 
     /// <summary>
