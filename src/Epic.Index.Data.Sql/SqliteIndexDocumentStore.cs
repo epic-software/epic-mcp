@@ -10,7 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Epic.Index.Data.Sql;
 
 /// <summary>
-/// Commits an upload with its bytes and receipt in one transaction, and reads verified document content.
+/// Commits an upload with its bytes and receipt in one transaction, admits a document under a given identity,
+/// and reads verified document content.
 /// </summary>
 /// <param name="factory">Creates a context for each operation.</param>
 /// <param name="catalog">Resolves the workspaces this host may serve.</param>
@@ -49,8 +50,21 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
             cancellationToken), IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The lookups and the write share the writer lock, so two callers that admit the same identity at the same
+    /// moment store it once: the second waits for the lock and then finds the document. A call that finds the
+    /// document writes nothing, and no upload receipt is kept: the identity is what a repeat is told by.
+    /// Callers must not mutate the request buffer during the operation.
+    /// </remarks>
     public AdmitDocumentResult AdmitDocument(AdmittedCopy admitted, CancellationToken cancellationToken) =>
-        throw new NotSupportedException("Admitting a document under a given ID is not built yet.");
+        _work.Write<AdmitDocumentResult>(db =>
+        {
+            Guid workspace = catalog.RequireWorkspace(admitted.Destination.WorkspaceId, cancellationToken);
+            AdmitDocumentResult result = new DocumentStore(db).StageCopy(workspace, admitted.Destination.ShortKey, admitted.Folder,
+                admitted.Document, admitted.Bytes, admitted.Digest);
+            return new(result, HasWrite: result.Created);
+        }, (error, phase) => IndexStorageFailures.Translate(error, phase,
+            $"The Index commit could not be confirmed. Admit document {admitted.Document.Id.Value} again with the same content."), cancellationToken);
 
     // Within one workspace, a repeated upload ID returns its saved receipt only for the same request.
     private static UploadStoreResult<UploadResult> Replay(AdmittedUpload upload, IndexUploadReceiptRow retained)
