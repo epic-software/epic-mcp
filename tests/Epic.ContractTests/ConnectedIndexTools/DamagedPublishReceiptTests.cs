@@ -48,7 +48,8 @@ public sealed class DamagedPublishReceiptTests
         await Assert.That(damaged.Kept[under]).Contains("\\ud800");
         JsonObject refusal = IndexRequestDoor.ReceiptOf(result);
         await Assert.That(result.IsError is true).IsTrue().Because(refusal.ToJsonString());
-        await Assert.That(refusal["code"]!.GetValue<string>()).IsEqualTo("storage_unavailable");
+        await Assert.That((refusal["code"]!.GetValue<string>(), refusal["retry"]!.GetValue<string>())).IsEqualTo(("storage_unavailable", "refresh"));
+        await Assert.That(refusal["next"]!.GetValue<string>()).StartsWith("Run index_publish_preview");
         (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(result);
         await Assert.That((kind, writeOutcome)).IsEqualTo(("Unavailable", "Rejected"));
         await Assert.That(session.Questions).IsEmpty();

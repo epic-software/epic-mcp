@@ -38,7 +38,8 @@ internal static class DossierRefusals
     internal static IndexApiRefusals Save { get; } = new(
         "The host refused the values of this dossier. Check that every ID is given once, that every embed position lies in its page, that every "
         + "statement is embedded, that every source is a document of this index on the host, and that every cited passage is in its source word for word.",
-        "The host does not have this index.",
+        "The host does not have this index, or it has the index and not the dossier that this draft changes. Save the draft to the storage it was "
+        + "read from, or leave out expectedRevisionId to make the dossier on the host.",
         "The host did not save this dossier: it changed there since it was loaded, or its revision ID or that of a statement was "
         + "already used for other content. Load the current dossier from the host, and give changed content a new revision ID.",
         "The host did not confirm this save, so local Epic does not know whether it was stored. Repeat it with the same draft and the same "

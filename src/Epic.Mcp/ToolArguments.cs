@@ -29,6 +29,11 @@ namespace Epic.Mcp;
 /// rest of the <c>required</c> list there, because binding reads the object without it and the tool reports what it
 /// misses in its own words. Other schema rules are left to binding and the tool.
 /// <para>
+/// A schema writes a type out once and refers to it everywhere else it is used, such as the page of a subpage in a
+/// dossier draft. The check follows such a reference, so every rule holds at each place the type is used. A reference
+/// that leads nowhere leaves the value to binding.
+/// </para>
+/// <para>
 /// A member of a nested object that the schema does not know is dropped by binding, and nobody reports it. The check
 /// refuses it for a parameter that the tool marks with <see cref="KnownMembersOnlyAttribute"/>, whose loss would change
 /// what is stored, and names its path and the members that come nearest. Everywhere else it passes.
@@ -49,6 +54,9 @@ public static class ToolArguments
     /// Limits one answer to the problems a caller can act on in a single retry.
     /// </summary>
     private const int MaxProblems = 8;
+
+    // How many references may follow one another. A schema has one at a time, so more than a few go round in a circle.
+    private const int MaximumReferences = 8;
 
     // How many letters a misspelt name may differ from the name it is taken for.
     private const int MaximumSlips = 3;
@@ -120,7 +128,7 @@ public static class ToolArguments
             }
 
             ParameterInfo? parameter = Array.Find(bound, candidate => candidate.Name == name);
-            Check(name, schema, value, parameter?.ParameterType, problems,
+            Check(inputSchema, name, schema, value, parameter?.ParameterType, problems,
                 anyName: parameter?.IsDefined(typeof(ResolvedByToolAttribute), inherit: false) is true,
                 ignored: parameter?.GetCustomAttribute<KnownMembersOnlyAttribute>(inherit: false)?.Ignored);
         }
@@ -134,9 +142,10 @@ public static class ToolArguments
     // The type is what binding reads the value into, or null when that is not known. With any name, the names that the
     // schema lists are not judged, because the tool resolves them. A list of ignored members, also an empty one, says
     // that every other member of an object must be one that the schema knows, here and below. Null says that none need be.
-    private static void Check(string path, JsonElement schema, JsonElement value, Type? type, List<string> problems, bool anyName = false,
-        IReadOnlyList<string>? ignored = null)
+    private static void Check(JsonElement root, string path, JsonElement declaredAs, JsonElement value, Type? type, List<string> problems,
+        bool anyName = false, IReadOnlyList<string>? ignored = null)
     {
+        JsonElement schema = Followed(root, declaredAs);
         if (problems.Count >= MaxProblems || schema.ValueKind != JsonValueKind.Object)
         {
             return;
@@ -195,7 +204,7 @@ public static class ToolArguments
         if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties)
             && properties.ValueKind == JsonValueKind.Object)
         {
-            CheckMembers(path, properties, value, type, problems, ignored);
+            CheckMembers(root, path, properties, value, type, problems, ignored);
         }
         else if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out JsonElement items))
         {
@@ -203,12 +212,59 @@ public static class ToolArguments
             Type? itemType = type is null ? null : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).ElementType;
             foreach (JsonElement item in value.EnumerateArray())
             {
-                Check($"{path}[{index++}]", items, item, itemType, problems, ignored: ignored);
+                Check(root, $"{path}[{index++}]", items, item, itemType, problems, ignored: ignored);
             }
         }
     }
 
-    private static void CheckMembers(string path, JsonElement properties, JsonElement value, Type? type, List<string> problems,
+    // The schema that a reference leads to, or the schema itself when it is none or leads nowhere.
+    private static JsonElement Followed(JsonElement root, JsonElement schema)
+    {
+        for (int followed = 0; followed < MaximumReferences; followed++)
+        {
+            if (schema.ValueKind != JsonValueKind.Object || !schema.TryGetProperty("$ref", out JsonElement reference)
+                || reference.ValueKind != JsonValueKind.String || At(root, reference.GetString()!) is not { } target)
+            {
+                return schema;
+            }
+
+            schema = target;
+        }
+
+        return schema;
+    }
+
+    // What a JSON pointer such as #/properties/draft/properties/mainPage names, or null when it names nothing here.
+    private static JsonElement? At(JsonElement root, string pointer)
+    {
+        if (pointer is not ['#', .. string path] || (path.Length > 0 && path[0] != '/'))
+        {
+            return null;
+        }
+
+        JsonElement found = root;
+        foreach (string escaped in path.Split('/').Skip(1))
+        {
+            string name = Uri.UnescapeDataString(escaped).Replace("~1", "/", StringComparison.Ordinal).Replace("~0", "~", StringComparison.Ordinal);
+            if (found.ValueKind == JsonValueKind.Object && found.TryGetProperty(name, out JsonElement member))
+            {
+                found = member;
+            }
+            else if (found.ValueKind == JsonValueKind.Array && int.TryParse(name, NumberStyles.None, CultureInfo.InvariantCulture, out int index)
+                && index < found.GetArrayLength())
+            {
+                found = found[index];
+            }
+            else
+            {
+                return null;
+            }
+        }
+
+        return found;
+    }
+
+    private static void CheckMembers(JsonElement root, string path, JsonElement properties, JsonElement value, Type? type, List<string> problems,
         IReadOnlyList<string>? ignored)
     {
         (string? Name, JsonElement Value)[] given = [.. value.EnumerateObject().Select(member => (NameOf(member), member.Value))];
@@ -229,7 +285,7 @@ public static class ToolArguments
             else if (Declared(properties, name) is { } declared)
             {
                 // What may be ignored belongs to the object itself. Below it nothing is.
-                Check($"{path}.{declared.Name}", declared.Value, member, MemberOf(type, name), problems, ignored: ignored is null ? null : []);
+                Check(root, $"{path}.{declared.Name}", declared.Value, member, MemberOf(type, name), problems, ignored: ignored is null ? null : []);
             }
             else if (ignored is not null && !ignored.Contains(name, s_memberNames))
             {

@@ -71,6 +71,9 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         "Either place changed since the preview, or somebody signed in again on this PC, so the plan no longer holds. " +
         "This call sent nothing. An earlier publish of this plan that stopped halfway is such a change.";
 
+    private const string DamagedReceipt =
+        "This plan was published before, and the receipt that is kept of it on this PC cannot be read. This call sent nothing.";
+
     private const string Declined = "The person declined the publish. Nothing was sent.";
 
     private const string CannotAsk =
@@ -273,11 +276,30 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     // Answers a plan that no longer holds. The publish of the plan is itself such a change: when it completed, in an
     // earlier call or in one that ran beside this one, its receipt is answered. The receipt is looked up now and not
     // before the plan is computed, so a publish that completes in between is found.
-    private async ValueTask<RequestReceipt> ChangedAsync(Guid requestId, string keptUnder, CancellationToken cancellationToken) =>
-        receipts is not null && await receipts.FindAsync(keptUnder, cancellationToken) is { } kept
-            ? TransferReceipts.Repeat(requestId, ReadKept(kept))
-            : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
+    private async ValueTask<RequestReceipt> ChangedAsync(Guid requestId, string keptUnder, CancellationToken cancellationToken)
+    {
+        if (receipts is null || await receipts.FindAsync(keptUnder, cancellationToken) is not { } kept)
+        {
+            return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
                 next: "Run " + PreviewName + " again and show the person what would be sent now.", member: PairingRefusals.Plan);
+        }
+
+        try
+        {
+            return TransferReceipts.Repeat(requestId, RequestMade.Read(kept));
+        }
+        catch (JsonException damaged)
+        {
+            // The publish completed, and only its receipt is lost. Waiting does not bring it back, and a preview tells what
+            // the host holds.
+            return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.StorageUnavailable, DamagedReceipt,
+                next: "Run " + PreviewName + " to see whether anything is left to send.") with
+            {
+                Retry = RequestRetry.Refresh,
+                Cause = damaged
+            };
+        }
+    }
 
     // Keeps the receipt of a run that reached its end. Two calls can run one plan side by side: each then sends a part
     // or finds it there, and the first one to get here keeps its receipt. A plan is one request, so both answer what
@@ -313,7 +335,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         }
         catch (JsonException error)
         {
-            throw new IndexStorageException("The receipt that is kept for this plan on this PC cannot be read.", error);
+            throw new IndexStorageException(DamagedReceipt, error);
         }
     }
 }

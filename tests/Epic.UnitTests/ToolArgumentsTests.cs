@@ -80,6 +80,10 @@ public sealed class ToolArgumentsTests
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{"line":"x","repositoryId":null}}""",
         "'request.line' must be an integer; got a string that is not a number. " +
         "'request.repositoryId' must be a UUID string such as 3f2504e0-4f89-41d3-9a0c-0305e82c3301, not null.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{"embeds":5}}""",
+        "'request.embeds' must be an object; got a number.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{"embeds":{"embeds":{"line":"x"}}}}""",
+        "'request.embeds.embeds.line' must be an integer; got a string that is not a number.")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","paths":["a",1,{}]}""",
         "'paths[1]' must be a string; got a number. 'paths[2]' must be a string; got an object.")]
     public async Task Validate_BrokenArguments_NamesEachArgumentAndWhatItMustBe(string arguments, string expected)
@@ -103,7 +107,7 @@ public sealed class ToolArgumentsTests
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":" Dismissed "}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","pageSize":"25","includeClosed":true}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","pageSize":null,"note":null,"request":null,"paths":null}""")]
-    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{"line":7,"unknownMember":true,"embeds":5,"title":null}}""")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{"line":7,"unknownMember":true,"embeds":{"line":8},"title":null}}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{},"paths":[]}""")]
     public async Task Validate_ArgumentsBindingAccepts_ReportsNoProblem(string arguments)
     {
