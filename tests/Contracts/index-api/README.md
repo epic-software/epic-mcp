@@ -8,14 +8,14 @@ These files describe the HTTP contract between local Epic in connected mode and 
 {
   "operation": "upload",
   "request": { "method": "PUT", "path": "/api/index/…", "query": { }, "body": { } },
-  "answer": { "status": 200, "contentType": "application/json; charset=utf-8", "body": { } },
+  "answer": { "status": 200, "headers": { }, "contentType": "application/json; charset=utf-8", "body": { } },
   "connector": { "result": { } }
 }
 ```
 
-* `request` is what local Epic sends. `query` is present for a list and holds the values of the query, each to be escaped as a query value: `maxBytes`, and `after` for a page that is not the first. `body` is present for a write and is JSON. Every request also carries `Authorization: Bearer <token>` and an `Accept` header; a write carries `Content-Type: application/json`. A request names local Epic and the version of its build in `User-Agent`, as `Epic.Mcp.Host/<version>`. A host may ignore that header.
-* `answer` is what the host gives. `body` is the JSON of an answer with the media type `application/json`. `text` is the body of any other answer. An answer without `contentType` has no body.
-* `connector` is what local Epic makes of the answer: `result`, or a `failure` with its kind, its `code` and, for a write, its `writeOutcome`. These are the values a tool reports. It is absent in a file with a page that is not the last of its list, because local Epic reports a list only when it has every page, and in a file whose request local Epic does not send.
+* `request` is what local Epic sends. `query` is present for a list and holds the values of the query, each to be escaped as a query value: `maxBytes`, and `after` for a page that is not the first. `body` is present for a write and is JSON. Every request also carries `Authorization: Bearer <token>` and an `Accept` header; a write carries `Content-Type: application/json`. A request names local Epic and the version of its build in `User-Agent`, as `Epic.Mcp.Host/<version>`. A host may ignore that header. `headers` is present when the request carries a header to which the contract gives a meaning: `If-None-Match`.
+* `answer` is what the host gives. `headers` is present when the answer carries a header to which the contract gives a meaning: `ETag` or `Retry-After`. `body` is the JSON of an answer with the media type `application/json`. `text` is the body of any other answer. An answer without `contentType` has no body.
+* `connector` is what local Epic makes of the answer: `result`, or a `failure` with its kind, its `code` and, for a write, its `writeOutcome`. A throttle that named a time to wait also states `retryAfterSeconds`. These are the values a tool reports. It is absent in a file with a page that is not the last of its list, because local Epic reports a list only when it has every page, and in a file whose request local Epic does not send.
 * `operation` is present in the files that start with `stub-` and names the operation that is called.
 
 ## Two kinds of fixtures
@@ -42,10 +42,11 @@ A replayer puts its own values in place of the placeholders before it sends a la
 * A successful answer has status 200, also when it created something.
 * A failure answer of an operation is the failure record of Epic's tools: `code`, `failure`, `message` and `writeOutcome`. The status follows the failure kind: Validation 400, Forbidden 403, NotFound 404, Conflict 409, Throttled 429, OutcomeUnknown 500, Unavailable 503.
 * An upload is a `PUT` under its upload ID. Sending it again with the same content answers with the same receipt and `created: false`. An upload that is refused after it began (no such index or folder, another upload with its ID or filename) states `writeOutcome: NotCommitted`; one that is refused before (a value that breaks a rule, no such workspace) states `Rejected`. Local Epic passes on what the host states.
-* A document is returned whole as `text/markdown`.
+* A document is returned whole as `text/markdown`. A host may give the text a strong `ETag`. Local Epic keeps a text that has one in memory, within a bound, and names the tag in `If-None-Match` at the next read of that document. A host that still has that text answers 304 without a body, after it checked the token and the document as for any read. A host that gives no `ETag`, or a weak one, is sent no `If-None-Match` and answers every read with the text.
+* A host that refuses a request because it handles too many answers 429 and may name the seconds to wait in `Retry-After`, as a whole number. Local Epic reports a throttle with that time, at least one second and at most one hour. It does not read a `Retry-After` that is a date.
 * A list is answered in pages. A request states the largest body it wants in `maxBytes`, and the answer names the page that follows in `next`, which is null on the last page. A host may give a smaller page than was asked for; the fixtures ask for 4 MiB where a list of a few hundred bytes is to come in one page. Of the two lists of an answer, the one whose entries refer to the other comes first: documents before folders, indexes before workspaces. A request without `maxBytes`, and one with an `after` that the host cannot place, are refused as validation failures.
 * Local Epic ignores a member it does not know, so a host may add members. A member that is missing or null where a record needs a value makes the answer unusable.
-* The contract has no version marker. One is added when a second version exists.
+* A host states what it offers at `GET /api/index/contract`: `{ "version": 1, "operations": [ ] }`, with the operations by the names `catalog`, `sources`, `createIndex`, `createFolder`, `upload`, `readDocument`, `listDossiers`, `readDossier`, `readDossierPage`, `readDossierSource`, `readDossierDraft`, `readDossierActivity`, `saveDossier`, `uploadDossierSource`, `admitDocument` and `readDocumentOriginal`. The path needs a token like every other. Local Epic reads the answer before an operation beyond the first six and keeps it for five minutes. It refuses an operation that the answer does not name before it sends anything of it, and it ignores a name it does not know. A host that answers 404 there is taken as a host of the first six operations. The version is raised when a member or an operation is removed or renamed; from a host with a higher version than it knows, local Epic uses the first six operations only.
 
 ## Maintenance
 

@@ -18,8 +18,8 @@ namespace Epic.Index.Data.Remote.Api;
 /// </remarks>
 /// <param name="connection">The connection to the host.</param>
 /// <param name="pageBytes">The largest page of a list to ask the host for, in bytes.</param>
-/// <param name="clock">Measures the time of a list read.</param>
-internal sealed class IndexApi(HostConnection connection, int pageBytes, TimeProvider clock)
+/// <param name="clock">Measures the time of a list read and how long an answer about the contract is kept.</param>
+internal sealed partial class IndexApi(HostConnection connection, int pageBytes, TimeProvider clock)
 {
     // The largest document plus room for a byte order mark. A list arrives in pages, each asked for below this.
     private const int MaximumAnswerBytes = (int)MarkdownDocument.MaximumSize + 1024;
@@ -50,12 +50,18 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
     /// </remarks>
     internal static readonly TimeSpan MaximumListTime = TimeSpan.FromMinutes(5);
 
+    /// <summary>
+    /// The most memory that the texts take which local Epic keeps to ask a host whether they changed, in bytes.
+    /// </summary>
+    internal const long MaximumKeptTextBytes = 32L * Mebibyte;
+
     private const int Mebibyte = 1024 * 1024;
     private const int MaximumCursorLength = 256;
     private const string MaxBytesParameter = "maxBytes";
     private const string AfterParameter = "after";
 
     private const int Ok = 200;
+    private const int NotModified = 304;
     private const string Json = "application/json";
     private const string Markdown = "text/markdown";
 
@@ -77,6 +83,7 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
     private static readonly JsonSerializerOptions s_failures = new(JsonSerializerDefaults.Web);
 
     private readonly string _pageBytes = pageBytes.ToString(CultureInfo.InvariantCulture);
+    private readonly KeptTexts _texts = new(MaximumKeptTextBytes);
 
     /// <summary>
     /// Reads a whole list, page after page, until a page names no next one.
@@ -95,10 +102,14 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
     /// <param name="isComplete">Tells whether a page holds every value its record needs.</param>
     /// <param name="describe">Gives the number of entries of a page and the cursor it names.</param>
     /// <param name="progress">Is told after every page how far the read has come, or <see langword="null"/> when nobody follows it.</param>
+    /// <param name="words">
+    /// What local Epic says when the host refuses the list, for a list beyond the first slice, or <see langword="null"/>
+    /// for a list of the first slice.
+    /// </param>
     /// <param name="cancellationToken">Cancels the read between and during the pages.</param>
     /// <returns>The pages, in the order the host gave them.</returns>
     internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, IndexApiPage> describe,
-        IProgress<IndexListProgress>? progress, CancellationToken cancellationToken) where TPage : class
+        IProgress<IndexListProgress>? progress, IndexApiRefusals? words, CancellationToken cancellationToken) where TPage : class
     {
         List<TPage> pages = [];
         HashSet<string> named = new(StringComparer.Ordinal);
@@ -148,7 +159,7 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
                     new HostAnswerException("The pages of one list are above the limit of local Epic."));
             }
 
-            TPage page = Record(answer, IndexApiCall.Read, isComplete);
+            TPage page = Record(answer, IndexApiCall.Read, isComplete, words);
             (int entries, after) = describe(page);
             if (after is not null && (entries == 0 || after.Length is 0 or > MaximumCursorLength || !named.Add(after)))
             {
@@ -171,13 +182,31 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
     /// <summary>
     /// Reads the whole text of one document.
     /// </summary>
-    internal async Task<string> ReadTextAsync(string path, CancellationToken cancellationToken)
+    /// <remarks>
+    /// A text that the host gave with a strong entity tag is kept in <see cref="KeptTexts"/>. The next read of the
+    /// same path names that tag, and a host that still has the text answers 304 without sending it again. A host that
+    /// gives no tag is asked for the whole text every time.
+    /// </remarks>
+    /// <param name="path">The path of the text.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <param name="words">
+    /// What local Epic says when the host refuses the read, for a text beyond the first slice, or <see langword="null"/>
+    /// for a document of the first slice.
+    /// </param>
+    /// <returns>The text, without a byte order mark.</returns>
+    internal async Task<string> ReadTextAsync(string path, CancellationToken cancellationToken, IndexApiRefusals? words = null)
     {
-        HostAnswer answer = await SendAsync(IndexApiCall.Read, () => connection.ReadAsync(path, Markdown, MaximumAnswerBytes, cancellationToken))
-            .ConfigureAwait(false);
+        KeptText? held = _texts.Find(path);
+        HostAnswer answer = await SendAsync(IndexApiCall.Read,
+            () => connection.ReadAsync(path, Markdown, held?.EntityTag, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
+        if (held is not null && answer.Status == NotModified)
+        {
+            return held.Text;
+        }
+
         if (answer.Status != Ok)
         {
-            throw Failure(answer, IndexApiCall.Read);
+            throw words is null ? Failure(answer, IndexApiCall.Read) : OwnFailure(answer, IndexApiCall.Read, words);
         }
 
         if (!string.Equals(answer.MediaType, Markdown, StringComparison.OrdinalIgnoreCase))
@@ -188,7 +217,9 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
         try
         {
             ReadOnlySpan<byte> bytes = answer.Body.Span;
-            return s_utf8.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes);
+            string text = s_utf8.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes);
+            _texts.Keep(path, answer.EntityTag, text);
+            return text;
         }
         catch (DecoderFallbackException)
         {
@@ -240,11 +271,11 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
         }
     }
 
-    private static T Record<T>(HostAnswer answer, IndexApiCall call, Func<T, bool> isComplete) where T : class
+    private static T Record<T>(HostAnswer answer, IndexApiCall call, Func<T, bool> isComplete, IndexApiRefusals? words = null) where T : class
     {
         if (answer.Status != Ok)
         {
-            throw Failure(answer, call);
+            throw words is null ? Failure(answer, call) : OwnFailure(answer, call, words);
         }
 
         T? record = null;
@@ -302,7 +333,7 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes, TimePro
             >= 500 when call != IndexApiCall.Read && stated?.WriteOutcome is not ("Rejected" or "NotCommitted") =>
                 new IndexCommitUnknownException(
                     (said ?? "The host failed while it handled this write, so local Epic does not know whether it was stored.") + trace, cause),
-            429 => new IndexStorageException("The host is handling too many requests. Try again later.", cause),
+            429 => Throttled(answer, cause),
             503 => new IndexStorageException((said ?? "The host cannot use its storage now.") + trace, cause),
             _ => new IndexStorageException($"The host answered with status {answer.Status}, which local Epic cannot use." + trace, cause)
         };

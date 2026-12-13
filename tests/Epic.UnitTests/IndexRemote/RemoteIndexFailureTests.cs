@@ -23,7 +23,7 @@ public sealed class RemoteIndexFailureTests
     [Arguments(404, typeof(IndexNotFoundException))]
     [Arguments(409, typeof(IndexConflictException))]
     [Arguments(413, typeof(IndexRuleException))]
-    [Arguments(429, typeof(IndexStorageException))]
+    [Arguments(429, typeof(IndexThrottledException))]
     [Arguments(500, typeof(IndexStorageException))]
     [Arguments(503, typeof(IndexStorageException))]
     [Arguments(418, typeof(IndexStorageException))]
@@ -51,7 +51,7 @@ public sealed class RemoteIndexFailureTests
     [Arguments(409, """{"message":"Another upload has this ID.","writeOutcome":"NotCommitted"}""", typeof(UploadConflictException))]
     [Arguments(409, """{"message":"Already there.","writeOutcome":"Rejected"}""", typeof(IndexConflictException))]
     [Arguments(409, null, typeof(IndexConflictException))]
-    [Arguments(429, null, typeof(IndexStorageException))]
+    [Arguments(429, null, typeof(IndexThrottledException))]
     [Arguments(500, """{"message":"The store did not confirm.","writeOutcome":"Unknown"}""", typeof(IndexCommitUnknownException))]
     [Arguments(500, """{"message":"The request failed.","traceId":"abc","writeOutcome":null}""", typeof(IndexCommitUnknownException))]
     [Arguments(500, null, typeof(IndexCommitUnknownException))]
@@ -231,6 +231,51 @@ public sealed class RemoteIndexFailureTests
         IndexCommitUnknownException failure = (await Assert.That(act).ThrowsExactly<IndexCommitUnknownException>())!;
         await Assert.That(failure.InnerException).IsTypeOf<HostUnavailableException>();
         await Assert.That(host.Requests.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("7", 7, "Wait 7 seconds, then repeat the call with the same arguments.")]
+    [Arguments("1", 1, "Wait 1 second, then repeat the call with the same arguments.")]
+    [Arguments("0", 1, "Wait 1 second, then repeat the call with the same arguments.")]
+    [Arguments("86400", 3600, "Wait 3600 seconds, then repeat the call with the same arguments.")]
+    public async Task SourcesAsync_ThrottledWithATimeToWait_CarriesTheTimeWithinBoundsAndNamesIt(string retryAfter, int seconds, string advice,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(429, new Dictionary<string, string> { ["Retry-After"] = retryAfter },
+            """{"code":"MOD107","failure":"Throttled","message":"Slow down, access-token-one.","writeOutcome":null}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        IndexThrottledException failure = (await Assert.That(act).ThrowsExactly<IndexThrottledException>())!;
+        await Assert.That((failure.RetryAfter, failure.Message, host.Requests.Count)).IsEqualTo(((TimeSpan?)TimeSpan.FromSeconds(seconds),
+            $"The host is handling too many requests, so it did not carry this one out. {advice}", 1));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments(null)]
+    [Arguments("Wed, 21 Oct 2037 07:28:00 GMT")]
+    [Arguments("soon")]
+    [Arguments("-5")]
+    public async Task UploadAsync_ThrottledWithoutASecondsCount_CarriesNoTimeAndSaysToTryLater(string? retryAfter, CancellationToken cancellationToken)
+    {
+        // Arrange
+        Dictionary<string, string> headers = retryAfter is null ? [] : new() { ["Retry-After"] = retryAfter };
+        ScriptedHost host = new ScriptedHost().Answer(429, headers);
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => index.Documents.UploadAsync(Upload(), cancellationToken);
+
+        // Assert
+        IndexThrottledException failure = (await Assert.That(act).ThrowsExactly<IndexThrottledException>())!;
+        await Assert.That((failure.RetryAfter, failure.Message, host.Requests.Count)).IsEqualTo(((TimeSpan?)null,
+            "The host is handling too many requests, so it did not carry this one out. Try again later.", 1));
     }
 
     private static UploadCommand Upload() =>

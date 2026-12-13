@@ -10,6 +10,18 @@ internal static class ConnectedMode
     internal const string NotAvailable =
         "This Index operation is not available for connected indexes yet. Summaries and dossiers work for local indexes only.";
 
+    /// <summary>
+    /// What a caller is told about an operation that the host of this installation does not state in its contract.
+    /// </summary>
+    internal const string NotOffered =
+        "This Index operation is not available for connected indexes yet. The host that this installation is connected to does not offer it.";
+
+    /// <summary>
+    /// What a caller is told about an operation beyond the first slice when the host speaks a newer contract than this build reads.
+    /// </summary>
+    internal const string NewerContract =
+        "This Index operation is not available for connected indexes yet. The host speaks a newer version of the Index API than this local Epic reads: update local Epic.";
+
     internal static IndexRuleException Refusal() => new(NotAvailable);
 
     internal static Task<T> Refuse<T>() => Task.FromException<T>(Refusal());

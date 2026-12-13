@@ -37,6 +37,9 @@ public static class IndexFailures
             IndexConflictException => new(ModuleFailure.Conflict, error.Message),
             // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
             IndexCommitUnknownException => new(ModuleFailure.OutcomeUnknown, error.Message, error),
+            // The storage asked to slow down and carried nothing out. Its message names the time to wait, as the message
+            // of a spent budget does, and the failure carries it for a caller that reads the time itself.
+            IndexThrottledException => new(ModuleFailure.Throttled, error.Message, error),
             IndexStorageException => new(ModuleFailure.Unavailable, error.Message, error),
             _ => null
         };

@@ -8,11 +8,15 @@
     }
   },
   "answer": {
-    "status": 429
+    "status": 429,
+    "headers": {
+      "Retry-After": "7"
+    }
   },
   "connector": {
-    "failure": "Unavailable",
-    "code": "MOD101",
-    "writeOutcome": null
+    "failure": "Throttled",
+    "code": "MOD107",
+    "writeOutcome": null,
+    "retryAfterSeconds": 7
   }
 }

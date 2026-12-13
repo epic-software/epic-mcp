@@ -174,8 +174,10 @@ public sealed class IndexApiContractTests : IDisposable
         JsonObject answer = fixture["answer"]!.AsObject();
         string contentType = answer["contentType"]?.GetValue<string>() ?? "application/json; charset=utf-8";
         string? body = answer["body"]?.ToJsonString() ?? answer["text"]?.GetValue<string>();
-        ScriptedHost host = new ScriptedHost().Answer(answer["status"]!.GetValue<int>(), body, contentType)
-            .Answer(answer["status"]!.GetValue<int>(), body, contentType);
+        Dictionary<string, string> headers = answer["headers"]?.AsObject()
+            .ToDictionary(static header => header.Key, static header => header.Value!.GetValue<string>()) ?? [];
+        ScriptedHost host = new ScriptedHost().Answer(answer["status"]!.GetValue<int>(), headers, body, contentType)
+            .Answer(answer["status"]!.GetValue<int>(), headers, body, contentType);
         await using var index = new ConnectedIndex(host);
         string operation = fixture["operation"]!.GetValue<string>();
 
@@ -216,16 +218,27 @@ public sealed class IndexApiContractTests : IDisposable
         Directory.EnumerateFiles(IndexApiExchange.Folder, "stub-*.json").Select(file => Path.GetFileNameWithoutExtension(file)).Order(StringComparer.Ordinal);
 
     // What local Epic makes of a call, in the terms every surface of the Index module reports: the result, or the
-    // failure kind, its code and whether a write was stored.
-    private static async Task<JsonObject> OutcomeAsync<T>(bool writes, Func<Task<T>> call) =>
-        await s_invocation.InvokeAsync(s_everyAction, [], writes, async () => await call()) switch
+    // failure kind, its code and whether a write was stored. A throttle that named a time to wait states the seconds.
+    private static async Task<JsonObject> OutcomeAsync<T>(bool writes, Func<Task<T>> call)
+    {
+        ModuleResult<T> made = await s_invocation.InvokeAsync(s_everyAction, [], writes, async () => await call());
+        if (made is ModuleResult<T>.Succeeded succeeded)
         {
-            ModuleResult<T>.Succeeded succeeded => new JsonObject { ["result"] = JsonSerializer.SerializeToNode(succeeded.Value, ModuleContract.Json) },
-            ModuleResult<T>.Failed failed => new JsonObject
-            {
-                ["failure"] = failed.Failure.Failure.ToString(),
-                ["code"] = failed.Failure.Code,
-                ["writeOutcome"] = failed.Failure.WriteOutcome?.ToString()
-            }
+            return new JsonObject { ["result"] = JsonSerializer.SerializeToNode(succeeded.Value, ModuleContract.Json) };
+        }
+
+        var failed = (ModuleResult<T>.Failed)made;
+        var outcome = new JsonObject
+        {
+            ["failure"] = failed.Failure.Failure.ToString(),
+            ["code"] = failed.Failure.Code,
+            ["writeOutcome"] = failed.Failure.WriteOutcome?.ToString()
         };
+        if (failed.Cause is IndexThrottledException { RetryAfter: { } wait })
+        {
+            outcome["retryAfterSeconds"] = (int)wait.TotalSeconds;
+        }
+
+        return outcome;
+    }
 }

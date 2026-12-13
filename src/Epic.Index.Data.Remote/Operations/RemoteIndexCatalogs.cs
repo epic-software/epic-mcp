@@ -15,7 +15,7 @@ internal sealed class RemoteIndexCatalogs(IndexApi api) : IIndexCatalogs
     {
         IReadOnlyList<IndexCatalogPage> pages = await api.ReadListAsync<IndexCatalogPage>(IndexApiPaths.Catalog,
             static page => page.Workspaces.All(static workspace => workspace is not null) && page.Indexes.All(static index => index is not null),
-            static page => new(page.Workspaces.Count + page.Indexes.Count, page.Next), progress, cancellationToken).ConfigureAwait(false);
+            static page => new(page.Workspaces.Count + page.Indexes.Count, page.Next), progress, null, cancellationToken).ConfigureAwait(false);
         return new([.. pages.SelectMany(static page => page.Workspaces)], [.. pages.SelectMany(static page => page.Indexes)]);
     }
 
@@ -27,7 +27,7 @@ internal sealed class RemoteIndexCatalogs(IndexApi api) : IIndexCatalogs
     {
         IReadOnlyList<IndexSourcesPage> pages = await api.ReadListAsync<IndexSourcesPage>(IndexApiPaths.Sources(workspaceId, shortKey),
             static page => page.Folders.All(static folder => folder is not null) && page.Documents.All(static document => document is not null),
-            static page => new(page.Folders.Count + page.Documents.Count, page.Next), progress, cancellationToken).ConfigureAwait(false);
+            static page => new(page.Folders.Count + page.Documents.Count, page.Next), progress, null, cancellationToken).ConfigureAwait(false);
         return new([.. pages.SelectMany(static page => page.Folders)], [.. pages.SelectMany(static page => page.Documents)]);
     }
 

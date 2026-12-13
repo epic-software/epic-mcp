@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Epic.Index;
@@ -18,8 +19,10 @@ namespace Epic.ContractTests.ConnectedMode;
 /// <c>tests/Contracts/index-api</c> record what it exchanges.
 /// </summary>
 /// <remarks>
-/// It classifies failures with the public policy of the Index module, as a real host over the same operations does,
-/// so a failure has the same kind here, on a host and in standalone mode.
+/// <para>It classifies failures with the public policy of the Index module, as a real host over the same operations does,
+/// so a failure has the same kind here, on a host and in standalone mode.</para>
+/// <para>It plays three hosts, by <see cref="Offered"/>: one that states every operation it serves, one that states a
+/// chosen few, and one from before the contract answer existed, which has no such answer.</para>
 /// </remarks>
 internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocuments documents, string acceptedToken) : HttpMessageHandler
 {
@@ -36,6 +39,16 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
     /// Gets or sets whether the host is stopped: no connection to it can be made.
     /// </summary>
     internal bool Stopped { get; set; }
+
+    /// <summary>
+    /// Gets or sets the operations that the host states in its contract answer, by the names of
+    /// <see cref="IndexContractOperations"/>, or <see langword="null"/> for a host without that answer.
+    /// </summary>
+    /// <remarks>
+    /// An operation beyond the first slice that the host does not state has no address on it either: a request for it
+    /// is answered as any unknown address is.
+    /// </remarks>
+    internal IReadOnlyList<string>? Offered { get; set; } = IndexContractOperations.FirstSlice;
 
     /// <inheritdoc/>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -64,6 +77,8 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
         string[] path = [.. request.RequestUri!.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries).Select(Uri.UnescapeDataString)];
         return (request.Method.Method, path) switch
         {
+            ("GET", ["api", "index", "contract"]) when Offered is { } offered =>
+                await RecordAsync(writes: false, () => Task.FromResult(new IndexContract(IndexContractOperations.Version, offered))),
             ("GET", ["api", "index", "catalog"]) => await RecordAsync(writes: false, async () =>
             {
                 IndexPageRequest page = Page(request.RequestUri);
@@ -88,7 +103,7 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
                     values.Title, values.Description, values.ContentText), cancellationToken);
             }),
             ("GET", ["api", "index", var workspace, var key, "documents", var document]) =>
-                await TextAsync(() => documents.ReadMarkdownAsync(Id(workspace), key, document, cancellationToken)),
+                await TextAsync(request, () => documents.ReadMarkdownAsync(Id(workspace), key, document, cancellationToken)),
             _ => new HttpResponseMessage(HttpStatusCode.NotFound)
         };
     }
@@ -100,12 +115,23 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
             ModuleResult<T>.Failed failed => Failure(failed.Failure)
         };
 
-    private async Task<HttpResponseMessage> TextAsync(Func<Task<string>> operation) =>
-        await s_invocation.InvokeAsync(_everyAction, [], writes: false, async () => await operation()) switch
+    // The text is read before the tag is compared, so a caller who may not read it, or a text that is gone, is refused
+    // as on any read. The tag is strong: the digest of the bytes of the body.
+    private async Task<HttpResponseMessage> TextAsync(HttpRequestMessage request, Func<Task<string>> operation)
+    {
+        ModuleResult<string> read = await s_invocation.InvokeAsync(_everyAction, [], writes: false, async () => await operation());
+        if (read is not ModuleResult<string>.Succeeded succeeded)
         {
-            ModuleResult<string>.Succeeded succeeded => Body(HttpStatusCode.OK, succeeded.Value, "text/markdown; charset=utf-8"),
-            ModuleResult<string>.Failed failed => Failure(failed.Failure)
-        };
+            return Failure(((ModuleResult<string>.Failed)read).Failure);
+        }
+
+        var tag = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(succeeded.Value)))}\"");
+        HttpResponseMessage response = request.Headers.IfNoneMatch.Any(held => !held.IsWeak && held.Tag == tag.Tag)
+            ? new HttpResponseMessage(HttpStatusCode.NotModified)
+            : Body(HttpStatusCode.OK, succeeded.Value, "text/markdown; charset=utf-8");
+        response.Headers.ETag = tag;
+        return response;
+    }
 
     private static HttpResponseMessage Failure(ToolFailure failure) => Body(failure.Failure switch
     {

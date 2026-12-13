@@ -13,6 +13,11 @@ public static class IndexApiPaths
     /// </summary>
     public const string Catalog = "/api/index/catalog";
 
+    /// <summary>
+    /// The path of the answer in which a host states the version of its contract and the operations it offers.
+    /// </summary>
+    public const string Contract = "/api/index/contract";
+
     internal static string Indexes(Guid workspaceId) => $"/api/index/{workspaceId:D}";
 
     internal static string Sources(Guid workspaceId, string shortKey) => $"{Index(workspaceId, shortKey)}/sources";

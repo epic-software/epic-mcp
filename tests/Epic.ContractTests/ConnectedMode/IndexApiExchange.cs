@@ -8,11 +8,32 @@ namespace Epic.ContractTests.ConnectedMode;
 /// <summary>
 /// One request to the Index API and its answer, in the form the fixtures under <c>tests/Contracts/index-api</c> store.
 /// </summary>
-/// <param name="Request">Method, path, the values of the query when the address has one and, for a write, the JSON body.</param>
-/// <param name="Answer">Status, content type and the body: <c>body</c> for JSON, <c>text</c> for anything else.</param>
+/// <param name="Request">
+/// Method, path, the values of the query when the address has one, the headers to which the contract gives a meaning
+/// when the request has one and, for a write, the JSON body.
+/// </param>
+/// <param name="Answer">
+/// Status, the headers to which the contract gives a meaning when the answer has one, content type and the body:
+/// <c>body</c> for JSON, <c>base64</c> for bytes, <c>text</c> for anything else.
+/// </param>
 internal sealed record IndexApiExchange(JsonObject Request, JsonObject Answer)
 {
     private static readonly JsonSerializerOptions s_fixtureJson = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>
+    /// The header in which a request names the entity tag of the text its sender holds.
+    /// </summary>
+    internal const string IfNoneMatch = "If-None-Match";
+
+    /// <summary>
+    /// The header in which an answer names the entity tag of its text.
+    /// </summary>
+    internal const string ETag = "ETag";
+
+    /// <summary>
+    /// The header in which an answer names the seconds to wait before the next request.
+    /// </summary>
+    internal const string RetryAfter = "Retry-After";
 
     /// <summary>
     /// Gets the folder that holds the fixtures.
@@ -28,20 +49,48 @@ internal sealed record IndexApiExchange(JsonObject Request, JsonObject Answer)
             sent["query"] = new JsonObject(query.Select(static value => KeyValuePair.Create(value.Key, (JsonNode?)value.Single())));
         }
 
+        if (request.Headers.IfNoneMatch.Count > 0)
+        {
+            sent["headers"] = new JsonObject { [IfNoneMatch] = request.Headers.IfNoneMatch.ToString() };
+        }
+
         if (body is not null)
         {
             sent["body"] = JsonNode.Parse(body);
         }
 
         var answered = new JsonObject { ["status"] = (int)response.StatusCode };
+        var headers = new JsonObject();
+        if (response.Headers.ETag is { } tag)
+        {
+            headers[ETag] = tag.ToString();
+        }
+
+        if (response.Headers.RetryAfter is { } wait)
+        {
+            headers[RetryAfter] = wait.ToString();
+        }
+
+        if (headers.Count > 0)
+        {
+            answered["headers"] = headers;
+        }
+
         if (response.Content.Headers.ContentType is { } contentType)
         {
             // The handler's caller reads the same content afterwards, so it is buffered before it is read here.
             await response.Content.LoadIntoBufferAsync(cancellationToken);
-            string text = await response.Content.ReadAsStringAsync(cancellationToken);
             answered["contentType"] = contentType.ToString();
-            answered[contentType.MediaType == "application/json" ? "body" : "text"] =
-                contentType.MediaType == "application/json" ? JsonNode.Parse(text) : text;
+            if (contentType.MediaType == "application/octet-stream")
+            {
+                answered["base64"] = Convert.ToBase64String(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+            }
+            else
+            {
+                string text = await response.Content.ReadAsStringAsync(cancellationToken);
+                answered[contentType.MediaType == "application/json" ? "body" : "text"] =
+                    contentType.MediaType == "application/json" ? JsonNode.Parse(text) : text;
+            }
         }
 
         return new(sent, answered);
