@@ -1,0 +1,49 @@
+{
+  "index": {
+    "workspaceId": "10000000-0000-0000-0000-000000000010",
+    "shortKey": "published"
+  },
+  "dossierId": null,
+  "steps": [
+    {
+      "kind": "index",
+      "id": "published",
+      "name": "Published",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": null
+    },
+    {
+      "kind": "folder",
+      "id": "Sources",
+      "name": "Sources",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": null
+    },
+    {
+      "kind": "document",
+      "id": "evidence",
+      "name": "evidence.md",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": null
+    },
+    {
+      "kind": "dossier",
+      "id": "30000000-0000-0000-0000-000000000001",
+      "name": "Measurements",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": "30000000-0000-0000-0000-000000000011"
+    }
+  ],
+  "complete": true,
+  "stopped": null,
+  "requiresConfirmation": false,
+  "question": null
+}

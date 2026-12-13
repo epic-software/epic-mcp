@@ -1,0 +1,93 @@
+{
+  "index": {
+    "workspaceId": "10000000-0000-0000-0000-000000000010",
+    "shortKey": "published"
+  },
+  "dossierId": null,
+  "onThisPc": true,
+  "onTheHost": false,
+  "workspaceOnThisPc": true,
+  "workspaceOnTheHost": true,
+  "things": [
+    {
+      "kind": "index",
+      "id": "published",
+      "name": "Published",
+      "state": "onlyLocal",
+      "localRevision": null,
+      "hostRevision": null,
+      "folder": null,
+      "note": null
+    },
+    {
+      "kind": "folder",
+      "id": "Sources",
+      "name": "Sources",
+      "state": "onlyLocal",
+      "localRevision": null,
+      "hostRevision": null,
+      "folder": null,
+      "note": null
+    },
+    {
+      "kind": "document",
+      "id": "evidence",
+      "name": "evidence.md",
+      "state": "onlyLocal",
+      "localRevision": null,
+      "hostRevision": null,
+      "folder": "Sources",
+      "note": null
+    },
+    {
+      "kind": "dossier",
+      "id": "30000000-0000-0000-0000-000000000001",
+      "name": "Measurements",
+      "state": "onlyLocal",
+      "localRevision": "30000000-0000-0000-0000-000000000011",
+      "hostRevision": null,
+      "folder": null,
+      "note": null
+    }
+  ],
+  "plan": "publish-v1.plain.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA@epic://index/10000000-0000-0000-0000-000000000010/published",
+  "wouldSend": [
+    {
+      "kind": "index",
+      "id": "published",
+      "name": "Published",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": null
+    },
+    {
+      "kind": "folder",
+      "id": "Sources",
+      "name": "Sources",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": null
+    },
+    {
+      "kind": "document",
+      "id": "evidence",
+      "name": "evidence.md",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": null
+    },
+    {
+      "kind": "dossier",
+      "id": "30000000-0000-0000-0000-000000000001",
+      "name": "Measurements",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": null,
+      "revision": "30000000-0000-0000-0000-000000000011"
+    }
+  ],
+  "wouldLeave": []
+}

@@ -1,0 +1,22 @@
+{
+  "index": {
+    "workspaceId": "10000000-0000-0000-0000-000000000010",
+    "shortKey": "published"
+  },
+  "dossierId": null,
+  "steps": [
+    {
+      "kind": "dossier",
+      "id": "30000000-0000-0000-0000-000000000001",
+      "name": "Measurements",
+      "fate": "done",
+      "reason": null,
+      "previousRevision": "30000000-0000-0000-0000-000000000011",
+      "revision": "30000000-0000-0000-0000-000000000013"
+    }
+  ],
+  "complete": true,
+  "stopped": null,
+  "requiresConfirmation": false,
+  "question": null
+}

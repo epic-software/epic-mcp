@@ -14,7 +14,7 @@ namespace Epic.ContractTests.LocalCopy;
 [Property("Requirement", "index-local-copy")]
 public sealed class LocalCopyWorkflowTests
 {
-    private const string Key = "PUBLISH";
+    private const string Key = "published";
     private const string Accept = "accept";
     private const string Decline = "decline";
     private static readonly Guid s_dossier = new("30000000-0000-0000-0000-000000000001");
