@@ -15,7 +15,7 @@ internal sealed partial class IndexApi
     private static Exception OwnFailure(HostAnswer answer, IndexApiCall call, IndexApiRefusals words)
     {
         HostFailureBody? stated = Stated(answer);
-        SettledWrite settled = SettledWrite.Of(answer.Status, call, stated?.WriteOutcome);
+        var settled = SettledWrite.Of(answer.Status, call, stated?.WriteOutcome);
         var cause = new HostAnswerException($"The host answered with status {answer.Status}.");
         return answer.Status switch
         {

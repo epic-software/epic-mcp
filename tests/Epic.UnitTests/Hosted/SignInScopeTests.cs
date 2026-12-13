@@ -23,7 +23,7 @@ public sealed class SignInScopeTests
         var sut = new HostConnection(ConnectedIndex.Settings, transport, tokens);
 
         // Act
-        using SignInScope scope = SignInScope.Begin();
+        using var scope = SignInScope.Begin();
         await sut.WriteAsync(HttpMethod.Post, "/api/index/one", "{}"u8.ToArray(), MaximumAnswerBytes, cancellationToken);
         Func<Task> act = () => sut.WriteAsync(HttpMethod.Post, "/api/index/two", "{}"u8.ToArray(), MaximumAnswerBytes, cancellationToken);
 

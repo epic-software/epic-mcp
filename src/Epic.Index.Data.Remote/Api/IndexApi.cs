@@ -413,7 +413,7 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
         var cause = new HostAnswerException(repeated
             ? $"The host answered with status {answer.Status}. Text of the answer repeated the access token and was left out."
             : $"The host answered with status {answer.Status}.");
-        SettledWrite settled = SettledWrite.Of(answer.Status, call, stated?.WriteOutcome);
+        var settled = SettledWrite.Of(answer.Status, call, stated?.WriteOutcome);
         return answer.Status switch
         {
             400 => new IndexRuleException(said ?? "The host refused the values of this operation.", null, cause),

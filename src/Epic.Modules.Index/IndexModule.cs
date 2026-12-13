@@ -165,7 +165,7 @@ public sealed class IndexModule : IMcpModule
             // between, so without this its later requests could go out as somebody who signed in meanwhile.
             server.WithRequestFilters(static filters => filters.AddCallToolFilter(static next => async (context, cancellationToken) =>
             {
-                using SignInScope scope = SignInScope.Begin();
+                using var scope = SignInScope.Begin();
                 return await next(context, cancellationToken);
             }));
         }

@@ -133,8 +133,8 @@ test("the refusals that change what the page does are told apart by what local E
 
   // A host writes its own messages. A denial, a refused value and a conflict from there can hold any of these words.
   for (const code of ["MOD101", "MOD103", "MOD105", "MOD106", undefined]) {
-    assert.equal(refusedWithoutHost(new ToolError("rejected", "index_local_copy_compare", withoutHost, { code })), false, code)
-    assert.equal(asksToCompareAgain(new ToolError("rejected", "index_local_copy_publish", changed, { code })), false, code)
+    assert.equal(refusedWithoutHost(new ToolError("rejected", "index_local_copy_compare", withoutHost, { code })), false, String(code))
+    assert.equal(asksToCompareAgain(new ToolError("rejected", "index_local_copy_publish", changed, { code })), false, String(code))
   }
   // A failure of another kind is no statement about the installation or the plan.
   assert.equal(refusedWithoutHost(new ToolError("rejected", "index_local_copy_compare", withoutHost, { code: "MOD101", member: "connection" })), false)

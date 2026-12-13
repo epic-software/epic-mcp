@@ -388,7 +388,7 @@ internal sealed class InMemoryPlace : IPairedPlace
     {
         if (!Offered.Contains(operation))
         {
-            throw new IndexRuleException(NotOffered);
+            throw new IndexRuleException(NotOffered, IIndexOffer.RefusedMember);
         }
     }
 
