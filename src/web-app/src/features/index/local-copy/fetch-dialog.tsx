@@ -3,7 +3,7 @@ import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
 import type { FetchFlow } from "./fetch-flow"
-import type { IndexTransfer } from "./local-copy"
+import { unfinished, type IndexTransfer } from "./local-copy"
 import { TransferReport } from "./transfer-report"
 
 /**
@@ -46,7 +46,7 @@ export function FetchDialog({ title, description, workspaceName, canJoin, flow, 
           {joining ? "Adding…" : "Add the workspace and continue"}</Button>}
         {state.phase === "confirm" && <Button type="button" onClick={() => void flow.proceed()}>Take the version of the host</Button>}
         {state.phase === "failed" && <Button type="button" onClick={() => void flow.retry()}>Try again</Button>}
-        {state.phase === "done" && (state.result.stopped !== null || !state.holdsIndex) &&
+        {state.phase === "done" && (unfinished(state.result) || !state.holdsIndex) &&
           <Button type="button" variant={state.holdsIndex && onOpenCopy ? "outline" : "default"} onClick={() => void flow.proceed()}>Try again</Button>}
         {state.phase === "done" && state.holdsIndex && onOpenCopy &&
           <Button type="button" onClick={() => onOpenCopy(state.result)}>Open the local copy</Button>}

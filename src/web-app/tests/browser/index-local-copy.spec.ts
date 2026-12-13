@@ -245,6 +245,30 @@ test("Cancel at the question of the server sends nothing", async ({ page }) => {
   await expect(app.getByRole("button", { name: "Publish", exact: true })).toBeEnabled()
 })
 
+test("a document whose answer was lost is shown apart from what was left, and a next publish finds out", async ({ page }) => {
+  const notes = thing("document", "7k3m9q2d", "onlyLocal", { name: "Notes.md", folder: "Evidence" })
+  const planned = comparison({ index: copy, things: [notes], plan: "plan-1", wouldSend: [{ ...step("document", notes.id), name: "Notes.md" }] })
+  const reason = "The host did not answer, so it may or may not be stored there."
+  await answerLocalCopy(page, {
+    host: held, pc: held, comparisons: [planned],
+    publishes: [transfer({ index: copy, complete: false, stopped: "The host did not answer.",
+      steps: [{ ...step("document", notes.id, "unconfirmed", reason), name: "Notes.md" }, step("dossier", "Handbook", "left", "The run stopped before this step.")] })],
+  })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Publish", exact: true }).click()
+  const dialog = app.getByRole("dialog", { name: "Publish Guide" })
+  await dialog.getByRole("button", { name: "Publish", exact: true }).click()
+
+  const lost = dialog.getByRole("region", { name: "Not confirmed" })
+  await expect(lost).toContainText("Notes.md")
+  await expect(lost).toContainText(reason)
+  await expect(dialog.getByRole("region", { name: "Left as it is" })).not.toContainText("Notes.md")
+  await expect(dialog.getByRole("region", { name: "Sent", exact: true })).toHaveCount(0)
+  await dialog.getByRole("button", { name: "Publish the rest" }).click()
+  await expect(dialog.getByRole("region", { name: "Will be sent" })).toContainText("Notes.md")
+})
+
 test("a new folder is not published yet, and Publish can send it without a refresh", async ({ page }) => {
   const same = thing("index", "GUIDE", "same", { name: "Guide" })
   const calls = await answerLocalCopy(page, {

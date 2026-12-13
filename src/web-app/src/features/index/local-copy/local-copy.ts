@@ -11,7 +11,8 @@ type PairedKind = (typeof pairedKinds)[number]
 export const pairedStates = ["onlyLocal", "onlyOnHost", "same", "localAhead", "hostAhead", "changedInBoth", "clash"] as const
 export type PairedState = (typeof pairedStates)[number]
 
-export const transferFates = ["done", "alreadyThere", "left"] as const
+// `unconfirmed` is a step that was sent and whose answer was lost, so it may or may not be stored.
+export const transferFates = ["done", "alreadyThere", "left", "unconfirmed"] as const
 type TransferFate = (typeof transferFates)[number]
 
 /** One thing of an index and how it stands on this PC against the host. The ID of an index is its short key, that of a folder its name. */
@@ -229,7 +230,13 @@ export function stepsByFate(steps: readonly TransferStep[]) {
     done: steps.filter(step => step.fate === "done"),
     alreadyThere: steps.filter(step => step.fate === "alreadyThere"),
     left: steps.filter(step => step.fate === "left"),
+    unconfirmed: steps.filter(step => step.fate === "unconfirmed"),
   }
+}
+
+/** Whether a new run has something to do or to find out: this one was stopped, or the answer to one of its steps was lost. */
+export function unfinished(result: IndexTransfer) {
+  return result.stopped !== null || result.steps.some(step => step.fate === "unconfirmed")
 }
 
 /** The codes of a refusal of what was asked: the input or the state it speaks of does not hold. No other failure changes what the page does. */

@@ -70,6 +70,15 @@ test("a run that stopped before the index was made leaves no copy to open, and t
   assert.deepEqual(flow.getSnapshot(), { phase: "done", result: transfer(), holdsIndex: true })
 })
 
+test("an index whose answer was lost is no copy to open until a next run finds it", async () => {
+  const lost = transfer({ complete: false, stopped: "The answer was lost.", steps: [step("index", "guide", "unconfirmed", "It may be on this PC.")] })
+  const found = transfer({ steps: [step("index", "guide", "alreadyThere")] })
+  const { flow, fetched } = fetching({ comparisons: [comparison({ onThisPc: false })], results: [lost, found] })
+  await flow.start()
+  await flow.proceed()
+  assert.deepEqual(fetched.map(run => run.holdsIndex), [false, true])
+})
+
 test("a comparison that failed is tried again before anything is fetched", async () => {
   const { flow, compares, fetches } = fetching({ comparisons: [new Error("Nobody is signed in."), comparison()], results: [transfer()] })
   await flow.start()

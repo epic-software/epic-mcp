@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
+import { unfinished } from "./local-copy"
 import type { PublishFlow } from "./publish-flow"
 import { TransferReport, TransferSteps } from "./transfer-report"
 
@@ -42,7 +43,7 @@ export function PublishDialog({ title, flow, onClose }: { title: string; flow: P
         {state.phase === "failed" && <Button type="button" onClick={() => void flow.start()}>Try again</Button>}
         {state.phase === "asking" && <Button key="confirm" type="button" onClick={() => void flow.confirm()}>Yes, publish</Button>}
         {listed?.plan && state.phase !== "asking" && <Button key="publish" type="button" disabled={busy} onClick={() => void flow.publish()}>{busy ? "Publishing…" : "Publish"}</Button>}
-        {state.phase === "done" && state.result.stopped !== null && <Button type="button" onClick={() => void flow.start()}>Publish the rest</Button>}
+        {state.phase === "done" && unfinished(state.result) && <Button type="button" onClick={() => void flow.start()}>Publish the rest</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>

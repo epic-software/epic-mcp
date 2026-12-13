@@ -20,7 +20,7 @@ export function TransferSteps({ title, steps, among }: {
   </section>
 }
 
-/** Shows what a run did: what it stored, what was there already, what it left and why, and what stopped it. */
+/** Shows what a run did: what it stored, what it sent without an answer, what was there already, what it left and why, and what stopped it. */
 export function TransferReport({ result, done, alreadyThere, nothing, rest }: {
   result: IndexTransfer
   /** The heading over the things this run stored. */
@@ -39,6 +39,7 @@ export function TransferReport({ result, done, alreadyThere, nothing, rest }: {
     </Alert>}
     {result.stopped === null && !result.steps.length && <p className="text-sm">{nothing}</p>}
     <TransferSteps title={done} steps={steps.done} among={result.steps} />
+    <TransferSteps title="Not confirmed" steps={steps.unconfirmed} among={result.steps} />
     <TransferSteps title={alreadyThere} steps={steps.alreadyThere} among={result.steps} />
     <TransferSteps title="Left as it is" steps={steps.left} among={result.steps} />
   </div>

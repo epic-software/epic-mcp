@@ -36,7 +36,9 @@ export function createFetchFlow({ tools, request, join, onFetched }: {
     try {
       const result = await tools.fetch(request)
       const index = result.steps.filter(step => step.kind === "index")
-      const holdsIndex = !index.some(step => step.fate === "left") && (onThisPc || result.complete || index.length > 0)
+      // An index that was left, or whose answer was lost, is no copy that can be opened.
+      const missing = index.some(step => step.fate === "left" || step.fate === "unconfirmed")
+      const holdsIndex = !missing && (onThisPc || result.complete || index.length > 0)
       onThisPc ||= holdsIndex
       onFetched(result, holdsIndex)
       if (mine === run) state.set({ phase: "done", result, holdsIndex })

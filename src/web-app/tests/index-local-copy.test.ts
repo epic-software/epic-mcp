@@ -3,9 +3,9 @@ import { test } from "node:test"
 import { ToolError } from "@epic/web-ui/tools"
 import {
   asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, nameAmong, needsAttention, notBrought, notPublished,
-  refusedWithoutHost, stepsByFate, unknownTo,
+  refusedWithoutHost, stepsByFate, unfinished, unknownTo,
 } from "../src/features/index/local-copy/local-copy.ts"
-import { comparison, step, thing } from "./index-local-copy-fixtures.ts"
+import { comparison, step, thing, transfer } from "./index-local-copy-fixtures.ts"
 import { refusal } from "./index-local-copy-refusal.ts"
 
 test("the rows of this PC are marked by how they stand against the host", () => {
@@ -110,9 +110,16 @@ test("a comparison does not cover a page that shows a new folder, a new document
 test("counts and reports keep the order and the fate of a run", () => {
   assert.equal(countByKind([]), "nothing")
   assert.equal(countByKind([step("dossier", "a"), step("index", "guide"), step("folder", "b")]), "the index, 1 folder and 1 dossier")
-  const steps = [step("folder", "a", "alreadyThere"), step("document", "b"), step("dossier", "c", "left", "Fetch first."), step("dossier", "d")]
-  const { done, alreadyThere, left } = stepsByFate(steps)
-  assert.deepEqual([done, alreadyThere, left].map(list => list.map(item => item.id)), [["b", "d"], ["a"], ["c"]])
+  const steps = [step("folder", "a", "alreadyThere"), step("document", "b"), step("dossier", "c", "left", "Fetch first."), step("dossier", "d"),
+    step("document", "e", "unconfirmed", "The answer of the host was lost.")]
+  const { done, alreadyThere, left, unconfirmed } = stepsByFate(steps)
+  assert.deepEqual([done, alreadyThere, left, unconfirmed].map(list => list.map(item => item.id)), [["b", "d"], ["a"], ["c"], ["e"]])
+})
+
+test("a run that was stopped or that lost an answer is not finished", () => {
+  assert.equal(unfinished(transfer({ steps: [step("document", "a"), step("dossier", "b", "left", "Fetch first.")] })), false)
+  assert.equal(unfinished(transfer({ complete: false, stopped: "The host is not reachable." })), true)
+  assert.equal(unfinished(transfer({ steps: [step("document", "a", "unconfirmed", "The answer of the host was lost.")] })), true)
 })
 
 test("the refusals that change what the page does are told apart by what local Epic names, and never by words", () => {
