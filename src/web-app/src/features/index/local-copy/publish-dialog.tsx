@@ -30,7 +30,7 @@ export function PublishDialog({ title, flow, onClose }: { title: string; flow: P
       {state.phase === "review" && state.error && <Alert variant="destructive" role="alert"><AlertDescription>{state.error}</AlertDescription></Alert>}
       {listed && <div className="space-y-4">
         {!listed.plan && <p className="text-sm">{withoutPlan(listed)}</p>}
-        <TransferSteps title="Will be sent" steps={listed.wouldSend} among={listed.things} />
+        <TransferSteps title="Will be sent" steps={listed.wouldSend} among={listed.things} sends={listed.things} />
         <TransferSteps title="Will be left as it is" steps={listed.wouldLeave} among={listed.things} />
       </div>}
       {state.phase === "asking" && <Alert role="alert"><AlertDescription>

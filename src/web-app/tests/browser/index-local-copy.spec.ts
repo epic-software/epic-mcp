@@ -359,6 +359,20 @@ test("the local page marks what is not published, and Publish sends only after t
   await expect(app.getByRole("button", { name: "Publish", exact: true })).toBeDisabled()
 })
 
+test("the list of a publish shows what goes along with a document, and which of two files with one name it is", async ({ page }) => {
+  const readme = (id: string, folder: string) => thing("document", id, "onlyLocal", { name: "README.md", folder })
+  const things = [{ ...readme("7k3m9q2d", "Decisions"), title: "Why we chose this", description: "Names the people who decided." }, readme("9q2d7k3m", "Evidence")]
+  await answerLocalCopy(page, {
+    host: held, pc: held, comparisons: [comparison({ index: copy, things, plan: "plan-1",
+      wouldSend: things.map(item => ({ ...step("document", item.id), name: item.name, folder: item.folder })) })],
+  })
+  await page.goto(localPage)
+  const app = page.frameLocator("iframe[title=Epic]")
+  await app.getByRole("button", { name: "Publish", exact: true }).click()
+  const rows = app.getByRole("dialog", { name: "Publish Guide" }).getByRole("region", { name: "Will be sent" }).getByRole("listitem")
+  await expect(rows).toHaveText(["Document README.md (Decisions)Title: Why we chose thisDescription: Names the people who decided.", "Document README.md (Evidence)"])
+})
+
 test("Cancel at the question of the server sends nothing", async ({ page }) => {
   const things = [thing("dossier", briefId, "onlyLocal", { name: "Brief", localRevision: brief.revisionId })]
   const calls = await answerLocalCopy(page, {

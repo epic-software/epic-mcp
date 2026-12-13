@@ -238,6 +238,21 @@ export function kindLabel(kind: PairedKind) {
   return one[0].toUpperCase() + one.slice(1)
 }
 
+/**
+ * What a publish sends along with a thing, as far as its name does not say it already: the title and the description of
+ * an index or a document that is only on this PC. The host and everyone who signs in there get them too, so the person
+ * reads them before the yes.
+ */
+export function sentAlong(step: NamedThing, things: readonly PairedThing[]): { title?: string; description?: string } {
+  const thing = things.find(other => other.kind === step.kind && other.id === step.id)
+  if (!thing) return {}
+  const name = thing.kind === "document" ? thing.name.replace(/\.[^.]*$/, "") : thing.name
+  return {
+    ...(thing.title?.trim() && thing.title !== name ? { title: thing.title } : {}),
+    ...(thing.description?.trim() ? { description: thing.description } : {}),
+  }
+}
+
 /** What a comparison without a plan means for a publish. Things that are left have their reasons, so there is something to publish then, only not now. */
 export function withoutPlan(comparison: IndexComparison): string | undefined {
   if (comparison.plan) return undefined

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ToolError } from "@epic/web-ui/tools"
 import {
-  asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, nameAmong, needsAttention, notBrought, notPublished,
+  asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, nameAmong, needsAttention, notBrought, notPublished, sentAlong,
   refusedWithoutHost, stepsByFate, unfinished, unknownTo, withoutPlan,
 } from "../src/features/index/local-copy/local-copy.ts"
 import { comparison, step, thing, transfer } from "./index-local-copy-fixtures.ts"
@@ -128,6 +128,20 @@ test("counts and reports keep the order and the fate of a run", () => {
     step("document", "e", "unconfirmed", "The answer of the host was lost.")]
   const { done, alreadyThere, left, unconfirmed } = stepsByFate(steps)
   assert.deepEqual([done, alreadyThere, left, unconfirmed].map(list => list.map(item => item.id)), [["b", "d"], ["a"], ["c"], ["e"]])
+})
+
+test("a publish names the title and the description that go along with a thing, as far as its name does not say them", () => {
+  const long = "What was measured.\n" + "x".repeat(5_000)
+  const things = [
+    thing("index", "guide", "onlyLocal", { name: "Guide", title: "Guide", description: "All of it." }),
+    thing("document", "one", "onlyLocal", { name: "field.notes.md", title: "field.notes", description: "" }),
+    thing("document", "two", "onlyLocal", { name: "Notes.md", title: "Field notes", description: long }),
+    thing("document", "guide", "onlyLocal", { name: "Guide.md", title: " ", description: null }),
+    thing("dossier", "brief", "onlyLocal"),
+  ]
+  assert.deepEqual(things.map(item => sentAlong(item, things)), [{ description: "All of it." }, {}, { title: "Field notes", description: long }, {}, {}])
+  // A step that the comparison does not list has nothing to add.
+  assert.deepEqual(sentAlong(step("document", "three"), things), {})
 })
 
 test("a list without a plan says that there is nothing only when nothing is left either", () => {
