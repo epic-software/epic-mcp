@@ -66,12 +66,12 @@ public sealed class IndexAdmissionTests : IDisposable
     {
         // Arrange
         (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
-        IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports");
+        IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports", CancellationToken.None);
         documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Passage"), null, null), CancellationToken.None);
         IndexTestApplication restarted = Sut;
 
         // Act
-        Func<IndexFolder> act = () => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS");
+        Func<IndexFolder> act = () => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS", CancellationToken.None);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexConflictException>();
@@ -88,7 +88,7 @@ public sealed class IndexAdmissionTests : IDisposable
     {
         // Arrange
         (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
-        IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports");
+        IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports", CancellationToken.None);
         UploadReceipt upload = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Exact passage."), null, null), CancellationToken.None).Receipt;
         var statement = new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim",
             [new("Report", "report.md", "Exact passage.", DateTimeOffset.UtcNow, DocumentId: upload.DocumentId)]);

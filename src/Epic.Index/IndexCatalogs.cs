@@ -41,9 +41,14 @@ public sealed class IndexCatalogs(IIndexCatalogStore store) : IIndexCatalogs
     /// <summary>
     /// Validates the index and folder names before storing the folder.
     /// </summary>
-    public IndexFolder CreateFolder(Guid workspaceId, string shortKey, string name)
+    /// <param name="workspaceId">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="name">The name of the folder.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits.</param>
+    /// <returns>The new folder.</returns>
+    public IndexFolder CreateFolder(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken)
     {
-        Folder folder = store.CreateFolder(workspaceId, shortKey, name);
+        Folder folder = store.CreateFolder(workspaceId, shortKey, name, cancellationToken);
         return new(folder.Id, workspaceId, shortKey, folder.Name);
     }
 
@@ -54,9 +59,5 @@ public sealed class IndexCatalogs(IIndexCatalogStore store) : IIndexCatalogs
 
     /// <inheritdoc/>
     Task<IndexFolder> IIndexCatalogs.CreateFolderAsync(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken) =>
-        SynchronousWork.CompleteAsync(() =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return CreateFolder(workspaceId, shortKey, name);
-        });
+        SynchronousWork.CompleteAsync(() => CreateFolder(workspaceId, shortKey, name, cancellationToken));
 }

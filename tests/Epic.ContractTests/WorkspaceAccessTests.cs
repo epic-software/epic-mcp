@@ -725,7 +725,7 @@ public sealed class WorkspaceAccessTests : IDisposable
     private static string Upload(IndexTestApplication index, Guid workspace, string fileName)
     {
         index.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
-        Guid folder = index.Catalogs.CreateFolder(workspace, "research", "Sources").Id;
+        Guid folder = index.Catalogs.CreateFolder(workspace, "research", "Sources", CancellationToken.None).Id;
         string content = Convert.ToBase64String(Encoding.UTF8.GetBytes("# " + fileName + "\n"));
         return index.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, fileName, content, null, null),
             CancellationToken.None).Receipt.DocumentId;

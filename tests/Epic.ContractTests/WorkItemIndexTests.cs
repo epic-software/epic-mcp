@@ -296,7 +296,7 @@ public sealed class WorkItemIndexTests : IDisposable
             """);
         var documents = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database)));
         documents.Catalogs.CreateIndex(s_workspaceId, "research", "Research", "", CancellationToken.None);
-        return (database, documents.Catalogs.CreateFolder(s_workspaceId, "research", "Work items").Id);
+        return (database, documents.Catalogs.CreateFolder(s_workspaceId, "research", "Work items", CancellationToken.None).Id);
     }
 
     private static async Task SqlAsync(string database, string sql)

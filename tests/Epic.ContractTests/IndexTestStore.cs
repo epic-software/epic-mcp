@@ -46,8 +46,8 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
         Use<IIndexCatalogStore>(store => store.CreateIndex(index, cancellationToken));
 
     /// <inheritdoc/>
-    public Folder CreateFolder(Guid workspaceId, string shortKey, string name) =>
-        Use<IIndexCatalogStore, Folder>(store => store.CreateFolder(workspaceId, shortKey, name));
+    public Folder CreateFolder(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken) =>
+        Use<IIndexCatalogStore, Folder>(store => store.CreateFolder(workspaceId, shortKey, name, cancellationToken));
 
     /// <inheritdoc/>
     public UploadStoreResult<UploadResult> Upload(AdmittedUpload upload, CancellationToken cancellationToken) =>

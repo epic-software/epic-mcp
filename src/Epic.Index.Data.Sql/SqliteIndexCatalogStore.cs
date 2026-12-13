@@ -66,10 +66,10 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
     /// Reads the index row and makes one name lookup, so the writer lock is held for two indexed seeks
     /// however large the index grows. The unique folder name index remains the final guard.
     /// </remarks>
-    public Folder CreateFolder(Guid workspaceId, string shortKey, string name) =>
+    public Folder CreateFolder(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken) =>
         _work.Write<Folder>(db =>
         {
-            Guid workspace = catalog.RequireWorkspace(workspaceId);
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
             IndexRow index = new IndexStore(db).Find(workspace, shortKey)
                 ?? throw new IndexNotFoundException("Choose an index in this workspace.");
             Folder folder = new KnowledgeIndex(workspaceId, shortKey, index.Title, index.Description).CreateFolder(name);
@@ -82,5 +82,5 @@ internal sealed class SqliteIndexCatalogStore(IDbContextFactory<IndexDbContext> 
             folders.Add(folder, workspace, shortKey);
             return new(folder, HasWrite: true);
         }, (error, phase) => IndexStorageFailures.Translate(error, phase,
-            $"The Index commit could not be confirmed. Read index {shortKey} in workspace {workspaceId} to check for folder {name}."), CancellationToken.None);
+            $"The Index commit could not be confirmed. Read index {shortKey} in workspace {workspaceId} to check for folder {name}."), cancellationToken);
 }

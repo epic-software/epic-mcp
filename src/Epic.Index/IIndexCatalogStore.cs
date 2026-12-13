@@ -32,6 +32,11 @@ public interface IIndexCatalogStore
     /// <summary>
     /// Admits a folder against retained index membership and persists it in the same transaction.
     /// </summary>
-    Folder CreateFolder(Guid workspaceId, string shortKey, string name);
+    /// <param name="workspaceId">The registered workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="name">The name of the folder.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits, also while it waits for the writer lock.</param>
+    /// <returns>The stored folder.</returns>
+    Folder CreateFolder(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken);
 
 }

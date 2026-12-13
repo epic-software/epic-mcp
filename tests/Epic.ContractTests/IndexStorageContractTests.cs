@@ -4,6 +4,7 @@ using System.Threading.RateLimiting;
 using Epic.Database.Migrations;
 using Epic.Database.Migrations.Migrations;
 using Epic.Index;
+using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
@@ -14,6 +15,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
@@ -179,7 +181,7 @@ public sealed class IndexStorageContractTests : IDisposable
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
 
-        Folder folder = store.CreateFolder(s_workspace, Index, "Sources");
+        Folder folder = store.CreateFolder(s_workspace, Index, "Sources", CancellationToken.None);
 
         // Act
         // Lowercase and hyphenated. Retained rows hold this form, and queries compare it as text.
@@ -187,6 +189,40 @@ public sealed class IndexStorageContractTests : IDisposable
 
         // Assert
         await Assert.That(actual).IsEqualTo(folder.Id.ToString("D"));
+    }
+
+    /// <summary>
+    /// A folder creation that is cancelled while it waits for the write lock stores nothing once the lock is free.
+    /// </summary>
+    /// <param name="cancellationToken">Ends the test with the run.</param>
+    [Test]
+    public async Task CreateFolder_CancelledWhileItWaitsForTheWriteLock_StoresNoFolder(CancellationToken cancellationToken)
+    {
+        // Arrange: a second connection holds the write lock, and the creation is cancelled when it asks for the lock.
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        using var cancellation = new CancellationTokenSource();
+        var atTheLock = new CancellationAtTheWriteLock(cancellation);
+        var services = new ServiceCollection();
+        services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(path));
+        services.AddIndexDataSql(path);
+        LostSqliteCommitAcknowledgement.AttachTo(services, atTheLock);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IIndexCatalogs catalogs = new IndexCatalogs(provider.GetRequiredService<IIndexCatalogStore>());
+        await using EpicDbContext holder = EpicDbContextFactory.Create(path);
+        await holder.Database.OpenConnectionAsync(cancellationToken);
+        using SqliteTransaction held = ((SqliteConnection)holder.Database.GetDbConnection()).BeginTransaction(deferred: false);
+
+        // Act: on another thread, because the creation waits for the lock where it is called.
+        Task<IndexFolder> creation = Task.Run(() => catalogs.CreateFolderAsync(s_workspace, Index, "Sources", cancellation.Token), cancellationToken);
+        await Task.WhenAny(atTheLock.Asked, creation).WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(300), cancellationToken);
+        held.Rollback();
+
+        // Assert
+        await Assert.That(atTheLock.Asked.IsCompletedSuccessfully).IsTrue();
+        await Assert.That(async () => await creation).Throws<OperationCanceledException>();
+        await Assert.That((await store.SourcesAsync(s_workspace, Index, CancellationToken.None)).Folders).IsEmpty();
+        await Assert.That(await holder.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexFolders").SingleAsync(cancellationToken)).IsEqualTo(0);
     }
 
     [Test]
@@ -1154,9 +1190,9 @@ public sealed class IndexStorageContractTests : IDisposable
     {
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
-        store.CreateFolder(s_workspace, Index, "Sources");
+        store.CreateFolder(s_workspace, Index, "Sources", CancellationToken.None);
         store.CreateIndex(new KnowledgeIndex(s_workspace, "other", "Other", ""), CancellationToken.None);
-        Folder other = store.CreateFolder(s_workspace, "other", "Other sources");
+        Folder other = store.CreateFolder(s_workspace, "other", "Other sources", CancellationToken.None);
         await ExecuteAsync(path, $"UPDATE IndexFolders SET FolderId = {"not-a-guid"} WHERE IndexKey = {Index}");
 
         // Act
@@ -1245,7 +1281,7 @@ public sealed class IndexStorageContractTests : IDisposable
 
     private static async Task<Guid> UploadEvidence(IndexTestStore store)
     {
-        Folder folder = store.CreateFolder(s_workspace, Index, "Sources");
+        Folder folder = store.CreateFolder(s_workspace, Index, "Sources", CancellationToken.None);
         var command = new UploadCommand(s_upload, new(s_workspace, Index), folder.Id, "Evidence.md",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence)), null, null);
         var admitted = AdmittedUpload.Create(command, new DocumentId(Document));

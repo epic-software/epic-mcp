@@ -95,7 +95,7 @@ public sealed class IndexUploadTests : IDisposable
         var other = new IndexTestApplication(new IndexTestStore(path,
             new SqliteWorkspaceCatalogQueryService(path, WorkspaceAccess.Only(otherWorkspace))));
         other.Catalogs.CreateIndex(otherWorkspace, "research", "Research", "", CancellationToken.None);
-        Guid otherFolder = other.Catalogs.CreateFolder(otherWorkspace, "research", "Sources").Id;
+        Guid otherFolder = other.Catalogs.CreateFolder(otherWorkspace, "research", "Sources", CancellationToken.None).Id;
         var operation = Guid.NewGuid();
         var original = new UploadCommand(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null);
         var independent = new UploadCommand(operation, new(otherWorkspace, "research"), otherFolder, "Evidence.md", Encode("Other"), null, null);
@@ -296,6 +296,6 @@ public sealed class IndexUploadTests : IDisposable
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "uploads", "Uploads");
         var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
         documents.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
-        return (path, workspace, documents.Catalogs.CreateFolder(workspace, "research", "Sources").Id, documents);
+        return (path, workspace, documents.Catalogs.CreateFolder(workspace, "research", "Sources", CancellationToken.None).Id, documents);
     }
 }
