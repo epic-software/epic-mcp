@@ -9,12 +9,15 @@ namespace Epic.Mcp;
 /// <remarks>
 /// The check reports what argument binding would reject without saying why: a missing required argument, an
 /// argument the tool does not declare, and a value of the wrong JSON type at any depth. It also holds a call to
-/// the two constraints a tool declares in its schema and binding does not enforce: text that is none of the
-/// values an <c>enum</c> lists, and a number outside a declared <c>minimum</c> or <c>maximum</c>. Text that
-/// binding still reads as an enumeration member passes: another letter case, surrounding spaces, a number as
-/// text and a comma-separated list. It does not enforce the <c>required</c> list of a nested object or reject
-/// its unknown members, because binding accepts both and the tool reports them in its own words. Other schema
-/// rules are left to binding and the tool. Stateless and safe for concurrent use.
+/// the two constraints a tool declares in its schema and binding does not enforce: a value that is none of the
+/// names an <c>enum</c> lists, and a number outside a declared <c>minimum</c> or <c>maximum</c>. A listed name
+/// passes in another letter case and with spaces around it, as binding reads it. A number, a number as text and
+/// a comma-separated list of names do not pass, although binding reads each as a member of an enumeration: the
+/// schema lists no number, and the member that a number selects follows the order of the members in the code.
+/// So a caller that fills in zero does not choose what the first member happens to be. It does not enforce the
+/// <c>required</c> list of a nested object or reject its unknown members, because binding accepts both and the
+/// tool reports them in its own words. Other schema rules are left to binding and the tool. Stateless and safe
+/// for concurrent use.
 /// </remarks>
 public static class ToolArguments
 {
@@ -86,13 +89,6 @@ public static class ToolArguments
             return;
         }
 
-        bool hasChoices = schema.TryGetProperty("enum", out JsonElement choices) && choices.ValueKind == JsonValueKind.Array;
-        if (hasChoices && value.ValueKind == JsonValueKind.Number)
-        {
-            // The string enum converter also accepts numeric JSON values.
-            return;
-        }
-
         if (TryReadTypes(schema, out string[] types, out bool allowsNull))
         {
             string? format = schema.TryGetProperty("format", out JsonElement declared) && declared.ValueKind == JsonValueKind.String
@@ -116,8 +112,8 @@ public static class ToolArguments
             }
         }
 
-        if (hasChoices && value.ValueKind == JsonValueKind.String && Choices(choices) is { Length: > 0 } allowed
-            && !IsChoice(allowed, value.GetString()!))
+        if (schema.TryGetProperty("enum", out JsonElement choices) && Names(choices) is { Length: > 0 } allowed
+            && !IsName(allowed, value))
         {
             problems.Add($"'{path}' must be one of: {string.Join(", ", allowed)}.");
             return;
@@ -150,16 +146,21 @@ public static class ToolArguments
         }
     }
 
-    private static string[] Choices(JsonElement choices) =>
-        [.. choices.EnumerateArray().Where(choice => choice.ValueKind == JsonValueKind.String).Select(choice => choice.GetString()!)];
+    // The names an enum lists, or none when it lists anything else than names and null: only names are judged here.
+    private static string[] Names(JsonElement choices) =>
+        choices.ValueKind == JsonValueKind.Array
+            && choices.EnumerateArray().All(choice => choice.ValueKind is JsonValueKind.String or JsonValueKind.Null)
+            ? [.. choices.EnumerateArray().Where(choice => choice.ValueKind == JsonValueKind.String).Select(choice => choice.GetString()!)]
+            : [];
 
-    // Binding reads an enumeration member whatever its letter case, with surrounding spaces, from a number as text and from a list.
-    private static bool IsChoice(string[] allowed, string text)
+    // Binding reads a member of an enumeration from its name in any letter case and with spaces around it. It also reads
+    // one from a number, from a number as text and from a list of names. Those are no name that the schema lists.
+    private static bool IsName(string[] allowed, JsonElement value) => value.ValueKind switch
     {
-        string candidate = text.Trim();
-        return allowed.Contains(candidate, StringComparer.OrdinalIgnoreCase) || candidate.Contains(',', StringComparison.Ordinal)
-            || long.TryParse(candidate, NumberStyles.Integer, CultureInfo.InvariantCulture, out _);
-    }
+        JsonValueKind.String => allowed.Contains(value.GetString()!.Trim(), StringComparer.OrdinalIgnoreCase),
+        JsonValueKind.Number => false,
+        _ => true
+    };
 
     // Returns the range a number must be in when it is outside it, or null when it is inside or the schema declares none.
     private static string? OutOfRange(JsonElement schema, JsonElement value)
