@@ -27,7 +27,7 @@ public sealed class RegisteredRequest<TServices>
     public RequestType<TServices> Type { get; }
 
     /// <summary>
-    /// Gets the text a model reads about the type.
+    /// Gets the text a model reads about the type, as it was when the type was registered.
     /// </summary>
     public RequestText Text { get; }
 
@@ -154,7 +154,8 @@ public sealed class RegisteredRequest<TServices>
 /// supported version follows. Each of these is a programming error.
 /// </para>
 /// <para>
-/// Immutable after construction and safe for concurrent use.
+/// Immutable after construction and safe for concurrent use. The registry keeps a copy of the text of each
+/// registration, so a caller that changes its dictionaries afterwards changes nothing here.
 /// </para>
 /// </remarks>
 /// <typeparam name="TServices">The application operations that the handlers of the module run on.</typeparam>
@@ -199,6 +200,7 @@ public sealed class RequestRegistry<TServices>
         }
 
         _requests = [.. requests];
+        Requests = Array.AsReadOnly(_requests);
         _retired = [.. Retire(retired ?? [], known, requests)];
         TypeNames = [.. _requests.Select(request => request.Type.Name).Distinct(StringComparer.Ordinal)];
     }
@@ -217,7 +219,7 @@ public sealed class RequestRegistry<TServices>
     /// Gets the request types that this installation offers, each version of a type as its own entry, in the order
     /// they were registered.
     /// </summary>
-    public IReadOnlyList<RegisteredRequest<TServices>> Requests => _requests;
+    public IReadOnlyList<RegisteredRequest<TServices>> Requests { get; }
 
     /// <summary>
     /// Gets the names of the request types that this installation offers, each once, in the order they were registered.
@@ -295,8 +297,9 @@ public sealed class RequestRegistry<TServices>
     private RegisteredRequest<TServices>? Register(RequestRegistration<TServices> registration, List<RegisteredRequest<TServices>> registered)
     {
         RequestType<TServices> type = registration.Type;
-        RequestText text = registration.Text;
-        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(registration.Text);
+        // The copy is taken before the checks below, so what they check is what the registry keeps.
+        RequestText text = registration.Text.Snapshot();
         if (!type.Name.StartsWith(Module + ".", StringComparison.Ordinal))
         {
             throw new InvalidOperationException($"The request type '{type.Name}' does not belong to the module '{Module}'.");

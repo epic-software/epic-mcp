@@ -67,6 +67,58 @@ public sealed class RequestPipelineTests
     }
 
     /// <summary>
+    /// The registry keeps copies of the dictionaries that a registration hands over. A caller that changes its own
+    /// afterwards changes neither the contract nor the text that the registry gives out.
+    /// </summary>
+    [Test]
+    public async Task Registry_KeepsWhatItRegistered_WhenTheCallerChangesItsDictionaries()
+    {
+        // Arrange
+        var fields = new Dictionary<string, string> { ["text"] = "The note." };
+        var preconditions = new Dictionary<string, string> { ["expectedRevision"] = "Optional. The revision the notebook must have." };
+        var example = new Dictionary<string, string> { ["expectedRevision"] = "r1" };
+        RequestText text = Text();
+        var registry = new RequestRegistry<Notes>("notes", InstallationKind.Standalone,
+            [new(new AddNote(), text with { Fields = fields, Preconditions = preconditions, Example = text.Example with { Preconditions = example } })]);
+        string before = RequestContracts.Contract(registry.Requests.Single());
+
+        // Act
+        fields["text"] = "Another text.";
+        preconditions.Clear();
+        example["expectedRevision"] = "r2";
+        string after = RequestContracts.Contract(registry.Requests.Single());
+
+        // Assert
+        RequestText kept = registry.Requests.Single().Text;
+        await Assert.That(after).IsEqualTo(before);
+        await Assert.That(kept.Fields["text"]).IsEqualTo("The note.");
+        await Assert.That(kept.Preconditions.Keys).IsEquivalentTo(new[] { "expectedRevision" });
+        await Assert.That(kept.Example.Preconditions["expectedRevision"]).IsEqualTo("r1");
+    }
+
+    /// <summary>
+    /// Whoever reads the registry cannot change it through what it gives out: the list of requests, and the texts of
+    /// a request, refuse a write also for a reader that asks them for their writable form.
+    /// </summary>
+    [Test]
+    public async Task Registry_GivesOutCollectionsThatRefuseAWrite()
+    {
+        // Arrange
+        RequestRegistry<Notes> registry = Registry();
+        RegisteredRequest<Notes> request = registry.Requests.Single();
+
+        // Act
+        Action replace = () => ((IList<RegisteredRequest<Notes>>)registry.Requests)[0] = null!;
+        Action clear = () => ((IDictionary<string, string>)request.Text.Preconditions).Clear();
+
+        // Assert
+        await Assert.That(replace).ThrowsExactly<NotSupportedException>();
+        await Assert.That(clear).ThrowsExactly<NotSupportedException>();
+        await Assert.That(registry.Requests.Single()).IsSameReferenceAs(request);
+        await Assert.That(RequestContracts.Contract(request)).IsEqualTo(Contract);
+    }
+
+    /// <summary>
     /// The registry refuses a registration that would mislead a caller.
     /// </summary>
     /// <param name="fault">The fault of the registration.</param>
