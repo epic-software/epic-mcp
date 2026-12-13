@@ -127,6 +127,70 @@ test("a fetch that ends while an upload is paused keeps its result on screen unt
   await expect(app.getByRole("dialog")).toHaveCount(0)
 })
 
+const back = (app: FrameLocator, entries = 1) => app.locator("body").evaluate((body, count) => body.ownerDocument.defaultView?.history.go(-count), entries)
+
+test("a publish that is on its way keeps its dialog when the person goes back to the host, and tells there what it did", async ({ page }) => {
+  const planned = comparison({ index: copy, things: [thing("dossier", briefId, "onlyLocal", { name: "Brief", localRevision: brief.revisionId })], plan: "plan-1",
+    wouldSend: [{ ...step("dossier", briefId), name: "Brief" }] })
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: { ...held, dossiers: [brief] }, comparisons: [planned], held: ["index_local_copy_publish"],
+    publishes: [transfer({ index: copy, steps: [{ ...step("dossier", briefId), name: "Brief" }] })],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await rail(app).getByRole("button", { name: "Guide", exact: true }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/workspace-1/GUIDE")
+  await pages(app).getByRole("link", { name: "Local indexes", exact: true }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/local")
+  await rail(app).getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Publish", exact: true }).click()
+  const dialog = app.getByRole("dialog", { name: "Publish Guide" })
+  await dialog.getByRole("button", { name: "Publish", exact: true }).click()
+  await expect.poll(async () => (await calls("index_local_copy_publish")).length).toBe(1)
+
+  const hostReads = async () => (await calls("index_dossier_list")).filter(args => args.storage === "connected").length
+  const before = await hostReads()
+  await back(app, 2)
+  await expect.poll(() => hash(app)).toBe("#/index/workspace-1/GUIDE")
+  await expect(dialog).toContainText("Publishing…")
+  // The page reads its dossiers once when it opens.
+  await expect.poll(hostReads).toBe(before + 1)
+  await releaseAnswers(page)
+  await expect(dialog.getByRole("region", { name: "Sent" })).toContainText("Brief")
+  // The page of the host is the one on screen, so it reads what the publish changed.
+  await expect.poll(hostReads).toBe(before + 2)
+  expect(await hash(app)).toBe("#/index/workspace-1/GUIDE")
+})
+
+test("a fetch that is on its way keeps its dialog on the pages of this PC, and opens the copy there when the person asks for it", async ({ page }) => {
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: empty, comparisons: [comparison({ index: copy, onThisPc: false }), comparison({ index: copy })],
+    fetches: [transfer({ index: copy, steps: [step("index", "Guide")] })], held: ["index_local_copy_fetch"],
+  })
+  await page.goto("/epic-app.html?guide&connected&initial=research&page=" + encodeURIComponent("#/index/local"))
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(app.getByText("This workspace has no indexes yet.")).toBeVisible()
+  await pages(app).getByRole("link", { name: "Connected indexes", exact: true }).click()
+  await rail(app).getByRole("button", { name: "Guide", exact: true }).click()
+  await app.getByRole("button", { name: "Work on a local copy" }).click()
+  await expect.poll(async () => (await calls("index_local_copy_fetch")).length).toBe(1)
+
+  await back(app, 2)
+  await expect.poll(() => hash(app)).toBe("#/index/local")
+  const dialog = app.getByRole("dialog", { name: "Work on a local copy of Guide" })
+  await expect(dialog).toContainText("Bringing it to this PC…")
+  await releaseAnswers(page)
+  await expect(dialog.getByRole("region", { name: "Brought to this PC" })).toContainText("Guide")
+  expect(await hash(app)).toBe("#/index/local")
+
+  // The catalog of this page is from before the fetch, so it was read again.
+  await dialog.getByRole("button", { name: "Open the local copy" }).click()
+  await expect.poll(() => hash(app)).toBe("#/index/local/workspace-1/GUIDE")
+  await expect(rail(app).getByRole("button", { name: "Guide", exact: true })).toHaveAttribute("aria-current", "page")
+  await expect(app.getByRole("region", { name: "Local copy", exact: true })).toBeVisible()
+  await expect(app.getByRole("dialog")).toHaveCount(0)
+})
+
 test("a workspace of the host joins this PC only after the person agrees, and the copy opens without selecting it", async ({ page }) => {
   const handbook = { workspaceId: shared.id, shortKey: "handbook", title: "Handbook", description: "" }
   const target = { workspaceId: handbook.workspaceId, shortKey: handbook.shortKey }

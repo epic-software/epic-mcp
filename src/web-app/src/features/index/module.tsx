@@ -4,7 +4,7 @@ import { createIndexGateway } from "./gateway"
 import { IndexDiagramRenderer, IndexLinkOpener } from "./index-markdown"
 import { IndexApp } from "./index-app"
 import { connectedIndexPages, indexHome, indexHref, indexPages, indexStorage } from "./routes"
-import { indexWorkspace, type IndexLocation, type IndexStorage } from "./index-navigation"
+import { indexWorkspace, type IndexLocation, type IndexStorage, type KnowledgeIndex } from "./index-navigation"
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
 import { href, navigateHash } from "@epic/web-ui/router"
 import { RegisterViewPicker } from "../../lib/view-picker"
@@ -25,6 +25,8 @@ type IndexScope = {
   setCatalog: (workspaces: WorkspaceIdentity[]) => void
   setHasDraft: (hasDraft: boolean) => void
   openCreatedOwner: (id: string) => void
+  /** Opens the page of an index of this storage, and shows the workspace of that index without selecting it on this PC. */
+  openIndex: (index: Pick<KnowledgeIndex, "workspaceId" | "shortKey">) => void
 }
 const IndexWorkspace = createContext<IndexScope | undefined>(undefined)
 
@@ -139,7 +141,11 @@ function IndexStorageScope({ context, storage, opened, children }: {
     setCatalog, setHasDraft, openCreatedOwner: id => {
       if (id === workspace?.id) { if (id !== shared?.id) setOverride(id) }
       else openLocally(id)
-    } }}>{children}</IndexWorkspace.Provider>
+    },
+    openIndex: ({ workspaceId, shortKey }) => leavePage(() => {
+      setOverride(workspaceId === shared?.id ? undefined : workspaceId)
+      navigateHash(indexHref({ view: "index", workspaceId, shortKey }, storage))
+    }) }}>{children}</IndexWorkspace.Provider>
 }
 
 function IndexPage({ context, route, hash }: { context: PageContext; route: IndexLocation; hash: string }) {
@@ -161,7 +167,7 @@ function IndexPage({ context, route, hash }: { context: PageContext; route: Inde
         discoverWorkspace={scope.discoverWorkspace} preferredWorkspaceId={scope.preferredWorkspaceId}
         preferredOwner={scope.preferredOwner} fixedOwner={scope.fixedOwner}
         workspaceUnavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}
-        onCreatedWorkspace={scope.openCreatedOwner} route={page.route} hash={page.hash}
+        onCreatedWorkspace={scope.openCreatedOwner} onOpenIndex={scope.openIndex} route={page.route} hash={page.hash}
         onRoute={location => navigateHash(indexHref(location, storage))} />
     </IndexLinkOpener.Provider>
   </IndexDiagramRenderer.Provider>

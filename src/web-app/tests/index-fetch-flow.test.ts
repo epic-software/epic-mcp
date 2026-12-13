@@ -187,3 +187,22 @@ test("what a fetch brought waits for the page that shows it until it is dismisse
   arrivals.set(result)
   assert.equal(changes, 2)
 })
+
+test("what a fetch brought is kept until its page was shown and another one is", () => {
+  const arrivals = createArrivals()
+  const result = transfer()
+  const copy = index.workspaceId + "/" + index.shortKey
+  arrivals.set(result)
+  // The start page is still on screen while the copy opens, or while a draft keeps the person there.
+  arrivals.visit(undefined)
+  assert.equal(arrivals.getSnapshot(), result)
+  arrivals.visit(copy)
+  assert.equal(arrivals.getSnapshot(), result)
+  arrivals.visit(index.workspaceId + "/handbook")
+  assert.equal(arrivals.getSnapshot(), undefined)
+
+  // The same result again is a new arrival.
+  arrivals.set(result)
+  arrivals.visit(undefined)
+  assert.equal(arrivals.getSnapshot(), result)
+})

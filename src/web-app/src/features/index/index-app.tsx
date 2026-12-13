@@ -59,7 +59,7 @@ function DocumentReader({ document, markdown, error }: { document: IndexDocument
   </article>
 }
 
-export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, discoverWorkspace, preferredWorkspaceId, preferredOwner, fixedOwner, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace }: {
+export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, discoverWorkspace, preferredWorkspaceId, preferredOwner, fixedOwner, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace, onOpenIndex }: {
   gateway: IndexGateway
   requestedWorkspaceId?: string
   heldWorkspaceId?: string
@@ -75,6 +75,8 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   onDraftChange: (hasDraft: boolean) => void
   onWorkspaces: (workspaces: IndexCatalog["workspaces"]) => void
   onCreatedWorkspace: (workspaceId: string) => void
+  /** Opens the page of an index of this storage, in the workspace of that index. */
+  onOpenIndex: (index: IndexScope) => void
 }) {
   const { call: callIndex } = gateway
   const sourceState = useMemo(() => createIndexSources((index, signal) =>
@@ -293,8 +295,13 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
     if (scope && !scope.refreshing) void readDossiers(target, scope.abort.signal)
   }
 
-  // A fetch or a publish can change what this PC holds of an index.
+  // A fetch or a publish can change what this storage holds of an index. The first one makes the index there, and a
+  // catalog that was read before it does not have that index yet.
   function rereadIndex(target: IndexScope) {
+    if (!catalog?.indexes.some(item => indexKey(item) === indexKey(target))) {
+      catalogRead.reload()
+      return
+    }
     retryDossiers(target)
     void refreshSources(target).catch(() => undefined)
   }
@@ -534,7 +541,8 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
 
   const indexDossiers = index && groups.get(indexKey(index))
   return <LocalCopy storage={gateway.named} location={location} index={index} workspace={workspace} sources={indexSources}
-    dossiers={indexDossiers?.state === "ready" ? indexDossiers.dossiers : undefined} busy={toolbarBusy} onChanged={rereadIndex}>
+    dossiers={indexDossiers?.state === "ready" ? indexDossiers.dossiers : undefined} busy={toolbarBusy} onChanged={rereadIndex}
+    onOpenIndex={onOpenIndex}>
     <DraftMarker label="Index" dirty={hasDraft} />
     <DossierPanel key={visit + reopened}
       sidebar={indexRail} workspace={listWorkspace} crumbs={crumbs} actions={actions} catalogFeedback={<>{catalogFeedback}<LocalCopyNotice /></>} fallback={fallback}
