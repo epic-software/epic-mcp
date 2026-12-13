@@ -21,8 +21,8 @@ namespace Epic.Infra.Hosted.Http;
 /// the repeat after a 401. When the person signed in again in between, perhaps as somebody else, the request is not
 /// sent, or not sent again, and the caller learns that the sign-in changed
 /// (<see cref="HostUnavailableReason.SignInChanged"/>) and that the host carried nothing out. This holds for one
-/// request: the next one is sent as the sign-in that is kept when it starts, so an operation of several requests can
-/// start as one person and go on as another.</para>
+/// request. An operation of several requests is held to one sign-in by the <see cref="SignInScope"/> that its caller
+/// starts: without one, the next request is sent as the sign-in that is kept by then.</para>
 /// <para>Every request names local Epic and the version of its build (<see cref="HostUserAgent"/>), and nothing
 /// else about its sender.</para>
 /// </remarks>
@@ -124,6 +124,7 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(exchange.MaximumAnswerBytes);
         HostAccess access = await tokens.CurrentAsync(cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
+        SignInScope.Require(access);
 
         // Each of the two repeats is allowed once for the whole request, whatever the order they come in. A renewed
         // token gives a read no second repeat for a transient failure, so a request is sent three times at most.

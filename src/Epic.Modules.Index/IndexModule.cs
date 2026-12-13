@@ -5,6 +5,7 @@ using Epic.Index.Data.Sql;
 using Epic.Index.Requests;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Index.Pairing;
@@ -158,6 +159,17 @@ public sealed class IndexModule : IMcpModule
         server.Services.AddRequestLog();
         server.Services.AddSingleton(provider => new IndexRequests(requests,
             new(provider.GetRequiredService<IndexChanges>()), provider.GetRequiredService<IRequestRecorder>()));
+        if (Connected)
+        {
+            // One call of a tool is one operation of one person. A publish sends many requests and waits for the person in
+            // between, so without this its later requests could go out as somebody who signed in meanwhile.
+            server.WithRequestFilters(static filters => filters.AddCallToolFilter(static next => async (context, cancellationToken) =>
+            {
+                using SignInScope scope = SignInScope.Begin();
+                return await next(context, cancellationToken);
+            }));
+        }
+
         IndexToolSurface.Register(server, Connected, requests);
         server.WithResources<IndexResources>().WithPrompts([typeof(IndexPrompts)]).WithMcpApps();
     }
