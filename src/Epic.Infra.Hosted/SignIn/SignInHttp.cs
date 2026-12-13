@@ -79,20 +79,25 @@ internal sealed partial class SignInHttp(HostTransport transport)
 /// <param name="Status">The HTTP status.</param>
 /// <param name="MetadataAddress">The address of sign-in metadata that a challenge names, if the answer has one.</param>
 /// <param name="Json">The JSON object of the body, if the body is one.</param>
+/// <remarks>
+/// The body comes from a host or an authorization server and is untrusted. Reading one of its members throws
+/// <see cref="HostSignInException"/> when the body holds text that is no Unicode, such as half of a surrogate pair. The
+/// parser checks the grammar of JSON only and lets that pass.
+/// </remarks>
 internal sealed record SignInAnswer(int Status, string? MetadataAddress, JsonElement? Json)
 {
     /// <summary>
     /// Reads a member that is a string.
     /// </summary>
     internal string? Text(string name) =>
-        Json is { } json && json.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        Member(name, static value => value.ValueKind == JsonValueKind.String ? value.GetString() : null);
 
     /// <summary>
     /// Reads a member that is a list of strings. A list with anything else in it counts as absent.
     /// </summary>
-    internal IReadOnlyList<string>? Texts(string name)
+    internal IReadOnlyList<string>? Texts(string name) => Member<IReadOnlyList<string>>(name, static value =>
     {
-        if (Json is not { } json || !json.TryGetProperty(name, out JsonElement value) || value.ValueKind != JsonValueKind.Array)
+        if (value.ValueKind != JsonValueKind.Array)
         {
             return null;
         }
@@ -109,23 +114,18 @@ internal sealed record SignInAnswer(int Status, string? MetadataAddress, JsonEle
         }
 
         return texts;
-    }
+    });
 
     /// <summary>
     /// Reads a member that is <see langword="true"/>.
     /// </summary>
-    internal bool Flag(string name) => Json is { } json && json.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.True;
+    internal bool Flag(string name) => Member(name, static value => value.ValueKind == JsonValueKind.True);
 
     /// <summary>
     /// Reads a member that is a number of seconds, as a number or as digits in a string.
     /// </summary>
-    internal TimeSpan? Seconds(string name)
+    internal TimeSpan? Seconds(string name) => Member<TimeSpan?>(name, static value =>
     {
-        if (Json is not { } json || !json.TryGetProperty(name, out JsonElement value))
-        {
-            return null;
-        }
-
         long seconds = value.ValueKind switch
         {
             JsonValueKind.Number when value.TryGetInt64(out long number) => number,
@@ -134,5 +134,20 @@ internal sealed record SignInAnswer(int Status, string? MetadataAddress, JsonEle
             _ => 0
         };
         return seconds is > 0 and <= 366L * 24 * 60 * 60 ? TimeSpan.FromSeconds(seconds) : null;
+    });
+
+    // Text that is no Unicode fails where it is decoded: in the value that is read, and already in the search for the
+    // member, which decodes the names that are written with an escape.
+    private T? Member<T>(string name, Func<JsonElement, T?> read)
+    {
+        try
+        {
+            return Json is { } json && json.TryGetProperty(name, out JsonElement value) ? read(value) : default;
+        }
+        catch (InvalidOperationException undecodable)
+        {
+            throw new HostSignInException($"An answer of the sign-in (status {Status}) holds text that is not valid Unicode, so local Epic "
+                + "cannot read it.", undecodable);
+        }
     }
 }
