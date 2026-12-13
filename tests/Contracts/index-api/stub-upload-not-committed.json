@@ -1,0 +1,28 @@
+{
+  "operation": "upload",
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/uploads/10000000-0000-0000-0000-000000000021",
+    "body": {
+      "folderId": "10000000-0000-0000-0000-000000000026",
+      "fileName": "evidence.md",
+      "contentText": "# Evidence",
+      "title": "Evidence"
+    }
+  },
+  "answer": {
+    "status": 503,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "code": "MOD101",
+      "failure": "Unavailable",
+      "message": "Epic could not access or update the Index database.",
+      "writeOutcome": "NotCommitted"
+    }
+  },
+  "connector": {
+    "failure": "Unavailable",
+    "code": "MOD101",
+    "writeOutcome": "NotCommitted"
+  }
+}

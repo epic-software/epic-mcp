@@ -62,6 +62,9 @@ const requestKeyed: ReadonlySet<keyof IndexResults> = new Set(["summaryStatus"])
 export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge, storage?: IndexStorage, connected = false) {
   const named: NamedStorage | undefined = storage ?? (connected ? "connected" : undefined)
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
+  // The storage on the host has no summaries, so its pages ask for none after an upload and offer none for a document.
+  // Elsewhere a summary needs a client that takes a message, because the model in the conversation writes it.
+  const canSummarize = canMessage && named !== "connected"
   const client = createToolClient(app)
 
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
@@ -129,7 +132,7 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge,
     return { requestId, delivery }
   }
 
-  return { call, requestSummary, canMessage, storage, named, openExternalLink: (url: string) => openExternalLink(app, url) }
+  return { call, requestSummary, canSummarize, storage, named, openExternalLink: (url: string) => openExternalLink(app, url) }
 }
 
 export type IndexGateway = ReturnType<typeof createIndexGateway>

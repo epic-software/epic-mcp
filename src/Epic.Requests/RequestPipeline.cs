@@ -15,7 +15,7 @@ namespace Epic.Requests;
 /// <list type="number">
 /// <item><description>Step 3, the request type. It finds the type and the version in the registry of this installation, refuses a retired version with the address of the contract that follows it, and reads the target as the kind of thing the type acts on.</description></item>
 /// <item><description>Step 4, permission and budget. It demands the actions that the type declares, each as one check with the target as the type writes it, the request type and its version, the kind of installation and the door. That draws the permit of the rate limit.</description></item>
-/// <item><description>Step 5, the contract. It checks the preconditions and the input against the contract of the type, and computes the fingerprint of the request.</description></item>
+/// <item><description>Step 5, the contract. It computes the fingerprint of the request, and checks the preconditions and the input against the contract of the type. A request with text that is not valid Unicode has no fingerprint and is refused here like any other input that breaks the contract.</description></item>
 /// <item><description>Step 7, run and commit. The handler of the type calls one application operation. For a type that completes in one commit, the store looks the request up, compares the precondition, draws the budget of the effect, writes and adds the row of the request, all inside one write.</description></item>
 /// <item><description>Step 8, the receipt, for a success and for a refusal.</description></item>
 /// <item><description>Step 9, the log line.</description></item>
@@ -129,7 +129,14 @@ public sealed class RequestPipeline<TServices>
         ModuleResult<RequestResult> result = await _invocation.InvokeRequestAsync(authorization, checks, writes: true, () =>
         {
             // Step 5: the contract. The content is read here for the first time, so the fingerprint is computed here.
-            read.Fingerprint = RequestFingerprint.Of(addressed.Envelope);
+            if (!RequestFingerprint.TryOf(addressed.Envelope, out string? fingerprint, out string? unreadable))
+            {
+                // Text that is not valid Unicode has no canonical form. The request has no fingerprint, and its record holds none.
+                return ValueTask.FromResult<RequestResult>(InvalidInput(
+                    [new(unreadable, "holds text that is not valid Unicode, such as half of a surrogate pair.")]));
+            }
+
+            read.Fingerprint = fingerprint;
             if (BrokenContract(request, addressed.Envelope, out IReadOnlyDictionary<string, string> preconditions) is { } broken)
             {
                 return ValueTask.FromResult<RequestResult>(broken);
@@ -138,7 +145,7 @@ public sealed class RequestPipeline<TServices>
             // Step 6, the person's yes, has its place here. It is not built.
 
             // Step 7: run and commit. The store operation draws the budget inside its write, once it knows that the request is new.
-            var entry = new RequestEntry(envelope.RequestId, request.Type.Name, request.Type.Version, read.Fingerprint,
+            var entry = new RequestEntry(envelope.RequestId, request.Type.Name, request.Type.Version, fingerprint,
                 addressed.Envelope.Target, origin, Confirmed);
             var budget = new RequestBudget(() =>
             {
@@ -219,14 +226,16 @@ public sealed class RequestPipeline<TServices>
         out IReadOnlyDictionary<string, string> preconditions)
     {
         IReadOnlyList<SchemaFault> faults = request.FindFaults(envelope, out preconditions);
-        return faults.Count == 0
-            ? null
-            : new RequestResult.Refused(RequestCode.InvalidInput, string.Join(" ", faults.Select(fault => $"{fault.Field} {fault.Reason}")))
-            {
-                Field = faults[0].Field,
-                Next = "Read the contract, correct the request and send it again."
-            };
+        return faults.Count == 0 ? null : InvalidInput(faults);
     }
+
+    // The refusal of step 5: every fault in the message, and the first field at fault.
+    private static RequestResult.Refused InvalidInput(IReadOnlyList<SchemaFault> faults) =>
+        new(RequestCode.InvalidInput, string.Join(" ", faults.Select(fault => $"{fault.Field} {fault.Reason}")))
+        {
+            Field = faults[0].Field,
+            Next = "Read the contract, correct the request and send it again."
+        };
 
     // Step 8. The receipt of a request that reached the permission step.
     private static RequestReceipt ReceiptOf(RequestEnvelope envelope, RegisteredRequest<TServices> request, ModuleResult<RequestResult> result)

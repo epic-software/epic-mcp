@@ -219,7 +219,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
         CallToolResult local = await server.CallAsync("index_catalog", new { storage = "local" }, cancellationToken);
         CallToolResult written = await server.CallAsync("index_create",
             new { workspaceId = CatalogSeed.Workspace, shortKey = Key, title = "Own notes", storage = "local" }, cancellationToken);
-        CallToolResult alone = standalone.Call("index_catalog", new { });
+        CallToolResult alone = standalone.Call("index_catalog", new { }, cancellationToken);
 
         // Assert
         await Assert.That((StorageOf(own), StorageOf(named), StorageOf(local), StorageOf(written), StorageOf(alone)))

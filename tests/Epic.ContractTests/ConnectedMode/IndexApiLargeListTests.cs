@@ -21,7 +21,7 @@ public sealed class IndexApiLargeListTests : IDisposable
 {
     private const string Key = "large";
 
-    // What local Epic reads of one answer: the largest document and room for a byte order mark.
+    // What local Epic reads of one answer: the largest document with a little room above it.
     private const long MaximumAnswerBytes = MarkdownDocument.MaximumSize + 1024;
 
     // The operation budget of the suite, which allows for concurrent CI runs.

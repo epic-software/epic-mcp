@@ -14,7 +14,10 @@ public enum HostUnavailableReason
     /// <summary>The host did not answer within the time a request gets.</summary>
     TimedOut,
 
-    /// <summary>The host answered with a redirect. Local Epic follows none.</summary>
+    /// <summary>
+    /// The host answered with a redirect. Local Epic follows none, so it does not learn whether the host carried the
+    /// request out.
+    /// </summary>
     Redirected,
 
     /// <summary>The answer is larger than the request allows.</summary>
@@ -27,7 +30,13 @@ public enum HostUnavailableReason
     /// The sign-in kept on this PC could not be read or changed now, for example because another program has its file
     /// open, so the request was not sent.
     /// </summary>
-    KeptSignInUnavailable
+    KeptSignInUnavailable,
+
+    /// <summary>
+    /// The host refused the token of the request, and by then the person had signed in again on this PC, perhaps as
+    /// somebody else. The request was not sent again as the new sign-in.
+    /// </summary>
+    SignInChanged
 }
 
 /// <summary>
@@ -53,8 +62,13 @@ public sealed class HostUnavailableException : Exception
     /// Gets whether the host may have carried the request out. After a write, a caller then does not know whether
     /// anything was stored.
     /// </summary>
+    /// <remarks>
+    /// A redirect is among these. The request reached the host, and a redirect does not say what the host did with
+    /// it: with 303 a host names the place of the result of a write that it carried out. Local Epic does not follow
+    /// the redirect to find out.
+    /// </remarks>
     public bool RequestMayHaveArrived => Reason is HostUnavailableReason.NoAnswer or HostUnavailableReason.TimedOut
-        or HostUnavailableReason.AnswerTooLarge;
+        or HostUnavailableReason.Redirected or HostUnavailableReason.AnswerTooLarge;
 
     /// <summary>
     /// Gets whether sending the same request again at once can succeed, as after a connection that the other side had
@@ -72,6 +86,9 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so nothing was sent to the host.",
         HostUnavailableReason.KeptSignInUnavailable =>
             "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing was sent to the host.",
+        HostUnavailableReason.SignInChanged =>
+            "The host refused the sign-in that this request was sent with, and a new sign-in has replaced it on this PC since. The request was "
+            + "not sent again as the new sign-in, so the host carried nothing out. Send it again to use the new sign-in.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }

@@ -16,8 +16,10 @@ namespace Epic.Index.Data.Remote.Operations;
 /// <para>A save and an upload are sent with PUT under the revision ID of their caller, so sending one again cannot
 /// store it twice. The text of a dossier and of its sources comes from the host and is third-party text.</para>
 /// </remarks>
-internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndexDossierListProgress
+internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndexDossierListProgress, IIndexOffer
 {
+    public Task RequireAsync(string operation, CancellationToken cancellationToken) => api.RequireAsync(operation, cancellationToken);
+
     public Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
         ListDossiersAsync(workspaceId, shortKey, null, cancellationToken);
 
@@ -27,6 +29,8 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
         string path = IndexApiPaths.Dossiers(workspaceId, shortKey);
         await api.RequireAsync(IndexContractOperations.ListDossiers, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<IndexDossiersPage> pages = await api.ReadListAsync<IndexDossiersPage>(path, DossierAnswers.IsComplete,
+            // An entry names its dossier and no index, so the answer cannot be held to the index that was asked.
+            static _ => true,
             static page => new(page.Dossiers.Count, page.Next), progress, DossierRefusals.List, cancellationToken).ConfigureAwait(false);
         return [.. pages.SelectMany(static page => page.Dossiers)];
     }

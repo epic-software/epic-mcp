@@ -345,7 +345,7 @@ if (params.has("app")) {
       repositoryId: "repository", loadError: recovered ? null : "The provider is unavailable.", pullRequests: [] }]
   }
 
-  const bridge = fakeHost({ tools: {
+  const bridge = fakeHost({ takesMessages: params.has("messages"), tools: {
     settings_pages_list: () => ({ content: [], structuredContent: {
       pages: settingsPages.pages.filter(page => params.has("allSettings") || page.id === "workspace.context"),
     } }),
@@ -741,6 +741,8 @@ if (params.has("app")) {
           workspaceId: "10000000-0000-0000-0000-000000000052", shortKey: "guide", folderId: "10000000-0000-0000-0000-000000000053",
           fileName: "Evidence.md", contentBase64: "VXBsb2FkZWQgZXZpZGVuY2U=", title: null,
           description: "", uploadId: "6b4cadcc-21e0-894f-b92e-86861b279725",
+          // A page of a connected installation names the storage in every write.
+          ...(params.has("connected") ? { storage: "connected" } : {}),
         }
         if (!args || Object.keys(args).length !== Object.keys(expected).length
           || Object.entries(expected).some(([key, value]) => args[key] !== value))
@@ -755,6 +757,11 @@ if (params.has("app")) {
         } } }
       }
     },
+    index_document_summary_request: (args) => {
+      if (uploadFixture && args?.documentId === uploaded.id)
+        return { content: [], structuredContent: { requestId: "summary-1", suggestTitle: args.suggestTitle } }
+    },
+    index_document_summary_status: () => ({ content: [], structuredContent: { completed: true, title: uploaded.title, description: "Evidence in short." } }),
     index_create: (args) => {
       if (!staleReadonly && typeof args?.workspaceId === "string") {
         const saved = { workspaceId: args.workspaceId, shortKey: String(args.shortKey), title: String(args.title), description: String(args.description) }

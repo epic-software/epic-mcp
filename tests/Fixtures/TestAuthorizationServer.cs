@@ -25,6 +25,7 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
     internal const string RenewedAccessToken = "issued-access-token-two";
     internal const string RenewedRefreshToken = "issued-refresh-token-two";
     internal const string Code = "issued-code-one";
+    internal const string SignIn = "sign-in-one";
     internal const string CatalogAddress = "https://epic.test/api/index/catalog";
     internal static readonly Uri TokenAddress = new("https://login.test/tenant-one/oauth2/token");
     private string _validAccessToken = AccessToken;
@@ -132,10 +133,11 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
     };
 
     /// <summary>
-    /// Gives the sign-in that the authorization server issued first, as a store would hold it.
+    /// Gives the sign-in that the authorization server issued first, as a store would hold it. It carries the name
+    /// <see cref="SignIn"/>, where a sign-in that a person completes gets a name of its own.
     /// </summary>
     internal static HostTokens Issued(DateTimeOffset? expiresAt, string? refreshToken = RefreshToken) =>
-        new(ConnectedIndex.Settings.Address.ToString(), ConnectedIndex.Settings.ClientId, AccessToken, refreshToken, expiresAt, TokenAddress);
+        new(ConnectedIndex.Settings.Address.ToString(), ConnectedIndex.Settings.ClientId, AccessToken, refreshToken, expiresAt, TokenAddress, SignIn);
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
@@ -241,9 +243,10 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
 internal sealed record SignInRequest(string Method, string Address, string? Token, IReadOnlyDictionary<string, string> Form);
 
 /// <summary>
-/// Keeps a sign-in in memory, where a test can read and replace it.
+/// Keeps a sign-in in memory, where a test can read and replace it. The test that makes it disposes it, after the
+/// services that use it: they get it as an instance, so they do not own it.
 /// </summary>
-internal sealed class MemoryHostTokenStore : IHostTokenStore
+internal sealed class MemoryHostTokenStore : IHostTokenStore, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -303,6 +306,11 @@ internal sealed class MemoryHostTokenStore : IHostTokenStore
         WhileWaiting?.Invoke();
         return new Hold(_gate);
     }
+
+    /// <summary>
+    /// Frees the lock. No caller may hold it or wait for it by then.
+    /// </summary>
+    public void Dispose() => _gate.Dispose();
 
     private sealed class Hold(SemaphoreSlim gate) : IDisposable
     {

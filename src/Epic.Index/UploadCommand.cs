@@ -89,12 +89,9 @@ public sealed record AdmittedUpload
     }
 
     /// <summary>
-    /// Changes only the generated candidate after a collision, preserving request equality.
+    /// Changes only the generated candidate, preserving request equality.
     /// </summary>
-    public AdmittedUpload WithDocumentId(DocumentId candidateId) => this with
-    {
-        Document = MarkdownDocument.Create(candidateId, Document.OriginalFileName, Document.Size, Document.Title, Document.Description)
-    };
+    public AdmittedUpload WithDocumentId(DocumentId candidateId) => this with { Document = Document.Under(candidateId) };
 }
 
 /// <summary>

@@ -203,6 +203,10 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
     /// <summary>
     /// Draws the budget of the effect for an action that has one, for a typed request that is new.
     /// </summary>
+    /// <remarks>
+    /// The wrapped authorization charges first, because it may hold a budget of its own for the effect. Its refusal
+    /// leaves this method before a permit of the budgets here is taken, so a request that it refuses costs none.
+    /// </remarks>
     /// <param name="check">The action, the target and how the request came in.</param>
     /// <exception cref="PublishBudgetExceededException">
     /// The publishing budget is spent; the exception states how long to wait.
@@ -213,6 +217,7 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
     public void Charge(CapabilityCheck check)
     {
         ArgumentNullException.ThrowIfNull(check);
+        _permissions.Charge(check);
         foreach (ActionBudget budget in _budgets)
         {
             if (budget.Actions.Contains(check.Action))

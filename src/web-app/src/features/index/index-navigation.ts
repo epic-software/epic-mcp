@@ -40,9 +40,16 @@ export function indexDocuments(sources: IndexSources | undefined, index: IndexSc
   return { folders, documents: sources.documents.filter((item) => folderIds.has(item.folderId)) }
 }
 
-/** Only hosts without a launch catalog discover a default by browsing Index. */
-export function indexWorkspace(workspaces: readonly Workspace[], requested?: string, discover = false) {
-  return requested ? workspaces.find(item => item.id === requested) : discover ? workspaces[0] : undefined
+/**
+ * The workspace a catalog shows. A requested workspace is shown or is missing: no other one takes its place.
+ * Without a request, only a storage that discovers its workspace by browsing Index shows one: the preferred workspace
+ * when the catalog has it, and the first one otherwise. The caller reads against the catalog it has loaded, so the
+ * answer is final in the render that has the catalog and no read starts for a workspace that a later render replaces.
+ */
+export function indexWorkspace(workspaces: readonly Workspace[], requested?: string, discover = false, preferred?: string) {
+  if (requested) return workspaces.find(item => item.id === requested)
+  if (!discover) return undefined
+  return workspaces.find(item => item.id === preferred) ?? workspaces[0]
 }
 
 export function indexView(catalog: IndexCatalog | undefined, location: IndexLocation, workspaceId?: string) {

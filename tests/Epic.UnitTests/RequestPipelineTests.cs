@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Epic.Mcp;
 using Epic.Requests;
@@ -62,6 +64,58 @@ public sealed class RequestPipelineTests
         await Assert.That(connected.Requests).IsEmpty();
         await Assert.That(connected.VersionsOf("notes.add_note")).IsEmpty();
         await Assert.That(RequestContracts.Read(connected, "notes_change", "epic://contracts/notes.add_note/1")).IsNull();
+    }
+
+    /// <summary>
+    /// The registry keeps copies of the dictionaries that a registration hands over. A caller that changes its own
+    /// afterwards changes neither the contract nor the text that the registry gives out.
+    /// </summary>
+    [Test]
+    public async Task Registry_KeepsWhatItRegistered_WhenTheCallerChangesItsDictionaries()
+    {
+        // Arrange
+        var fields = new Dictionary<string, string> { ["text"] = "The note." };
+        var preconditions = new Dictionary<string, string> { ["expectedRevision"] = "Optional. The revision the notebook must have." };
+        var example = new Dictionary<string, string> { ["expectedRevision"] = "r1" };
+        RequestText text = Text();
+        var registry = new RequestRegistry<Notes>("notes", InstallationKind.Standalone,
+            [new(new AddNote(), text with { Fields = fields, Preconditions = preconditions, Example = text.Example with { Preconditions = example } })]);
+        string before = RequestContracts.Contract(registry.Requests.Single());
+
+        // Act
+        fields["text"] = "Another text.";
+        preconditions.Clear();
+        example["expectedRevision"] = "r2";
+        string after = RequestContracts.Contract(registry.Requests.Single());
+
+        // Assert
+        RequestText kept = registry.Requests.Single().Text;
+        await Assert.That(after).IsEqualTo(before);
+        await Assert.That(kept.Fields["text"]).IsEqualTo("The note.");
+        await Assert.That(kept.Preconditions.Keys).IsEquivalentTo(new[] { "expectedRevision" });
+        await Assert.That(kept.Example.Preconditions["expectedRevision"]).IsEqualTo("r1");
+    }
+
+    /// <summary>
+    /// Whoever reads the registry cannot change it through what it gives out: the list of requests, and the texts of
+    /// a request, refuse a write also for a reader that asks them for their writable form.
+    /// </summary>
+    [Test]
+    public async Task Registry_GivesOutCollectionsThatRefuseAWrite()
+    {
+        // Arrange
+        RequestRegistry<Notes> registry = Registry();
+        RegisteredRequest<Notes> request = registry.Requests.Single();
+
+        // Act
+        Action replace = () => ((IList<RegisteredRequest<Notes>>)registry.Requests)[0] = null!;
+        Action clear = () => ((IDictionary<string, string>)request.Text.Preconditions).Clear();
+
+        // Assert
+        await Assert.That(replace).ThrowsExactly<NotSupportedException>();
+        await Assert.That(clear).ThrowsExactly<NotSupportedException>();
+        await Assert.That(registry.Requests.Single()).IsSameReferenceAs(request);
+        await Assert.That(RequestContracts.Contract(request)).IsEqualTo(Contract);
     }
 
     /// <summary>
@@ -267,6 +321,67 @@ public sealed class RequestPipelineTests
         ];
         await Assert.That(others).DoesNotContain(actual);
         await Assert.That(others.Distinct().Count()).IsEqualTo(others.Length);
+    }
+
+    /// <summary>
+    /// The fingerprint of layout 1 is the digest of the canonical form that this test writes out. A stored
+    /// fingerprint is never computed again, so that form must stay as it is.
+    /// </summary>
+    [Test]
+    public async Task Fingerprint_OfLayoutOne_IsTheDigestOfTheCanonicalFormWrittenOut()
+    {
+        // Arrange
+        const string Canonical = """{"type":"notes.add_note","version":1,"target":"epic://notes/main","preconditions":{},"input":{"lines":["a","b"],"text":"Remember"}}""";
+        RequestEnvelope request = Envelope(input: """{"text":"Remember","lines":["a","b"]}""");
+
+        // Act
+        string actual = RequestFingerprint.Of(request);
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("v1:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Canonical))));
+        await Assert.That(actual).IsEqualTo("v1:D88E54FC5E96779D1E0009CE769C1F729200D684B9AC108AE10A1E313FAF6C91");
+    }
+
+    /// <summary>
+    /// The fingerprint of layout 1 has one fixed value for a request with escapes in its strings and its names, a
+    /// whole surrogate pair, numbers in several spellings, a member given twice and every kind of value. The value
+    /// was computed before text that is not valid Unicode was refused, and stored rows hold such values.
+    /// </summary>
+    [Test]
+    public async Task Fingerprint_OfLayoutOne_KeepsItsValueForEveryKindOfContent()
+    {
+        // Arrange
+        const string Input = """{"text":"Caf\u00E9 \uD83D\uDE00 \"<b>\" a\/b +1\n","\u00E9tiquette":null,"lines":["b","a"],"size":{"z":1.0,"a":1e3,"Z":-0},"done":true,"same":1,"same":2}""";
+
+        // Act
+        string actual = RequestFingerprint.Of(Envelope(input: Input, preconditions: """{"expectedRevision":"r\u0031"}"""));
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("v1:A6F3803569E0EDFAC0EC6CEF5E70F4278AD60BAF3E6CB69E88ACB3FD3A589382");
+    }
+
+    /// <summary>
+    /// A request with half of a surrogate pair in its preconditions or its input has no fingerprint, and the library
+    /// names the member that holds it.
+    /// </summary>
+    /// <param name="inPreconditions">Whether the preconditions hold the half of a pair, and not the input.</param>
+    /// <param name="member">The member that the library names.</param>
+    [Test]
+    [Arguments(false, "input")]
+    [Arguments(true, "preconditions")]
+    public async Task Fingerprint_OfTextThatIsNotValidUnicode_DoesNotExist(bool inPreconditions, string member)
+    {
+        // Arrange
+        string text = $$"""{"expectedRevision":"{{Escape(0xD800)}}"}""";
+        RequestEnvelope request = inPreconditions ? Envelope(preconditions: text) : Envelope(input: text);
+
+        // Act
+        bool exists = RequestFingerprint.TryOf(request, out string? fingerprint, out string? unreadable);
+        Action act = () => RequestFingerprint.Of(request);
+
+        // Assert
+        await Assert.That((exists, fingerprint, unreadable)).IsEqualTo((false, null, member));
+        await Assert.That(act).ThrowsExactly<JsonException>();
     }
 
     /// <summary>
@@ -479,6 +594,82 @@ public sealed class RequestPipelineTests
     }
 
     /// <summary>
+    /// A request with text that is not valid Unicode, which is half of a surrogate pair or bytes that are not UTF-8,
+    /// has no canonical form and so no fingerprint. It is refused with <c>invalid_input</c> and the member that holds
+    /// the text, the handler does not run, nothing of the budget of the effect is drawn, and the refusal is recorded
+    /// like any other.
+    /// </summary>
+    /// <param name="place">Where the request holds the text.</param>
+    /// <param name="field">The member of the request that the receipt names.</param>
+    [Test]
+    [Arguments("a string of the input", "input")]
+    [Arguments("a string in a list of the input", "input")]
+    [Arguments("the name of a member of the input", "input")]
+    [Arguments("the second half alone", "input")]
+    [Arguments("a precondition", "preconditions")]
+    [Arguments("bytes in a string of the input", "input")]
+    [Arguments("bytes in the name of a member of the input", "input")]
+    [Arguments("bytes in a precondition", "preconditions")]
+    public async Task Request_WithTextThatIsNotValidUnicode_IsRefusedWithoutAFingerprint(string place, string field)
+    {
+        // Arrange: JSON takes half of a pair as an escape, and the parser lets that and bytes that are not UTF-8 pass.
+        string first = Escape(0xD800);
+        RequestEnvelope envelope = place switch
+        {
+            "a string of the input" => Envelope(input: $$"""{"text":"{{first}}"}"""),
+            "a string in a list of the input" => Envelope(input: $$"""{"text":"x","lines":["a","{{first}}"]}"""),
+            "the name of a member of the input" => Envelope(input: $$"""{"text":"x","{{first}}":"y"}"""),
+            "the second half alone" => Envelope(input: $$"""{"text":"{{Escape(0xDC00)}}"}"""),
+            "a precondition" => Envelope(preconditions: $$"""{"expectedRevision":"{{first}}"}"""),
+            "bytes in a string of the input" => Envelope() with { Input = NotUtf8("""{"text":"|"}""") },
+            "bytes in the name of a member of the input" => Envelope() with { Input = NotUtf8("""{"text":"x","|":"y"}""") },
+            "bytes in a precondition" => Envelope() with { Preconditions = NotUtf8("""{"expectedRevision":"|"}""") },
+            _ => throw new ArgumentOutOfRangeException(nameof(place))
+        };
+        var notes = new Notes { Draws = 1 };
+        var caller = new Caller("notes.write");
+        var records = new Records();
+        RequestPipeline<Notes> sut = Pipeline(records);
+
+        // Act
+        RequestReceipt receipt = await sut.RunAsync(envelope, s_origin, caller, notes, CancellationToken.None);
+
+        // Assert
+        await Assert.That(receipt.ToJson()).IsEqualTo(
+            $$"""{"type":"notes.add_note","version":1,"requestId":"22222222-2222-4222-8222-222222222222","outcome":"rejected","code":"invalid_input","retry":"fix_request","message":"{{field}} holds text that is not valid Unicode, such as half of a surrogate pair.","field":"{{field}}","contract":"epic://contracts/notes.add_note/1","next":"Read the contract, correct the request and send it again."}""");
+        await Assert.That(receipt.Failure!.Failure).IsEqualTo(ModuleFailure.Validation);
+        await Assert.That(caller.Demanded.Count).IsEqualTo(1);
+        await Assert.That(caller.Charged).IsEmpty();
+        await Assert.That(notes.Calls).IsEmpty();
+        await Assert.That(records.Taken).IsEquivalentTo(new[]
+        {
+            new RequestRecord("notes.add_note", 1, s_request, RequestOutcome.Rejected, RequestCode.InvalidInput, RequestDoor.ModelTool,
+                Confirmed: false, Fingerprint: null)
+        });
+    }
+
+    /// <summary>
+    /// A whole surrogate pair is text like any other, whether a request writes it as two escapes or as the
+    /// character itself: both are the same request, and it is applied.
+    /// </summary>
+    [Test]
+    public async Task Request_WithAWholeSurrogatePair_IsAppliedWithOneFingerprintForBothSpellings()
+    {
+        // Arrange
+        string escaped = $$"""{"text":"{{Escape(0xD83D)}}{{Escape(0xDE00)}}"}""";
+        string written = $$"""{"text":"{{char.ConvertFromUtf32(0x1F600)}}"}""";
+        var notes = new Notes();
+        RequestPipeline<Notes> sut = Pipeline();
+
+        // Act
+        RequestReceipt receipt = await sut.RunAsync(Envelope(input: escaped), s_origin, new Caller("notes.write"), notes, CancellationToken.None);
+
+        // Assert
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.Applied);
+        await Assert.That(notes.Entries.Single().Fingerprint).IsEqualTo(RequestFingerprint.Of(Envelope(input: written)));
+    }
+
+    /// <summary>
     /// A request that is applied answers with its effects, and a repeat that the store recognised answers
     /// <c>already_applied</c>. The handler gets what the store keeps of the request, the target, the input and the
     /// preconditions, and the record of the request carries the door and the fingerprint.
@@ -626,8 +817,14 @@ public sealed class RequestPipelineTests
 
     private static RequestEnvelope Envelope(string type = "notes.add_note", int version = 1, string target = Notebook,
         string input = """{"text":"Remember"}""", string? preconditions = null) =>
-        new(type, version, s_request, target, preconditions is null ? null : JsonDocument.Parse(preconditions).RootElement.Clone(),
-            JsonDocument.Parse(input).RootElement.Clone());
+        new(type, version, s_request, target, preconditions is null ? null : JsonElement.Parse(preconditions), JsonElement.Parse(input));
+
+    // One UTF-16 code unit as JSON writes it inside a string: a backslash, the letter u and four hexadecimal digits.
+    private static string Escape(int codeUnit) => $"\\u{codeUnit:X4}";
+
+    // A JSON text as bytes, with a byte that UTF-8 never holds in the place of each vertical bar.
+    private static JsonElement NotUtf8(string json) =>
+        JsonElement.Parse([.. Encoding.UTF8.GetBytes(json).Select(part => part == (byte)'|' ? (byte)0xFF : part)]);
 
     private sealed record AddNoteInput(string Text, string? Tag = null, IReadOnlyList<string>? Lines = null);
 

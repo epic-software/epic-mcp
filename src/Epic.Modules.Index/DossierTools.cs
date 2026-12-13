@@ -180,8 +180,8 @@ internal sealed partial class IndexTools
         string fileName, Guid? folderId = null, string? contentText = null, string? contentBase64 = null, string? title = null,
         string? executiveSummary = null, [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null,
         CancellationToken cancellationToken = default) =>
-        WriteAsync(storage, () => storages.For(storage).Dossiers.UploadDossierSourceAsync(workspaceId, shortKey, dossierId, uploadRevisionId,
-            folderId, fileName, contentBase64, contentText, title, executiveSummary, cancellationToken));
+        WriteDossierAsync(storage, IndexContractOperations.UploadDossierSource, dossiers => dossiers.UploadDossierSourceAsync(workspaceId, shortKey, dossierId, uploadRevisionId,
+            folderId, fileName, contentBase64, contentText, title, executiveSummary, cancellationToken), cancellationToken);
 
     /// <summary>
     /// Returns authored Markdown and embed positions so editing preserves evidence links.
@@ -218,5 +218,22 @@ internal sealed partial class IndexTools
     [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
     public partial ValueTask<CallToolResult> SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        WriteAsync(storage, () => storages.For(storage).Dossiers.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken));
+        WriteDossierAsync(storage, IndexContractOperations.SaveDossier,
+            dossiers => dossiers.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken), cancellationToken);
+
+    // A host may not offer dossiers. A write for one that does not is refused before it is let through, so it draws
+    // nothing from the budget for writes to the host. A caller who may not share there is refused without asking it.
+    private ValueTask<CallToolResult> WriteDossierAsync<T>(IndexStorage? storage, string operation, Func<IIndexDossiers, Task<T>> write,
+        CancellationToken cancellationToken) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write], writes: true, async () =>
+        {
+            IIndexDossiers dossiers = storages.For(storages.OfWrite(storage)).Dossiers;
+            if (dossiers is IIndexOffer offer && authorization.Allows(IndexActions.Share))
+            {
+                await offer.RequireAsync(operation, cancellationToken);
+            }
+
+            IndexStorage written = Admit(storage);
+            return StorageNamedResult.Ok(await write(dossiers), written);
+        });
 }

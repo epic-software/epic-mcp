@@ -62,19 +62,7 @@ internal static class StorageNamedResult
     /// The JSON of the value is not an object or already has the member. This is a programming error and never a
     /// caller fault.
     /// </exception>
-    internal static JsonElement Json<T>(T value, IndexStorage storage)
-    {
-        // The plain result keeps the checks that every Epic result passes, such as the leading notice of third-party text.
-        CallToolResult plain = ToolResults.Ok(value);
-        if (plain.StructuredContent is not { ValueKind: JsonValueKind.Object } content || content.TryGetProperty(Member, out _))
-        {
-            throw new InvalidOperationException($"An Index result that names its storage must be a JSON object without a member '{Member}'.");
-        }
-
-        JsonObject stated = JsonObject.Create(content)!;
-        stated.Add(Member, JsonSerializer.SerializeToNode(storage, ModuleContract.Json));
-        return JsonSerializer.SerializeToElement(stated, ModuleContract.Json);
-    }
+    internal static JsonElement Json<T>(T value, IndexStorage storage) => ToolResults.JsonWith(value, Member, storage);
 
     /// <summary>
     /// Declares the member in the output schema of a tool that takes a storage.

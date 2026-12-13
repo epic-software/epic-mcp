@@ -36,7 +36,8 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
         _work.Write<IndexChange>(db =>
         {
             Guid workspace = catalog.RequireWorkspace(index.WorkspaceId, cancellationToken);
-            if (Settled(db, request.Entry) is { } settled)
+            string created = IndexAddress.OfIndex(workspace, index.ShortKey);
+            if (Settled(db, request.Entry, address => address == created) is { } settled)
             {
                 return new(settled, HasWrite: false);
             }
@@ -59,12 +60,15 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
         _work.Write<IndexChange>(db =>
         {
             Guid workspace = catalog.RequireWorkspace(document.Destination.WorkspaceId, cancellationToken);
-            if (Settled(db, request.Entry) is { } settled)
+            string shortKey = document.Destination.ShortKey;
+            // The first send derived the ID of the document, so only the part before it is known here.
+            string anyDocument = IndexAddress.OfDocument(workspace, shortKey, documentId: "");
+            if (Settled(db, request.Entry, address => address.Length > anyDocument.Length
+                && address.StartsWith(anyDocument, StringComparison.Ordinal)) is { } settled)
             {
                 return new(settled, HasWrite: false);
             }
 
-            string shortKey = document.Destination.ShortKey;
             var documents = new DocumentStore(db);
             if (documents.FindReceipt(workspace, document.RequestId) is not null)
             {
@@ -98,12 +102,19 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
         }, (error, phase) => IndexStorageFailures.Translate(error, phase, Unconfirmed(request.Entry.RequestId)), cancellationToken);
 
     // The first step inside the write: what the record of requests settles about this request ID, or null for a new request.
-    private static IndexChange? Settled(IndexDbContext db, RequestEntry request) => RequestLedger.Find(db, request) switch
-    {
-        RequestLookup.Repeat repeat => new IndexChange.Committed(repeat.Made, Repeated: true),
-        RequestLookup.Reused => Refuse(new IndexChangeRefusal.RequestIdReused()),
-        RequestLookup.Unused => null
-    };
+    // Every operation here creates one thing. A kept receipt that does not name it gives the caller no address to go on
+    // with, so it is reported as invalid data and never as a repeat that succeeded.
+    private static IndexChange? Settled(IndexDbContext db, RequestEntry request, Func<string, bool> namesWhatWasCreated) =>
+        RequestLedger.Find(db, request) switch
+        {
+            RequestLookup.Repeat { Made: { Effects: [{ Kind: "created" } effect] } made } when namesWhatWasCreated(effect.Address) =>
+                new IndexChange.Committed(made, Repeated: true),
+            RequestLookup.Repeat => throw new IndexStorageException(
+                $"Request {request.RequestId} is committed, but its kept receipt does not name what it created. " +
+                "Read the index to see what it holds, and do not send the request under another requestId before that."),
+            RequestLookup.Reused => Refuse(new IndexChangeRefusal.RequestIdReused()),
+            RequestLookup.Unused => null
+        };
 
     // The last step before the commit: the row of the request, with the receipt that a repeat gets back.
     private IndexChange.Committed Commit(IndexDbContext db, RequestEntry request, Guid workspace, RequestMade made)

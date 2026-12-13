@@ -63,6 +63,7 @@ internal sealed partial class IndexApi
             return kept;
         }
 
+        (HostConnection connection, SentTokens sent) = Open();
         long asked = clock.GetTimestamp();
         HostAnswer answer = await SendAsync(IndexApiCall.Read,
             () => connection.ReadAsync(IndexApiPaths.Contract, Json, MaximumContractBytes, cancellationToken)).ConfigureAwait(false);
@@ -74,7 +75,8 @@ internal sealed partial class IndexApi
         }
         else
         {
-            IndexContract contract = Record<IndexContract>(answer, IndexApiCall.Read, static contract => contract.Version >= 1, s_contractWords);
+            IndexContract contract = Record<IndexContract>(answer, IndexApiCall.Read, sent, static contract => contract.Version >= 1,
+                static _ => true, s_contractWords);
             // A name that this build does not know is an operation it cannot call, so it is left out. A newer version
             // may have given a known name another meaning, so nothing beyond the first slice is taken from it.
             offered = contract.Version > IndexContractOperations.Version

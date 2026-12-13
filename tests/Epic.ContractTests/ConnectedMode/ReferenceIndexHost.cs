@@ -21,7 +21,9 @@ namespace Epic.ContractTests.ConnectedMode;
 /// </summary>
 /// <remarks>
 /// <para>It classifies failures with the public policy of the Index module, as a real host over the same operations does,
-/// so a failure has the same kind here, on a host and in standalone mode.</para>
+/// so a failure has the same kind here, on a host and in standalone mode. It answers a document with the text that
+/// <see cref="IIndexDocuments.ReadMarkdownAsync"/> gives, which has no byte order mark of the stored file any more, and
+/// adds none.</para>
 /// <para>It plays three hosts, by <see cref="Offered"/>: one that states every operation it serves, one that states a
 /// chosen few, and one from before the contract answer existed, which has no such answer.</para>
 /// </remarks>

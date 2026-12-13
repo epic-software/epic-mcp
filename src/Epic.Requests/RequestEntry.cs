@@ -145,15 +145,21 @@ public closed record class RequestLookup
 /// compared its precondition, and before it writes. A budget that is spent refuses there, and the write is dropped.
 /// </para>
 /// <para>
-/// One request draws once: a second call does nothing, so an operation that tries its write again, such as with
-/// another candidate for an ID, pays once. A draw is not given back when the write fails afterwards. Safe for
-/// concurrent use.
+/// One request draws once: a call after a draw that was accepted does nothing, so an operation that tries its write
+/// again, such as with another candidate for an ID, pays once. A draw is not given back when the write fails
+/// afterwards.
+/// </para>
+/// <para>
+/// Safe for concurrent use. The draws of one request run one after the other: a caller that arrives while the draw
+/// of another is not decided yet waits for that decision, so no caller is told that the budget was drawn before a
+/// draw was accepted.
 /// </para>
 /// </remarks>
 public sealed class RequestBudget
 {
+    private readonly Lock _gate = new();
     private readonly Action _draw;
-    private int _drawn;
+    private bool _drawn;
 
     /// <summary>
     /// Creates the budget of one request.
@@ -175,23 +181,21 @@ public sealed class RequestBudget
     /// </summary>
     /// <remarks>
     /// A budget that is spent refuses with an exception that implements <see cref="Epic.Mcp.IBudgetRefusal"/>. A
-    /// later call draws again, because the refused call drew nothing.
+    /// later call draws again, because the refused call drew nothing. A call that returns means that a draw was
+    /// accepted, by this call or by an earlier one.
     /// </remarks>
     public void Draw()
     {
-        if (Interlocked.CompareExchange(ref _drawn, 1, 0) != 0)
+        // The request counts as drawn only once the budget accepted the draw, and a second caller waits here until then.
+        lock (_gate)
         {
-            return;
-        }
+            if (_drawn)
+            {
+                return;
+            }
 
-        try
-        {
             _draw();
-        }
-        catch
-        {
-            Volatile.Write(ref _drawn, 0);
-            throw;
+            _drawn = true;
         }
     }
 }

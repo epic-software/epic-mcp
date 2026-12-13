@@ -26,6 +26,11 @@ namespace Epic.Modules.Index.Requests;
 /// carries the failure, as every other failed Index tool call does.
 /// </para>
 /// <para>
+/// The schema of <see cref="Change"/> lists the names of the request types for a model, and the registry of the
+/// installation answers for every name. So a name that the installation does not offer gets the same receipt in
+/// every spelling.
+/// </para>
+/// <para>
 /// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of a
 /// method into the input schema, where a model reads it. <see cref="Declare"/> completes what the registry of the
 /// installation decides: the names of the request types and the words that say what they do.
@@ -65,8 +70,8 @@ internal sealed partial class IndexRequestTools(IndexRequests requests, ICapabil
     /// <returns>The receipt as one block of JSON text: what the request made, or why it was refused and what that settled.</returns>
     [McpServerTool(Name = ChangeName, Title = "Change Epic Index", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Changes Epic Index on this PC with one typed request.")]
-    public async partial ValueTask<CallToolResult> Change(string type, int version, Guid requestId, string target, JsonElement input,
-        JsonElement? preconditions = null, CancellationToken cancellationToken = default) =>
+    public async partial ValueTask<CallToolResult> Change([ResolvedByTool] string type, int version, Guid requestId, string target,
+        JsonElement input, JsonElement? preconditions = null, CancellationToken cancellationToken = default) =>
         ToolResults.Receipt(await requests.Pipeline.RunAsync(new(type, version, requestId, target, preconditions, input), s_origin, authorization,
             requests.Local, cancellationToken));
 
@@ -98,8 +103,9 @@ internal sealed partial class IndexRequestTools(IndexRequests requests, ICapabil
     /// </summary>
     /// <remarks>
     /// The description names the request types in plain words, because a client that searches tools reads names and
-    /// descriptions and would not find a type that only a contract mentions. The schema lists the names of the types,
-    /// and declares the two members that hold JSON of the request type as objects.
+    /// descriptions and would not find a type that only a contract mentions. It names no version: an installation can
+    /// serve several versions of a type and retire the first, and the list of request types says which it serves. The
+    /// schema lists the names of the types, and declares the two members that hold JSON of the request type as objects.
     /// </remarks>
     /// <param name="tool">The protocol definition of <see cref="Change"/>, as the SDK generated it.</param>
     /// <param name="registry">The request types that the installation offers.</param>
@@ -149,7 +155,8 @@ internal sealed partial class IndexRequestTools(IndexRequests requests, ICapabil
         string[] phrases = [.. registry.Requests.Select(request => request.Text.Phrase).Distinct(StringComparer.Ordinal)];
         string does = phrases.Length < 2 ? string.Concat(phrases) : $"{string.Join(", ", phrases[..^1])} or {phrases[^1]}";
         return $"Changes Epic Index on this PC with one typed request: {does}. Before the first use of a type, read its contract with " +
-            $"{ReadName} at {ContractAddress.Prefix}{{type}}/1. Every change adds: nothing is overwritten or deleted" +
+            $"{ReadName}: {registry.CatalogueAddress} lists the types with their versions, and {ContractAddress.Template} is one contract. " +
+            "Every change adds: nothing is overwritten or deleted" +
             (connected ? ", and nothing reaches the host." : ".");
     }
 }

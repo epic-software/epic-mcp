@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
+import { answerStorages, type StorageCatalog } from "./fixtures/index-storages"
 import type { DossierDraft, DossierRead } from "../../src/features/index/dossier-model"
 
 // Records the tools the app calls through the test host, in order.
@@ -276,34 +277,12 @@ test("Refresh Index reloads the open source document", { tag: "@requirement:epic
   await expect(app.getByText("Uploaded evidence", { exact: true })).toBeVisible()
 })
 
-type StorageCatalog = { workspaces: { id: string; code: string; name: string }[]; indexes: { workspaceId: string; shortKey: string; title: string; description: string }[] }
-
-// Answers the Index reads of the local storage with an index of this PC, and records which storage each read named.
-// With a catalog for the host, every other read is answered with it; without one the test host answers them.
+// Answers the Index reads of the local storage with an index of this PC, and returns the reads as tool:storage.
+// With a catalog for the host, the catalog and the sources of the host are answered with it; the test host answers
+// every other read, and refuses a dossier list of the host as the real store does.
 async function answerLocalStorage(page: Page, host?: StorageCatalog) {
-  await page.addInitScript(hostCatalog => {
-    if (window !== window.top) return
-    const reads: string[] = []
-    Object.assign(window, { storageReads: reads })
-    const local: StorageCatalog = {
-      workspaces: [{ id: "workspace-1", code: "RSH", name: "Research" }],
-      indexes: [{ workspaceId: "workspace-1", shortKey: "notes", title: "Own notes", description: "" }],
-    }
-    window.addEventListener("message", event => {
-      const request = event.data as { jsonrpc?: string; id?: number; method?: string; params?: { name?: string; arguments?: Record<string, unknown> } }
-      const name = request?.params?.name
-      if (request?.jsonrpc !== "2.0" || request.method !== "tools/call" || !name?.startsWith("index_")) return
-      const storage = request.params?.arguments?.storage
-      reads.push(name + ":" + (typeof storage === "string" ? storage : "own"))
-      const catalog = storage === "local" ? local : hostCatalog
-      if (!catalog) return
-      event.stopImmediatePropagation()
-      const structuredContent = name === "index_catalog" ? catalog
-        : name === "index_dossier_list" ? { dossiers: [] } : { folders: [], documents: [] }
-      ;(event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, result: { content: [], structuredContent } }, { targetOrigin: location.origin })
-    }, true)
-  }, host)
-  return () => page.evaluate(() => (window as unknown as { storageReads: string[] }).storageReads)
+  const storages = await answerStorages(page, host)
+  return async () => (await storages.calls()).map(call => call.tool + ":" + call.storage)
 }
 
 test("a connected installation shows the indexes of the host and the local ones on pages of their own", async ({ page }) => {

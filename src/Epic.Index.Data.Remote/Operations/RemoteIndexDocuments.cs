@@ -7,10 +7,17 @@ namespace Epic.Index.Data.Remote.Operations;
 /// Uploads and reads documents on the host.
 /// </summary>
 /// <remarks>
-/// An upload is sent with PUT under its upload ID, and a document that keeps its ID under that ID, so sending either
-/// again cannot store it twice. The text of a document comes from the host and is third-party text, as it is in
-/// standalone mode. The original bytes of a document and a document under its ID are beyond the first slice, so they
-/// are asked of a host that states them and of no other.
+/// <para>
+/// An upload is sent with PUT under its upload ID, so sending it again cannot store it twice. Its receipt confirms it
+/// only when it names the upload, the index, the folder and the filename that were sent, which is what local storage
+/// holds a receipt to before it answers a repeat with it. A document that keeps its ID is sent the same way under
+/// that ID, and its answer must name it.
+/// </para>
+/// <para>
+/// The text of a document comes from the host and is third-party text, as it is in standalone mode. The original
+/// bytes of a document and a document under its ID are beyond the first slice, so they are asked of a host that
+/// states them and of no other.
+/// </para>
 /// </remarks>
 internal sealed class RemoteIndexDocuments(IndexApi api) : IIndexDocuments
 {
@@ -20,7 +27,9 @@ internal sealed class RemoteIndexDocuments(IndexApi api) : IIndexDocuments
         return api.WriteAsync<UploadBody, UploadResult>(HttpMethod.Put,
             IndexApiPaths.Upload(command.Destination.WorkspaceId, command.Destination.ShortKey, command.UploadId),
             new(command.FolderId, command.FileName, command.ContentText, command.ContentBase64, command.Title, command.Description),
-            IndexApiCall.Upload, static result => result.Receipt.Destination is not null, cancellationToken);
+            IndexApiCall.Upload, static result => result.Receipt.Destination is not null,
+            result => result.Receipt.UploadId == command.UploadId && result.Receipt.Destination == command.Destination
+                && result.Receipt.FolderId == command.FolderId && result.Receipt.OriginalFileName == command.FileName, cancellationToken);
     }
 
     public Task<string> ReadMarkdownAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>

@@ -1,0 +1,53 @@
+using Epic.Index;
+using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
+using Epic.Testing;
+
+namespace Epic.UnitTests.IndexRemote;
+
+/// <summary>
+/// Checks what a person reads when the host refused the sign-in of an Index operation and somebody signed in again on
+/// this PC in the meantime.
+/// </summary>
+public sealed class RemoteIndexSignInChangedTests
+{
+    private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000d1");
+
+    private static ConnectedIndex Sut(ScriptedHost host) => new(host, new ReplacedSignIn());
+
+    /// <summary>
+    /// The host works and nothing was carried out, so the person is told that the sign-in changed and what to do. A
+    /// message that the host could not be used would send them to look at the host.
+    /// </summary>
+    /// <param name="writes">True for a write, false for a read.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Call_PersonSignedInAgainBeforeTheHostRefusedTheToken_SaysThatTheSignInChanged(bool writes, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(401);
+        await using ConnectedIndex index = Sut(host);
+
+        // Act
+        Func<Task> act = writes
+            ? () => index.Catalogs.CreateFolderAsync(s_workspace, "research", "Sources", cancellationToken)
+            : () => index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That(failure.Message).Contains("a new sign-in has replaced it").And.Contains("Send it again");
+        await Assert.That(host.Requests.Count).IsEqualTo(1);
+    }
+
+    // A token source whose kept sign-in is another one by the time the host refuses the first token.
+    private sealed class ReplacedSignIn : IHostAccessTokens
+    {
+        public ValueTask<HostAccess?> CurrentAsync(CancellationToken cancellationToken) => ValueTask.FromResult<HostAccess?>(new("token-one", "sign-in-one"));
+
+        public ValueTask<HostAccess?> RenewAsync(HostAccess refused, CancellationToken cancellationToken) =>
+            throw new HostUnavailableException(HostUnavailableReason.SignInChanged);
+    }
+}

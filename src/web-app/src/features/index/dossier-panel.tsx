@@ -211,6 +211,21 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
       onUploaded={() => refreshDossier(index, view.dossier.id)} />
   }
 
+  // A host that offers no dossiers says so for all its indexes at once. The page shows that message once and lists the
+  // indexes with the way to their sources: no list, no search, no retry that cannot help and nothing to create.
+  const unavailable = indexes.map(index => groups.get(indexKey(index))).find(group => group?.state === "unavailable")
+  if (workspace && unavailable) return <IndexLayout sidebar={sidebar} actions={actions} crumbs={crumbs}>
+    {catalogFeedback}
+    <section aria-label={workspace.name + " indexes"}>
+      <p role="status" className="border-b px-5 py-4 text-sm text-muted-foreground">{unavailable.message}</p>
+      {indexes.map(index => <section key={indexKey(index)} aria-label={index.title}
+        className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-5 py-2">
+        <h2 className="wrap-anywhere text-sm font-medium">{index.title}</h2>
+        <Button type="button" size="sm" variant="ghost" onClick={() => onSources(index)}><FolderOpen aria-hidden /> Sources</Button>
+      </section>)}
+    </section>
+  </IndexLayout>
+
   const failure = error &&
     <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>
 
@@ -219,9 +234,6 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     const group = groups.get(indexKey(index))
     return total + (group?.state === "ready" ? group.dossiers.length : 0)
   }, 0)
-
-  // A host that offers no dossiers says so for all its indexes at once, so the page shows that message once and not in each list.
-  const unavailable = indexes.map(index => groups.get(indexKey(index))).find(group => group?.state === "unavailable")
 
   return <IndexLayout sidebar={sidebar} actions={actions} crumbs={crumbs}>
     {catalogFeedback}
@@ -237,9 +249,6 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
           {indexes.some(index => groups.get(indexKey(index))?.state === "ready") &&
             <span className="shrink-0 text-xs text-muted-foreground">{count} {count === 1 ? "dossier" : "dossiers"}</span>}
         </div>
-        {unavailable && <div className="border-b px-5 py-4">
-          <Alert variant="destructive" role="alert"><AlertDescription>{unavailable.message}</AlertDescription></Alert>
-        </div>}
         {indexes.map(index => {
           const group = groups.get(indexKey(index))
           const visible = group?.state === "ready" ? group.dossiers.filter(({ title, description }) =>

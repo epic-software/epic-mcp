@@ -30,6 +30,7 @@ public static class IndexSqlRegistration
         services.AddDbContextFactory<IndexDbContext>(options => EpicDatabase.Configure(options, databasePath));
         services.AddSingleton<IIndexCatalogStore, SqliteIndexCatalogStore>();
         services.AddSingleton<IIndexDocumentStore, SqliteIndexDocumentStore>();
+        services.AddSingleton<IIndexDocumentReader>(static provider => provider.GetRequiredService<IIndexDocumentStore>());
         services.AddSingleton<IIndexChangeStore, SqliteIndexChangeStore>();
         services.AddSingleton<IIndexSummaryStore, SqliteIndexSummaryStore>();
         services.AddSingleton<IDossierStore, SqliteDossierStore>();

@@ -26,11 +26,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        await using ServiceProvider services = server.Services(new MemoryHostTokenStore(), new StoppedClock(s_now));
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        string? token = await tokens.CurrentAsync(cancellationToken);
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
 
         // Assert
         await Assert.That((token, server.Requests.Count)).IsEqualTo((null, 0));
@@ -45,12 +46,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(secondsLeft is { } left ? s_now.AddSeconds(left) : null) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(secondsLeft is { } left ? s_now.AddSeconds(left) : null) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        string? token = await tokens.CurrentAsync(cancellationToken);
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
 
         // Assert
         await Assert.That((token, server.Requests.Count)).IsEqualTo((TestAuthorizationServer.AccessToken, 0));
@@ -65,12 +66,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        string? token = await tokens.CurrentAsync(cancellationToken);
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
 
         // Assert
         SignInRequest sent = server.Requests.Single();
@@ -93,7 +94,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
         {
             TokenAnswer = () => TestAuthorizationServer.Json(200, TestAuthorizationServer.Grant(TestAuthorizationServer.RenewedAccessToken, null))
         };
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -105,18 +106,47 @@ public sealed class CachedHostAccessTokensTests : IDisposable
             .IsEqualTo((TestAuthorizationServer.RenewedAccessToken, TestAuthorizationServer.RefreshToken));
     }
 
+    /// <summary>
+    /// Without a refresh token nothing renews the access token, so an early renewal gains nothing. The token is given
+    /// for as long as the authorization server said it is valid, also when that is a minute in all.
+    /// </summary>
+    /// <param name="secondsLeft">How long the kept access token is still valid.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
-    [EpicRequirement("REQ-C11")]
-    public async Task CurrentAsync_ExpiredWithoutARefreshToken_GivesNoTokenAndAsksNobody(CancellationToken cancellationToken)
+    [EpicRequirement("REQ-C09")]
+    [Arguments(60)]
+    [Arguments(30)]
+    [Arguments(1)]
+    public async Task CurrentAsync_AboutToExpireWithoutARefreshToken_GivesTheTokenUntilItExpires(int secondsLeft,
+        CancellationToken cancellationToken)
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddMinutes(-1), refreshToken: null) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        string? token = await tokens.CurrentAsync(cancellationToken);
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
+
+        // Assert
+        await Assert.That((token, server.Requests.Count)).IsEqualTo((TestAuthorizationServer.AccessToken, 0));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(0)]
+    [Arguments(-60)]
+    public async Task CurrentAsync_ExpiredWithoutARefreshToken_GivesNoTokenAndAsksNobody(int secondsLeft, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
 
         // Assert
         await Assert.That((token, server.Requests.Count)).IsEqualTo((null, 0));
@@ -130,12 +160,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(status, """{"error":"invalid_grant"}""") };
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        string? token = await tokens.CurrentAsync(cancellationToken);
+        string? token = (await tokens.CurrentAsync(cancellationToken))?.Token;
 
         // Assert
         await Assert.That((token, store.Tokens is null)).IsEqualTo((null, true));
@@ -160,12 +190,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
             }
         };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        Func<Task<string?>> act = () => tokens.CurrentAsync(cancellationToken).AsTask();
+        Func<Task<HostAccess?>> act = () => tokens.CurrentAsync(cancellationToken).AsTask();
 
         // Assert
         HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
@@ -192,7 +222,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        Func<Task<string?>> act = () => tokens.CurrentAsync(cancellationToken).AsTask();
+        Func<Task<HostAccess?>> act = () => tokens.CurrentAsync(cancellationToken).AsTask();
 
         // Assert
         HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
@@ -209,7 +239,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
         using var stop = new CancellationTokenSource();
@@ -221,7 +251,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
         };
 
         // Act
-        Task<string?> call = tokens.CurrentAsync(stop.Token).AsTask();
+        Task<HostAccess?> call = tokens.CurrentAsync(stop.Token).AsTask();
         await call.ContinueWith(static _ => { }, cancellationToken, TaskContinuationOptions.None, TaskScheduler.Default)
             .WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
         callerStopped.SetResult();
@@ -247,12 +277,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
         // Arrange
         using var server = new TestAuthorizationServer { BeforeTokenAnswer = answer => Task.Delay(Timeout.InfiniteTimeSpan, answer) };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new NoWaitClock());
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        Func<Task<string?>> act = () => tokens.CurrentAsync(cancellationToken).AsTask();
+        Func<Task<HostAccess?>> act = () => tokens.CurrentAsync(cancellationToken).AsTask();
 
         // Assert
         HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
@@ -264,12 +294,12 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        string? token = await tokens.RenewAsync(TestAuthorizationServer.AccessToken, cancellationToken);
+        string? token = (await tokens.RenewAsync(Refused(), cancellationToken))?.Token;
 
         // Assert
         await Assert.That((token, store.Tokens?.RefreshToken))
@@ -285,15 +315,160 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         store.WhileWaiting = () => store.Tokens = store.Tokens! with { AccessToken = "token-of-the-other-process", RefreshToken = "refresh-of-the-other-process" };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
-        string? token = await tokens.RenewAsync(TestAuthorizationServer.AccessToken, cancellationToken);
+        string? token = (await tokens.RenewAsync(Refused(), cancellationToken))?.Token;
 
         // Assert
         await Assert.That((token, server.Requests.Count)).IsEqualTo(("token-of-the-other-process", 0));
     }
+
+    /// <summary>
+    /// The authorization server answers the renewal with the token that the host just refused. Its answer is kept,
+    /// because it may have replaced the refresh token with it, and no token is given: the host would refuse the same
+    /// one again.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task RenewAsync_AuthorizationServerGivesTheRefusedTokenAgain_KeepsItsAnswerAndGivesNoToken(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer
+        {
+            TokenAnswer = () => TestAuthorizationServer.Json(200,
+                TestAuthorizationServer.Grant(TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken))
+        };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddMinutes(10)) };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        HostAccess? access = await tokens.RenewAsync(Refused(), cancellationToken);
+
+        // Assert
+        await Assert.That((access is null, server.Requests.Count)).IsEqualTo((true, 1));
+        await Assert.That(store.Tokens).IsEqualTo(TestAuthorizationServer.Issued(s_now.AddHours(1)) with
+        {
+            RefreshToken = TestAuthorizationServer.RenewedRefreshToken
+        });
+    }
+
+    /// <summary>
+    /// Before a token expires nothing was refused. When the authorization server then answers the renewal with the
+    /// same token and a later expiry, that token is the one to send.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C09")]
+    public async Task CurrentAsync_RenewalBeforeTheExpiryGivesTheSameTokenAgain_GivesThatToken(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer
+        {
+            TokenAnswer = () => TestAuthorizationServer.Json(200,
+                TestAuthorizationServer.Grant(TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken))
+        };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        HostAccess? access = await tokens.CurrentAsync(cancellationToken);
+
+        // Assert
+        await Assert.That((access?.Token, store.Tokens?.RefreshToken, store.Tokens?.ExpiresAt))
+            .IsEqualTo((TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken, s_now.AddHours(1)));
+    }
+
+    /// <summary>
+    /// A token comes with the name of its sign-in, and a renewal keeps that name: it is the same sign-in with new
+    /// tokens.
+    /// </summary>
+    /// <param name="secondsLeft">How long the kept access token is still valid.</param>
+    /// <param name="expected">The token that is given.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(3600, TestAuthorizationServer.AccessToken)]
+    [Arguments(0, TestAuthorizationServer.RenewedAccessToken)]
+    public async Task CurrentAsync_SignedIn_GivesTheTokenWithTheNameOfItsSignIn(int secondsLeft, string expected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        HostAccess? access = await tokens.CurrentAsync(cancellationToken);
+
+        // Assert
+        await Assert.That((access?.Token, access?.SignIn, store.Tokens?.SignIn))
+            .IsEqualTo((expected, TestAuthorizationServer.SignIn, TestAuthorizationServer.SignIn));
+    }
+
+    /// <summary>
+    /// The person signed in again, as the same account or as another one, since the refused token was given. That
+    /// token belongs to the earlier sign-in, so the new one gives no token in its place and keeps its refresh token,
+    /// also when its own access token is about to expire.
+    /// </summary>
+    /// <param name="secondsLeft">How long the access token of the new sign-in is still valid.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(3600)]
+    [Arguments(0)]
+    public async Task RenewAsync_PersonSignedInAgainSinceTheRefusedTokenWasGiven_ReportsTheChangeAndSpendsNoRefreshToken(int secondsLeft,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        HostTokens newSignIn = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) with
+        {
+            AccessToken = "access-token-of-the-new-sign-in",
+            RefreshToken = "refresh-token-of-the-new-sign-in",
+            SignIn = "sign-in-two"
+        };
+        using var store = new MemoryHostTokenStore { Tokens = newSignIn };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        Func<Task<HostAccess?>> act = () => tokens.RenewAsync(Refused(), cancellationToken).AsTask();
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived, server.Requests.Count, store.Tokens))
+            .IsEqualTo((HostUnavailableReason.SignInChanged, false, 0, newSignIn));
+    }
+
+    /// <summary>
+    /// A sign-in that was kept before sign-ins had a name has none. It still counts as one sign-in, so its token is
+    /// renewed after a refusal as before.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C09")]
+    public async Task RenewAsync_SignInKeptWithoutAName_IsRenewedAsTheSameSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) with { SignIn = null } };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        HostAccess? access = await tokens.RenewAsync(new(TestAuthorizationServer.AccessToken, null), cancellationToken);
+
+        // Assert
+        await Assert.That((access?.Token, access?.SignIn, store.Tokens?.SignIn)).IsEqualTo((TestAuthorizationServer.RenewedAccessToken, null, null));
+    }
+
+    // The access that the authorization server issued first, as the host refuses it.
+    private static HostAccess Refused() => new(TestAuthorizationServer.AccessToken, TestAuthorizationServer.SignIn);
 }

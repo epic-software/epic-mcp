@@ -85,14 +85,21 @@ public sealed class PublishingBudgetTests
     }
 
     /// <summary>
-    /// The production budget lets the burst through, refuses the next publishing call and keeps serving other actions.
+    /// The production budget lets six publishing calls through, refuses the next one for ten seconds and keeps
+    /// serving other actions.
     /// </summary>
+    /// <remarks>
+    /// <c>docs/security-configuration.md</c> promises both numbers, so the test states them itself. Read from the
+    /// constants of production, they would follow a change of the budget.
+    /// </remarks>
     [Test]
-    public async Task Demand_ProductionBudget_AllowsTheBurstThenRefusesPublishingAlone()
+    public async Task Demand_ProductionBudget_AllowsSixPublishingCallsThenRefusesPublishingAlone()
     {
         // Arrange
+        const int AllowedAtOnce = 6;
+        var replenishment = TimeSpan.FromSeconds(10);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null));
-        for (var call = 0; call < RateLimitedAuthorization.PublishBurst; call++)
+        for (var call = 0; call < AllowedAtOnce; call++)
         {
             subject.Demand(Publish);
         }
@@ -103,7 +110,7 @@ public sealed class PublishingBudgetTests
 
         // Assert
         PublishBudgetExceededException refusal = (await Assert.That(publish).ThrowsExactly<PublishBudgetExceededException>())!;
-        await Assert.That(refusal.RetryAfter).IsEqualTo(RateLimitedAuthorization.PublishReplenishment);
+        await Assert.That(refusal.RetryAfter).IsEqualTo(replenishment);
         await Assert.That(read).ThrowsNothing();
     }
 

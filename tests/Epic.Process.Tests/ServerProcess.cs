@@ -57,6 +57,9 @@ internal sealed class ServerProcess : IAsyncDisposable
             ["MCP_FINDINGS_SEED_DEMO"] = null,
             ["MCP_ALLOWED_ACTIONS"] = null,
             ["MCP_ALLOWED_WORKSPACES"] = null,
+            // The developer who runs the tests can have connected mode set up. A test that wants it passes it as extra.
+            ["EPIC_HOSTED_URL"] = null,
+            ["EPIC_HOSTED_CLIENT_ID"] = null,
             ["EPIC_FIXTURE"] = null,
             ["DOTNET_ROOT"] = Path.GetDirectoryName(Dotnet)
         };
@@ -193,6 +196,8 @@ internal sealed class ServerProcess : IAsyncDisposable
 
         start.Environment["MCP_MODULES"] = selection; start.Environment.Remove("MCP_MODULE_ROOT");
         start.Environment.Remove("MCP_UI_URL"); start.Environment.Remove("EPIC_FIXTURE");
+        // As on the normal path, only a test that passes connected mode as extra starts in it.
+        start.Environment.Remove("EPIC_HOSTED_URL"); start.Environment.Remove("EPIC_HOSTED_CLIENT_ID");
         if (extra?.ContainsKey("EPIC_DATABASE") != true)
         {
             var database = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".db");

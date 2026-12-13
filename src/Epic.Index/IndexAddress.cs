@@ -24,6 +24,10 @@ public sealed record IndexDossierScope(IndexDestination Index, Guid DossierId);
 /// <c>epic://index/{workspaceId}/{shortKey}/dossiers/{dossierId}</c> a dossier at its newest revision.
 /// </para>
 /// <para>
+/// An address names a thing, not a place: it says nothing of the storage that keeps the thing. An installation
+/// with more than one storage decides where it reads an address, and says in the result where it read.
+/// </para>
+/// <para>
 /// Reading checks the form only. Whether the thing exists is known to the store, inside the operation that uses it.
 /// </para>
 /// </remarks>

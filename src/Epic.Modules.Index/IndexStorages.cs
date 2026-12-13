@@ -38,6 +38,16 @@ internal sealed class IndexStorages
         "where everyone who signs in reads what is stored, or storage local for the database on this PC. Nothing was stored.";
 
     /// <summary>
+    /// What a write for the connected storage is told when only the local storage offers its operation.
+    /// </summary>
+    /// <remarks>
+    /// The sentence is the one that the connected storage itself answers to a read of such an operation, so a model
+    /// reads one refusal for a summary on the host, whether it reads or writes.
+    /// </remarks>
+    internal const string LocalOnly =
+        "This Index operation is not available for connected indexes yet. Summaries work for local indexes only.";
+
+    /// <summary>
     /// What a model reads for the storage argument of a tool that reads.
     /// </summary>
     internal const string ArgumentDescription =
@@ -117,6 +127,25 @@ internal sealed class IndexStorages
     internal IndexStorage OfWrite(IndexStorage? storage) => storage is { } named
         ? Offered(named)
         : _connected ? throw new IndexRuleException(WriteNamesNoStorage, nameof(storage)) : IndexStorage.Local;
+
+    /// <summary>
+    /// Names the storage that a write reaches when only the local storage offers its operation.
+    /// </summary>
+    /// <remarks>
+    /// A summary request and a dossier write exist for local indexes only. The refusal for the connected storage is
+    /// given here, before the write is let through to the host, so it does not draw on the budget for writes to the
+    /// host. The rules of <see cref="OfWrite"/> come first: a write that names no storage on a connected
+    /// installation, or a storage that the installation does not have, is told that.
+    /// </remarks>
+    /// <param name="storage">The storage that the call names, or <see langword="null"/> when it names none.</param>
+    /// <returns>The local storage.</returns>
+    /// <exception cref="IndexRuleException">
+    /// The call names the connected storage or one that this installation does not have, or it names none on an
+    /// installation that is connected to a host.
+    /// </exception>
+    internal IndexStorage OfLocalOnlyWrite(IndexStorage? storage) => OfWrite(storage) == IndexStorage.Local
+        ? IndexStorage.Local
+        : throw new IndexRuleException(LocalOnly);
 
     private IndexStorage Offered(IndexStorage storage) =>
         _offered.ContainsKey(storage) ? storage : throw new IndexRuleException(NotConnected, nameof(storage));

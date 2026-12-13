@@ -30,12 +30,30 @@ export function parsed<T extends { isError?: boolean; structuredContent?: unknow
   return reply
 }
 
-export function fakeHost({ tools }: { tools: Record<string, Tool> }) {
+// The Index tools that the storage on the host answers here: this host states no more than the first slice of connected
+// mode. A case for a host that offers dossiers answers them itself, before the call comes here (fixtures/local-copy-host).
+const hostSlice = new Set(["index_catalog", "index_sources", "index_create", "index_folder_create", "index_upload", "index_document_read"])
+
+/**
+ * What a connected installation answers when a call names the storage on the host for an Index tool outside that
+ * slice: the refusal of the real store, in its words and with its failure kind. No handler of a case runs for such a
+ * call, so a case cannot answer a dossier or a summary of this host with a success that the real store never gives.
+ */
+function refusedByHost(name: string, args: Call["arguments"]): Result | undefined {
+  if (args?.storage !== "connected" || !name.startsWith("index_") || hostSlice.has(name)) return
+  return { isError: true, _meta: { "epic/failure": { code: "MOD103", failure: "Validation" } },
+    content: [{ type: "text", text: "This Index operation is not available for connected indexes yet. " + (name.startsWith("index_document_summary")
+      ? "Summaries work for local indexes only." : "The host that this installation is connected to does not offer it.") }] }
+}
+
+/** With `takesMessages` the host offers to put a message of the app in the conversation, and accepts each one. */
+export function fakeHost({ tools, takesMessages = false }: { tools: Record<string, Tool>; takesMessages?: boolean }) {
   const bridge = new AppBridge(null, { name: "Epic test host", version: "1.0.0" },
-    { serverTools: {}, serverResources: {} }, { hostContext: { theme: "light" } })
+    { serverTools: {}, serverResources: {}, ...(takesMessages ? { message: { text: {} } } : {}) }, { hostContext: { theme: "light" } })
+  if (takesMessages) bridge.onmessage = async () => ({})
   bridge.oncalltool = async ({ name, arguments: args }) => {
     const handler = Object.hasOwn(tools, name) ? tools[name] : undefined
-    const reply = await handler?.(args, name)
+    const reply = refusedByHost(name, args) ?? await handler?.(args, name)
     if (!reply) throw new Error("Unexpected tool or arguments: " + name)
     return parsed(name, reply)
   }

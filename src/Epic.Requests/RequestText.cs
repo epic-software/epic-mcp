@@ -45,6 +45,25 @@ public sealed record RequestText(string Phrase, string Summary, string Does, str
     /// Gets the text for each precondition that the request type declares, by its name.
     /// </summary>
     public IReadOnlyDictionary<string, string> Preconditions { get; init; } = ReadOnlyDictionary<string, string>.Empty;
+
+    /// <summary>
+    /// Copies the text with dictionaries of its own, which nobody can change.
+    /// </summary>
+    /// <remarks>
+    /// Whoever wrote the text still holds the dictionaries it was made with. The registry checks and keeps a copy, so
+    /// what it checked is what a contract shows for as long as the registry lives.
+    /// </remarks>
+    /// <returns>The same text, with a copy of its fields, its preconditions and the preconditions of its example.</returns>
+    internal RequestText Snapshot() => this with
+    {
+        Example = Example with { Preconditions = Copy(Example.Preconditions) },
+        Fields = Copy(Fields),
+        Preconditions = Copy(Preconditions)
+    };
+
+    // The names are compared ordinally, as the registry compares them, whatever the dictionary of the caller does.
+    private static ReadOnlyDictionary<string, string> Copy(IReadOnlyDictionary<string, string> texts) =>
+        new Dictionary<string, string>(texts, StringComparer.Ordinal).AsReadOnly();
 }
 
 /// <summary>

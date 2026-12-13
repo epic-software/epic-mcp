@@ -25,7 +25,7 @@ public sealed class RemoteIndexDossierAnswerTests
 
         // Assert
         IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
-        await Assert.That(failure.Message).IsEqualTo("The host answered with something else than was asked for, so local Epic does not use its answer.");
+        await Assert.That(failure.Message).IsEqualTo("The host answered about something else than this request named, so local Epic does not use the answer.");
     }
 
     [Test]

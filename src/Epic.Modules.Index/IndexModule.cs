@@ -47,8 +47,9 @@ public sealed class IndexModule : IMcpModule
     /// </param>
     /// <param name="hosted">
     /// The validated settings of a host: the module then offers the indexes on that host next to the indexes in the
-    /// local database, and a call that names no storage goes to the host. <see langword="null"/> for standalone mode,
-    /// where the local database is the only storage.
+    /// local database. A read of a tool that names no storage goes to the host, and a resource is read on this PC
+    /// when this PC holds what its address names. <see langword="null"/> for standalone mode, where the local
+    /// database is the only storage.
     /// </param>
     /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
     public IndexModule(string databasePath, HostSettings? hosted = null)
@@ -100,14 +101,21 @@ public sealed class IndexModule : IMcpModule
     /// index of the host can have a copy on this PC whose publishing is the person's decision.
     /// </summary>
     /// <remarks>
-    /// Clients keep 4,096 characters of the instructions of all modules together. So this text is no longer than the
-    /// one it replaced, which did not yet name the copy.
+    /// <para>
+    /// Clients keep 4,096 characters of the instructions of all modules together, and these fill nearly all of them. A
+    /// sentence more here needs a sentence less elsewhere.
+    /// </para>
+    /// <para>
+    /// The rule for a write is a rule of the tools that take a storage. The tools that write and take none are named,
+    /// so a model does not leave the storage out to keep a call from writing.
+    /// </para>
     /// </remarks>
     private const string ConnectedInstructions =
         " This installation is connected to a host. Connected indexes are on the host, shared by everyone who signs in there; " +
-        "local indexes are on this PC, the person's own. A read reaches the connected ones unless it passes storage local; " +
-        "every result names its storage. A write must pass storage: local keeps it on this PC, connected shares it on the host, so " +
-        "pass connected only for what the person wants shared. Summaries exist for local indexes only. " + IndexPublishTools.FetchName +
+        "local indexes are on this PC. A tool that takes storage reads the connected ones unless it passes local; its result names " +
+        "the storage. A write with such a tool must pass storage: local keeps it on this PC, connected shares it, so pass connected " +
+        "only for what the person wants shared. " + IndexRequestTools.ChangeName + " and " + IndexTools.SaveSummaryName + " take no " +
+        "storage and write on this PC. Only local indexes have summaries. " + IndexPublishTools.FetchName +
         " copies a host index to this PC: change that copy. Publishing is the person's decision: run " + IndexPublishTools.PreviewName +
         ", show them what it would send, and call " + IndexPublishTools.PublishName + " only when they ask.";
 

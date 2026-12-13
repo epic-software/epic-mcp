@@ -9,6 +9,7 @@
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/CatalogSeed.cs" Link="Fixtures/CatalogSeed.cs" />
     <Compile Include="../Fixtures/CompositionCases.cs" Link="Fixtures/CompositionCases.cs" />
+    <Compile Include="../Fixtures/SignInInstruction.cs" Link="Fixtures/SignInInstruction.cs" />
     <ProjectReference Include="../../src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Workspace/Epic.Modules.Workspace.csproj" />
     <ProjectReference Include="../../src/Epic.Modules.Index/Epic.Modules.Index.csproj" />

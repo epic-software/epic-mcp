@@ -100,9 +100,7 @@ public sealed class ToolArgumentsTests
     [Test]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted"}""")]
     [Arguments("""{"workspaceId":"3F2504E0-4F89-41D3-9A0C-0305E82C3301","verdict":"dismissed"}""")]
-    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":1}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":" Dismissed "}""")]
-    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"1"}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","pageSize":"25","includeClosed":true}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","pageSize":null,"note":null,"request":null,"paths":null}""")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted","request":{"line":7,"unknownMember":true,"embeds":5,"title":null}}""")]
@@ -158,14 +156,43 @@ public sealed class ToolArgumentsTests
     }
 
     /// <summary>
+    /// Takes an argument that lists names by one of those names only. Binding also reads a number, a number as text
+    /// and a list of names as a member of an enumeration, and none of them is a name the tool lists: the member that a
+    /// number selects follows the order of the members in the code, which no caller was told.
+    /// </summary>
+    /// <param name="arguments">The arguments of one call as a JSON object.</param>
+    /// <param name="expected">The problems in order, joined with a space.</param>
+    [Test]
+    [Arguments("""{"scope":0}""", "'scope' must be a string; got a number.")]
+    [Arguments("""{"scope":1}""", "'scope' must be a string; got a number.")]
+    [Arguments("""{"comparison":0}""", "'comparison' must be a string; got a number.")]
+    [Arguments("""{"scope":"0"}""", "'scope' must be one of: thread, project.")]
+    [Arguments("""{"scope":"1"}""", "'scope' must be one of: thread, project.")]
+    [Arguments("""{"scope":" 0 "}""", "'scope' must be one of: thread, project.")]
+    [Arguments("""{"scope":"-1"}""", "'scope' must be one of: thread, project.")]
+    [Arguments("""{"comparison":"1"}""", "'comparison' must be one of: Branch, WorkingTree.")]
+    [Arguments("""{"scope":"thread, project"}""", "'scope' must be one of: thread, project.")]
+    [Arguments("""{"scope":"thread,thread"}""", "'scope' must be one of: thread, project.")]
+    public async Task Validate_NumberOrListForAnArgumentThatListsNames_NamesWhatIsAllowed(string arguments, string expected)
+    {
+        // Arrange
+
+        // Act
+        IReadOnlyList<string> actual = Sut(ConstraintSchema, arguments);
+
+        // Assert
+        await Assert.That(string.Join(" ", actual)).IsEqualTo(expected);
+    }
+
+    /// <summary>
     /// Passes every value inside the declared constraints, read as leniently as binding reads it.
     /// </summary>
     /// <param name="arguments">The arguments of one call as a JSON object.</param>
     [Test]
     [Arguments("""{"scope":"project","comparison":"Branch","pageSize":1,"offset":0,"ratio":1.5}""")]
     [Arguments("""{"scope":" Project ","comparison":"workingtree","pageSize":"100","ratio":null}""")]
-    [Arguments("""{"scope":"1","comparison":null,"pageSize":100,"offset":2147483647,"ratio":-3}""")]
-    [Arguments("""{"scope":"thread, project","request":{"depth":3}}""")]
+    [Arguments("""{"scope":"THREAD","comparison":null,"pageSize":100,"offset":2147483647,"ratio":-3}""")]
+    [Arguments("""{"scope":"thread","request":{"depth":3}}""")]
     public async Task Validate_ValueInsideTheDeclaredConstraint_ReportsNoProblem(string arguments)
     {
         // Arrange

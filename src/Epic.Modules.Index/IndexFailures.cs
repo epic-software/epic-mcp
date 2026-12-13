@@ -39,8 +39,9 @@ public static class IndexFailures
             IndexCommitUnknownException => new(ModuleFailure.OutcomeUnknown, error.Message, error),
             // The storage asked to slow down and carried nothing out. Its message names the time to wait, as the message
             // of a spent budget does, and the failure carries it for a caller that reads the time itself.
-            IndexThrottledException => new(ModuleFailure.Throttled, error.Message, error),
-            IndexStorageException => new(ModuleFailure.Unavailable, error.Message, error),
+            IndexThrottledException throttled => new(ModuleFailure.Throttled, error.Message, error, throttled.WriteOutcome),
+            // What the keeper of the data stated about the write stands above the default for a failed attempt.
+            IndexStorageException storage => new(ModuleFailure.Unavailable, error.Message, error, storage.WriteOutcome),
             _ => null
         };
     }

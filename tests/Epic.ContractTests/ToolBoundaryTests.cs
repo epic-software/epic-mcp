@@ -124,6 +124,9 @@ public sealed class ToolBoundaryTests
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","request":{"title":"Title","line":"first"}}""",
         "'request.line' must be an integer; got a string that is not a number.")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Undecided"}""", "'verdict' must be one of: Accepted, Dismissed.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":0}""", "'verdict' must be a string; got a number.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"1"}""", "'verdict' must be one of: Accepted, Dismissed.")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"Accepted, Dismissed"}""", "'verdict' must be one of: Accepted, Dismissed.")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","pageSize":0}""", "'pageSize' must be between 1 and 100.")]
     public async Task CallToolAsync_ArgumentsTheToolCannotBind_SaysWhatToCorrect(string arguments, string expected)
     {
@@ -151,8 +154,7 @@ public sealed class ToolBoundaryTests
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301"}""", 10, "Accepted")]
     [Arguments("""{"workspaceId":"3F2504E0-4F89-41D3-9A0C-0305E82C3301","pageSize":"25","verdict":"dismissed"}""", 25, "Dismissed")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":" Dismissed "}""", 10, "Dismissed")]
-    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","verdict":"1"}""", 10, "Dismissed")]
-    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","request":{"title":"Title","unknownMember":true},"verdict":1}""", 10, "Dismissed")]
+    [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","request":{"title":"Title","unknownMember":true},"verdict":"Dismissed"}""", 10, "Dismissed")]
     [Arguments("""{"workspaceId":"3f2504e0-4f89-41d3-9a0c-0305e82c3301","request":null,"pageSize":7}""", 7, "Accepted")]
     public async Task CallToolAsync_ArgumentsTheToolCanBind_ReachTheTool(string arguments, int pageSize, string verdict)
     {

@@ -60,7 +60,8 @@ public sealed class CreateIndexRequest() : RequestType<IndexRequestOperations, I
         {
             IndexChange.Committed committed => new RequestResult.Applied(committed.Made.Effects, committed.Made.Difference, committed.Repeated)
             {
-                Next = $"The index is empty. {AddDocumentRequest.TypeName} stores a document in it."
+                // Only the commit itself knows that the index is empty. A repeat can arrive after documents were stored.
+                Next = committed.Repeated ? null : $"The index is empty. {AddDocumentRequest.TypeName} stores a document in it."
             },
             IndexChange.Refused { Reason: IndexChangeRefusal.RequestIdReused } => IndexRefusals.RequestIdReused(RequestOutcome.Rejected),
             IndexChange.Refused { Reason: IndexChangeRefusal.AlreadyExists exists } => new RequestResult.Refused(

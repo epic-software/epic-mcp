@@ -4,8 +4,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Index.Domain;
 using Epic.Index.Lists;
+using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
+using Epic.Mcp;
 
 namespace Epic.Index.Data.Remote.Api;
 
@@ -13,15 +15,29 @@ namespace Epic.Index.Data.Remote.Api;
 /// Calls the Index API of the host and turns every outcome into a result or an exception of <c>Epic.Index</c>.
 /// </summary>
 /// <remarks>
+/// <para>
 /// An answer of the host is untrusted input. It is read up to a size limit, must have the expected media type and
 /// form, and a message it carries is shortened and stripped of control characters before a person or a model sees it.
+/// </para>
+/// <para>
+/// A good answer must also be about what the request named. Each operation says how an answer shows that, and one
+/// that names something else is not the result of the operation: a read fails, and a write has an unknown outcome,
+/// because the host did something and did not say that it was this.
+/// </para>
+/// <para>
+/// A failure answer can repeat the credential it was sent. Its message and its trace ID go on only when they hold
+/// nothing of an access token of the call, and the words of local Epic stand in for them otherwise. Every call
+/// therefore has a connection of its own, over a token source that keeps what it hands out (<see cref="SentTokens"/>).
+/// </para>
 /// </remarks>
-/// <param name="connection">The connection to the host.</param>
+/// <param name="settings">What connects local Epic to the host.</param>
+/// <param name="transport">The HTTP client.</param>
+/// <param name="tokens">The source of the access token.</param>
 /// <param name="pageBytes">The largest page of a list to ask the host for, in bytes.</param>
 /// <param name="clock">Measures the time of a list read and how long an answer about the contract is kept.</param>
-internal sealed partial class IndexApi(HostConnection connection, int pageBytes, TimeProvider clock)
+internal sealed partial class IndexApi(HostSettings settings, HostTransport transport, IHostAccessTokens tokens, int pageBytes, TimeProvider clock)
 {
-    // The largest document plus room for a byte order mark. A list arrives in pages, each asked for below this.
+    // The largest document with a little room above it. A list arrives in pages, each asked for below this.
     private const int MaximumAnswerBytes = (int)MarkdownDocument.MaximumSize + 1024;
     private const int MaximumMessageLength = 300;
 
@@ -100,6 +116,7 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
     /// </remarks>
     /// <param name="path">The path of the list.</param>
     /// <param name="isComplete">Tells whether a page holds every value its record needs.</param>
+    /// <param name="isOfRequest">Tells whether what a complete page holds belongs to what the request named.</param>
     /// <param name="describe">Gives the number of entries of a page and the cursor it names.</param>
     /// <param name="progress">Is told after every page how far the read has come, or <see langword="null"/> when nobody follows it.</param>
     /// <param name="words">
@@ -108,9 +125,11 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
     /// </param>
     /// <param name="cancellationToken">Cancels the read between and during the pages.</param>
     /// <returns>The pages, in the order the host gave them.</returns>
-    internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, IndexApiPage> describe,
-        IProgress<IndexListProgress>? progress, IndexApiRefusals? words, CancellationToken cancellationToken) where TPage : class
+    internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, bool> isOfRequest,
+        Func<TPage, IndexApiPage> describe, IProgress<IndexListProgress>? progress, IndexApiRefusals? words, CancellationToken cancellationToken)
+        where TPage : class
     {
+        (HostConnection connection, SentTokens sent) = Open();
         List<TPage> pages = [];
         HashSet<string> named = new(StringComparer.Ordinal);
         long read = 0;
@@ -159,7 +178,7 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
                     new HostAnswerException("The pages of one list are above the limit of local Epic."));
             }
 
-            TPage page = Record(answer, IndexApiCall.Read, isComplete, words);
+            TPage page = Record(answer, IndexApiCall.Read, sent, isComplete, isOfRequest, words);
             (int entries, after) = describe(page);
             if (after is not null && (entries == 0 || after.Length is 0 or > MaximumCursorLength || !named.Add(after)))
             {
@@ -183,9 +202,16 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
     /// Reads the whole text of one document.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// The body is the text. A file may start with the byte order mark of its encoding, which is not part of its text,
+    /// and the host that keeps the file leaves it out: only there is it known whether the first character is a mark or
+    /// content. So nothing is removed here. Removing a mark in both places would take a character of the document away.
+    /// </para>
+    /// <para>
     /// A text that the host gave with a strong entity tag is kept in <see cref="KeptTexts"/>. The next read of the
     /// same path names that tag, and a host that still has the text answers 304 without sending it again. A host that
     /// gives no tag is asked for the whole text every time.
+    /// </para>
     /// </remarks>
     /// <param name="path">The path of the text.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
@@ -193,9 +219,10 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
     /// What local Epic says when the host refuses the read, for a text beyond the first slice, or <see langword="null"/>
     /// for a document of the first slice.
     /// </param>
-    /// <returns>The text, without a byte order mark.</returns>
+    /// <returns>The text as the host gave it.</returns>
     internal async Task<string> ReadTextAsync(string path, CancellationToken cancellationToken, IndexApiRefusals? words = null)
     {
+        (HostConnection connection, SentTokens sent) = Open();
         KeptText? held = _texts.Find(path);
         HostAnswer answer = await SendAsync(IndexApiCall.Read,
             () => connection.ReadAsync(path, Markdown, held?.EntityTag, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
@@ -206,7 +233,7 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
 
         if (answer.Status != Ok)
         {
-            throw words is null ? Failure(answer, IndexApiCall.Read) : OwnFailure(answer, IndexApiCall.Read, words);
+            throw words is null ? Failure(answer, IndexApiCall.Read, sent) : OwnFailure(answer, IndexApiCall.Read, words);
         }
 
         if (!string.Equals(answer.MediaType, Markdown, StringComparison.OrdinalIgnoreCase))
@@ -216,8 +243,7 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
 
         try
         {
-            ReadOnlySpan<byte> bytes = answer.Body.Span;
-            string text = s_utf8.GetString(bytes.StartsWith(Encoding.UTF8.Preamble) ? bytes[Encoding.UTF8.Preamble.Length..] : bytes);
+            string text = s_utf8.GetString(answer.Body.Span);
             _texts.Keep(path, answer.EntityTag, text);
             return text;
         }
@@ -230,13 +256,30 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
     /// <summary>
     /// Sends one write and reads the record it answers with.
     /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="path">The path of the request.</param>
+    /// <param name="body">The values of the write.</param>
+    /// <param name="call">The kind of the write.</param>
+    /// <param name="isComplete">Tells whether the record holds every value it needs.</param>
+    /// <param name="isOfRequest">Tells whether a complete record confirms the write that the request named.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    /// <returns>The record that confirms the write.</returns>
     internal async Task<T> WriteAsync<TBody, T>(HttpMethod method, string path, TBody body, IndexApiCall call, Func<T, bool> isComplete,
-        CancellationToken cancellationToken) where T : class
+        Func<T, bool> isOfRequest, CancellationToken cancellationToken) where T : class
     {
+        (HostConnection connection, SentTokens sent) = Open();
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(body, s_requests);
         HostAnswer answer = await SendAsync(call, () => connection.WriteAsync(method, path, json, MaximumAnswerBytes, cancellationToken))
             .ConfigureAwait(false);
-        return Record(answer, call, isComplete);
+        return Record(answer, call, sent, isComplete, isOfRequest);
+    }
+
+    // The connection of one call. Its token source keeps the tokens it hands out, so the answer can be held against
+    // exactly the ones this call sent: the first one, and the one a renewal produced after a refusal.
+    private (HostConnection Connection, SentTokens Sent) Open()
+    {
+        var sent = new SentTokens(tokens);
+        return (new(settings, transport, sent), sent);
     }
 
     private static async Task<HostAnswer> SendAsync(IndexApiCall call, Func<Task<HostAnswer>> send)
@@ -263,6 +306,11 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
                 + "was sent to the host. Try again in a moment.",
                 unavailable);
         }
+        catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInChanged)
+        {
+            // The host works and carried nothing out. The message says that the sign-in changed and what to do about it.
+            throw new IndexStorageException(unavailable.Message, unavailable);
+        }
         catch (HostUnavailableException unavailable)
         {
             throw new IndexStorageException(
@@ -271,11 +319,12 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
         }
     }
 
-    private static T Record<T>(HostAnswer answer, IndexApiCall call, Func<T, bool> isComplete, IndexApiRefusals? words = null) where T : class
+    private static T Record<T>(HostAnswer answer, IndexApiCall call, SentTokens sent, Func<T, bool> isComplete, Func<T, bool> isOfRequest,
+        IndexApiRefusals? words = null) where T : class
     {
         if (answer.Status != Ok)
         {
-            throw words is null ? Failure(answer, call) : OwnFailure(answer, call, words);
+            throw words is null ? Failure(answer, call, sent) : OwnFailure(answer, call, words);
         }
 
         T? record = null;
@@ -291,7 +340,30 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
             }
         }
 
-        return record is not null && isComplete(record) ? record : throw Unusable(call, typeof(T).Name);
+        if (record is null || !isComplete(record))
+        {
+            throw Unusable(call, typeof(T).Name);
+        }
+
+        return isOfRequest(record)
+            ? record
+            : throw Unrelated(call, "The answer of the host is not about what the request named.");
+    }
+
+    /// <summary>
+    /// Makes the failure for a good answer that does not belong to what the request named.
+    /// </summary>
+    /// <param name="call">The kind of the call.</param>
+    /// <param name="found">What was found, for the log. It holds no text of the answer.</param>
+    /// <returns>A failed read, or an unknown outcome after a write.</returns>
+    internal static IndexStorageException Unrelated(IndexApiCall call, string found)
+    {
+        var cause = new HostAnswerException(found);
+        return call == IndexApiCall.Read
+            ? new IndexStorageException("The host answered about something else than this request named, so local Epic does not use the answer.", cause)
+            : new IndexCommitUnknownException(
+                "The host confirmed something else than this write, so local Epic does not know whether the write was stored. Check on the host, "
+                + "or repeat an upload with the same upload ID.", cause);
     }
 
     // After a write, an answer that cannot be read does not say that nothing was stored.
@@ -304,15 +376,20 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
                 "The host answered this write in a form that local Epic cannot use, so it does not know whether the write was stored.", cause);
     }
 
-    private static Exception Failure(HostAnswer answer, IndexApiCall call)
+    private static Exception Failure(HostAnswer answer, IndexApiCall call, SentTokens sent)
     {
         HostFailureBody? stated = Stated(answer);
-        string? said = Clean(stated?.Message);
-        string trace = Clean(stated?.TraceId) is { } id && id.All(static c => char.IsAsciiLetterOrDigit(c) || c == '-')
+        bool repeated = false;
+        string? said = Passed(stated?.Message, sent, ref repeated);
+        string trace = Passed(stated?.TraceId, sent, ref repeated) is { } id && id.All(static c => char.IsAsciiLetterOrDigit(c) || c == '-')
             ? $" The trace ID of the host is {id}."
             : "";
-        var cause = new HostAnswerException($"The host answered with status {answer.Status}.");
+        // The log says why the words of the host are missing. It names no part of what was left out.
+        var cause = new HostAnswerException(repeated
+            ? $"The host answered with status {answer.Status}. Text of the answer repeated the access token and was left out."
+            : $"The host answered with status {answer.Status}.");
         bool upload = call == IndexApiCall.Upload;
+        WriteOutcome? settled = Settled(stated, call);
         return answer.Status switch
         {
             400 => new IndexRuleException(said ?? "The host refused the values of this operation.", null, cause),
@@ -321,23 +398,37 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
                 said is null ? "The host refused this operation for the signed-in person." : $"The host refused this operation: {said}", cause),
             // An upload that the host refused says itself whether anything of it was stored. Local Epic passes that on and
             // does not derive it from the status.
-            404 when upload && stated?.WriteOutcome == "NotCommitted" =>
+            404 when upload && settled == WriteOutcome.NotCommitted =>
                 new UploadDestinationNotFoundException(said ?? "The host does not have this index or folder."),
             404 => new IndexNotFoundException(said ?? "The host does not have what this operation names."),
-            409 when upload && stated?.WriteOutcome == "NotCommitted" =>
+            409 when upload && settled == WriteOutcome.NotCommitted =>
                 new UploadConflictException(said ?? "The host already has another upload with this ID or file name."),
             409 => new IndexConflictException(said ?? "The host already has an entry with this key or name."),
             // A success status other than the one the contract names: the host did something, and local Epic cannot tell what.
             >= 200 and < 300 when call != IndexApiCall.Read => new IndexCommitUnknownException(
                 "The host answered this write in a form that local Epic cannot use, so it does not know whether the write was stored.", cause),
-            >= 500 when call != IndexApiCall.Read && stated?.WriteOutcome is not ("Rejected" or "NotCommitted") =>
+            >= 500 when call != IndexApiCall.Read && settled is null =>
                 new IndexCommitUnknownException(
                     (said ?? "The host failed while it handled this write, so local Epic does not know whether it was stored.") + trace, cause),
-            429 => Throttled(answer, cause),
-            503 => new IndexStorageException((said ?? "The host cannot use its storage now.") + trace, cause),
+            429 => Throttled(answer, cause, settled),
+            503 => new IndexStorageException((said ?? "The host cannot use its storage now.") + trace, cause) { WriteOutcome = settled },
             _ => new IndexStorageException($"The host answered with status {answer.Status}, which local Epic cannot use." + trace, cause)
+            {
+                WriteOutcome = settled
+            }
         };
     }
+
+    // What the host states that a failed write settled, or null when it states nothing that settles it. A read stores
+    // nothing, so a failure of one states no outcome, whatever the answer holds.
+    private static WriteOutcome? Settled(HostFailureBody? stated, IndexApiCall call) => call == IndexApiCall.Read
+        ? null
+        : stated?.WriteOutcome switch
+        {
+            nameof(WriteOutcome.Rejected) => WriteOutcome.Rejected,
+            nameof(WriteOutcome.NotCommitted) => WriteOutcome.NotCommitted,
+            _ => null
+        };
 
     private static HostFailureBody? Stated(HostAnswer answer)
     {
@@ -356,8 +447,11 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
         }
     }
 
-    // A message of the host is shown to a person and read by a model. It stays one short line.
-    private static string? Clean(string? text)
+    // A text of the host is shown to a person, read by a model and logged. It stays one short line, and it goes on
+    // only when it holds nothing of an access token that this call sent (REQ-C08). The line is held against the
+    // tokens after the control characters are gone, which could have stood inside a token, and before it is
+    // shortened, as far as a run that counts as a token reaches past the cut: a token that the cut ends in is found.
+    private static string? Passed(string? text, SentTokens sent, ref bool repeated)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -366,6 +460,12 @@ internal sealed partial class IndexApi(HostConnection connection, int pageBytes,
 
         string line = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         line = string.Concat(line.Where(static c => !char.IsControl(c)));
+        if (sent.AppearIn(line.AsSpan(0, Math.Min(line.Length, MaximumMessageLength + SentTokens.TelltaleLength))))
+        {
+            repeated = true;
+            return null;
+        }
+
         return line.Length <= MaximumMessageLength ? line : string.Concat(line.AsSpan(0, MaximumMessageLength - 3), "...");
     }
 }

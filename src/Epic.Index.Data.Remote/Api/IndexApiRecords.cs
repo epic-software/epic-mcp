@@ -25,13 +25,10 @@ internal sealed partial class IndexApi
     internal async Task<T> ReadRecordAsync<T>(string path, IReadOnlyList<KeyValuePair<string, string>> query, Func<T, bool> isComplete,
         Func<T, bool> isAsked, IndexApiRefusals words, CancellationToken cancellationToken) where T : class
     {
+        (HostConnection connection, SentTokens sent) = Open();
         HostAnswer answer = await SendAsync(IndexApiCall.Read,
             () => connection.ReadAsync(path, query, Json, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
-        T record = Record(answer, IndexApiCall.Read, isComplete, words);
-        return isAsked(record)
-            ? record
-            : throw new IndexStorageException("The host answered with something else than was asked for, so local Epic does not use its answer.",
-                AboutSomethingElse());
+        return Record(answer, IndexApiCall.Read, sent, isComplete, isAsked, words);
     }
 
     /// <summary>
@@ -44,6 +41,7 @@ internal sealed partial class IndexApi
     /// <exception cref="IndexStorageException">The host gave no usable answer, or more bytes than a document can have.</exception>
     internal async Task<byte[]> ReadBytesAsync(string path, IndexApiRefusals words, CancellationToken cancellationToken)
     {
+        (HostConnection connection, _) = Open();
         HostAnswer answer = await SendAsync(IndexApiCall.Read,
             () => connection.ReadAsync(path, OctetStream, (int)MarkdownDocument.MaximumSize, cancellationToken)).ConfigureAwait(false);
         if (answer.Status != Ok)
@@ -76,19 +74,17 @@ internal sealed partial class IndexApi
     internal async Task<T> PutAsync<TBody, T>(string path, TBody body, IndexApiCall call, Func<T, bool> isAsked, IndexApiRefusals words,
         CancellationToken cancellationToken) where T : class
     {
+        (HostConnection connection, SentTokens sent) = Open();
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(body, s_requests);
         try
         {
             HostAnswer answer = await SendAsync(call,
                 () => connection.WriteAsync(HttpMethod.Put, path, json, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
-            T record = Record<T>(answer, call, static _ => true, words);
-            return isAsked(record) ? record : throw new IndexCommitUnknownException(words.Unconfirmed, AboutSomethingElse());
+            return Record(answer, call, sent, static _ => true, isAsked, words);
         }
         catch (IndexCommitUnknownException unknown) when (unknown.Message != words.Unconfirmed)
         {
             throw new IndexCommitUnknownException(words.Unconfirmed, unknown.InnerException ?? unknown);
         }
     }
-
-    private static HostAnswerException AboutSomethingElse() => new("The answer of the host is not about what the request named.");
 }

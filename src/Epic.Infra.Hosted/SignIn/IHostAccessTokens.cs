@@ -1,3 +1,5 @@
+using Epic.Infra.Hosted.Http;
+
 namespace Epic.Infra.Hosted.SignIn;
 
 /// <summary>
@@ -10,17 +12,25 @@ namespace Epic.Infra.Hosted.SignIn;
 public interface IHostAccessTokens
 {
     /// <summary>
-    /// Gives the access token to send now.
+    /// Gives the access token to send now, with the sign-in that it comes from.
     /// </summary>
     /// <param name="cancellationToken">Cancels the wait.</param>
-    /// <returns>The token, or <see langword="null"/> when the person has to sign in first.</returns>
-    ValueTask<string?> CurrentAsync(CancellationToken cancellationToken);
+    /// <returns>The access, or <see langword="null"/> when the person has to sign in first.</returns>
+    ValueTask<HostAccess?> CurrentAsync(CancellationToken cancellationToken);
 
     /// <summary>
-    /// Gives a new access token after the host refused one.
+    /// Gives another access token of the same sign-in after the host refused one.
     /// </summary>
-    /// <param name="refused">The token that the host refused.</param>
+    /// <param name="refused">The access that the host refused.</param>
     /// <param name="cancellationToken">Cancels the wait.</param>
-    /// <returns>A token other than the refused one, or <see langword="null"/> when the person has to sign in again.</returns>
-    ValueTask<string?> RenewAsync(string refused, CancellationToken cancellationToken);
+    /// <returns>
+    /// An access of the sign-in that <paramref name="refused"/> comes from, with another token than the refused one, or
+    /// <see langword="null"/> when there is none, so the person has to sign in again.
+    /// </returns>
+    /// <exception cref="HostUnavailableException">
+    /// The person signed in again since <paramref name="refused"/> was given, so the sign-in that is kept now is
+    /// another one (<see cref="HostUnavailableReason.SignInChanged"/>). A request that was sent as the earlier sign-in
+    /// is not sent again as this one. Or the sign-in could not be renewed or read now.
+    /// </exception>
+    ValueTask<HostAccess?> RenewAsync(HostAccess refused, CancellationToken cancellationToken);
 }

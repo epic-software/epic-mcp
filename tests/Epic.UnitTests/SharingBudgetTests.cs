@@ -97,6 +97,52 @@ public sealed class SharingBudgetTests
     }
 
     /// <summary>
+    /// A limiter around an authorization that charges an effect itself passes the charge of a typed request on to
+    /// it, before it draws its own budget. So a spent budget of the wrapped one refuses the write, and that refusal
+    /// costs no permit of the outer budget.
+    /// </summary>
+    [Test]
+    public async Task TypedRequest_BudgetOfTheWrappedAuthorizationSpent_RefusesInTheWriteAndDrawsNoOwnPermit()
+    {
+        // Arrange
+        using var wrapped = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: true),
+            new LimiterDouble(granted: true), new LimiterDouble(granted: false, TimeSpan.FromSeconds(3)));
+        var sharing = new LimiterDouble(granted: true);
+        using var subject = new RateLimitedAuthorization(wrapped, new LimiterDouble(granted: true), new LimiterDouble(granted: true), sharing);
+        var check = new CapabilityCheck(Share, "epic://index/target", "index.add_document", 1, InstallationKind.Connected, RequestDoor.ModelTool);
+        subject.Demand(check);
+
+        // Act
+        Action act = () => subject.Charge(check);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ShareBudgetExceededException>();
+        await Assert.That(sharing.Requests).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// A charge that the wrapped authorization accepts draws one permit of its budget and one of the outer budget.
+    /// </summary>
+    [Test]
+    public async Task TypedRequest_BudgetOfTheWrappedAuthorizationLeft_DrawsBothBudgetsOnce()
+    {
+        // Arrange
+        var inner = new LimiterDouble(granted: true);
+        var outer = new LimiterDouble(granted: true);
+        using var wrapped = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: true),
+            new LimiterDouble(granted: true), inner);
+        using var subject = new RateLimitedAuthorization(wrapped, new LimiterDouble(granted: true), new LimiterDouble(granted: true), outer);
+        var check = new CapabilityCheck(Share, "epic://index/target", "index.add_document", 1, InstallationKind.Connected, RequestDoor.ModelTool);
+
+        // Act
+        subject.Demand(check);
+        subject.Charge(check);
+
+        // Assert
+        await Assert.That((inner.Requests, outer.Requests)).IsEqualTo((1, 1));
+    }
+
+    /// <summary>
     /// A spent sharing budget refuses the call and says how long to wait, rounded up to whole seconds.
     /// </summary>
     /// <param name="milliseconds">The wait the limiter reports, or -1 when it reports none.</param>
@@ -144,14 +190,21 @@ public sealed class SharingBudgetTests
     }
 
     /// <summary>
-    /// The production budget lets the burst through, refuses the next sharing call and keeps serving other actions.
+    /// The production budget lets twenty sharing calls through, refuses the next one for three seconds and keeps
+    /// serving other actions.
     /// </summary>
+    /// <remarks>
+    /// The requirement fixes both numbers, so the test states them itself. Read from the constants of production,
+    /// they would follow a change of the budget.
+    /// </remarks>
     [Test]
-    public async Task Demand_ProductionBudget_AllowsTheBurstThenRefusesSharingAlone()
+    public async Task Demand_ProductionBudget_AllowsTwentySharingCallsThenRefusesSharingAlone()
     {
         // Arrange
+        const int AllowedAtOnce = 20;
+        var replenishment = TimeSpan.FromSeconds(3);
         using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null));
-        for (var call = 0; call < RateLimitedAuthorization.ShareBurst; call++)
+        for (var call = 0; call < AllowedAtOnce; call++)
         {
             subject.Demand(Share);
         }
@@ -163,7 +216,7 @@ public sealed class SharingBudgetTests
 
         // Assert
         ShareBudgetExceededException refusal = (await Assert.That(share).ThrowsExactly<ShareBudgetExceededException>())!;
-        await Assert.That(refusal.RetryAfter).IsEqualTo(RateLimitedAuthorization.ShareReplenishment);
+        await Assert.That(refusal.RetryAfter).IsEqualTo(replenishment);
         await Assert.That(write).ThrowsNothing();
         await Assert.That(publish).ThrowsNothing();
     }

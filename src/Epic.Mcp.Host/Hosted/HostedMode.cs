@@ -76,8 +76,9 @@ internal static class HostedMode
             throw new ModuleException("MOD003", $"{AddressVariable} requires {ClientIdVariable}, the client ID that the operator of the host issued.");
         }
 
-        // The client ID is shown to a person inside a command line to copy, so it holds nothing that a shell reads
-        // as more than one word.
+        // The client ID is shown to a person inside a command line to copy, so it holds nothing that ends a word in a
+        // shell or that a shell reads inside double quotes. HostedCommand.SignInLine quotes what a shell reads at the
+        // start of a word.
         return clientId.Length <= 200 && clientId.All(static c => char.IsAsciiLetterOrDigit(c) || c is '-' or '.' or '_' or '~' or ':' or '/' or '@')
             ? new(address, clientId, HostedCommand.SignInLine(program, address, clientId), program.Shell)
             : throw new ModuleException("MOD003",

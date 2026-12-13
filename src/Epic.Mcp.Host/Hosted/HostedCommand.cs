@@ -34,10 +34,19 @@ internal static class HostedCommand
     /// </summary>
     /// <param name="program">The running program.</param>
     /// <param name="address">The host to sign in to.</param>
-    /// <param name="clientId">The client ID that the operator of the host issued.</param>
+    /// <param name="clientId">The client ID that the operator of the host issued, as <see cref="HostedMode.Read"/> admits it.</param>
     /// <returns>The command line, in the form that <see cref="RunningProgram.Shell"/> names.</returns>
     internal static string SignInLine(RunningProgram program, HostAddress address, string clientId) =>
-        $"{program.Typed} {SignIn} {HostOption} {address} {ClientIdOption} {clientId}";
+        $"{program.Typed} {SignIn} {HostOption} {address} {ClientIdOption} {Typed(clientId)}";
+
+    // No character of an admitted client ID ends a word, but a shell reads three of them at the start of one.
+    // PowerShell takes @ for a variable to spread out and hands over nothing, and it splits a word that starts with -
+    // at its first . or :. PowerShell and a POSIX shell put the home folder in place of ~. So only a client ID that
+    // starts with a letter or a digit is written as it is, and any other in double quotes. Inside them PowerShell reads
+    // $ and the backtick, cmd reads %, and a POSIX shell reads $, the backtick and the backslash. A client ID holds
+    // none of these, so the quoted word runs in every shell that the line is written for.
+    private static string Typed(string clientId) =>
+        clientId.Length != 0 && char.IsAsciiLetterOrDigit(clientId[0]) ? clientId : $"\"{clientId}\"";
 
     /// <summary>
     /// Runs a command.

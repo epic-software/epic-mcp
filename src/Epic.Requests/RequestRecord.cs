@@ -23,7 +23,8 @@ namespace Epic.Requests;
 /// <param name="Confirmed">True when a person said yes to this request before it ran.</param>
 /// <param name="Fingerprint">
 /// The fingerprint of the request, or <see langword="null"/> for a request that was refused before its content was
-/// read: one that named nothing offered, and one of a caller without the permission.
+/// read: one that named nothing offered, and one of a caller without the permission. A request whose content holds
+/// text that is not valid Unicode has no fingerprint either, because such text has no canonical form.
 /// </param>
 public sealed record RequestRecord(string Type, int Version, Guid RequestId, RequestOutcome Outcome, RequestCode? Code, RequestDoor Door,
     bool Confirmed, string? Fingerprint)
