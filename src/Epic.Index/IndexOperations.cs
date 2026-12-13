@@ -11,4 +11,4 @@ namespace Epic.Index;
 /// <param name="Documents">Uploads and reads documents.</param>
 /// <param name="Summaries">Reserves and completes document summaries.</param>
 /// <param name="Dossiers">Reads and saves dossiers.</param>
-public sealed record IndexOperations(IIndexCatalogs Catalogs, IIndexDocuments Documents, IndexSummaries Summaries, IndexDossiers Dossiers);
+public sealed record IndexOperations(IIndexCatalogs Catalogs, IIndexDocuments Documents, IndexSummaries Summaries, IIndexDossiers Dossiers);

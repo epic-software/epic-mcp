@@ -165,11 +165,11 @@ internal sealed partial class IndexTools
     [McpServerTool(Name = DossierUploadName, Title = "Upload a source to a dossier", ReadOnly = false, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierEntry))]
     [Description("Uploads one Markdown file and attaches it to the current dossier as a new revision. Pass the Markdown as contentText; contentBase64 is for the original bytes of a file. Supply an executive summary when the dossier has none. Reuse the upload revision ID only for an identical retry.")]
-    public partial CallToolResult UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
+    public partial ValueTask<CallToolResult> UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         string fileName, Guid? folderId = null, string? contentText = null, string? contentBase64 = null, string? title = null,
         string? executiveSummary = null, [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null,
         CancellationToken cancellationToken = default) =>
-        RunWrite(storage, () => storages.For(storage).Dossiers.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId,
+        WriteAsync(storage, () => storages.For(storage).Dossiers.UploadDossierSourceAsync(workspaceId, shortKey, dossierId, uploadRevisionId,
             folderId, fileName, contentBase64, contentText, title, executiveSummary, cancellationToken));
 
     /// <summary>
@@ -205,7 +205,7 @@ internal sealed partial class IndexTools
     [McpServerTool(Name = DossierSaveName, Title = "Save a dossier", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DossierEntry))]
     [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
-    public partial CallToolResult SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft,
+    public partial ValueTask<CallToolResult> SaveDossier(Guid workspaceId, string shortKey, DossierDraft draft,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        RunWrite(storage, () => storages.For(storage).Dossiers.SaveDossier(workspaceId, shortKey, draft, cancellationToken));
+        WriteAsync(storage, () => storages.For(storage).Dossiers.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken));
 }

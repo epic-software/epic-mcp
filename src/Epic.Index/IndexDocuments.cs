@@ -54,6 +54,30 @@ public sealed class IndexDocuments(IIndexDocumentStore store) : IIndexDocuments
     public async Task<string> ReadMarkdownAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
         MarkdownContent.Decode(await store.ReadDocumentAsync(workspaceId, shortKey, AdmitId(documentId), cancellationToken).ConfigureAwait(false));
 
+    /// <inheritdoc/>
+    public async Task<byte[]> ReadOriginalAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
+        await store.ReadDocumentAsync(workspaceId, shortKey, AdmitId(documentId), cancellationToken).ConfigureAwait(false);
+
+    /// <summary>
+    /// Admits a document under the ID a caller gives it, or acknowledges the same content under that ID.
+    /// </summary>
+    /// <param name="command">The index, the ID, the folder by its name, the filename, the metadata and the content.</param>
+    /// <param name="cancellationToken">Cancels admission and the storage operation.</param>
+    /// <returns>The document as the store holds it, and whether this call stored it.</returns>
+    /// <exception cref="IndexRuleException">The index, the ID, the folder name, the filename, the metadata or the content is invalid.</exception>
+    /// <exception cref="IndexNotFoundException">The store holds no such index or no folder of that name in it.</exception>
+    /// <exception cref="IndexConflictException">The ID holds other content, or the filename is taken in the folder.</exception>
+    public AdmitDocumentResult AdmitDocument(AdmitDocumentCommand command, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        cancellationToken.ThrowIfCancellationRequested();
+        return store.AdmitDocument(AdmittedCopy.Create(command), cancellationToken);
+    }
+
+    /// <inheritdoc/>
+    Task<AdmitDocumentResult> IIndexDocuments.AdmitDocumentAsync(AdmitDocumentCommand command, CancellationToken cancellationToken) =>
+        SynchronousWork.CompleteAsync(() => AdmitDocument(command, cancellationToken));
+
     /// <summary>
     /// Rejects missing request input before the domain identity enforces its constructor contract.
     /// </summary>

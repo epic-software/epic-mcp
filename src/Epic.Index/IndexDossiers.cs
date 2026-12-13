@@ -8,7 +8,7 @@ namespace Epic.Index;
 /// </summary>
 /// <param name="store">The dossier revision store.</param>
 /// <param name="clock">Supplies the revision instant, or uses the system clock when omitted.</param>
-public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clock = null)
+public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clock = null) : IIndexDossiers
 {
     /// <summary>
     /// Lists current dossier metadata without loading authored page bodies.
@@ -43,6 +43,10 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
         string hash = IndexRequestFingerprint.Dossier(revision);
         return store.SaveDossier(workspaceId, shortKey, revision, hash, cancellationToken);
     }
+
+    /// <inheritdoc/>
+    Task<DossierEntry> IIndexDossiers.SaveDossierAsync(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken) =>
+        SynchronousWork.CompleteAsync(() => SaveDossier(workspaceId, shortKey, draft, cancellationToken));
 
     /// <summary>
     /// Admits original Markdown and attaches it without changing the authored pages.
@@ -85,6 +89,13 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
         return store.UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, document, bytes, summary, cancellationToken)
             .GetCommitted();
     }
+
+    /// <inheritdoc/>
+    Task<DossierEntry> IIndexDossiers.UploadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
+        Guid? folderId, string fileName, string? contentBase64, string? contentText, string? title, string? executiveSummary,
+        CancellationToken cancellationToken) =>
+        SynchronousWork.CompleteAsync(() => UploadDossierSource(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, fileName,
+            contentBase64, contentText, title, executiveSummary, cancellationToken));
 
     /// <summary>
     /// Reads the selected saved composition and expands the main page's pinned statement Markdown.

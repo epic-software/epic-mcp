@@ -12,4 +12,6 @@ internal sealed class RefusingDocumentStore : IIndexDocumentStore
 
     public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>
         ConnectedMode.Refuse<byte[]>();
+
+    public AdmitDocumentResult AdmitDocument(AdmittedCopy admitted, CancellationToken cancellationToken) => throw ConnectedMode.Refusal();
 }

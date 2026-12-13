@@ -183,5 +183,8 @@ public sealed class IndexDocumentUploadTests
 
         public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("Upload admission must not read document content.");
+
+        public AdmitDocumentResult AdmitDocument(AdmittedCopy admitted, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An upload must not admit a document under a given ID.");
     }
 }

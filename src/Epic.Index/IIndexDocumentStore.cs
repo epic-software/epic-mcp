@@ -27,4 +27,17 @@ public interface IIndexDocumentStore
     /// <returns>The original bytes of the upload.</returns>
     Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Commits a document under the identity a caller gives it, or acknowledges the same content under that identity.
+    /// </summary>
+    /// <remarks>
+    /// Under one writer lock: the same identity with the same digest is answered as already there and changes no row.
+    /// The folder is found by its name, as the store compares names.
+    /// </remarks>
+    /// <param name="admitted">The validated document with its identity, its folder by name, its bytes and their digest.</param>
+    /// <param name="cancellationToken">Cancels the write before it commits.</param>
+    /// <returns>The document as the store holds it, and whether this call stored it.</returns>
+    /// <exception cref="IndexNotFoundException">The store holds no such index or no folder of that name in it.</exception>
+    /// <exception cref="IndexConflictException">The identity holds other content, or the filename is taken in the folder.</exception>
+    AdmitDocumentResult AdmitDocument(AdmittedCopy admitted, CancellationToken cancellationToken);
 }

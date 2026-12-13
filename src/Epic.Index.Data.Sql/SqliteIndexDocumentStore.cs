@@ -48,6 +48,10 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
         _work.ReadAsync(db => new DocumentStore(db).ReadAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, id.Value,
             cancellationToken), IndexStorageFailures.Translate, cancellationToken);
 
+    /// <inheritdoc/>
+    public AdmitDocumentResult AdmitDocument(AdmittedCopy admitted, CancellationToken cancellationToken) =>
+        throw new NotSupportedException("Admitting a document under a given ID is not built yet.");
+
     // Within one workspace, a repeated upload ID returns its saved receipt only for the same request.
     private static UploadStoreResult<UploadResult> Replay(AdmittedUpload upload, IndexUploadReceiptRow retained)
     {

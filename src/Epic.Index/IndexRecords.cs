@@ -97,6 +97,24 @@ public sealed record IndexSummaryUpdate(string Description, string? SuggestedTit
 public class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner);
 
 /// <summary>
+/// Reports that the storage asked the caller to slow down, and for how long when it said so.
+/// </summary>
+/// <remarks>
+/// Raised by a storage that is reached over a network. The request did not run, so nothing committed.
+/// </remarks>
+/// <param name="message">Caller-readable statement that the storage throttled the request.</param>
+/// <param name="retryAfter">How long the storage asked the caller to wait, or <see langword="null"/> when it named no time.</param>
+/// <param name="inner">The lower-level failure, when there is one.</param>
+public sealed class IndexThrottledException(string message, TimeSpan? retryAfter = null, Exception? inner = null)
+    : IndexStorageException(message, inner)
+{
+    /// <summary>
+    /// Gets how long the storage asked the caller to wait, or <see langword="null"/> when it named no time.
+    /// </summary>
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+}
+
+/// <summary>
 /// Identifies a commit that requires readback or exact replay to confirm.
 /// </summary>
 public sealed class IndexCommitUnknownException(string message, Exception inner) : IndexStorageException(message, inner);

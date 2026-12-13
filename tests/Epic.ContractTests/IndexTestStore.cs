@@ -54,6 +54,10 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
         Use<IIndexDocumentStore, UploadStoreResult<UploadResult>>(store => store.Upload(upload, cancellationToken));
 
     /// <inheritdoc/>
+    public AdmitDocumentResult AdmitDocument(AdmittedCopy admitted, CancellationToken cancellationToken) =>
+        Use<IIndexDocumentStore, AdmitDocumentResult>(store => store.AdmitDocument(admitted, cancellationToken));
+
+    /// <inheritdoc/>
     public IndexChange CreateIndex(KnowledgeIndex index, IndexRequest request, CancellationToken cancellationToken) =>
         Use<IIndexChangeStore, IndexChange>(store => store.CreateIndex(index, request, cancellationToken));
 

@@ -22,4 +22,10 @@ internal sealed class RemoteIndexDocuments(IndexApi api) : IIndexDocuments
 
     public Task<string> ReadMarkdownAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
         api.ReadTextAsync(IndexApiPaths.Document(workspaceId, shortKey, documentId), cancellationToken);
+
+    public Task<byte[]> ReadOriginalAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
+        Refusals.ConnectedMode.Refuse<byte[]>();
+
+    public Task<AdmitDocumentResult> AdmitDocumentAsync(AdmitDocumentCommand command, CancellationToken cancellationToken) =>
+        Refusals.ConnectedMode.Refuse<AdmitDocumentResult>();
 }
