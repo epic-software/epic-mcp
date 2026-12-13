@@ -180,6 +180,26 @@ public sealed class IndexAdmissionTests : IDisposable
     }
 
     /// <summary>
+    /// A list of the dossiers of an index that does not exist is refused in the words of a list of its sources. An
+    /// empty list would say that the index is there and holds no dossier.
+    /// </summary>
+    [Test]
+    public async Task ListDossiers_OfAnIndexThatDoesNotExist_IsRefusedAsAListOfItsSourcesIs()
+    {
+        // Arrange
+        (string _, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
+
+        // Act
+        Func<Task> dossiers = () => documents.Dossiers.ListDossiersAsync(workspace, "absent", CancellationToken.None);
+        Func<Task> sources = () => documents.Catalogs.SourcesAsync(workspace, "absent", CancellationToken.None);
+
+        // Assert
+        IndexNotFoundException refused = (await Assert.That(dossiers).ThrowsExactly<IndexNotFoundException>())!;
+        IndexNotFoundException expected = (await Assert.That(sources).ThrowsExactly<IndexNotFoundException>())!;
+        await Assert.That(refused.Message).IsEqualTo(expected.Message);
+    }
+
+    /// <summary>
     /// Separates a dossier request that addresses an index or a dossier the workspace does not hold from a draft
     /// that cites a document the index does not hold: the first is not found, the second breaks a rule of the draft.
     /// </summary>

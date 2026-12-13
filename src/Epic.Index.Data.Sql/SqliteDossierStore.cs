@@ -23,10 +23,15 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
     private const string UnavailableRevision = "This dossier revision is unavailable in the selected index.";
 
     /// <inheritdoc/>
+    /// <remarks>An index that does not exist is refused, as it is for a list of its sources. An empty list says that it holds no dossier.</remarks>
     public async Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
-        await _work.ReadAsync(db => new DossierRevisionStore(db, new DocumentStore(db))
-            .ListHeadsAsync(catalog.RequireWorkspace(workspaceId, cancellationToken), shortKey, cancellationToken),
-            IndexStorageFailures.Translate, cancellationToken).ConfigureAwait(false);
+        await _work.ReadAsync(async db =>
+        {
+            Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
+            return await new IndexStore(db).ExistsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false)
+                ? await new DossierRevisionStore(db, new DocumentStore(db)).ListHeadsAsync(workspace, shortKey, cancellationToken).ConfigureAwait(false)
+                : throw new IndexNotFoundException(IndexStore.Unavailable);
+        }, IndexStorageFailures.Translate, cancellationToken).ConfigureAwait(false);
 
     /// <inheritdoc/>
     /// <remarks>

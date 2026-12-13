@@ -13,7 +13,8 @@ public interface IDossierStore
     /// <param name="workspaceId">The registered workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>One entry per dossier, by title.</returns>
+    /// <returns>One entry per dossier, by title; empty when the index holds none.</returns>
+    /// <exception cref="IndexNotFoundException">The workspace has no such index.</exception>
     Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken);
 
     /// <summary>
