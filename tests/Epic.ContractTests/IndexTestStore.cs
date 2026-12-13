@@ -9,7 +9,7 @@ namespace Epic.ContractTests;
 /// <summary>
 /// Exercises the registered SQL ports without naming private adapter or row types.
 /// </summary>
-internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService catalog, LostSqliteCommitAcknowledgement? acknowledgement = null) : IIndexCatalogStore, IIndexDocumentStore, IIndexSummaryStore, IDossierStore, IIndexChangeStore
+internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService catalog, LostSqliteCommitAcknowledgement? acknowledgement = null) : IIndexCatalogStore, IIndexDocumentStore, IIndexSummaryStore, IDossierStore, IIndexChangeStore, IIndexPublishReceipts
 {
     private T Use<TPort, T>(Func<TPort, T> operation) where TPort : notnull
     {
@@ -116,4 +116,12 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
     /// <inheritdoc/>
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
         UseAsync<IDossierStore, DossierDraft>(store => store.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken));
+
+    /// <inheritdoc/>
+    public Task<string?> FindAsync(string plan, CancellationToken cancellationToken) =>
+        UseAsync<IIndexPublishReceipts, string?>(receipts => receipts.FindAsync(plan, cancellationToken));
+
+    /// <inheritdoc/>
+    public Task<string> KeepAsync(string plan, string receipt, CancellationToken cancellationToken) =>
+        UseAsync<IIndexPublishReceipts, string>(receipts => receipts.KeepAsync(plan, receipt, cancellationToken));
 }

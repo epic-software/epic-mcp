@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Data.Sql.Publishing;
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,7 @@ public static class IndexSqlRegistration
         services.AddSingleton<IIndexChangeStore, SqliteIndexChangeStore>();
         services.AddSingleton<IIndexSummaryStore, SqliteIndexSummaryStore>();
         services.AddSingleton<IDossierStore, SqliteDossierStore>();
+        services.AddSingleton<IIndexPublishReceipts, SqliteIndexPublishReceipts>();
     }
 
     /// <summary>
@@ -46,6 +48,6 @@ public static class IndexSqlRegistration
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = IndexDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "RecordRequests", cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "KeepPublishReceipts", cancellationToken);
         }, logger);
 }

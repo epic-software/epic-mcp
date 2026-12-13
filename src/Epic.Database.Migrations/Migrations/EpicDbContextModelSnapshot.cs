@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213150157_RecordRequests";
+    public override string LastMigrationId => "20261213170038_KeepPublishReceipts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -998,6 +998,23 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("IndexFolders");
+            });
+
+        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexPublishReceiptRow", b =>
+            {
+                b.Property<string>("Plan")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("KeptAtUtc")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Plan");
+
+                b.ToTable("IndexPublishReceipts");
             });
 
         modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexRow", b =>

@@ -45,6 +45,11 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
     internal DbSet<IndexUploadReceiptRow> IndexUploadReceipts => Set<IndexUploadReceiptRow>();
 
     /// <summary>
+    /// The receipts of completed publishes, by plan.
+    /// </summary>
+    internal DbSet<IndexPublishReceiptRow> IndexPublishReceipts => Set<IndexPublishReceiptRow>();
+
+    /// <summary>
     /// The dossier identities and the index each belongs to.
     /// </summary>
     internal DbSet<DossierRow> Dossiers => Set<DossierRow>();

@@ -21,6 +21,7 @@ public static class IndexDataModel
         model.ApplyConfiguration(new IndexDocumentPayloadConfiguration());
         model.ApplyConfiguration(new IndexSummaryRequestConfiguration());
         model.ApplyConfiguration(new IndexUploadReceiptConfiguration());
+        model.ApplyConfiguration(new IndexPublishReceiptConfiguration());
         model.ApplyConfiguration(new DossierConfiguration());
         model.ApplyConfiguration(new DossierRecordingConfiguration());
         model.ApplyConfiguration(new DossierRecordingRevisionConfiguration());
