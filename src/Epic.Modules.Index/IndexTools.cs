@@ -281,7 +281,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
         WriteAsync([IndexActions.Write], storage, localOnly: false, operation);
 
     private ValueTask<CallToolResult> WriteAsync<T>(string[] actions, IndexStorage? storage, bool localOnly, Func<Task<T>> operation) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, actions, writes: true, async () =>
+        IndexToolEnvelope.WriteByStorage.RunAsync(authorization, actions, writes: true, async () =>
         {
             IndexStorage written = Admit(storage, localOnly);
             return StorageNamedResult.Ok(await operation(), written);

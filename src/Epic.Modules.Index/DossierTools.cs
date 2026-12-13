@@ -232,7 +232,7 @@ internal sealed partial class IndexTools
     // caller who may not share there, or whose budget for such writes is spent, is refused without asking it.
     private ValueTask<CallToolResult> WriteDossierAsync<T>(IndexStorage? storage, string operation, Func<IIndexDossiers, Task<T>> write,
         CancellationToken cancellationToken) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write], writes: true, async () =>
+        IndexToolEnvelope.WriteByStorage.RunAsync(authorization, [IndexActions.Write], writes: true, async () =>
         {
             IIndexDossiers dossiers = storages.For(storages.OfWrite(storage)).Dossiers;
             if (dossiers is IIndexOffer offer && authorization.Allows(IndexActions.Share))

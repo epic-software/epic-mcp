@@ -27,10 +27,23 @@ public static class IndexFailures
     public const string DeniedMessage = "Index access is not authorized.";
 
     /// <summary>
+    /// What a caller without the permission to write to the host is told.
+    /// </summary>
+    internal const string ShareDenied = "This installation may not write to the host. Nothing was stored.";
+
+    /// <summary>
+    /// What such a caller is told by a tool whose call could have named the storage on this PC.
+    /// </summary>
+    internal const string ShareDeniedByStorage = ShareDenied + " A write with storage local is still possible.";
+
+    /// <summary>
     /// Classifies a failure of an Index operation.
     /// </summary>
     /// <param name="error">The failure.</param>
-    /// <returns>The failure kind and message, or <see langword="null"/> for a failure that Index does not know.</returns>
+    /// <returns>
+    /// The failure kind and message, or <see langword="null"/> for a failure that Index does not know and for the denial
+    /// of an action that <see cref="DeniedMessage"/> speaks for.
+    /// </returns>
     public static ModuleOperationFailure? Classify(Exception error)
     {
         ArgumentNullException.ThrowIfNull(error);
@@ -40,6 +53,8 @@ public static class IndexFailures
             IndexRuleException { Member: PairingRefusals.Connection or PairingRefusals.Plan or IIndexOffer.RefusedMember } refusal =>
                 new(ModuleFailure.Validation, error.Message) { Member = refusal.Member },
             IndexRuleException => new(ModuleFailure.Validation, error.Message),
+            // The permission to write to the host is one of its own. Without it every other use of Index still works.
+            CapabilityDeniedException { Action: IndexActions.Share } => new(ModuleFailure.Forbidden, ShareDenied, error),
             // Whoever keeps the data refused the person. Nothing was carried out.
             IndexAccessDeniedException => new(ModuleFailure.Forbidden, error.Message),
             UploadDestinationNotFoundException => new(ModuleFailure.NotFound, error.Message) { WriteOutcome = WriteOutcome.NotCommitted },
@@ -56,4 +71,18 @@ public static class IndexFailures
             _ => null
         };
     }
+
+    /// <summary>
+    /// Classifies a failure of a write by a tool that takes a storage.
+    /// </summary>
+    /// <remarks>
+    /// Only such a tool can point a caller who may not write to the host at this PC: the same call with another
+    /// storage works. A publish has no storage to name, so it gets the shorter message of <see cref="Classify"/>.
+    /// </remarks>
+    /// <param name="error">The failure.</param>
+    /// <returns>The failure kind and message, or <see langword="null"/> for a failure that Index does not know.</returns>
+    internal static ModuleOperationFailure? ClassifyWriteByStorage(Exception error) =>
+        error is CapabilityDeniedException { Action: IndexActions.Share }
+            ? new(ModuleFailure.Forbidden, ShareDeniedByStorage, error)
+            : Classify(error);
 }

@@ -24,8 +24,11 @@ public closed record class ModuleResult<T>
 /// <summary>
 /// Authorizes an operation and settles its failure contract before a transport formats the result.
 /// </summary>
-/// <param name="deniedMessage">Text returned when a capability is denied.</param>
-/// <param name="classify">Classifies the exception types that the module exposes to callers.</param>
+/// <param name="deniedMessage">Text returned when a capability is denied, unless the classifier words the denial of that action.</param>
+/// <param name="classify">
+/// Classifies the exception types that the module exposes to callers. It is also asked for a
+/// <see cref="CapabilityDeniedException"/>, which names its action, and may leave it to <paramref name="deniedMessage"/>.
+/// </param>
 public sealed class ModuleInvocation(string deniedMessage, Func<Exception, ModuleOperationFailure?> classify)
 {
     /// <summary>
@@ -124,7 +127,8 @@ public sealed class ModuleInvocation(string deniedMessage, Func<Exception, Modul
     private ModuleOperationFailure? Classify(Exception error) => error switch
     {
         OperationCanceledException => null,
-        CapabilityDeniedException => new(ModuleFailure.Forbidden, deniedMessage, error),
+        // A module may say more about one of its actions. What it leaves out gets the message that holds for all of them.
+        CapabilityDeniedException => classify(error) ?? new(ModuleFailure.Forbidden, deniedMessage, error),
         IBudgetRefusal => new(ModuleFailure.Throttled, error.Message) { WriteOutcome = WriteOutcome.Rejected },
         _ => classify(error)
     };
