@@ -20,7 +20,7 @@ namespace Epic.Modules.Index.Paging;
 /// <para>A cursor names the list and the identity of the last entry of its page. The next page starts behind that
 /// entry in the list as it is then, so an entry that was created in between shifts nothing.</para>
 /// <para>The caller gives lists in which no two entries have the same identity (an index: workspace and short key;
-/// a workspace, a folder, a document: its ID), compared by ordinal, and gives them in the same order for every
+/// a workspace, a folder, a document, a dossier: its ID), compared by ordinal, and gives them in the same order for every
 /// page of one read. The Index operations give such lists. With two entries of one identity the pages after the
 /// second start behind the first, and the list does not end.</para>
 /// </remarks>
@@ -36,8 +36,12 @@ public static class IndexListPages
     private const char Documents = 'd';
     private const char Folders = 'f';
 
+    // The letter of the word itself names a document.
+    private const char Dossiers = 'o';
+
     private static readonly int s_emptyCatalogBytes = Bytes(new IndexCatalogPage([], []));
     private static readonly int s_emptySourcesBytes = Bytes(new IndexSourcesPage([], []));
+    private static readonly int s_emptyDossiersBytes = Bytes(new IndexDossiersPage([]));
     private static readonly int s_noCursorBytes = Bytes<string?>(null);
 
     /// <summary>
@@ -72,6 +76,23 @@ public static class IndexListPages
         var folders = new Listed<IndexFolder>(Folders, sources.Folders, static folder => folder.Id.ToString("D"));
         Places places = Measure(documents, folders, request, s_emptySourcesBytes);
         return new(places.Second(folders), places.First(documents), places.Next);
+    }
+
+    /// <summary>
+    /// Cuts one page out of the dossiers of an index.
+    /// </summary>
+    /// <param name="dossiers">Every dossier of the index, as the application operation gives them.</param>
+    /// <param name="request">The size and the start of the page.</param>
+    /// <returns>The page.</returns>
+    /// <exception cref="IndexRuleException">The cursor of the request names no dossier of this list.</exception>
+    public static IndexDossiersPage Cut(IReadOnlyList<DossierEntry> dossiers, IndexPageRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(dossiers);
+        ArgumentNullException.ThrowIfNull(request);
+        // An answer with one list is measured as one whose second list is empty.
+        var listed = new Listed<DossierEntry>(Dossiers, dossiers, static dossier => dossier.Id.ToString("D"));
+        Places places = Measure(listed, listed with { Entries = [] }, request, s_emptyDossiersBytes);
+        return new(places.First(listed), places.Next);
     }
 
     // Takes entries from the start for as long as the body stays within the size. The first entry is taken unmeasured.

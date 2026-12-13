@@ -66,6 +66,41 @@ public sealed class IndexListPagesTests
 
     [Test]
     [EpicRequirement("REQ-C16")]
+    public async Task Cut_DossiersInPagesOfOneByte_GivesOneEntryAPageInTheOrderOfTheList()
+    {
+        // Arrange
+        DossierEntry[] dossiers = [new(s_folderOne, s_workspace, "Plan", ""), new(s_folderTwo, s_workspace, "Review", "")];
+
+        // Act
+        List<string> pages = Walk(after => IndexListPages.Cut(dossiers, Page("1", after)),
+            static page => (Describe(page.Dossiers.Select(static dossier => dossier.Title), []), page.Next));
+
+        // Assert
+        await Assert.That(pages).IsEquivalentTo(["Plan||more", "Review||end"]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task Cut_DossiersThatFitInThePage_AreAllOfThemWithoutANextPageAndWithinTheSizeAsked()
+    {
+        // Arrange
+        DossierEntry[] dossiers = [new(s_folderOne, s_workspace, "Plan", ""), new(s_folderTwo, s_workspace, "Review", "")];
+        const string Expected =
+            """{"dossiers":[{"id":"40000000-0000-0000-0000-0000000000b1","revisionId":"40000000-0000-0000-0000-0000000000a1","title":"Plan","description":""},{"id":"40000000-0000-0000-0000-0000000000b2","revisionId":"40000000-0000-0000-0000-0000000000a1","title":"Review","description":""}],"next":null}""";
+        string exactSize = Expected.Length.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string oneLess = (Expected.Length - 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        // Act
+        IndexDossiersPage whole = IndexListPages.Cut(dossiers, Page(exactSize));
+        IndexDossiersPage first = IndexListPages.Cut(dossiers, Page(oneLess));
+
+        // Assert
+        await Assert.That(JsonSerializer.Serialize(whole, JsonSerializerOptions.Web)).IsEqualTo(Expected);
+        await Assert.That((first.Dossiers.Count, first.Next is null)).IsEqualTo((1, false));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
     public async Task Cut_SourcesThatFitInThePage_AreTheWholeSourcesWithoutANextPage()
     {
         // Arrange
