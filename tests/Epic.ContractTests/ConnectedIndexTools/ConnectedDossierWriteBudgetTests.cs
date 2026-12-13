@@ -3,7 +3,6 @@ using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Mcp.Host;
 using Epic.Testing;
-using Epic.UnitTests;
 using Epic.Workspace.Data.Sql;
 using ModelContextProtocol.Protocol;
 
