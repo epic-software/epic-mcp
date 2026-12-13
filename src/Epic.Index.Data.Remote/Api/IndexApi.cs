@@ -226,6 +226,11 @@ internal sealed class IndexApi(HostSettings settings, HostTransport transport, I
                 + "was sent to the host. Try again in a moment.",
                 unavailable);
         }
+        catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInChanged)
+        {
+            // The host works and carried nothing out. The message says that the sign-in changed and what to do about it.
+            throw new IndexStorageException(unavailable.Message, unavailable);
+        }
         catch (HostUnavailableException unavailable)
         {
             throw new IndexStorageException(
