@@ -217,6 +217,29 @@ test("the local page marks what is not published, and Publish sends only the lis
   await expect(app.getByRole("button", { name: "Publish", exact: true })).toBeDisabled()
 })
 
+test("a new folder is not published yet, and Publish can send it without a refresh", async ({ page }) => {
+  const same = thing("index", "GUIDE", "same", { name: "Guide" })
+  const calls = await answerLocalCopy(page, {
+    host: held, pc: held,
+    comparisons: [comparison({ index: copy, things: [same] }),
+      comparison({ index: copy, things: [same, thing("folder", "Evidence", "onlyLocal")], plan: "plan-1", wouldSend: [step("folder", "Evidence")] })],
+  })
+  await page.goto(localPage + encodeURIComponent("/sources"))
+  const app = page.frameLocator("iframe[title=Epic]")
+  const publish = app.getByRole("button", { name: "Publish", exact: true })
+  await expect(notice(app)).toContainText("Everything on this PC is published.")
+  await expect(publish).toBeDisabled()
+
+  await app.getByRole("button", { name: "New folder", exact: true }).click()
+  const dialog = app.getByRole("dialog", { name: "Create folder" })
+  await dialog.getByLabel("Folder name").fill("Evidence")
+  await dialog.getByRole("button", { name: "Create folder" }).click()
+
+  await expect(notice(app)).toContainText("Not published yet: 1 folder.")
+  await expect(publish).toBeEnabled()
+  expect(await calls("index_local_copy_compare")).toEqual([copy, copy])
+})
+
 test("a dossier that changed in both places waits for the person's choice of a version", async ({ page }) => {
   const both = [thing("dossier", briefId, "changedInBoth", { name: "Brief", localRevision: brief.revisionId, hostRevision: "30000000-0000-0000-0000-000000000002" })]
   const calls = await answerLocalCopy(page, {

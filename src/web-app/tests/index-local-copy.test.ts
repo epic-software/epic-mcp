@@ -73,10 +73,15 @@ test("things are sorted by who has to act, and one clash is named once", () => {
   assert.equal(attentionAdvice(things[5]), note + " It is not published. You can upload the text again under another filename.")
 })
 
-test("a comparison does not cover a page that shows a new document or another revision of a dossier", () => {
-  const known = comparison({ things: [thing("document", "one", "same"), thing("dossier", "BRIEF-1", "same", { localRevision: "REVISION-1" })] })
+test("a comparison does not cover a page that shows a new folder, a new document or another revision of a dossier", () => {
+  const known = comparison({ things: [thing("folder", "Evidence", "same"), thing("folder", "Theirs", "onlyOnHost"), thing("document", "theirs", "onlyOnHost"),
+    thing("document", "one", "same"), thing("dossier", "BRIEF-1", "same", { localRevision: "REVISION-1" })] })
   assert.equal(unknownTo(known, {}), undefined)
   assert.equal(unknownTo(known, { documents: [{ id: "one" }], dossiers: [{ id: "brief1", revisionId: "revision1" }] }), undefined)
+  assert.equal(unknownTo(known, { folders: [{ name: "Evidence" }], documents: [{ id: "one" }] }), undefined)
+  assert.equal(unknownTo(known, { folders: [{ name: "Evidence" }, { name: "Notes" }] }), "folder Notes")
+  // A folder or a document that only the host had is on this PC now, so what the comparison says of it no longer holds.
+  assert.equal(unknownTo(known, { folders: [{ name: "Theirs" }], documents: [{ id: "theirs" }] }), "document theirs\nfolder Theirs")
   assert.equal(unknownTo(known, { documents: [{ id: "one" }, { id: "two" }] }), "document two")
   assert.equal(unknownTo(known, { dossiers: [{ id: "brief-1", revisionId: "revision-2" }] }), "dossier brief-1 revision-2")
 })

@@ -75,7 +75,7 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
 
   const local = storage === "local"
   const { phase } = comparison
-  const shown = useMemo(() => index && { documents: sources && indexDocuments(sources, index).documents, dossiers }, [dossiers, index, sources])
+  const shown = useMemo(() => index && { ...(sources && indexDocuments(sources, index)), dossiers }, [dossiers, index, sources])
   useEffect(() => {
     if (local && index && shown && phase !== "standalone") pageComparison.show(index, shown)
   }, [index, local, pageComparison, phase, shown])

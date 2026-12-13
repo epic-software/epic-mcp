@@ -159,19 +159,23 @@ export function attentionAdvice(thing: PairedThing): string {
 
 /** What a page shows of the index on this PC. A list that is still loading is left out. */
 export type ShownThings = {
+  folders?: readonly { name: string }[]
   documents?: readonly { id: string }[]
   dossiers?: readonly { id: string; revisionId: string }[]
 }
 
 /**
- * Names what the page shows and the comparison does not know: a document it does not list, or a dossier it lists
- * with another revision. Then something changed on this PC after the comparison, and its marks are out of date.
- * Returns nothing when the comparison covers the page.
+ * Names what the page shows and the comparison does not know: a folder or a document that it does not list on this PC,
+ * or a dossier that it lists with another revision. Then something changed on this PC after the comparison, and its
+ * marks and what a publish would send are out of date. Returns nothing when the comparison covers the page.
  */
 export function unknownTo(comparison: IndexComparison, shown: ShownThings): string | undefined {
-  const documents = new Set(comparison.things.flatMap(thing => thing.kind === "document" ? [thing.id] : []))
+  const onThisPc = comparison.things.filter(thing => thing.state !== "onlyOnHost")
+  const folders = new Set(onThisPc.flatMap(thing => thing.kind === "folder" ? [thing.name] : []))
+  const documents = new Set(onThisPc.flatMap(thing => thing.kind === "document" ? [thing.id] : []))
   const dossiers = new Map(comparison.things.flatMap(thing => thing.kind === "dossier" ? [[guidKey(thing.id), thing.localRevision] as const] : []))
   const unknown = [
+    ...(shown.folders ?? []).flatMap(folder => folders.has(folder.name) ? [] : ["folder " + folder.name]),
     ...(shown.documents ?? []).flatMap(document => documents.has(document.id) ? [] : ["document " + document.id]),
     ...(shown.dossiers ?? []).flatMap(dossier => {
       const revision = dossiers.get(guidKey(dossier.id))
