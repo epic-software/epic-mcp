@@ -29,6 +29,7 @@ public static class IndexSqlRegistration
         services.AddDbContextFactory<IndexDbContext>(options => EpicDatabase.Configure(options, databasePath));
         services.AddSingleton<IIndexCatalogStore, SqliteIndexCatalogStore>();
         services.AddSingleton<IIndexDocumentStore, SqliteIndexDocumentStore>();
+        services.AddSingleton<IIndexChangeStore, SqliteIndexChangeStore>();
         services.AddSingleton<IIndexSummaryStore, SqliteIndexSummaryStore>();
         services.AddSingleton<IDossierStore, SqliteDossierStore>();
     }
@@ -45,6 +46,6 @@ public static class IndexSqlRegistration
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
             await using var db = IndexDbContext.Create(databasePath);
-            await SqliteSchemaValidationService.VerifyAsync(db, "StoreIndexTimesInUtc", cancellationToken);
+            await SqliteSchemaValidationService.VerifyAsync(db, "RecordRequests", cancellationToken);
         }, logger);
 }

@@ -38,6 +38,21 @@ internal sealed class FolderStore(IndexDbContext db)
     }
 
     /// <summary>
+    /// Finds the folder of an index with a name, compared without regard to case.
+    /// </summary>
+    /// <param name="workspace">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="name">The folder name.</param>
+    /// <returns>The identity of the retained folder, or null when the index has none with that name.</returns>
+    internal Guid? Find(Guid workspace, string shortKey, string name)
+    {
+        var nameKey = IndexNameKey.Write(name);
+        return db.IndexFolders
+            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey)
+            .Select(row => (Guid?)row.FolderId).SingleOrDefault();
+    }
+
+    /// <summary>
     /// Lists the selected index's folders by name.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
@@ -71,11 +86,7 @@ internal sealed class FolderStore(IndexDbContext db)
     /// </remarks>
     internal Guid FindOrAdd(Guid workspace, string shortKey, string name)
     {
-        var nameKey = IndexNameKey.Write(name);
-        Guid? retained = db.IndexFolders
-            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey)
-            .Select(row => (Guid?)row.FolderId).SingleOrDefault();
-        if (retained is { } existing)
+        if (Find(workspace, shortKey, name) is { } existing)
         {
             return existing;
         }

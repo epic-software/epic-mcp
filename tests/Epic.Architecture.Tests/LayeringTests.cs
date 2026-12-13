@@ -18,6 +18,9 @@ public sealed class LayeringTests
 
     private static readonly HashSet<string> s_testAssemblies = TestAssemblyNames();
 
+    // The library of typed requests. A feature states its request types with it, and it depends on nothing itself.
+    private const string RequestLibrary = "Epic.Requests";
+
     /// <summary>
     /// Keeps aggregate rules independent of application, adapter and transport code.
     /// </summary>
@@ -41,7 +44,26 @@ public sealed class LayeringTests
     }
 
     /// <summary>
-    /// Keeps feature workflows behind their own domain and published boundaries.
+    /// Keeps the library of typed requests below every feature, every module and the MCP SDK: it references no
+    /// project and no package, so a feature that states its request types brings nothing else in.
+    /// </summary>
+    [Test]
+    public async Task RequestLibrary_DoesNotDependOnOtherProjectsOrPackages()
+    {
+        // Arrange
+
+        // Act
+        IEnumerable<string> projects = ProjectDependencies(RequestLibrary);
+        IEnumerable<string> packages = Dependencies(RequestLibrary, "PackageReference");
+
+        // Assert
+        await Assert.That(projects).IsEmpty();
+        await Assert.That(packages).IsEmpty();
+    }
+
+    /// <summary>
+    /// Keeps feature workflows behind their own domain and published boundaries. A feature may also use the library
+    /// of typed requests, which <see cref="RequestLibrary_DoesNotDependOnOtherProjectsOrPackages"/> holds to no dependency.
     /// </summary>
     [Test]
     [Arguments("Epic.Workspace")]
@@ -59,7 +81,7 @@ public sealed class LayeringTests
         foreach (var dependency in dependencies)
         {
             await Assert.That(dependency.EndsWith(".Contracts", StringComparison.Ordinal)
-                || dependency == project + ".Domain").IsTrue().Because($"{project} depends on implementation {dependency} instead of its domain or a published boundary.");
+                || dependency == project + ".Domain" || dependency == RequestLibrary).IsTrue().Because($"{project} depends on implementation {dependency} instead of its domain or a published boundary.");
         }
     }
 

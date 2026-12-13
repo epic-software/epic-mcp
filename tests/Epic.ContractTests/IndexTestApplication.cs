@@ -14,6 +14,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
     internal IndexDocuments Documents { get; } = new(store);
     internal IndexSummaries Summaries { get; } = new(store, store);
     internal IndexDossiers Dossiers { get; } = new(store);
+    internal IndexChanges Changes { get; } = new(store);
 
     internal IndexToolCalls Tools(ICapabilityAuthorization authorization) => new(this, authorization);
 
@@ -26,6 +27,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
                 services.AddSingleton<IIndexDocuments>(Application.Documents);
                 services.AddSingleton(Application.Summaries);
                 services.AddSingleton(Application.Dossiers);
+                services.AddSingleton(Application.Changes);
                 services.AddSingleton(Authorization);
             }, name, arguments, token).GetAwaiter().GetResult();
 

@@ -91,6 +91,8 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
     protected override void OnModelCreating(ModelBuilder model)
     {
         IndexDataModel.Configure(model);
+        // Typed requests of Index add their row to the record of requests inside the write that applies them.
+        RequestLedger.Configure(model);
         model.HasDbFunction(() => TimestampStorageClass(default)).HasName("typeof").IsBuiltIn();
     }
 

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Epic.Index;
 using Epic.Mcp;
 using ModelContextProtocol;
 using ModelContextProtocol.Server;

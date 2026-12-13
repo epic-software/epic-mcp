@@ -9,7 +9,7 @@ namespace Epic.ContractTests;
 /// <summary>
 /// Exercises the registered SQL ports without naming private adapter or row types.
 /// </summary>
-internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService catalog, LostSqliteCommitAcknowledgement? acknowledgement = null) : IIndexCatalogStore, IIndexDocumentStore, IIndexSummaryStore, IDossierStore
+internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService catalog, LostSqliteCommitAcknowledgement? acknowledgement = null) : IIndexCatalogStore, IIndexDocumentStore, IIndexSummaryStore, IDossierStore, IIndexChangeStore
 {
     private T Use<TPort, T>(Func<TPort, T> operation) where TPort : notnull
     {
@@ -52,6 +52,14 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
     /// <inheritdoc/>
     public UploadStoreResult<UploadResult> Upload(AdmittedUpload upload, CancellationToken cancellationToken) =>
         Use<IIndexDocumentStore, UploadStoreResult<UploadResult>>(store => store.Upload(upload, cancellationToken));
+
+    /// <inheritdoc/>
+    public IndexChange CreateIndex(KnowledgeIndex index, IndexRequest request, CancellationToken cancellationToken) =>
+        Use<IIndexChangeStore, IndexChange>(store => store.CreateIndex(index, request, cancellationToken));
+
+    /// <inheritdoc/>
+    public IndexChange AddDocument(AdmittedDocument document, IndexRequest request, CancellationToken cancellationToken) =>
+        Use<IIndexChangeStore, IndexChange>(store => store.AddDocument(document, request, cancellationToken));
 
     /// <inheritdoc/>
     public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>

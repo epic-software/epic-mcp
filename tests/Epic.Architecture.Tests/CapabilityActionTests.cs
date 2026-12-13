@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using Epic.Index;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Mcp.Hosting;
@@ -53,7 +54,9 @@ public sealed partial class CapabilityActionTests
         // Arrange
         IReadOnlyList<IMcpModule> modules = ModuleComposition.Create(ModuleCatalog.Registrations(NoDatabase.Path).Select(registration => registration.Id).ToArray(), ModuleCatalog.Registrations(NoDatabase.Path));
 
-        var constants = modules.Select(module => module.GetType().Assembly).Append(typeof(WorkspaceActions).Assembly).Distinct()
+        // Workspace and Index keep their action names with the application operations that demand them.
+        var constants = modules.Select(module => module.GetType().Assembly).Append(typeof(WorkspaceActions).Assembly)
+            .Append(typeof(IndexActions).Assembly).Distinct()
             .SelectMany(assembly => assembly.GetTypes())
             .Where(type => type.IsClass && type.IsAbstract && type.IsSealed && type.Name.EndsWith("Actions", StringComparison.Ordinal))
             .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))

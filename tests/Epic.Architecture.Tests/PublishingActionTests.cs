@@ -50,11 +50,12 @@ public sealed class PublishingActionTests
         await Assert.That(actual.Intersect(RateLimitedAuthorization.PublishingActions)).IsEmpty();
     }
 
-    // The string constants of the static classes whose name ends in Actions, in the assemblies of the catalog modules.
+    // The string constants of the static classes whose name ends in Actions, in the assemblies of the catalog modules
+    // and in the assembly of Index, which keeps its action names with the request types that demand them.
     private static HashSet<string> ActionConstants()
     {
         IReadOnlyList<IMcpModule> modules = ModuleComposition.Create(ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path).Select(registration => registration.Id).ToArray(), ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path));
-        return modules.Select(module => module.GetType().Assembly).Distinct()
+        return modules.Select(module => module.GetType().Assembly).Append(typeof(Epic.Index.IndexActions).Assembly).Distinct()
             .SelectMany(assembly => assembly.GetTypes())
             .Where(type => type.IsClass && type.IsAbstract && type.IsSealed && type.Name.EndsWith("Actions", StringComparison.Ordinal))
             .SelectMany(type => type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static))
