@@ -238,6 +238,12 @@ export function kindLabel(kind: PairedKind) {
   return one[0].toUpperCase() + one.slice(1)
 }
 
+/** What a comparison without a plan means for a publish. Things that are left have their reasons, so there is something to publish then, only not now. */
+export function withoutPlan(comparison: IndexComparison): string | undefined {
+  if (comparison.plan) return undefined
+  return comparison.wouldLeave.length ? "Nothing can be sent now." : "There is nothing to publish."
+}
+
 /** The steps of a run by what happened to them. */
 export function stepsByFate(steps: readonly TransferStep[]) {
   return {

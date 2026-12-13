@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
-import { unfinished } from "./local-copy"
+import { unfinished, withoutPlan } from "./local-copy"
 import { publishNotice, type PublishFlow } from "./publish-flow"
 import { TransferReport, TransferSteps } from "./transfer-report"
 
@@ -29,7 +29,7 @@ export function PublishDialog({ title, flow, onClose }: { title: string; flow: P
       {state.phase === "failed" && <Alert variant="destructive" role="alert"><AlertDescription>{state.error}</AlertDescription></Alert>}
       {state.phase === "review" && state.error && <Alert variant="destructive" role="alert"><AlertDescription>{state.error}</AlertDescription></Alert>}
       {listed && <div className="space-y-4">
-        {!listed.plan && <p className="text-sm">There is nothing to publish.</p>}
+        {!listed.plan && <p className="text-sm">{withoutPlan(listed)}</p>}
         <TransferSteps title="Will be sent" steps={listed.wouldSend} among={listed.things} />
         <TransferSteps title="Will be left as it is" steps={listed.wouldLeave} among={listed.things} />
       </div>}

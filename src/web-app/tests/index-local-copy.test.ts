@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { ToolError } from "@epic/web-ui/tools"
 import {
   asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, nameAmong, needsAttention, notBrought, notPublished,
-  refusedWithoutHost, stepsByFate, unfinished, unknownTo,
+  refusedWithoutHost, stepsByFate, unfinished, unknownTo, withoutPlan,
 } from "../src/features/index/local-copy/local-copy.ts"
 import { comparison, step, thing, transfer } from "./index-local-copy-fixtures.ts"
 import { refusal } from "./index-local-copy-refusal.ts"
@@ -128,6 +128,12 @@ test("counts and reports keep the order and the fate of a run", () => {
     step("document", "e", "unconfirmed", "The answer of the host was lost.")]
   const { done, alreadyThere, left, unconfirmed } = stepsByFate(steps)
   assert.deepEqual([done, alreadyThere, left, unconfirmed].map(list => list.map(item => item.id)), [["b", "d"], ["a"], ["c"], ["e"]])
+})
+
+test("a list without a plan says that there is nothing only when nothing is left either", () => {
+  assert.equal(withoutPlan(comparison()), "There is nothing to publish.")
+  assert.equal(withoutPlan(comparison({ wouldLeave: [step("dossier", "brief", "left", "Fetch first.")] })), "Nothing can be sent now.")
+  assert.equal(withoutPlan(comparison({ plan: "plan-1", wouldSend: [step("dossier", "brief")] })), undefined)
 })
 
 test("a run that was stopped or that lost an answer is not finished", () => {
