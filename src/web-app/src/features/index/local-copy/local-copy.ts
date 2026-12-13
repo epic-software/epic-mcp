@@ -258,6 +258,14 @@ export const refusedWithoutHost = (failure: unknown) => refusedOver(failure, "co
 /** A publish refuses a plan that no longer matches the two places. */
 export const asksToCompareAgain = (failure: unknown) => refusedOver(failure, "plan")
 
+/**
+ * Whether the server says that a write which failed stored nothing. After any other failure, such as a lost answer or
+ * an answer that cannot be read, the write may have stored something.
+ */
+export function storedNothing(failure: unknown) {
+  return failure instanceof ToolError && (failure.writeOutcome === "Rejected" || failure.writeOutcome === "NotCommitted")
+}
+
 export function failureMessage(failure: unknown, fallback: string) {
   return failure instanceof Error && failure.message ? failure.message : fallback
 }
