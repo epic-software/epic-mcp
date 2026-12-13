@@ -6,6 +6,10 @@ namespace Epic.Modules.Index.SchemaText;
 /// <summary>
 /// Holds what a model reads for the members of the records in <c>Epic.Index/Records/IndexRecords.cs</c>.
 /// </summary>
+/// <remarks>
+/// The catalog, the sources and the saved summary of that file are not here: a tool returns each of them in a record of
+/// this module, which carries its own text.
+/// </remarks>
 internal static class IndexRecordsSchemaText
 {
     /// <summary>
@@ -13,12 +17,6 @@ internal static class IndexRecordsSchemaText
     /// </summary>
     internal static SchemaDescriptions Descriptions { get; } = new()
     {
-        { (IndexCatalog value) => value.Workspaces, "Workspaces that can hold indexes, including workspaces without an index." },
-        { (IndexCatalog value) => value.Indexes, "Every index of those workspaces, by title." },
-
-        { (IndexSources value) => value.Folders, "Folders of the index, by name." },
-        { (IndexSources value) => value.Documents, "Uploaded documents of the index with their current metadata, by title. Content is read with index_document_read." },
-
         { (IndexWorkspace value) => value.Id, "Workspace ID. Pass it as workspaceId to the Index tools." },
         { (IndexWorkspace value) => value.Code, "Short code of the workspace." },
         { (IndexWorkspace value) => value.Name, "Display name of the workspace." },
@@ -45,9 +43,6 @@ internal static class IndexRecordsSchemaText
 
         { (IndexSummaryStatus value) => value.Completed, "True once a summary was saved for the request." },
         { (IndexSummaryStatus value) => value.Title, "Current title of the document." },
-        { (IndexSummaryStatus value) => value.Description, "Current description of the document; the saved summary once the request is completed." },
-
-        { (IndexDocumentSummary value) => value.Title, "Title of the document after the save." },
-        { (IndexDocumentSummary value) => value.Description, "Description of the document after the save: the saved summary." }
+        { (IndexSummaryStatus value) => value.Description, "Current description of the document; the saved summary once the request is completed." }
     };
 }

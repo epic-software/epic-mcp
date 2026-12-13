@@ -23,6 +23,16 @@ public sealed class IndexToolTests : IDisposable
     private const string Index = "research";
     private const string Passage = "An exact passage.";
     private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000ab");
+
+    // The tools that a model may call and whose result holds text that the caller did not send in the same call. A new
+    // tool that returns such text belongs here. The others return what their caller sent, or answer the app view alone.
+    private static readonly string[] s_framed =
+    [
+        "index_catalog", "index_sources", "index_document_read", "index_document_summary_read", "index_document_summary_save",
+        "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read", "index_dossier_draft_read",
+        "index_dossier_upload"
+    ];
+
     private readonly TemporaryDirectory _directory = new();
 
     private string Database => Path.Combine(_directory.Path, "epic.db");
@@ -35,7 +45,8 @@ public sealed class IndexToolTests : IDisposable
     /// <summary>
     /// The successful result of every Index tool has the shape its output schema declares. The tools that answer in
     /// text only declare none, and the tests of the typed requests and of a publish hold them. The tools that need a
-    /// host are refused here, and the tests of the local copy hold them.
+    /// host are refused here, and the tests of the local copy hold them. A result with text that other people may have
+    /// written leads with the notice for such text, and the description of its tool says so.
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
@@ -101,6 +112,12 @@ public sealed class IndexToolTests : IDisposable
         // Assert
         await Assert.That(results.Select(result => result.Name).Distinct()).IsEquivalentTo(declared.Keys.Except(ToolSurface.TextOnly).Except(ToolSurface.NeedAHost));
         await Assert.That(results.SelectMany(result => ToolSurface.ResultProblems(declared[result.Name], result.Result))).IsEmpty();
+        string[] framed = [.. results.Where(result => result.Result.StructuredContent!.Value.EnumerateObject().First().Name == "dataNotice")
+            .Select(result => result.Name).Distinct()];
+        await Assert.That(framed).IsEquivalentTo(s_framed);
+        string[] described = [.. declared.Values.Where(tool => tool.Description!.EndsWith(ThirdPartyText.ToolDescription, StringComparison.Ordinal))
+            .Select(tool => tool.Name)];
+        await Assert.That(described).IsEquivalentTo(s_framed);
     }
 
     /// <summary>

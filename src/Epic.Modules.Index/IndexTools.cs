@@ -4,6 +4,7 @@ using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Modules.Index.Paging;
+using Epic.Modules.Index.Results;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -30,6 +31,13 @@ namespace Epic.Modules.Index;
 /// A write goes through <see cref="Admit"/> first: a connected installation refuses a write that names no storage,
 /// and a write for the host demands <see cref="IndexActions.Share"/> next to <see cref="IndexActions.Write"/>.
 /// A write that only the local storage offers is refused for the host before that demand.
+/// </para>
+/// <para>
+/// A tool that a model may call leads its result with the notice for third-party text when the result holds text that
+/// the caller did not send in the same call: the text of a document or a dossier, and also a title, a name or a
+/// description. Other people write those on a host, and a fetch copies them to this PC, so it holds for both storages.
+/// A write that returns what its caller sent has no notice, and neither has a tool for the app view alone, whose
+/// result no model reads.
 /// </para>
 /// <para>
 /// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of a
@@ -121,11 +129,12 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The workspaces and their indexes.</returns>
     [McpServerTool(Name = CatalogName, Title = "List workspaces and indexes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(IndexCatalog))]
-    [Description("Lists Epic workspaces and their knowledge indexes. Use a workspace ID and an index short key with index_sources to list folders and documents.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(IndexCatalogResult))]
+    [Description("Lists Epic workspaces and their knowledge indexes. Use a workspace ID and an index short key with index_sources to list folders and documents. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> Catalog(IProgress<ProgressNotificationValue> progress,
         [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        ReadAsync(storage, () => storages.For(storage).Catalogs.CatalogAsync(new IndexListToolProgress(progress), cancellationToken));
+        ReadAsync(storage, async () => IndexCatalogResult.From(
+            await storages.For(storage).Catalogs.CatalogAsync(new IndexListToolProgress(progress), cancellationToken)));
 
     /// <summary>
     /// Lists folders and current document metadata in the selected index.
@@ -137,11 +146,12 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The folders and document metadata.</returns>
     [McpServerTool(Name = SourcesName, Title = "List folders and documents of an index", ReadOnly = true, Destructive = false, Idempotent = true,
-        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSources))]
-    [Description("Lists the folders and the uploaded documents of one Epic knowledge index, with each document's ID, title, description and size. Read a document with index_document_read.")]
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSourcesResult))]
+    [Description("Lists the folders and the uploaded documents of one Epic knowledge index, with each document's ID, title, description and size. Read a document with index_document_read. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> Sources(Guid workspaceId, string shortKey, IProgress<ProgressNotificationValue> progress,
         [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        ReadAsync(storage, () => storages.For(storage).Catalogs.SourcesAsync(workspaceId, shortKey, new IndexListToolProgress(progress), cancellationToken));
+        ReadAsync(storage, async () => IndexSourcesResult.From(
+            await storages.For(storage).Catalogs.SourcesAsync(workspaceId, shortKey, new IndexListToolProgress(progress), cancellationToken)));
 
     /// <summary>
     /// Starts an index in an existing workspace.
@@ -268,10 +278,10 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <param name="suggestedTitle">A short document title of at most 150 characters, only when the request asks for one. Omit or pass null otherwise.</param>
     /// <returns>The document title and description after the save.</returns>
     [McpServerTool(Name = SaveSummaryName, Title = "Save a document summary", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(IndexDocumentSummary))]
-    [Description("Completes a pending Epic Index summary request with one to three short summary sentences, which replace the document description. Use the request ID from the Index conversation message. Supply a suggested title only when requested; it replaces the document title.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(SavedSummaryResult))]
+    [Description("Completes a pending Epic Index summary request with one to three short summary sentences, which replace the document description. Use the request ID from the Index conversation message. Supply a suggested title only when requested; it replaces the document title. " + ThirdPartyText.ToolDescription)]
     public partial CallToolResult SaveSummary(Guid requestId, string[] sentences, string? suggestedTitle = null) =>
-        RunWrite(() => storages.Local.Summaries.SaveSummary(requestId, sentences, suggestedTitle));
+        RunWrite(() => SavedSummaryResult.From(storages.Local.Summaries.SaveSummary(requestId, sentences, suggestedTitle)));
 
     // A tool that takes a request ID and no index names no storage, so its result names none either.
     private CallToolResult RunWrite<T>(Func<T> operation) =>

@@ -59,14 +59,14 @@ internal sealed partial class IndexTools
     /// <returns>The saved dossiers of the index.</returns>
     [McpServerTool(Name = DossierListName, Title = "List dossiers", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DossierListResult))]
-    [Description("Lists saved dossiers in the selected Epic index. Use the returned dossier ID with index_dossier_read to open its main page.")]
+    [Description("Lists saved dossiers in the selected Epic index. Use the returned dossier ID with index_dossier_read to open its main page. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> ListDossiers(Guid workspaceId, string shortKey, IProgress<ProgressNotificationValue> progress,
         [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
         ReadAsync(storage, async () =>
         {
             IIndexDossiers dossiers = storages.For(storage).Dossiers;
             // Only a storage that gives this list in pages has progress to report.
-            return new DossierListResult(await (dossiers is IIndexDossierListProgress inPages
+            return DossierListResult.From(await (dossiers is IIndexDossierListProgress inPages
                 ? inPages.ListDossiersAsync(workspaceId, shortKey, new IndexListToolProgress(progress), cancellationToken)
                 : dossiers.ListDossiersAsync(workspaceId, shortKey, cancellationToken)));
         });
@@ -173,16 +173,17 @@ internal sealed partial class IndexTools
     /// <param name="executiveSummary">Executive summary for the dossier. Required when the dossier has none yet; otherwise omit it or pass the current summary unchanged.</param>
     /// <param name="storage">The storage that keeps the index. A connected installation refuses the call without it.</param>
     /// <param name="cancellationToken">Cancels the upload before it commits.</param>
-    /// <returns>The new dossier revision.</returns>
+    /// <returns>The dossier at its new revision, framed as text that other people wrote.</returns>
     [McpServerTool(Name = DossierUploadName, Title = "Upload a source to a dossier", ReadOnly = false, Destructive = false, Idempotent = true,
-        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierEntry))]
-    [Description("Uploads one Markdown file and attaches it to the current dossier as a new revision. Pass the Markdown as contentText; contentBase64 is for the original bytes of a file. Supply an executive summary when the dossier has none. Reuse the upload revision ID only for an identical retry.")]
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierUploadResult))]
+    [Description("Uploads one Markdown file and attaches it to the current dossier as a new revision. Pass the Markdown as contentText; contentBase64 is for the original bytes of a file. Supply an executive summary when the dossier has none. Reuse the upload revision ID only for an identical retry. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         string fileName, Guid? folderId = null, string? contentText = null, string? contentBase64 = null, string? title = null,
         string? executiveSummary = null, [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null,
         CancellationToken cancellationToken = default) =>
-        WriteDossierAsync(storage, IndexContractOperations.UploadDossierSource, dossiers => dossiers.UploadDossierSourceAsync(workspaceId, shortKey, dossierId, uploadRevisionId,
-            folderId, fileName, contentBase64, contentText, title, executiveSummary, cancellationToken), cancellationToken);
+        WriteDossierAsync(storage, IndexContractOperations.UploadDossierSource, async dossiers => DossierUploadResult.From(
+            await dossiers.UploadDossierSourceAsync(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, fileName, contentBase64, contentText,
+                title, executiveSummary, cancellationToken)), cancellationToken);
 
     /// <summary>
     /// Returns authored Markdown and embed positions so editing preserves evidence links.

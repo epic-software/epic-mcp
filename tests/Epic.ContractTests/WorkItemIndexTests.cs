@@ -90,7 +90,7 @@ public sealed class WorkItemIndexTests : IDisposable
         CallToolResult catalog = await fixture.Client.CallToolAsync("index_catalog");
         JsonElement navigation = catalog.StructuredContent!.Value;
         await Assert.That(navigation.GetProperty("indexes")[0].GetProperty("shortKey").GetString()).IsEqualTo("research");
-        await Assert.That(navigation.EnumerateObject().Select(property => property.Name)).IsEquivalentTo(["workspaces", "indexes", "storage"]);
+        await Assert.That(navigation.EnumerateObject().Select(property => property.Name)).IsEquivalentTo(["dataNotice", "workspaces", "indexes", "storage"]);
         JsonElement index = navigation.GetProperty("indexes")[0];
         var sourceScope = new Dictionary<string, object?>
         {
