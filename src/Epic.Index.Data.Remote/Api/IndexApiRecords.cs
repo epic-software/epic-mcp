@@ -5,7 +5,7 @@ using Epic.Infra.Hosted.Http;
 namespace Epic.Index.Data.Remote.Api;
 
 // The calls of the operations beyond the first slice. A caller asks RequireAsync first. Two rules hold for each of
-// them: an answer is used only when it is about what the request named, and no text of the host is passed on.
+// them: an answer is used only when it is about what the request named, and no text of a refusal is passed on.
 internal sealed partial class IndexApi
 {
     private const string OctetStream = "application/octet-stream";
@@ -41,7 +41,7 @@ internal sealed partial class IndexApi
     /// <exception cref="IndexStorageException">The host gave no usable answer, or more bytes than a document can have.</exception>
     internal async Task<byte[]> ReadBytesAsync(string path, IndexApiRefusals words, CancellationToken cancellationToken)
     {
-        (HostConnection connection, _) = Open();
+        (HostConnection connection, SentTokens sent) = Open();
         HostAnswer answer = await SendAsync(IndexApiCall.Read,
             () => connection.ReadAsync(path, OctetStream, (int)MarkdownDocument.MaximumSize, cancellationToken)).ConfigureAwait(false);
         if (answer.Status != Ok)
@@ -49,9 +49,12 @@ internal sealed partial class IndexApi
             throw OwnFailure(answer, IndexApiCall.Read, words);
         }
 
-        return string.Equals(answer.MediaType, OctetStream, StringComparison.OrdinalIgnoreCase)
-            ? answer.Body.ToArray()
-            : throw Unusable(IndexApiCall.Read, "the bytes of a document");
+        if (!string.Equals(answer.MediaType, OctetStream, StringComparison.OrdinalIgnoreCase))
+        {
+            throw Unusable(IndexApiCall.Read, "the bytes of a document");
+        }
+
+        return sent.AreRepeatedIn(answer.Body.Span) ? throw Repeated(IndexApiCall.Read) : answer.Body.ToArray();
     }
 
     /// <summary>

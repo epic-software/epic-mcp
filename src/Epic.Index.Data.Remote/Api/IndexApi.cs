@@ -25,9 +25,10 @@ namespace Epic.Index.Data.Remote.Api;
 /// because the host did something and did not say that it was this.
 /// </para>
 /// <para>
-/// A failure answer can repeat the credential it was sent. Its message and its trace ID go on only when they hold
-/// nothing of an access token of the call, and the words of local Epic stand in for them otherwise. Every call
-/// therefore has a connection of its own, over a token source that keeps what it hands out (<see cref="SentTokens"/>).
+/// Every answer can repeat the credential it was sent. The message and the trace ID of a failure go on only when they
+/// hold nothing of an access token of the call, and the words of local Epic stand in for them otherwise. A good answer
+/// that holds a token is not used at all: a read fails, and a write has an unknown outcome. Every call therefore has a
+/// connection of its own, over a token source that keeps what it hands out (<see cref="SentTokens"/>).
 /// </para>
 /// </remarks>
 /// <param name="settings">What connects local Epic to the host.</param>
@@ -228,7 +229,8 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
             () => connection.ReadAsync(path, Markdown, held?.EntityTag, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
         if (held is not null && answer.Status == NotModified)
         {
-            return held.Text;
+            // The text was held against the tokens of the call that read it. This call can have sent a newer one.
+            return sent.AreRepeatedIn(held.Text) ? throw Repeated(IndexApiCall.Read) : held.Text;
         }
 
         if (answer.Status != Ok)
@@ -241,16 +243,23 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
             throw Unusable(IndexApiCall.Read, "Markdown text");
         }
 
+        string text;
         try
         {
-            string text = s_utf8.GetString(answer.Body.Span);
-            _texts.Keep(path, answer.EntityTag, text);
-            return text;
+            text = s_utf8.GetString(answer.Body.Span);
         }
         catch (DecoderFallbackException)
         {
             throw Unusable(IndexApiCall.Read, "Markdown text");
         }
+
+        if (sent.AreRepeatedIn(text))
+        {
+            throw Repeated(IndexApiCall.Read);
+        }
+
+        _texts.Keep(path, answer.EntityTag, text);
+        return text;
     }
 
     /// <summary>
@@ -345,6 +354,11 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
             throw Unusable(call, typeof(T).Name);
         }
 
+        if (sent.AreRepeatedInJson(answer.Body.Span))
+        {
+            throw Repeated(call);
+        }
+
         return isOfRequest(record)
             ? record
             : throw Unrelated(call, "The answer of the host is not about what the request named.");
@@ -372,6 +386,17 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
         var cause = new HostAnswerException($"The answer of the host does not have the form of {form}.");
         return call == IndexApiCall.Read
             ? new IndexStorageException("The host gave an answer that local Epic cannot use.", cause)
+            : new IndexCommitUnknownException(
+                "The host answered this write in a form that local Epic cannot use, so it does not know whether the write was stored.", cause);
+    }
+
+    // A good answer that holds a token of the call (REQ-C08) goes nowhere: not to the caller, not into the texts that
+    // are kept, and not into a copy on this PC. The log names no part of it.
+    private static IndexStorageException Repeated(IndexApiCall call)
+    {
+        var cause = new HostAnswerException("The answer of the host repeated the access token and was left out.");
+        return call == IndexApiCall.Read
+            ? new IndexStorageException("The answer of the host holds the access token that it was sent, so local Epic does not use the answer.", cause)
             : new IndexCommitUnknownException(
                 "The host answered this write in a form that local Epic cannot use, so it does not know whether the write was stored.", cause);
     }
