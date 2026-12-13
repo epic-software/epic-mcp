@@ -43,7 +43,7 @@ export type TransferStep = {
   folder: string | null
 }
 
-type NamedThing = Pick<PairedThing, "kind" | "id" | "name">
+export type NamedThing = Pick<PairedThing, "kind" | "id" | "name" | "folder">
 
 /** A comparison of one index, or of one dossier with its sources, and what a publish of it would do. */
 export type IndexComparison = {
@@ -143,12 +143,18 @@ export function needsAttention(comparison: IndexComparison): PairedThing[] {
   })
 }
 
-/** What a row or a dialog calls a thing. Two dossiers can have one title. Each then has its ID behind it, so a choice for one is not taken for the other. */
+/**
+ * What a row or a dialog calls a thing among the others that the person sees. Two dossiers can have one title. Each
+ * then has its ID behind it, so a choice for one is not taken for the other. Two documents can have one filename in two
+ * folders, and each then has its folder behind it.
+ */
 export function nameAmong(thing: NamedThing, things: readonly NamedThing[]): string {
-  const title = thing.name.trim().toLowerCase()
-  const shared = thing.kind === "dossier" && things.some(other => other.kind === "dossier"
-    && guidKey(other.id) !== guidKey(thing.id) && other.name.trim().toLowerCase() === title)
-  return shared ? `${thing.name} (${thing.id})` : thing.name
+  if (thing.kind !== "dossier" && thing.kind !== "document") return thing.name
+  const key = thing.kind === "dossier" ? guidKey : (id: string) => id
+  const name = thing.name.trim().toLowerCase()
+  const shared = things.some(other => other.kind === thing.kind && key(other.id) !== key(thing.id) && other.name.trim().toLowerCase() === name)
+  if (!shared) return thing.name
+  return `${thing.name} (${thing.kind === "dossier" ? thing.id : thing.folder ?? "no folder"})`
 }
 
 /** What the host holds and this PC does not: things that are only there, and dossiers with a newer version there. */

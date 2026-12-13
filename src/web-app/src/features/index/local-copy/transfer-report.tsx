@@ -1,12 +1,12 @@
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
-import { kindLabel, nameAmong, stepsByFate, type IndexTransfer, type PairedThing, type TransferStep } from "./local-copy"
+import { kindLabel, nameAmong, stepsByFate, type IndexTransfer, type NamedThing, type TransferStep } from "./local-copy"
 
 /** Names the things of a fetch or a publish under one heading, each with the reason when it was left. */
 export function TransferSteps({ title, steps, among }: {
   title: string
   steps: readonly TransferStep[]
-  /** Everything that the person sees next to these, so that two dossiers with one title are told apart. */
-  among: readonly Pick<PairedThing, "kind" | "id" | "name">[]
+  /** Everything that the person sees next to these, so that two dossiers with one title or two documents with one filename are told apart. */
+  among: readonly NamedThing[]
 }) {
   if (!steps.length) return null
   return <section aria-label={title} className="space-y-1.5">

@@ -88,6 +88,18 @@ test("two dossiers with one title each wait for their own choice, and their IDs 
   assert.equal(nameAmong(plan, [{ ...plan, id: plan.id.replaceAll("-", "").toUpperCase() }]), "Plan")
 })
 
+test("two documents with one filename are told apart by their folder", () => {
+  const readme = (id: string, folder: string | null) => thing("document", id, "onlyLocal", { name: id === "two" ? "readme.md" : "README.md", folder })
+  const things = [readme("one", "Decisions"), readme("two", "Evidence"), readme("three", null), thing("document", "four", "same", { name: "Notes.md", folder: "Evidence" }),
+    thing("folder", "README.md", "same"), thing("dossier", "20000000-0000-0000-0000-000000000001", "same", { name: "Notes.md" })]
+  assert.deepEqual(things.map(item => nameAmong(item, things)),
+    ["README.md (Decisions)", "readme.md (Evidence)", "README.md (no folder)", "Notes.md", "README.md", "Notes.md"])
+  // The steps of a run carry the folder too, and one document in two lists is one document.
+  const sent = { ...step("document", "one"), name: "README.md", folder: "Decisions" }
+  assert.equal(nameAmong(sent, [sent, { ...step("document", "two", "left"), name: "README.md", folder: "Evidence" }]), "README.md (Decisions)")
+  assert.equal(nameAmong(sent, [things[0]]), "README.md")
+})
+
 test("the two sides of a filename clash have a note each and are one thing to look at", () => {
   // What the server says of such a clash: each document names the other one.
   const mine = thing("document", "7k3m9q2d", "clash", { name: "Notes.md", folder: "Evidence", note: "The host has another document named Notes.md in folder Evidence, under the ID 9q2d7k3m." })
