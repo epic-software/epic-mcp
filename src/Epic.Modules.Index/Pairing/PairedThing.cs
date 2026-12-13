@@ -99,6 +99,7 @@ internal sealed record PairedThing(PairedKind Kind, string Id, string Name, Pair
 /// <param name="OnThisPc">Whether the local storage holds the index.</param>
 /// <param name="OnTheHost">Whether the host holds the index.</param>
 /// <param name="WorkspaceOnThisPc">Whether this PC has a workspace with that ID, which a local copy needs.</param>
+/// <param name="WorkspaceOnTheHost">Whether the host has a workspace with that ID, which a publish needs.</param>
 /// <param name="Things">The index, its folders, its documents and its dossiers, each with its state.</param>
 internal sealed record IndexComparison(IndexDestination Index, Guid? DossierId, bool OnThisPc, bool OnTheHost, bool WorkspaceOnThisPc,
-    IReadOnlyList<PairedThing> Things);
+    bool WorkspaceOnTheHost, IReadOnlyList<PairedThing> Things);

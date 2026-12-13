@@ -7,9 +7,11 @@ using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Requests;
 using Epic.Requests;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Server;
@@ -136,6 +138,7 @@ public sealed class IndexModule : IMcpModule
                 provider.GetRequiredService<IndexSummaries>(), provider.GetRequiredService<IndexDossiers>()),
             provider.GetKeyedService<IndexOperations>(IndexStorage.Connected)));
         server.Services.AddTransient<IndexReads>();
+        server.Services.TryAddSingleton<IIndexPairing>(static provider => new IndexPairing(provider.GetRequiredService<IndexStorages>()));
         // A typed request changes the indexes on this PC, also on an installation that is connected to a host.
         RequestRegistry<IndexRequestOperations> requests = IndexRequestCatalog.Create(
             Connected ? InstallationKind.Connected : InstallationKind.Standalone);
