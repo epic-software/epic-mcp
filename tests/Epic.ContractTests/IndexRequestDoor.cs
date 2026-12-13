@@ -89,9 +89,10 @@ internal sealed class IndexRequestDoor : IAsyncDisposable
     /// <param name="authorization">The permissions and the budget of the caller.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="acknowledgement">Loses the acknowledgement of a commit when armed. Standalone only.</param>
+    /// <param name="module">Registers the tools in place of the Index module. Standalone only.</param>
     /// <returns>The door.</returns>
     internal static async Task<IndexRequestDoor> OpenAsync(InstallationKind kind, string database, ICapabilityAuthorization authorization,
-        CancellationToken cancellationToken, LostSqliteCommitAcknowledgement? acknowledgement = null)
+        CancellationToken cancellationToken, LostSqliteCommitAcknowledgement? acknowledgement = null, IMcpModule? module = null)
     {
         if (kind == InstallationKind.Connected)
         {
@@ -103,7 +104,7 @@ internal sealed class IndexRequestDoor : IAsyncDisposable
 
         var log = new FailureLogCapture();
         var local = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database), acknowledgement));
-        InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(new IndexModule(NoDatabase.Path), services =>
+        InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module ?? new IndexModule(NoDatabase.Path), services =>
         {
             services.AddSingleton<ILoggerProvider>(log);
             services.AddSingleton<IIndexCatalogs>(local.Catalogs);
@@ -149,13 +150,14 @@ internal sealed class IndexRequestDoor : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads the example of the contract of a request type, in version 1.
+    /// Reads the example of the contract of one version of a request type.
     /// </summary>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the contract.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     /// <returns>A copy of the example, which a test may change.</returns>
-    internal async Task<JsonObject> ExampleAsync(string type, CancellationToken cancellationToken) =>
-        (await ReadAsync(ContractAddress.Of(type, 1), cancellationToken))["example"]!.DeepClone().AsObject();
+    internal async Task<JsonObject> ExampleAsync(string type, int version, CancellationToken cancellationToken) =>
+        (await ReadAsync(ContractAddress.Of(type, version), cancellationToken))["example"]!.DeepClone().AsObject();
 
     /// <summary>
     /// Sends one typed request.

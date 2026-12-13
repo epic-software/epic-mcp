@@ -103,8 +103,9 @@ internal sealed partial class IndexRequestTools(IndexRequests requests, ICapabil
     /// </summary>
     /// <remarks>
     /// The description names the request types in plain words, because a client that searches tools reads names and
-    /// descriptions and would not find a type that only a contract mentions. The schema lists the names of the types,
-    /// and declares the two members that hold JSON of the request type as objects.
+    /// descriptions and would not find a type that only a contract mentions. It names no version: an installation can
+    /// serve several versions of a type and retire the first, and the list of request types says which it serves. The
+    /// schema lists the names of the types, and declares the two members that hold JSON of the request type as objects.
     /// </remarks>
     /// <param name="tool">The protocol definition of <see cref="Change"/>, as the SDK generated it.</param>
     /// <param name="registry">The request types that the installation offers.</param>
@@ -154,7 +155,8 @@ internal sealed partial class IndexRequestTools(IndexRequests requests, ICapabil
         string[] phrases = [.. registry.Requests.Select(request => request.Text.Phrase).Distinct(StringComparer.Ordinal)];
         string does = phrases.Length < 2 ? string.Concat(phrases) : $"{string.Join(", ", phrases[..^1])} or {phrases[^1]}";
         return $"Changes Epic Index on this PC with one typed request: {does}. Before the first use of a type, read its contract with " +
-            $"{ReadName} at {ContractAddress.Prefix}{{type}}/1. Every change adds: nothing is overwritten or deleted" +
+            $"{ReadName}: {registry.CatalogueAddress} lists the types with their versions, and {ContractAddress.Template} is one contract. " +
+            "Every change adds: nothing is overwritten or deleted" +
             (connected ? ", and nothing reaches the host." : ".");
     }
 }

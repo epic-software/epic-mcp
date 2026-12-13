@@ -25,11 +25,11 @@ namespace Epic.ContractTests;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Each test runs for every request type in every kind of installation that offers it, through the tool
-/// <c>index_change</c> of an MCP server with the tool boundary, as a client calls it. The request it sends is the
-/// example of the contract, as <c>index_read</c> returns it. A new request type is tested as soon as it is listed
-/// in <see cref="IndexRequestTypes.All"/>: it needs one entry in the table of this class, which says what the
-/// example needs to exist and how to change its content, and the tests fail until it has one.
+/// Each test runs for every version of every request type in every kind of installation that offers it, through the
+/// tool <c>index_change</c> of an MCP server with the tool boundary, as a client calls it. The request it sends is the
+/// example of the contract, as <c>index_read</c> returns it. A new request type, and a new version of one, is tested
+/// as soon as it is listed in <see cref="IndexRequestTypes.All"/>: it needs one entry in the table of this class, which
+/// says what the example needs to exist and how to change its content, and the tests fail until it has one.
 /// </para>
 /// <para>
 /// A request type that declares a precondition also needs the case of a stale precondition. No request type of
@@ -46,11 +46,11 @@ public sealed class IndexRequestConformanceTests : IDisposable
     private const int Connections = 4;
     private static readonly Guid s_exampleWorkspace = new("9a8d0e88-16d9-4a3c-8d7a-5bd6ff26b902");
 
-    // What the example of each request type needs to exist, and a change that makes its content another request.
-    private static readonly Dictionary<string, TypeCase> s_cases = new(StringComparer.Ordinal)
+    // What the example of each version of a request type needs to exist, and a change that makes its content another request.
+    private static readonly Dictionary<(string Type, int Version), TypeCase> s_cases = new()
     {
-        [CreateIndexRequest.TypeName] = new(static _ => { }, static input => input["title"] = "Another title"),
-        [AddDocumentRequest.TypeName] = new(
+        [(CreateIndexRequest.TypeName, 1)] = new(static _ => { }, static input => input["title"] = "Another title"),
+        [(AddDocumentRequest.TypeName, 1)] = new(
             static application => application.Catalogs.CreateIndex(s_exampleWorkspace, "arch", "Architecture decisions", "", CancellationToken.None),
             static input => input["content"] = "# Other content")
     };
@@ -64,14 +64,31 @@ public sealed class IndexRequestConformanceTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     /// <summary>
-    /// Lists every request type of Index with each kind of installation that offers it.
+    /// Lists every version of every request type of Index with each kind of installation that offers it.
     /// </summary>
-    /// <returns>The kind of installation and the name of the request type.</returns>
-    public static IEnumerable<(InstallationKind Kind, string Type)> Offered() =>
+    /// <returns>The kind of installation, and the name and the version of the request type.</returns>
+    public static IEnumerable<(InstallationKind Kind, string Type, int Version)> Offered() => OfferedOf(IndexRequestTypes.All);
+
+    /// <summary>
+    /// Lists every version of some request types with each kind of installation that offers it.
+    /// </summary>
+    /// <param name="types">Every version of every request type.</param>
+    /// <returns>The kind of installation, and the name and the version of the request type.</returns>
+    internal static IEnumerable<(InstallationKind Kind, string Type, int Version)> OfferedOf(IEnumerable<RequestType<IndexRequestOperations>> types) =>
         from kind in Enum.GetValues<InstallationKind>()
-        from type in IndexRequestTypes.All
+        from type in types
         where type.ActionsIn(kind) is not null
-        select (kind, type.Name);
+        select (kind, type.Name, type.Version);
+
+    /// <summary>
+    /// Finds one version of a request type.
+    /// </summary>
+    /// <param name="types">Every version of every request type.</param>
+    /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version.</param>
+    /// <returns>That version of the request type.</returns>
+    internal static RequestType<IndexRequestOperations> Find(IEnumerable<RequestType<IndexRequestOperations>> types, string type, int version) =>
+        types.Single(candidate => candidate.Name == type && candidate.Version == version);
 
     /// <summary>
     /// Lists the kinds of installation.
@@ -80,11 +97,11 @@ public sealed class IndexRequestConformanceTests : IDisposable
     public static IEnumerable<InstallationKind> Kinds() => Enum.GetValues<InstallationKind>();
 
     /// <summary>
-    /// Lists the request types that a standalone installation offers.
+    /// Lists the versions of the request types that a standalone installation offers.
     /// </summary>
-    /// <returns>The name of each request type.</returns>
-    public static IEnumerable<string> OfferedStandalone() =>
-        Offered().Where(offered => offered.Kind == InstallationKind.Standalone).Select(offered => offered.Type);
+    /// <returns>The name and the version of each request type.</returns>
+    public static IEnumerable<(string Type, int Version)> OfferedStandalone() =>
+        Offered().Where(offered => offered.Kind == InstallationKind.Standalone).Select(offered => (offered.Type, offered.Version));
 
     /// <summary>
     /// The list of request types that an installation publishes names exactly the types that the application layer
@@ -98,9 +115,9 @@ public sealed class IndexRequestConformanceTests : IDisposable
     public async Task Catalogue_OfAnInstallation_ListsTheRequestTypesOfItsKind(InstallationKind kind, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type: null, cancellationToken);
+        string database = await WorldAsync(null, cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        string[] expected = [.. Offered().Where(offered => offered.Kind == kind).Select(offered => offered.Type)];
+        (string Type, int Version)[] expected = [.. Offered().Where(offered => offered.Kind == kind).Select(offered => (offered.Type, offered.Version))];
 
         // Act
         JsonObject catalogue = await door.ReadAsync("epic://contracts/index", cancellationToken);
@@ -108,17 +125,19 @@ public sealed class IndexRequestConformanceTests : IDisposable
             .Single(tool => tool.Name == IndexRequestDoor.ChangeTool).ProtocolTool;
 
         // Assert
-        JsonObject[] entries = [.. catalogue["requestTypes"]!.AsArray().Select(entry => entry!.AsObject())];
-        string[] listed = [.. entries.Select(entry => entry["type"]!.GetValue<string>())];
+        string[] listed =
+        [
+            .. from entry in catalogue["requestTypes"]!.AsArray()
+               from version in entry["versions"]!.AsArray()
+               select $"{entry["type"]} {version!.ToJsonString()}"
+        ];
         string[] accepted = [.. change.InputSchema.GetProperty("properties").GetProperty("type").GetProperty("enum").EnumerateArray()
             .Select(name => name.GetString()!)];
-        await Assert.That(listed).IsEquivalentTo(expected);
-        await Assert.That(accepted).IsEquivalentTo(expected);
-        await Assert.That(entries.Select(entry => entry["versions"]!.ToJsonString()).Distinct())
-            .IsEquivalentTo(new[] { """[{"version":1,"state":"supported"}]""" });
+        await Assert.That(listed).IsEquivalentTo(expected.Select(offered => $$"""{{offered.Type}} {"version":{{offered.Version}},"state":"supported"}"""));
+        await Assert.That(accepted).IsEquivalentTo(expected.Select(offered => offered.Type).Distinct());
         await Assert.That(catalogue["tool"]!.GetValue<string>()).IsEqualTo(IndexRequestDoor.ChangeTool);
         await Assert.That(IndexRequestTypes.All.Where(type => type.Completion != RequestCompletion.InOneCommit)).IsEmpty();
-        await Assert.That(expected.Except(s_cases.Keys)).IsEmpty().Because("each request type needs an entry in the table of this test class");
+        await Assert.That(expected.Except(s_cases.Keys)).IsEmpty().Because("each version of a request type needs an entry in the table of this test class");
     }
 
     /// <summary>
@@ -126,17 +145,18 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Example_OfAContract_PassesTheSchemaOfThatContract(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task Example_OfAContract_PassesTheSchemaOfThatContract(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
 
         // Act
-        JsonObject contract = await door.ReadAsync(ContractAddress.Of(type, 1), cancellationToken);
+        JsonObject contract = await door.ReadAsync(ContractAddress.Of(type, version), cancellationToken);
 
         // Assert
         JsonObject example = contract["example"]!.AsObject();
@@ -155,16 +175,17 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Request_SentTwice_IsAppliedOnceAndTheRepeatCarriesTheFirstReceipt(InstallationKind kind, string type,
+    public async Task Request_SentTwice_IsAppliedOnceAndTheRepeatCarriesTheFirstReceipt(InstallationKind kind, string type, int version,
         CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
 
         // Act
         CallToolResult first = await door.ChangeAsync(request, cancellationToken);
@@ -193,14 +214,15 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Request_SentAtTheSameMomentOnSeveralConnections_IsAppliedByExactlyOne(InstallationKind kind, string type,
+    public async Task Request_SentAtTheSameMomentOnSeveralConnections_IsAppliedByExactlyOne(InstallationKind kind, string type, int version,
         CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         var doors = new List<IndexRequestDoor>();
         try
         {
@@ -209,7 +231,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
                 doors.Add(await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken));
             }
 
-            JsonObject request = await doors[0].ExampleAsync(type, cancellationToken);
+            JsonObject request = await doors[0].ExampleAsync(type, version, cancellationToken);
             var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<CallToolResult>[] sends =
             [
@@ -253,15 +275,16 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Request_ThatIsApplied_LeavesOneRowInTheRecordOfRequests(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task Request_ThatIsApplied_LeavesOneRowInTheRecordOfRequests(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
         JsonObject refused = request.DeepClone().AsObject();
         refused["requestId"] = "7f3c1e52-0a4b-4d86-9c11-5e2f8a6b0d37";
         refused["input"]!.AsObject()[Marker] = Marker;
@@ -277,7 +300,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
         KeptRequest row = kept[0];
         var made = new JsonObject { ["effects"] = receipt["effects"]!.DeepClone(), ["difference"] = receipt["difference"]!.DeepClone() };
         await Assert.That(row.RequestId).IsEqualTo(Guid.Parse(request["requestId"]!.GetValue<string>()));
-        await Assert.That((row.Type, row.Version)).IsEqualTo((type, 1L));
+        await Assert.That((row.Type, row.Version)).IsEqualTo((type, (long)version));
         await Assert.That(row.Fingerprint).IsEqualTo(FingerprintOf(request));
         await Assert.That(row.Fingerprint).StartsWith("v1:");
         await Assert.That(row.Target).IsEqualTo(request["target"]!.GetValue<string>());
@@ -292,19 +315,20 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task RequestId_UsedForOtherContent_IsRefusedAndNothingChanges(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task RequestId_UsedForOtherContent_IsRefusedAndNothingChanges(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
         await door.ChangeAsync(request, cancellationToken);
         string stored = await SnapshotAsync(database, cancellationToken);
         JsonObject other = request.DeepClone().AsObject();
-        s_cases[type].ChangeContent(other["input"]!.AsObject());
+        s_cases[(type, version)].ChangeContent(other["input"]!.AsObject());
 
         // Act
         CallToolResult result = await door.ChangeAsync(other, cancellationToken);
@@ -326,23 +350,24 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task RequestId_UsedByAnotherType_IsRefusedAndNothingChanges(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task RequestId_UsedByAnotherType_IsRefusedAndNothingChanges(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
         await door.ChangeAsync(request, cancellationToken);
         string stored = await SnapshotAsync(database, cancellationToken);
         var codes = new List<string>();
 
         // Act
-        foreach (string other in Offered().Where(offered => offered.Kind == kind && offered.Type != type).Select(offered => offered.Type))
+        foreach ((_, string other, int otherVersion) in Offered().Where(offered => offered.Kind == kind && offered.Type != type))
         {
-            JsonObject second = await door.ExampleAsync(other, cancellationToken);
+            JsonObject second = await door.ExampleAsync(other, otherVersion, cancellationToken);
             second["requestId"] = request["requestId"]!.GetValue<string>();
             codes.Add(ReceiptOf(await door.ChangeAsync(second, cancellationToken))["code"]?.GetValue<string>() ?? "none");
         }
@@ -358,17 +383,18 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Caller_WithoutTheAction_IsRefusedBeforeTheInputIsRead(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task Caller_WithoutTheAction_IsRefusedBeforeTheInputIsRead(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         string stored = await SnapshotAsync(database, cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(IndexActions.Read),
             cancellationToken);
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
         request["input"] = new JsonObject { [Marker] = Marker };
 
         // Act
@@ -392,17 +418,18 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Input_ThatBreaksTheContract_IsRefusedWithTheFieldAndTheContractAddress(InstallationKind kind, string type,
+    public async Task Input_ThatBreaksTheContract_IsRefusedWithTheFieldAndTheContractAddress(InstallationKind kind, string type, int version,
         CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         string stored = await SnapshotAsync(database, cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
         request["input"]!.AsObject()["notAField"] = 1;
 
         // Act
@@ -415,7 +442,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
         await Assert.That(receipt["retry"]!.GetValue<string>()).IsEqualTo("fix_request");
         await Assert.That(receipt["outcome"]!.GetValue<string>()).IsEqualTo("rejected");
         await Assert.That(receipt["field"]!.GetValue<string>()).IsEqualTo("input.notAField");
-        await Assert.That(receipt["contract"]!.GetValue<string>()).IsEqualTo(ContractAddress.Of(type, 1));
+        await Assert.That(receipt["contract"]!.GetValue<string>()).IsEqualTo(ContractAddress.Of(type, version));
         await Assert.That(FailureKindOf(result)).IsEqualTo(nameof(ModuleFailure.Validation));
         await Assert.That(await SnapshotAsync(database, cancellationToken)).IsEqualTo(stored);
     }
@@ -425,15 +452,16 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Preconditions_ThatATypeDoesNotDeclare_AreRefused(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task Preconditions_ThatATypeDoesNotDeclare_AreRefused(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        JsonObject contract = await door.ReadAsync(ContractAddress.Of(type, 1), cancellationToken);
+        JsonObject contract = await door.ReadAsync(ContractAddress.Of(type, version), cancellationToken);
         JsonObject request = contract["example"]!.DeepClone().AsObject();
         request["preconditions"] = new JsonObject { ["notAPrecondition"] = "x" };
 
@@ -455,17 +483,18 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Failure_BeforeTheCommit_StoresNothingOfTheRequest(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task Failure_BeforeTheCommit_StoresNothingOfTheRequest(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange: learn which tables the request writes, by applying it once to a world of its own.
-        string probe = await WorldAsync(type, cancellationToken);
+        string probe = await WorldAsync((type, version), cancellationToken);
         IReadOnlyDictionary<string, long> before = await RowsAsync(probe, cancellationToken);
         await using (IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, probe, new CapabilityAuthorization(null), cancellationToken))
         {
-            await door.ChangeAsync(await door.ExampleAsync(type, cancellationToken), cancellationToken);
+            await door.ChangeAsync(await door.ExampleAsync(type, version, cancellationToken), cancellationToken);
         }
 
         IReadOnlyDictionary<string, long> after = await RowsAsync(probe, cancellationToken);
@@ -474,12 +503,12 @@ public sealed class IndexRequestConformanceTests : IDisposable
 
         foreach (string table in written)
         {
-            string database = await WorldAsync(type, cancellationToken);
+            string database = await WorldAsync((type, version), cancellationToken);
             string stored = await SnapshotAsync(database, cancellationToken);
             await ExecuteAsync(database, $"CREATE TRIGGER injected_failure BEFORE INSERT ON \"{table}\" BEGIN SELECT RAISE(ABORT, 'injected'); END;",
                 cancellationToken);
             await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-            JsonObject request = await door.ExampleAsync(type, cancellationToken);
+            JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
 
             // Act
             CallToolResult failed = await door.ChangeAsync(request, cancellationToken);
@@ -504,17 +533,18 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// it: the request was applied once.
     /// </summary>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(OfferedStandalone))]
-    public async Task Commit_WhoseAcknowledgementIsLost_IsSettledByARepeat(string type, CancellationToken cancellationToken)
+    public async Task Commit_WhoseAcknowledgementIsLost_IsSettledByARepeat(string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         var acknowledgement = new LostSqliteCommitAcknowledgement();
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, database, new CapabilityAuthorization(null),
             cancellationToken, acknowledgement);
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
         acknowledgement.Arm();
 
         // Act
@@ -540,22 +570,23 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task EffectBudget_IsDrawnOnlyByARequestThatIsNew(InstallationKind kind, string type, CancellationToken cancellationToken)
+    public async Task EffectBudget_IsDrawnOnlyByARequestThatIsNew(InstallationKind kind, string type, int version, CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         var caller = new CountingCaller();
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, caller, cancellationToken);
-        int actions = IndexRequestTypes.All.Single(candidate => candidate.Name == type).ActionsIn(kind)!.Count;
-        JsonObject request = await door.ExampleAsync(type, cancellationToken);
+        int actions = Find(IndexRequestTypes.All, type, version).ActionsIn(kind)!.Count;
+        JsonObject request = await door.ExampleAsync(type, version, cancellationToken);
         JsonObject broken = request.DeepClone().AsObject();
         broken["requestId"] = "7f3c1e52-0a4b-4d86-9c11-5e2f8a6b0d37";
         broken["input"]!.AsObject()["notAField"] = 1;
         JsonObject reused = request.DeepClone().AsObject();
-        s_cases[type].ChangeContent(reused["input"]!.AsObject());
+        s_cases[(type, version)].ChangeContent(reused["input"]!.AsObject());
 
         // Act
         await door.ChangeAsync(broken, cancellationToken);
@@ -579,16 +610,17 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// </summary>
     /// <param name="kind">The kind of installation.</param>
     /// <param name="type">The name of the request type.</param>
+    /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [MethodDataSource(nameof(Offered))]
-    public async Task Request_ThatReachedItsType_LeavesOneLogLineWithoutTextOfTheClient(InstallationKind kind, string type,
+    public async Task Request_ThatReachedItsType_LeavesOneLogLineWithoutTextOfTheClient(InstallationKind kind, string type, int version,
         CancellationToken cancellationToken)
     {
         // Arrange
-        string database = await WorldAsync(type, cancellationToken);
+        string database = await WorldAsync((type, version), cancellationToken);
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(kind, database, new CapabilityAuthorization(null), cancellationToken);
-        JsonObject applied = await door.ExampleAsync(type, cancellationToken);
+        JsonObject applied = await door.ExampleAsync(type, version, cancellationToken);
         JsonObject refused = applied.DeepClone().AsObject();
         refused["requestId"] = "7f3c1e52-0a4b-4d86-9c11-5e2f8a6b0d37";
         refused["input"]!.AsObject()[Marker] = Marker;
@@ -606,9 +638,9 @@ public sealed class IndexRequestConformanceTests : IDisposable
         string[] records = [.. door.Log.Entries.Where(entry => entry.Category == RequestLog.Category).Select(entry => entry.Message)];
         await Assert.That(records).IsEquivalentTo(new[]
         {
-            $"Request {type} version 1, request {applied["requestId"]!.GetValue<string>()}: applied, code none, door model_tool, confirmed no, fingerprint {FingerprintOf(applied)}.",
-            $"Request {type} version 1, request 7f3c1e52-0a4b-4d86-9c11-5e2f8a6b0d37: rejected, code invalid_input, door model_tool, confirmed no, fingerprint {FingerprintOf(refused)}.",
-            "Request unknown version 1, request c2a9d4f0-6b17-4e3a-8f52-1d0e7b9a4c68: rejected, code unknown_type, door model_tool, confirmed no, fingerprint none."
+            $"Request {type} version {version}, request {applied["requestId"]!.GetValue<string>()}: applied, code none, door model_tool, confirmed no, fingerprint {FingerprintOf(applied)}.",
+            $"Request {type} version {version}, request 7f3c1e52-0a4b-4d86-9c11-5e2f8a6b0d37: rejected, code invalid_input, door model_tool, confirmed no, fingerprint {FingerprintOf(refused)}.",
+            $"Request unknown version {version}, request c2a9d4f0-6b17-4e3a-8f52-1d0e7b9a4c68: rejected, code unknown_type, door model_tool, confirmed no, fingerprint none."
         });
         await Assert.That(records.Where(record => record.Contains(Marker, StringComparison.Ordinal) || record.Contains(type.ToUpperInvariant(), StringComparison.Ordinal))).IsEmpty();
     }
@@ -616,13 +648,13 @@ public sealed class IndexRequestConformanceTests : IDisposable
     private const string RequestsTable = "Requests";
 
     // A fresh database with the workspace of the examples and what the example of the type needs to exist.
-    private async Task<string> WorldAsync(string? type, CancellationToken cancellationToken)
+    private async Task<string> WorldAsync((string Type, int Version)? type, CancellationToken cancellationToken)
     {
         string path = Path.Combine(_directory.Path, $"world-{Interlocked.Increment(ref _worlds)}", "epic.db");
         IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(path, s_exampleWorkspace, cancellationToken);
-        if (type is not null)
+        if (type is { } prepared)
         {
-            s_cases[type].Prepare(application);
+            s_cases[prepared].Prepare(application);
         }
 
         return path;
