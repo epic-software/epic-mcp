@@ -6,9 +6,9 @@ namespace Epic.Requests;
 /// Names the reason a request was refused. A receipt carries it as text, so that a model reads it.
 /// </summary>
 /// <remarks>
-/// The list is closed. Each code belongs to one step of the pipeline and to one failure kind, and
-/// <see cref="RequestCodes"/> holds both tables. The failure kinds and their codes MOD101 to MOD107 stay as they
-/// are, for a view and for the log.
+/// The list is closed. Each code belongs to one step of the pipeline, to one failure kind and to one retry class,
+/// and <see cref="RequestCodes"/> holds those tables. The failure kinds and their codes MOD101 to MOD107 stay as
+/// they are, for a view and for the log.
 /// </remarks>
 public enum RequestCode
 {
@@ -29,6 +29,12 @@ public enum RequestCode
     UnsupportedVersion,
 
     /// <summary>
+    /// Step 3. This installation served the request type in that version once and has retired it. The receipt
+    /// names the address of the contract that follows it.
+    /// </summary>
+    ContractRetired,
+
+    /// <summary>
     /// Step 3. The target is not the address of the kind of thing the request type acts on.
     /// </summary>
     InvalidTarget,
@@ -39,7 +45,7 @@ public enum RequestCode
     NotAllowed,
 
     /// <summary>
-    /// Step 4. A budget has no permit left for this request.
+    /// Step 4 or 7. The rate limit has no permit left for this request, or the budget of its effect is spent.
     /// </summary>
     BudgetSpent,
 
@@ -95,7 +101,7 @@ public enum RequestCode
 }
 
 /// <summary>
-/// Holds the two tables of the refusal codes: the name a receipt carries, and the failure kind of each code.
+/// Holds the tables of the refusal codes: the name a receipt carries, the failure kind of each code and its retry class.
 /// </summary>
 public static class RequestCodes
 {
@@ -110,6 +116,7 @@ public static class RequestCodes
         RequestCode.InvalidArguments => "invalid_arguments",
         RequestCode.UnknownType => "unknown_type",
         RequestCode.UnsupportedVersion => "unsupported_version",
+        RequestCode.ContractRetired => "contract_retired",
         RequestCode.InvalidTarget => "invalid_target",
         RequestCode.NotAllowed => "not_allowed",
         RequestCode.BudgetSpent => "budget_spent",
@@ -134,14 +141,33 @@ public static class RequestCodes
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is not a member of the list.</exception>
     public static ModuleFailure Failure(this RequestCode code) => code switch
     {
-        RequestCode.InvalidArguments or RequestCode.UnknownType or RequestCode.UnsupportedVersion or RequestCode.InvalidTarget
-            or RequestCode.InvalidInput or RequestCode.RuleViolated => ModuleFailure.Validation,
+        RequestCode.InvalidArguments or RequestCode.UnknownType or RequestCode.UnsupportedVersion or RequestCode.ContractRetired
+            or RequestCode.InvalidTarget or RequestCode.InvalidInput or RequestCode.RuleViolated => ModuleFailure.Validation,
         RequestCode.NotAllowed or RequestCode.Declined or RequestCode.CannotAsk => ModuleFailure.Forbidden,
         RequestCode.BudgetSpent => ModuleFailure.Throttled,
         RequestCode.NotFound => ModuleFailure.NotFound,
         RequestCode.HeadChanged or RequestCode.AlreadyExists or RequestCode.RequestIdReused => ModuleFailure.Conflict,
         RequestCode.StorageUnavailable => ModuleFailure.Unavailable,
         RequestCode.OutcomeUnknown => ModuleFailure.OutcomeUnknown,
+        _ => throw new ArgumentOutOfRangeException(nameof(code))
+    };
+
+    /// <summary>
+    /// Gets the retry class of a code: what a caller does after a refusal with it.
+    /// </summary>
+    /// <param name="code">The code.</param>
+    /// <returns>The one retry class of the code.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="code"/> is not a member of the list.</exception>
+    public static RequestRetry Retry(this RequestCode code) => code switch
+    {
+        RequestCode.InvalidArguments or RequestCode.UnknownType or RequestCode.UnsupportedVersion or RequestCode.ContractRetired
+            or RequestCode.InvalidTarget or RequestCode.InvalidInput or RequestCode.RuleViolated
+            or RequestCode.RequestIdReused => RequestRetry.FixRequest,
+        RequestCode.NotAllowed => RequestRetry.AfterPermission,
+        RequestCode.BudgetSpent or RequestCode.StorageUnavailable => RequestRetry.Wait,
+        RequestCode.Declined or RequestCode.CannotAsk => RequestRetry.NoRetry,
+        RequestCode.NotFound or RequestCode.HeadChanged or RequestCode.AlreadyExists => RequestRetry.Refresh,
+        RequestCode.OutcomeUnknown => RequestRetry.SameRequest,
         _ => throw new ArgumentOutOfRangeException(nameof(code))
     };
 

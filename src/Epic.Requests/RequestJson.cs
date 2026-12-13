@@ -43,6 +43,41 @@ internal static class RequestJson
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
+    /// <summary>
+    /// Writes the effects of a request as the member <c>effects</c>, for a receipt and for what a store keeps of it.
+    /// </summary>
+    /// <param name="writer">The writer, inside an object.</param>
+    /// <param name="effects">The effects.</param>
+    internal static void WriteEffects(Utf8JsonWriter writer, IReadOnlyList<RequestEffect> effects)
+    {
+        writer.WriteStartArray("effects");
+        foreach (RequestEffect effect in effects)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("kind", effect.Kind);
+            writer.WriteString("address", effect.Address);
+            WriteOptional(writer, "previousRevision", effect.PreviousRevision);
+            WriteOptional(writer, "revision", effect.Revision);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+
+    /// <summary>
+    /// Writes a text member, or nothing when it has no value.
+    /// </summary>
+    /// <param name="writer">The writer, inside an object.</param>
+    /// <param name="name">Name of the member.</param>
+    /// <param name="value">The value, or <see langword="null"/> to leave the member out.</param>
+    internal static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
+    {
+        if (value is not null)
+        {
+            writer.WriteString(name, value);
+        }
+    }
+
     private static JsonSerializerOptions CreateInput()
     {
         var options = new JsonSerializerOptions

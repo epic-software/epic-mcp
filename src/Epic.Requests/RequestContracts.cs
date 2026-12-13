@@ -19,8 +19,9 @@ public static class RequestContracts
     /// <param name="registry">The request types of the installation.</param>
     /// <param name="tool">Name of the tool that takes a request of these types.</param>
     /// <returns>
-    /// One compact JSON object: the address of the list, the tool, and for each type its name, its versions, what it
-    /// does, the kind of thing it acts on and the permission it demands.
+    /// One compact JSON object: the address of the list, the tool, and for each type its name, its versions with
+    /// the state of each, what it does, the kind of thing it acts on and the permission it demands. A deprecated and
+    /// a retired version name the contract that follows them.
     /// </returns>
     public static string Catalogue<TServices>(RequestRegistry<TServices> registry, string tool)
     {
@@ -35,14 +36,19 @@ public static class RequestContracts
             foreach (string name in registry.TypeNames)
             {
                 IReadOnlyList<RegisteredRequest<TServices>> versions = registry.Versions(name);
-                // The newest version speaks for the type.
-                RegisteredRequest<TServices> newest = versions.MaxBy(request => request.Type.Version)!;
+                // The newest version that is supported speaks for the type, or the newest one that is served.
+                RegisteredRequest<TServices> newest = versions.Where(request => request.State == ContractState.Supported)
+                    .DefaultIfEmpty(versions[0]).MaxBy(request => request.Type.Version)!;
                 writer.WriteStartObject();
                 writer.WriteString("type", name);
                 writer.WriteStartArray("versions");
-                foreach (int version in versions.Select(request => request.Type.Version).Order())
+                foreach (ContractVersion version in registry.VersionsOf(name))
                 {
-                    writer.WriteNumberValue(version);
+                    writer.WriteStartObject();
+                    writer.WriteNumber("version", version.Version);
+                    writer.WriteString("state", version.State.Name());
+                    RequestJson.WriteOptional(writer, "successor", version.Successor);
+                    writer.WriteEndObject();
                 }
 
                 writer.WriteEndArray();
@@ -64,7 +70,8 @@ public static class RequestContracts
     /// <param name="request">The request type as the installation offers it.</param>
     /// <returns>
     /// One compact JSON object: the type, the version, what it does, what its target is, its preconditions with their
-    /// text, the JSON Schema of its input, and one example of a request.
+    /// text, the JSON Schema of its input, and one example of a request. The contract of a deprecated version also
+    /// holds its state and the address of the contract that follows it, after the version.
     /// </returns>
     public static string Contract<TServices>(RegisteredRequest<TServices> request)
     {
@@ -74,6 +81,12 @@ public static class RequestContracts
             writer.WriteStartObject();
             writer.WriteString("type", request.Type.Name);
             writer.WriteNumber("version", request.Type.Version);
+            if (request.State != ContractState.Supported)
+            {
+                writer.WriteString("state", request.State.Name());
+                RequestJson.WriteOptional(writer, "successor", request.Successor);
+            }
+
             writer.WriteString("does", request.Text.Does);
             writer.WriteString("target", request.Text.Target);
             writer.WriteStartObject("preconditions");
@@ -100,7 +113,7 @@ public static class RequestContracts
     /// <param name="address">The address a caller gave.</param>
     /// <returns>
     /// The list of request types for the address of the list, the contract for the address of a version that the
-    /// installation offers, and <see langword="null"/> for any other address.
+    /// installation serves, and <see langword="null"/> for any other address, also that of a retired version.
     /// </returns>
     public static string? Read<TServices>(RequestRegistry<TServices> registry, string tool, string? address)
     {

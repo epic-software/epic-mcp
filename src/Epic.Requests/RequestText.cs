@@ -53,4 +53,63 @@ public sealed record RequestText(string Phrase, string Summary, string Does, str
 /// <typeparam name="TServices">The application operations that the handlers of the module run on.</typeparam>
 /// <param name="Type">The request type.</param>
 /// <param name="Text">The text about it.</param>
-public sealed record RequestRegistration<TServices>(RequestType<TServices> Type, RequestText Text);
+public sealed record RequestRegistration<TServices>(RequestType<TServices> Type, RequestText Text)
+{
+    /// <summary>
+    /// Gets whether this version of the contract is deprecated: still served, and followed by a newer version that
+    /// a caller is told to use. False by default.
+    /// </summary>
+    public bool Deprecated { get; init; }
+}
+
+/// <summary>
+/// Names a version of a contract that an installation served once and serves no more.
+/// </summary>
+/// <remarks>
+/// The registry keeps it so that a request in that version is refused with the address of the version that follows
+/// it, and not as a version that never was.
+/// </remarks>
+/// <param name="Type">Name of the request type.</param>
+/// <param name="Version">The version that is retired.</param>
+public sealed record RetiredContract(string Type, int Version);
+
+/// <summary>
+/// The state of one version of a contract.
+/// </summary>
+public enum ContractState
+{
+    /// <summary>
+    /// Served, and the version a caller is told to use.
+    /// </summary>
+    Supported,
+
+    /// <summary>
+    /// Still served, and followed by a newer version.
+    /// </summary>
+    Deprecated,
+
+    /// <summary>
+    /// Served no more. A request in it is refused with the address of the version that follows it.
+    /// </summary>
+    Retired
+}
+
+/// <summary>
+/// Holds the name of each state of a contract version.
+/// </summary>
+public static class ContractStates
+{
+    /// <summary>
+    /// Gets the name of a state as the list of request types carries it.
+    /// </summary>
+    /// <param name="state">The state.</param>
+    /// <returns>The name in lower case, such as <c>deprecated</c>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="state"/> is not a known state.</exception>
+    public static string Name(this ContractState state) => state switch
+    {
+        ContractState.Supported => "supported",
+        ContractState.Deprecated => "deprecated",
+        ContractState.Retired => "retired",
+        _ => throw new ArgumentOutOfRangeException(nameof(state))
+    };
+}

@@ -44,9 +44,21 @@ public sealed record RequestReceipt
     public string? Difference { get; init; }
 
     /// <summary>
+    /// Gets the operation that finishes an accepted request, with its state, or <see langword="null"/> for every
+    /// other outcome.
+    /// </summary>
+    public RequestOperation? Operation { get; init; }
+
+    /// <summary>
     /// Gets the reason of a refusal, or <see langword="null"/> for a success.
     /// </summary>
     public RequestCode? Code { get; init; }
+
+    /// <summary>
+    /// Gets what a caller does after the refusal, in one fixed word that follows from the code, or
+    /// <see langword="null"/> for a success.
+    /// </summary>
+    public RequestRetry? Retry => Code?.Retry();
 
     /// <summary>
     /// Gets the reason of a refusal in words, or <see langword="null"/> for a success.
@@ -59,8 +71,9 @@ public sealed record RequestReceipt
     public string? Field { get; init; }
 
     /// <summary>
-    /// Gets the address of the contract that the request broke, for a refusal of the preconditions or the input,
-    /// or <see langword="null"/>.
+    /// Gets the address of a contract that the caller reads next: the contract that the request broke, for a
+    /// refusal of the preconditions or the input, or the contract that follows a retired version. Otherwise
+    /// <see langword="null"/>.
     /// </summary>
     public string? Contract { get; init; }
 
@@ -86,17 +99,19 @@ public sealed record RequestReceipt
     public Exception? Cause { get; init; }
 
     /// <summary>
-    /// Gets whether the request is committed, by this call or by an earlier one.
+    /// Gets whether the request is committed, by this call or by an earlier one, or stored and accepted.
     /// </summary>
-    public bool Succeeded => Outcome is RequestOutcome.Applied or RequestOutcome.AlreadyApplied;
+    public bool Succeeded => Outcome is RequestOutcome.Applied or RequestOutcome.AlreadyApplied or RequestOutcome.Accepted;
 
     /// <summary>
     /// Writes the receipt as the text a caller reads.
     /// </summary>
     /// <returns>
-    /// One compact JSON object. A success holds the type, the version, the request ID, the outcome, the effects, the
-    /// difference and the next step. A refusal holds the type, the version, the request ID, the outcome, the code, the
-    /// message, and where they apply the field, the address of the contract, the current state and the next step.
+    /// One compact JSON object. A request that is applied holds the type, the version, the request ID, the outcome,
+    /// the effects, the difference and the next step. An accepted request holds the operation in place of the
+    /// effects and the difference. A refusal holds the type, the version, the request ID, the outcome, the code, the
+    /// retry class, the message, and where they apply the field, the address of a contract, the current state and
+    /// the next step.
     /// </returns>
     public string ToJson() => RequestJson.Write(writer =>
     {
@@ -105,14 +120,22 @@ public sealed record RequestReceipt
         writer.WriteNumber("version", Version);
         writer.WriteString("requestId", RequestId.ToString("D"));
         writer.WriteString("outcome", Outcome.Name());
-        if (Succeeded)
+        if (Outcome == RequestOutcome.Accepted)
         {
-            WriteEffects(writer);
+            writer.WriteStartObject("operation");
+            writer.WriteString("id", Operation?.Id);
+            writer.WriteString("state", Operation?.State.Name());
+            writer.WriteEndObject();
+        }
+        else if (Succeeded)
+        {
+            RequestJson.WriteEffects(writer, Effects);
             WriteOptional(writer, "difference", Difference);
         }
         else
         {
             WriteOptional(writer, "code", Code?.Name());
+            WriteOptional(writer, "retry", Retry?.Name());
             WriteOptional(writer, "message", Message);
             WriteOptional(writer, "field", Field);
             WriteOptional(writer, "contract", Contract);
@@ -132,27 +155,5 @@ public sealed record RequestReceipt
         writer.WriteEndObject();
     });
 
-    private void WriteEffects(Utf8JsonWriter writer)
-    {
-        writer.WriteStartArray("effects");
-        foreach (RequestEffect effect in Effects)
-        {
-            writer.WriteStartObject();
-            writer.WriteString("kind", effect.Kind);
-            writer.WriteString("address", effect.Address);
-            WriteOptional(writer, "previousRevision", effect.PreviousRevision);
-            WriteOptional(writer, "revision", effect.Revision);
-            writer.WriteEndObject();
-        }
-
-        writer.WriteEndArray();
-    }
-
-    private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
-    {
-        if (value is not null)
-        {
-            writer.WriteString(name, value);
-        }
-    }
+    private static void WriteOptional(Utf8JsonWriter writer, string name, string? value) => RequestJson.WriteOptional(writer, name, value);
 }

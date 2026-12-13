@@ -18,6 +18,11 @@ public enum RequestOutcome
     AlreadyApplied,
 
     /// <summary>
+    /// Stored and accepted, and not finished. The receipt names the operation that finishes it.
+    /// </summary>
+    Accepted,
+
+    /// <summary>
     /// Refused before it could commit. It says nothing about an earlier send of the same request.
     /// </summary>
     Rejected,
@@ -48,6 +53,7 @@ public static class RequestOutcomes
     {
         RequestOutcome.Applied => "applied",
         RequestOutcome.AlreadyApplied => "already_applied",
+        RequestOutcome.Accepted => "accepted",
         RequestOutcome.Rejected => "rejected",
         RequestOutcome.NotCommitted => "not_committed",
         RequestOutcome.Unknown => "unknown",

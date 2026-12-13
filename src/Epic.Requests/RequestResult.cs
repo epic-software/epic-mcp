@@ -10,7 +10,8 @@ namespace Epic.Requests;
 public sealed record RequestEffect(string Kind, string Address, string? PreviousRevision = null, string? Revision = null);
 
 /// <summary>
-/// What the handler of a request type answers after its one operation: the request was applied, or it was refused.
+/// What the handler of a request type answers after its one operation: the request was applied, it was accepted
+/// as an operation that finishes later, or it was refused.
 /// </summary>
 /// <remarks>
 /// A handler returns a refusal for what its operation can tell apart, such as a reused request ID or a name that is
@@ -28,6 +29,19 @@ public closed record class RequestResult
     /// <param name="Difference">One line that says what changed.</param>
     /// <param name="Repeated">True when an earlier call committed the request and this call changed nothing.</param>
     public sealed record Applied(IReadOnlyList<RequestEffect> Effects, string Difference, bool Repeated = false) : RequestResult
+    {
+        /// <summary>
+        /// Gets what a caller would do now, in one sentence, or <see langword="null"/> for nothing.
+        /// </summary>
+        public string? Next { get; init; }
+    }
+
+    /// <summary>
+    /// The request is stored and accepted, and an operation finishes it later. Only a request type that completes
+    /// as an operation answers this.
+    /// </summary>
+    /// <param name="Operation">The operation that finishes the request, and its state now.</param>
+    public sealed record Accepted(RequestOperation Operation) : RequestResult
     {
         /// <summary>
         /// Gets what a caller would do now, in one sentence, or <see langword="null"/> for nothing.

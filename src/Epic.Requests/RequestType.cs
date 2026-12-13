@@ -15,11 +15,22 @@ public sealed record RequestPrecondition(string Name, bool Required);
 /// </summary>
 /// <typeparam name="TTarget">What the address of the target was read into.</typeparam>
 /// <typeparam name="TInput">The record that the input was read into.</typeparam>
-/// <param name="RequestId">ID of the request, which the one operation of the handler uses as its repeat key.</param>
+/// <param name="Entry">
+/// What the store keeps of the request when it commits: its ID, its type, its fingerprint, its target and where it
+/// came from. The handler hands it to its one operation, which looks the request up by it and adds it inside the write.
+/// </param>
 /// <param name="Target">What the request acts on.</param>
 /// <param name="Input">The fields of the request.</param>
 /// <param name="Preconditions">The preconditions that the request gave, by name. Empty when it gave none.</param>
-public sealed record RequestCall<TTarget, TInput>(Guid RequestId, TTarget Target, TInput Input, IReadOnlyDictionary<string, string> Preconditions);
+/// <param name="Budget">Draws the budget of the effect. The one operation calls it inside its write, once the request is known to be new.</param>
+public sealed record RequestCall<TTarget, TInput>(RequestEntry Entry, TTarget Target, TInput Input,
+    IReadOnlyDictionary<string, string> Preconditions, RequestBudget Budget)
+{
+    /// <summary>
+    /// Gets the ID of the request.
+    /// </summary>
+    public Guid RequestId => Entry.RequestId;
+}
 
 /// <summary>
 /// One request type of a module, as the registry and the pipeline know it.
@@ -62,6 +73,11 @@ public abstract class RequestType<TServices>
     public string TargetKind { get; }
 
     /// <summary>
+    /// Gets how a request of this type completes. In one commit by default.
+    /// </summary>
+    public virtual RequestCompletion Completion => RequestCompletion.InOneCommit;
+
+    /// <summary>
     /// Gets the preconditions that a request of this type may give. Empty by default.
     /// </summary>
     public virtual IReadOnlyList<RequestPrecondition> Preconditions => [];
@@ -96,14 +112,15 @@ public abstract class RequestType<TServices>
     /// Reads the input into its record and runs the handler.
     /// </summary>
     /// <param name="services">The application operations to run on.</param>
-    /// <param name="requestId">ID of the request.</param>
+    /// <param name="entry">What the store keeps of the request when it commits.</param>
     /// <param name="target">The target as <see cref="FindTarget"/> read it.</param>
     /// <param name="input">The input, which passed the schema of the contract.</param>
     /// <param name="preconditions">The preconditions the request gave, by name.</param>
+    /// <param name="budget">Draws the budget of the effect inside the write.</param>
     /// <param name="cancellationToken">Cancels the operation before it commits.</param>
     /// <returns>What the handler answered.</returns>
-    internal abstract ValueTask<RequestResult> RunAsync(TServices services, Guid requestId, object target, JsonElement input,
-        IReadOnlyDictionary<string, string> preconditions, CancellationToken cancellationToken);
+    internal abstract ValueTask<RequestResult> RunAsync(TServices services, RequestEntry entry, object target, JsonElement input,
+        IReadOnlyDictionary<string, string> preconditions, RequestBudget budget, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -133,9 +150,11 @@ internal static partial class RequestNames
 /// instance serves every request and every storage.
 /// </para>
 /// <para>
-/// The handler calls one application operation, which commits once: all of the request applies or none of it does.
-/// That operation checks the repeat and any precondition inside its commit, by the request ID. The handler checks
-/// neither beforehand, because only the store can tell without a race.
+/// The handler calls one application operation. For a type that completes in one commit, that operation commits
+/// once: all of the request applies or none of it does. Inside its write the store looks the request up in the
+/// record of requests, compares any precondition, draws the budget of the effect, writes, and adds the row of the
+/// request. The handler checks neither the repeat nor the precondition beforehand, because only the store can tell
+/// without a race, and it writes no repeat rule of its own.
 /// </para>
 /// <para>
 /// The text a model reads about the type is not part of it. The module that registers the type supplies that text.
@@ -177,11 +196,11 @@ public abstract class RequestType<TServices, TTarget, TInput> : RequestType<TSer
     /// Runs the one application operation of the request.
     /// </summary>
     /// <param name="services">The application operations to run on.</param>
-    /// <param name="request">The request: its ID, its target, its input and its preconditions.</param>
+    /// <param name="request">The request: what the store keeps of it, its target, its input, its preconditions and its budget.</param>
     /// <param name="cancellationToken">Cancels the operation before it commits.</param>
     /// <returns>
-    /// That the request is applied, with its effects, or the refusal that the operation could tell. A failure that
-    /// the handler cannot tell apart leaves it as an exception of the module.
+    /// That the request is applied, with its effects, that it is accepted as an operation, or the refusal that the
+    /// operation could tell. A failure that the handler cannot tell apart leaves it as an exception of the module.
     /// </returns>
     protected abstract ValueTask<RequestResult> RunAsync(TServices services, RequestCall<TTarget, TInput> request, CancellationToken cancellationToken);
 
@@ -189,8 +208,8 @@ public abstract class RequestType<TServices, TTarget, TInput> : RequestType<TSer
     internal sealed override object? FindTarget(string target) => ReadTarget(target);
 
     /// <inheritdoc/>
-    internal sealed override ValueTask<RequestResult> RunAsync(TServices services, Guid requestId, object target, JsonElement input,
-        IReadOnlyDictionary<string, string> preconditions, CancellationToken cancellationToken)
+    internal sealed override ValueTask<RequestResult> RunAsync(TServices services, RequestEntry entry, object target, JsonElement input,
+        IReadOnlyDictionary<string, string> preconditions, RequestBudget budget, CancellationToken cancellationToken)
     {
         TInput? read;
         try
@@ -203,9 +222,16 @@ public abstract class RequestType<TServices, TTarget, TInput> : RequestType<TSer
         }
 
         // The schema of the contract passed, so this is a difference between the schema and the record. Refuse and write nothing.
-        return read is null
-            ? ValueTask.FromResult<RequestResult>(new RequestResult.Refused(RequestCode.InvalidInput,
-                "The input could not be read as the contract of the request type describes it.") { Field = "input" })
-            : RunAsync(services, new RequestCall<TTarget, TInput>(requestId, (TTarget)target, read, preconditions), cancellationToken);
+        if (read is null)
+        {
+            var refusal = new RequestResult.Refused(RequestCode.InvalidInput,
+                "The input could not be read as the contract of the request type describes it.")
+            {
+                Field = "input"
+            };
+            return ValueTask.FromResult<RequestResult>(refusal);
+        }
+
+        return RunAsync(services, new RequestCall<TTarget, TInput>(entry, (TTarget)target, read, preconditions, budget), cancellationToken);
     }
 }
