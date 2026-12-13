@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Database.Migrations;
 using Epic.Index;
+using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index.Pairing;
@@ -77,7 +78,7 @@ public sealed class IndexPublishToolTests
         await Assert.That(string.Join(' ', pairing.Calls)).IsEqualTo("plan ask plan publish");
         await Assert.That(pairing.Sent).IsSameReferenceAs(computedLast);
         await Assert.That(session.Questions).IsEquivalentTo(new[] { PublishQuestion.Of(TransferSamples.Plan()) });
-        await Assert.That(receipts.Kept.Keys).IsEquivalentTo(new[] { Plan });
+        await Assert.That(receipts.Kept.Keys).IsEquivalentTo(new[] { PublishPlanText.KeptUnder(Plan, ConnectedIndex.Settings.Address.ToString()) });
     }
 
     /// <summary>
@@ -132,6 +133,40 @@ public sealed class IndexPublishToolTests
         await Assert.That(Text(IndexRequestDoor.ReceiptOf(result), "outcome")).IsEqualTo("applied");
         await Assert.That(session.Questions.Count).IsEqualTo(1);
         await Assert.That(pairing.Calls).Contains(ScriptedIndexPairing.Published);
+    }
+
+    /// <summary>
+    /// A plan that was published to one host and is repeated on an installation that is connected to another: the receipt
+    /// of the first host says nothing about the second, so the plan is refused as out of date and nothing is claimed.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ReceiptKeptForAnotherHost_IsNotAnswered(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var receipts = new InMemoryPublishReceipts();
+        await using (IndexPublishingSession first = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), receipts, cancellationToken, "accept"))
+        {
+            await first.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        }
+
+        HostSettings other = ConnectedIndex.Settings with
+        {
+            Address = HostAddress.TryCreate("https://other.test", out HostAddress? address, out _) ? address : throw new InvalidOperationException()
+        };
+        var pairing = ScriptedIndexPairing.AfterThePublish();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept",
+            connectedTo: other);
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"))).IsEqualTo(("rejected", "head_changed"));
+        await Assert.That(receipts.Kept.Count).IsEqualTo(1);
+        await Assert.That(session.Questions).IsEmpty();
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
     }
 
     /// <summary>
@@ -567,7 +602,7 @@ public sealed class IndexPublishToolTests
         await using IndexPublishingSession outside = await IndexPublishingSession.StartAsync(pairing, limited, cancellationToken, "accept",
             connected: false, catalogs: new IndexCatalogs(limited));
         await using IndexPublishingSession inside = await IndexPublishingSession.StartAsync(pairing, unlimited, cancellationToken, "accept",
-            connected: false, catalogs: new IndexCatalogs(unlimited));
+            catalogs: new IndexCatalogs(unlimited));
 
         // Act
         CallToolResult refused = await outside.CallAsync(Tool, new { plan = Plan }, cancellationToken);

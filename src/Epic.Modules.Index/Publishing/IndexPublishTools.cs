@@ -35,11 +35,14 @@ namespace Epic.Modules.Index.Publishing;
 /// </para>
 /// </remarks>
 /// <param name="pairing">Compares the two places and carries what differs.</param>
-/// <param name="storages">The storages of the installation. The local one says whether a workspace may be reached.</param>
+/// <param name="storages">
+/// The storages of the installation. The local one says whether a workspace may be reached, and the address of the host
+/// says which host a kept receipt is about.
+/// </param>
 /// <param name="authorization">The permissions and the budget of the caller.</param>
 /// <param name="recorder">Takes the record of each fetch and each publish.</param>
 /// <param name="receipts">
-/// Keeps the receipt of a publish that completed, under its plan. A host that composes the module without the SQL
+/// Keeps the receipt of a publish that completed, under its plan and its host. A host that composes the module without the SQL
 /// storage has none: a publish then works and keeps nothing. A repeat of it is refused, because the host changed with
 /// the first call, and does not get the first receipt.
 /// </param>
@@ -183,7 +186,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             var steps = new PublishSteps(pairing, authorization);
             steps.RequireShare();
 
-            // The index. Receipts are kept by the text of the plan alone, so nothing in their table knows the operator's
+            // The index. Receipts are kept by the plan and the host, so nothing in their table knows the operator's
             // workspace limit. The local catalog knows it: it refuses a workspace outside the limit, and an index that this
             // PC does not hold, as it does for every other Index tool. It reads nothing of what the index holds.
             await storages.Local.Catalogs.RequireIndexAsync(reference.Index.WorkspaceId, reference.Index.ShortKey, cancellationToken);
@@ -201,6 +204,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             }
 
             // The person's yes. Nothing above wrote anything, and nothing is sent below without it.
+            steps.RequireBudget();
             switch (await PersonConfirmation.AskAsync(requestContext, PublishQuestion.Of(current), cancellationToken))
             {
                 case PersonAnswer.Yes:
@@ -245,7 +249,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     // earlier call or in one that ran beside this one, its receipt is answered. The receipt is looked up now and not
     // before the plan is computed, so a publish that completes in between is found.
     private async ValueTask<RequestReceipt> ChangedAsync(Guid requestId, string plan, CancellationToken cancellationToken) =>
-        receipts is not null && await receipts.FindAsync(plan, cancellationToken) is { } kept
+        receipts is not null && await receipts.FindAsync(PublishPlanText.KeptUnder(plan, storages.HostAddress), cancellationToken) is { } kept
             ? TransferReceipts.Repeat(requestId, ReadKept(kept))
             : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
                 next: "Run " + PreviewName + " again and show the person what would be sent now.", member: PairingRefusals.Plan);
@@ -262,8 +266,8 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         {
             if (receipts is not null)
             {
-                RequestMade made = ReadKept(await receipts.KeepAsync(plan, new RequestMade(sent.Effects, sent.Difference ?? "").ToJson(),
-                    CancellationToken.None));
+                RequestMade made = ReadKept(await receipts.KeepAsync(PublishPlanText.KeptUnder(plan, storages.HostAddress),
+                    new RequestMade(sent.Effects, sent.Difference ?? "").ToJson(), CancellationToken.None));
                 return sent with { Effects = made.Effects, Difference = made.Difference };
             }
         }

@@ -132,6 +132,7 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
                 return ToolResults.Ok(Report(new(current.Index, current.DossierId, current.WouldLeave)));
             }
 
+            steps.RequireBudget();
             string question = PublishQuestion.Of(current);
             switch (await PersonConfirmation.AskAsync(requestContext, question, cancellationToken))
             {

@@ -40,6 +40,13 @@ internal sealed class PublishSteps(IIndexPairing pairing, ICapabilityAuthorizati
     }
 
     /// <summary>
+    /// Refuses while the budget of writes to the host is spent, so that the person is not asked for what cannot start.
+    /// It draws nothing from that budget: one that runs out after the question still stops the run.
+    /// </summary>
+    /// <exception cref="Exception">The budget is spent. The refusal implements <see cref="IBudgetRefusal"/> and says how long to wait.</exception>
+    internal void RequireBudget() => authorization.RequireBudget(IndexActions.Share);
+
+    /// <summary>
     /// Computes a plan again from what the two places hold now.
     /// </summary>
     /// <param name="plan">What the text of the plan names.</param>

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Epic.Index.Data.Sql.Configurations;
 
 /// <summary>
-/// Keeps one receipt per plan: the plan is the key, so a second receipt under the same plan cannot be stored.
+/// Keeps one receipt per plan and host: their text is the key, so a second receipt under the same text cannot be stored.
 /// </summary>
 internal sealed class IndexPublishReceiptConfiguration : IEntityTypeConfiguration<IndexPublishReceiptRow>
 {

@@ -9,8 +9,8 @@ namespace Epic.Index.Data.Sql.Publishing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The plan is the key, as its text. A plan is computed from the address of an index and from what would be
-/// sent, so a plan that was kept names one publish, and the table needs no column for the index.
+/// The plan is the key, as its text with the host it went to. A plan is computed from the address of an index and from
+/// what would be sent, so the key names one publish, and the table needs no column for the index or the host.
 /// </para>
 /// <para>
 /// The table is not narrowed by the operator's workspace limit: a plan is looked up by its exact text, and the

@@ -2,6 +2,7 @@ using System.IO.Pipelines;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Index;
+using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
@@ -70,10 +71,12 @@ internal sealed class IndexPublishingSession : IAsyncDisposable
     /// <param name="connected">False for an installation without a host.</param>
     /// <param name="authorization">The permissions and the budget. Without them, every action is allowed and nothing is limited.</param>
     /// <param name="catalogs">The local catalog. Without one, this PC holds every index.</param>
+    /// <param name="connectedTo">The host that a connected installation is configured for. Without one, the host of the tests.</param>
     /// <returns>The session; dispose it to stop the server.</returns>
     internal static async Task<IndexPublishingSession> StartAsync(ScriptedIndexPairing pairing, IIndexPublishReceipts? receipts,
         CancellationToken cancellationToken, string? answer = null, string protocolVersion = WorkspaceWire.PerRequest, bool apps = false,
-        bool connected = true, ICapabilityAuthorization? authorization = null, IIndexCatalogs? catalogs = null)
+        bool connected = true, ICapabilityAuthorization? authorization = null, IIndexCatalogs? catalogs = null,
+        HostSettings? connectedTo = null)
     {
         var input = new Pipe();
         var output = new Pipe();
@@ -95,7 +98,7 @@ internal sealed class IndexPublishingSession : IAsyncDisposable
             builder.Services.AddSingleton(receipts);
         }
 
-        new IndexModule(NoDatabase.Path, connected ? ConnectedIndex.Settings : null).ConfigureMcp(mcp);
+        new IndexModule(NoDatabase.Path, connected ? connectedTo ?? ConnectedIndex.Settings : null).ConfigureMcp(mcp);
         IHost host = builder.Build();
         try
         {

@@ -10,7 +10,7 @@ namespace Epic.Index.Data.Sql.Rows;
 internal sealed class IndexPublishReceiptRow
 {
     /// <summary>
-    /// The plan the publish ran, as its text. The key: one receipt per plan.
+    /// The plan the publish ran and the host it went to, as one text. The key: one receipt per plan and host.
     /// </summary>
     public required string Plan { get; init; }
 

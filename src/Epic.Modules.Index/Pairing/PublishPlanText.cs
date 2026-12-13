@@ -31,6 +31,18 @@ internal static class PublishPlanText
     }
 
     /// <summary>
+    /// Writes what the receipt of a publish is kept under: the plan and the host that it went to.
+    /// </summary>
+    /// <remarks>
+    /// The text of a plan names the host only inside its digest. An installation that is connected to another host
+    /// later must not answer a repeat with what the first host stored, so the address stands beside the plan.
+    /// </remarks>
+    /// <param name="plan">The text of the plan, in the one form that <see cref="Write"/> gives it.</param>
+    /// <param name="hostAddress">The address of the host, or <see langword="null"/> for an installation without one.</param>
+    /// <returns>The text that names the publish.</returns>
+    internal static string KeptUnder(string plan, string? hostAddress) => $"{plan} to {hostAddress}";
+
+    /// <summary>
     /// Reads the text of a plan.
     /// </summary>
     /// <param name="text">The text a caller gave.</param>
