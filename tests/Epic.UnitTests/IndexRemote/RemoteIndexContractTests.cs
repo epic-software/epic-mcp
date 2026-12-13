@@ -91,27 +91,42 @@ public sealed class RemoteIndexContractTests
         await Assert.That((failure.Message, host.Requests.Count)).IsEqualTo((NotOffered, 1));
     }
 
+    /// <summary>
+    /// A newer contract can have another form than the one that this build reads. The version alone says that, and the
+    /// answer is kept: the next operation is refused without asking the host again.
+    /// </summary>
+    /// <param name="contract">What the host states.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C06")]
-    public async Task Operation_HostSpeaksANewerContract_IsRefusedWithTheAdviceToUpdate(CancellationToken cancellationToken)
+    [Arguments("""{"version":2,"operations":["readDossier"]}""")]
+    [Arguments("""{"version":2,"operations":{"readDossier":{"since":1}}}""")]
+    [Arguments("""{"version":2,"operations":[{"name":"readDossier"}]}""")]
+    [Arguments("""{"version":3,"operations":null}""")]
+    [Arguments("""{"version":3}""")]
+    public async Task Operation_HostSpeaksANewerContract_IsRefusedWithTheAdviceToUpdate(string contract, CancellationToken cancellationToken)
     {
         // Arrange
-        ScriptedHost host = new ScriptedHost().Answer(200, DossierWire.Json(new IndexContract(2, IndexContractOperations.All)));
+        ScriptedHost host = new ScriptedHost().Answer(200, contract);
         await using var index = new ConnectedIndex(host);
 
         // Act
         Func<Task> act = () => DossierWire.CallAsync(index, IndexContractOperations.ReadDossier, cancellationToken);
 
         // Assert
-        IndexRuleException failure = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
-        await Assert.That((failure.Message, host.Requests.Count)).IsEqualTo(("This Index operation is not available for connected indexes yet. "
-            + "The host speaks a newer version of the Index API than this local Epic reads: update local Epic.", 1));
+        IndexRuleException first = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        IndexRuleException second = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        const string Advice = "This Index operation is not available for connected indexes yet. "
+            + "The host speaks a newer version of the Index API than this local Epic reads: update local Epic.";
+        await Assert.That((first.Message, second.Message, host.Requests.Count)).IsEqualTo((Advice, Advice, 1));
     }
 
     [Test]
     [EpicRequirement("REQ-C15")]
     [Arguments(200, "{}", "application/json")]
+    [Arguments(200, """{"operations":["readDossier"]}""", "application/json")]
     [Arguments(200, """{"version":0,"operations":[]}""", "application/json")]
+    [Arguments(200, """{"version":"two","operations":["readDossier"]}""", "application/json")]
     [Arguments(200, """{"version":1,"operations":null}""", "application/json")]
     [Arguments(200, """{"version":1,"operations":"listDossiers"}""", "application/json")]
     [Arguments(200, """{"version":1,"operations":[null,"readDossier"]}""", "application/json")]

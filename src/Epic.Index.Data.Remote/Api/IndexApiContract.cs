@@ -73,16 +73,20 @@ internal sealed partial class IndexApi
             // A host from before this answer existed. It offers the six operations that every host has.
             offered = new(s_firstSlice, false, asked);
         }
+        else if (Record<IndexContractVersion>(answer, IndexApiCall.Read, sent, static stated => stated.Version >= 1, static _ => true, s_contractWords)
+            .Version > IndexContractOperations.Version)
+        {
+            // A newer version may have given a known name another meaning and the list another form, so nothing else of
+            // the answer is read and nothing beyond the first slice is taken from it.
+            offered = new(s_firstSlice, true, asked);
+        }
         else
         {
             // A null between the names is no name, so the list is not one that this build may read a part of and keep.
             IndexContract contract = Record<IndexContract>(answer, IndexApiCall.Read, sent,
-                static contract => contract.Version >= 1 && contract.Operations.All(static name => name is not null), static _ => true, s_contractWords);
-            // A name that this build does not know is an operation it cannot call, so it is left out. A newer version
-            // may have given a known name another meaning, so nothing beyond the first slice is taken from it.
-            offered = contract.Version > IndexContractOperations.Version
-                ? new(s_firstSlice, true, asked)
-                : new(contract.Operations.Where(s_known.Contains).ToFrozenSet(StringComparer.Ordinal), false, asked);
+                static contract => contract.Operations.All(static name => name is not null), static _ => true, s_contractWords);
+            // A name that this build does not know is an operation it cannot call, so it is left out.
+            offered = new(contract.Operations.Where(s_known.Contains).ToFrozenSet(StringComparer.Ordinal), false, asked);
         }
 
         _offered = offered;
