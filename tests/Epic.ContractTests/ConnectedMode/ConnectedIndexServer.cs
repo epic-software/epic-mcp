@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Text.Json;
 using Epic.Index;
@@ -28,13 +29,14 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     private readonly IHost _host;
     private readonly HostTransport _transport;
 
-    private ConnectedIndexServer(IHost host, HostTransport transport, McpClient client, FailureLogCapture log)
+    private ConnectedIndexServer(IHost host, HostTransport transport, McpClient client, FailureLogCapture log, IReadOnlyCollection<string> asked)
     {
         _host = host;
         Services = host.Services;
         _transport = transport;
         Client = client;
         Log = log;
+        Asked = asked;
     }
 
     internal McpClient Client { get; }
@@ -50,6 +52,11 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     internal FailureLogCapture Log { get; }
 
     /// <summary>
+    /// Gets every question that the client was asked to put to the person, in order.
+    /// </summary>
+    internal IReadOnlyCollection<string> Asked { get; }
+
+    /// <summary>
     /// Starts the server.
     /// </summary>
     /// <param name="remote">Everything that the network holds.</param>
@@ -61,8 +68,10 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     /// exist, which a test of the connected storage never opens.
     /// </param>
     /// <param name="authorization">What the installation allows and how fast. Without one, every action is allowed and nothing is limited.</param>
+    /// <param name="answer">What the person answers to each question, such as <c>accept</c>. Without one, the client cannot ask.</param>
     internal static async Task<ConnectedIndexServer> StartAsync(HttpMessageHandler remote, CancellationToken cancellationToken,
-        IHostAccessTokens? tokens = null, IHostTokenStore? store = null, string? localDatabase = null, ICapabilityAuthorization? authorization = null)
+        IHostAccessTokens? tokens = null, IHostTokenStore? store = null, string? localDatabase = null, ICapabilityAuthorization? authorization = null,
+        string? answer = null)
     {
         var module = new IndexModule(NoDatabase.Path, ConnectedIndex.Settings);
         var log = new FailureLogCapture();
@@ -93,15 +102,31 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
         builder.Services.AddSingleton(local.Summaries);
         builder.Services.AddSingleton(local.Dossiers);
         builder.Services.AddSingleton(local.Changes);
+        builder.Services.AddSingleton(local.Receipts);
         module.ConfigureMcp(mcp);
         IHost host = builder.Build();
         await host.StartAsync(cancellationToken);
         // The client declares MCP Apps support, as the Epic app view does, so the tools that only the view may call are offered.
         ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(
             """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""");
+        var options = new McpClientOptions { Capabilities = capabilities };
+        var asked = new ConcurrentQueue<string>();
+        if (answer is not null)
+        {
+            options.Capabilities!.Elicitation = new ElicitationCapability { Form = new() };
+            options.Handlers = new McpClientHandlers
+            {
+                ElicitationHandler = (request, _) =>
+                {
+                    asked.Enqueue(request?.Message ?? "");
+                    return ValueTask.FromResult(new ElicitResult { Action = answer });
+                }
+            };
+        }
+
         McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-            new McpClientOptions { Capabilities = capabilities }, cancellationToken: cancellationToken);
-        return new(host, transport, client, log);
+            options, cancellationToken: cancellationToken);
+        return new(host, transport, client, log, asked);
     }
 
     /// <summary>

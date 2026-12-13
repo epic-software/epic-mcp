@@ -230,15 +230,16 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
     /// <summary>
     /// The tools of a connected installation and of a standalone one have the same names, inputs and outputs. They
-    /// differ in one hint: a tool that takes a storage declares the open world when the installation is connected. In
-    /// both modes the output of such a tool declares the member that names the storage, and no other tool does.
+    /// differ in one hint: a tool that takes a storage, and a tool that works on this PC and the host in one call,
+    /// declare the open world when the installation is connected. In both modes the output of a tool that takes a
+    /// storage declares the member that names the storage, and no other tool does.
     /// </summary>
     /// <param name="cancellationToken">Cancels the listings when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C02")]
     [EpicRequirement("REQ-C20")]
     [EpicRequirement("REQ-C21")]
-    public async Task Tools_OfBothModes_DifferOnlyInTheOpenWorldHintOfTheToolsThatTakeAStorage(CancellationToken cancellationToken)
+    public async Task Tools_OfBothModes_DifferOnlyInTheOpenWorldHintOfTheToolsThatCanReachTheHost(CancellationToken cancellationToken)
     {
         // Arrange
         static string Contract(Tool tool) => tool.Name + tool.InputSchema.GetRawText() + tool.OutputSchema?.GetRawText();
@@ -259,7 +260,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
         await Assert.That(standalone.Select(tool => (TakesStorage(tool), NamesStorage(tool), tool.Annotations?.OpenWorldHint)).Distinct())
             .IsEquivalentTo([(true, true, (bool?)false), (false, false, (bool?)false)]);
         await Assert.That(connected.Select(tool => (TakesStorage(tool), NamesStorage(tool), tool.Annotations?.OpenWorldHint)).Distinct())
-            .IsEquivalentTo([(true, true, (bool?)true), (false, false, (bool?)false)]);
+            .IsEquivalentTo([(true, true, (bool?)true), (false, false, (bool?)false), (false, false, (bool?)true)]);
     }
 
     /// <summary>
@@ -352,7 +353,8 @@ public sealed class ConnectedIndexToolTests : IDisposable
     /// <summary>
     /// The tests above name every Index tool that is not in the first slice. The two tools of typed requests
     /// are left out: they take no storage and act on this PC, and <see cref="IndexRequestConformanceTests"/> holds
-    /// them in a connected installation.
+    /// them in a connected installation. The six tools that work on both places are left out as well: they take no
+    /// storage either, and the tests of the folder IndexPublishing hold them.
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
@@ -366,7 +368,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
         IList<McpClientTool> tools = await server.Client.ListToolsAsync(cancellationToken: cancellationToken);
 
         // Assert
-        await Assert.That(tools.Select(tool => tool.Name).Except(s_slice).Except(ToolSurface.TextOnly))
+        await Assert.That(tools.Select(tool => tool.Name).Except(s_slice).Except(ToolSurface.TextOnly).Except(ToolSurface.NeedAHost))
             .IsEquivalentTo(DossierTools().Append(SummaryRequest).Concat(ToolsKeyedByARequest()));
     }
 

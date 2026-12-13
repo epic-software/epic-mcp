@@ -15,6 +15,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
     internal IndexSummaries Summaries { get; } = new(store, store);
     internal IndexDossiers Dossiers { get; } = new(store);
     internal IndexChanges Changes { get; } = new(store);
+    internal IIndexPublishReceipts Receipts => store;
 
     internal IndexToolCalls Tools(ICapabilityAuthorization authorization) => new(this, authorization);
 
