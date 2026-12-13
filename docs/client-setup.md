@@ -146,18 +146,18 @@ In [connected mode](security-configuration.md#connected-mode), an index of the h
 | Tool | What it does |
 | --- | --- |
 | `index_fetch` | Brings what is only on the host into the copy, and makes the copy when there is none. Writes nothing to the host. |
-| `index_publish_preview` | Shows what a publish would send and what it would leave, with the reason. Returns the plan that `index_publish` takes. |
+| `index_publish_preview` | Shows what a publish would send, with the title and the start of the description that go along, and what it would leave, with the reason. Each list names at most 100 things and counts the rest. Returns the plan that `index_publish` takes. |
 | `index_publish` | Sends what the plan names to the host, where everyone who signs in can read it. |
 
 These tools return text and are offered to the model only. The Index view does the same through `index_local_copy_compare`, `index_local_copy_fetch` and `index_local_copy_publish`.
 
-Epic asks you before a publish sends anything. A model can publish only through a client that supports elicitation; otherwise `index_publish` is refused, and you can publish from the Index view, which asks in its own dialog. A plan is refused when either place changed since the preview, also when that happened while the question was open: preview again.
+Epic asks you before a publish sends anything. A model can publish only through a client that supports elicitation; otherwise `index_publish` is refused, and you can publish from the Index view, which asks in its own dialog. A plan is refused when either place changed since the preview, or somebody signed in again on this PC, also when that happened while the question was open: preview again.
 
-A fetch or a publish that stopped before its end answers with a receipt that names what was stored. Its members `retry` and `next` give one advice. `refresh` means that the two places may have changed: fetch again, or run a new preview, which shows what is still to send and asks you again. `wait` means that nothing was stored, so the same call can be made later. The message says how long to wait when a limit stopped it.
+A fetch or a publish that stopped before its end answers with a receipt that names what was stored. Its members `retry` and `next` give one advice. `refresh` means that the two places may have changed: fetch again, or run a new preview, which shows what is still to send and asks you again. `wait` means that nothing was stored, so the same call can be made later. The message says how long to wait when a limit stopped it. At most 20 things can be sent to a host in a row, so a larger publish goes in parts, each with a preview and a question of its own.
 
 An installation without a host lists the six tools and refuses them.
 
-A client that acts on a refusal of these tools reads `_meta["epic/failure"]` and not the words of the message, which can be those of the host. Its `member` is `connection` when the installation has no host, and `plan` when the plan no longer holds, so preview or compare again. A refusal that came from the host has no `member` with one of these names.
+A client that acts on a refusal of these tools reads `_meta["epic/failure"]` and not the words of the message, which can be those of the host. Its `member` is `connection` when the installation has no host, `plan` when the plan no longer holds, so preview or compare again, and `operation` when the host does not offer what was asked. A refusal that came from the host has no `member` with one of these names.
 
 ## Renamed tools
 
