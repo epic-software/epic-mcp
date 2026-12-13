@@ -25,18 +25,10 @@ public sealed class IndexDocuments(IIndexDocumentStore store) : IIndexDocuments
         ArgumentNullException.ThrowIfNull(command);
         cancellationToken.ThrowIfCancellationRequested();
         var upload = AdmittedUpload.Create(command, DocumentId.New());
-        for (var attempt = 0; attempt < 8; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            UploadStoreResult<UploadResult> result = store.Upload(upload, cancellationToken);
-            if (result is not UploadStoreResult<UploadResult>.Refused { Reason: UploadRejection.IdentityCollision })
-            {
-                return result.GetCommitted();
-            }
-
-            upload = upload.WithDocumentId(DocumentId.New());
-        }
-        throw new UploadRejection.IdentityCollision().ToException();
+        return DocumentIdentityAttempts.Run(
+            candidateId => store.Upload(upload.WithDocumentId(candidateId), cancellationToken),
+            static result => result is UploadStoreResult<UploadResult>.Refused { Reason: UploadRejection.IdentityCollision },
+            cancellationToken).GetCommitted();
     }
 
     /// <inheritdoc/>

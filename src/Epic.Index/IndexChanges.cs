@@ -81,14 +81,11 @@ public sealed record AdmittedDocument
     }
 
     /// <summary>
-    /// Changes only the generated candidate after a collision.
+    /// Changes only the generated candidate.
     /// </summary>
-    /// <param name="candidateId">The next candidate identity.</param>
-    /// <returns>The same admitted document under the new identity.</returns>
-    public AdmittedDocument WithDocumentId(DocumentId candidateId) => this with
-    {
-        Document = MarkdownDocument.Create(candidateId, Document.OriginalFileName, Document.Size, Document.Title, Document.Description)
-    };
+    /// <param name="candidateId">The candidate identity to try.</param>
+    /// <returns>The same admitted document under that identity.</returns>
+    public AdmittedDocument WithDocumentId(DocumentId candidateId) => this with { Document = Document.Under(candidateId) };
 }
 
 /// <summary>
@@ -144,8 +141,6 @@ public static class IndexReceipts
 /// <param name="store">Commits each change with the row of its request.</param>
 public sealed class IndexChanges(IIndexChangeStore store)
 {
-    private const int CandidateAttempts = 8;
-
     /// <summary>
     /// Creates an index for one request.
     /// </summary>
@@ -195,18 +190,12 @@ public sealed class IndexChanges(IIndexChangeStore store)
         cancellationToken.ThrowIfCancellationRequested();
         var document = AdmittedDocument.Create(request.Entry.RequestId, destination, folderName, fileName, content, title, description,
             DocumentId.New());
-        for (var attempt = 0; attempt < CandidateAttempts; attempt++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            IndexChange result = store.AddDocument(document, request, cancellationToken);
-            if (result is not IndexChange.Refused { Reason: IndexChangeRefusal.IdentityCollision })
-            {
-                return result;
-            }
+        IndexChange result = DocumentIdentityAttempts.Run(
+            candidateId => store.AddDocument(document.WithDocumentId(candidateId), request, cancellationToken), Collided, cancellationToken);
+        return Collided(result)
+            ? throw new UploadConflictException("Epic could not reserve a document ID. Retry the request.")
+            : result;
 
-            document = document.WithDocumentId(DocumentId.New());
-        }
-
-        throw new UploadConflictException("Epic could not reserve a document ID. Retry the request.");
+        static bool Collided(IndexChange change) => change is IndexChange.Refused { Reason: IndexChangeRefusal.IdentityCollision };
     }
 }
