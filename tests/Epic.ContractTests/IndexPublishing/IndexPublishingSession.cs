@@ -127,6 +127,13 @@ internal sealed class IndexPublishingSession : IAsyncDisposable
             cancellationToken: cancellationToken);
 
     /// <summary>
+    /// Reads what a refusal is about, as its metadata states it for a caller that acts on it.
+    /// </summary>
+    /// <param name="result">The result of a tool.</param>
+    /// <returns>The member, or <see langword="null"/> when the refusal names none.</returns>
+    internal static string? MemberOf(CallToolResult result) => result.Meta?[ToolResults.FailureKey]?["member"]?.GetValue<string>();
+
+    /// <summary>
     /// Writes JSON in one form, so that two texts compare by their members and the order of them.
     /// </summary>
     /// <param name="json">A JSON text.</param>

@@ -157,6 +157,8 @@ A fetch or a publish that stopped before its end answers with a receipt that nam
 
 An installation without a host lists the six tools and refuses them.
 
+A client that acts on a refusal of these tools reads `_meta["epic/failure"]` and not the words of the message, which can be those of the host. Its `member` is `connection` when the installation has no host, and `plan` when the plan no longer holds, so preview or compare again. A refusal that came from the host has no `member` with one of these names.
+
 ## Renamed tools
 
 | Previous name | Current name |

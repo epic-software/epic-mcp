@@ -122,8 +122,10 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
         {
             var steps = new PublishSteps(pairing, authorization);
             steps.RequireShare();
-            PublishPlanReference reference = PublishPlanText.Read(plan) ?? throw new IndexRuleException(NotAPlan, nameof(plan));
-            PublishPlan current = await steps.FindPlanAsync(reference, cancellationToken) ?? throw new IndexRuleException(PlanChanged, nameof(plan));
+            // The view compares again for either refusal. It knows them by their member and not by their words.
+            PublishPlanReference reference = PublishPlanText.Read(plan) ?? throw new IndexRuleException(NotAPlan, PairingRefusals.Plan);
+            PublishPlan current = await steps.FindPlanAsync(reference, cancellationToken)
+                ?? throw new IndexRuleException(PlanChanged, PairingRefusals.Plan);
             if (current.WouldSend.Count == 0)
             {
                 // A comparison hands out no plan for this. Nothing would be sent, so nobody is asked and the pairing is not run.
@@ -135,7 +137,7 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
             {
                 case PersonAnswer.Yes:
                     current = await steps.PlanAfterTheYesAsync(current, reference, requestContext, cancellationToken)
-                        ?? throw new IndexRuleException(PlanChanged, nameof(plan));
+                        ?? throw new IndexRuleException(PlanChanged, PairingRefusals.Plan);
                     break;
                 case PersonAnswer.No:
                     return ToolResults.Error(ModuleFailure.Forbidden, Declined, WriteOutcome.Rejected);

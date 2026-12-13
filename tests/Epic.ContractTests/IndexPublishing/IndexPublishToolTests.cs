@@ -180,6 +180,7 @@ public sealed class IndexPublishToolTests
         await Assert.That(result.IsError).IsTrue();
         await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("rejected", "head_changed", "refresh"));
         await Assert.That(Text(receipt, "next")).StartsWith("Run index_publish_preview again");
+        await Assert.That(IndexPublishingSession.MemberOf(result)).IsEqualTo("plan");
         await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
     }
 

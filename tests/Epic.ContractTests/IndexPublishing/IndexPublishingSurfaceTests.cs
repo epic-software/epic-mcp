@@ -122,7 +122,8 @@ public sealed class IndexPublishingSurfaceTests
 
     /// <summary>
     /// An installation without a host offers the tools under the same names and refuses each call with the words that
-    /// the pairing refuses it with: the installation is not connected to a host.
+    /// the pairing refuses it with: the installation is not connected to a host. The member of the refusal says the
+    /// same to a caller that acts on it.
     /// </summary>
     /// <param name="tool">The name of the tool.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
@@ -136,7 +137,7 @@ public sealed class IndexPublishingSurfaceTests
     public async Task Tool_OnAnInstallationWithoutAHost_IsListedAndRefused(string tool, CancellationToken cancellationToken)
     {
         // Arrange
-        static T NotConnected<T>() => throw new IndexRuleException(PairingTexts.NotConnected);
+        static T NotConnected<T>() => throw new IndexRuleException(PairingTexts.NotConnected, PairingRefusals.Connection);
         var pairing = new ScriptedIndexPairing
         {
             Compare = NotConnected<IndexComparison>,
@@ -160,6 +161,7 @@ public sealed class IndexPublishingSurfaceTests
         await Assert.That(listed).IsTrue();
         await Assert.That(ConnectedIndexServer.FailureOf(result).Kind).IsEqualTo("Validation");
         await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains(PairingTexts.NotConnected);
+        await Assert.That(IndexPublishingSession.MemberOf(result)).IsEqualTo("connection");
         await Assert.That(session.Questions).IsEmpty();
     }
 

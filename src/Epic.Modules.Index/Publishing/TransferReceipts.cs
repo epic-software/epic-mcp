@@ -271,16 +271,17 @@ internal static class TransferReceipts
     /// <param name="message">The reason in one or two sentences that the caller can act on.</param>
     /// <param name="field">The argument that the fault is in, or <see langword="null"/>.</param>
     /// <param name="next">What the caller would do now, in one sentence, or <see langword="null"/>.</param>
+    /// <param name="member">What the refusal is about, one of <see cref="PairingRefusals"/>, or <see langword="null"/>. The metadata carries it.</param>
     /// <returns>The receipt.</returns>
     internal static RequestReceipt Refuse(TransferVocabulary words, Guid requestId, RequestCode code, string message, string? field = null,
-        string? next = null) =>
+        string? next = null, string? member = null) =>
         Head(words, requestId, RequestOutcome.Rejected) with
         {
             Code = code,
             Message = message,
             Field = field,
             Next = next,
-            Failure = ToolFailure.Create(code.Failure(), message, WriteOutcome.Rejected)
+            Failure = ToolFailure.Create(code.Failure(), message, WriteOutcome.Rejected, member)
         };
 
     /// <summary>

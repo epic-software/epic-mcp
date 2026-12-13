@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
+using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index.Pairing;
@@ -380,15 +381,15 @@ public sealed class IndexLocalCopyToolTests
     }
 
     /// <summary>
-    /// A text that is no plan, and a plan that no longer holds, are refused with the words that tell the view to
-    /// compare again. Nobody is asked.
+    /// A text that is no plan, and a plan that no longer holds, are refused with the member that tells the view to
+    /// compare again. The words say so to a person. Nobody is asked.
     /// </summary>
     /// <param name="changed">True for a plan that no longer holds.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task Publish_APlanThatDoesNotHold_IsRefusedWithTheWordsCompareAgain(bool changed, CancellationToken cancellationToken)
+    public async Task Publish_APlanThatDoesNotHold_IsRefusedAsAboutThePlan(bool changed, CancellationToken cancellationToken)
     {
         // Arrange
         var pairing = new ScriptedIndexPairing { Plan = () => TransferSamples.Plan(digest: new string('B', 64)) };
@@ -400,8 +401,44 @@ public sealed class IndexLocalCopyToolTests
         // Assert
         (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(result);
         await Assert.That((kind, writeOutcome, session.Questions.Count)).IsEqualTo(("Validation", "Rejected", 0));
+        await Assert.That(IndexPublishingSession.MemberOf(result)).IsEqualTo("plan");
         await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains("compare again", StringComparison.OrdinalIgnoreCase);
         await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
+    }
+
+    /// <summary>
+    /// A host can word a refusal like one of local Epic. It carries no member, so the view does not take the host's
+    /// words for a missing connection or for a plan that no longer holds.
+    /// </summary>
+    /// <param name="refusal">How the refusal of the host reaches the tool.</param>
+    /// <param name="kind">The failure kind in the metadata.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments("denied", "Forbidden")]
+    [Arguments("invalid", "Validation")]
+    [Arguments("missing", "NotFound")]
+    [Arguments("failed", "Unavailable")]
+    public async Task CompareAndPublish_TheHostRefusesInTheWordsOfLocalEpic_NameNoMember(string refusal, string kind, CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Words = "This installation is not connected to a host. Compare again.";
+        Exception failure = refusal switch
+        {
+            "denied" => new IndexAccessDeniedException($"The host refused this operation: {Words}"),
+            "invalid" => new IndexRuleException(Words),
+            "missing" => new IndexNotFoundException(Words),
+            _ => new IndexStorageException(Words)
+        };
+        var pairing = new ScriptedIndexPairing { Plan = () => throw failure, Compare = () => throw failure };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken, "accept");
+
+        // Act
+        CallToolResult compared = await session.CallAsync(CompareTool, Scope, cancellationToken);
+        CallToolResult published = await session.CallAsync(PublishTool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        await Assert.That((ConnectedIndexServer.FailureOf(compared).Kind, ConnectedIndexServer.FailureOf(published).Kind)).IsEqualTo((kind, kind));
+        await Assert.That((IndexPublishingSession.MemberOf(compared), IndexPublishingSession.MemberOf(published))).IsEqualTo(((string?)null, (string?)null));
     }
 
     /// <summary>

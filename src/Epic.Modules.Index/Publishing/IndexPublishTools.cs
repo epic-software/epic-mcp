@@ -249,7 +249,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         receipts is not null && await receipts.FindAsync(plan, cancellationToken) is { } kept
             ? TransferReceipts.Repeat(requestId, ReadKept(kept))
             : TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
-                next: "Run " + PreviewName + " again and show the person what would be sent now.");
+                next: "Run " + PreviewName + " again and show the person what would be sent now.", member: PairingRefusals.Plan);
 
     // Keeps the receipt of a run that reached its end. Two calls can run one plan side by side: each then sends a part
     // or finds it there, and the first one to get here keeps its receipt. A plan is one request, so both answer what
