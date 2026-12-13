@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -13,8 +14,8 @@ namespace Epic.Mcp;
 /// <remarks>
 /// Two rules hold for every module. A tool declared for the app view alone is neither listed to nor callable by
 /// a client that did not declare MCP Apps support, because such a client hands every listed tool to the model.
-/// The filter reports missing or unknown arguments and incompatible JSON types when it can identify them
-/// before binding. These calls do not run the tool or consume an operation permit. Each refusal is an error
+/// The filter reports missing or unknown arguments, incompatible JSON types and values that a parameter cannot
+/// hold when it can identify them before binding. These calls do not run the tool or consume an operation permit. Each refusal is an error
 /// result that states <see cref="WriteOutcome.Rejected"/> in its metadata and carries no structured content,
 /// so it is the same for a tool with and without an output schema.
 /// </remarks>
@@ -104,9 +105,9 @@ public static partial class ToolBoundary
             });
             filters.AddCallToolFilter(next => async (context, cancellationToken) =>
             {
-                Tool? tool = FindTool(context);
+                McpServerTool? tool = FindTool(context);
                 CallToolResult? refusal = Refuse(context, tool);
-                CallToolResult result = refusal ?? await CallAsync(next, context, tool, describeCause, cancellationToken).ConfigureAwait(false);
+                CallToolResult result = refusal ?? await CallAsync(next, context, tool?.ProtocolTool, describeCause, cancellationToken).ConfigureAwait(false);
                 if (result.IsError == true && ToolResults.FailureOf(result) is { } failure)
                 {
                     if (ToolLogger(context.Services ?? context.Server.Services) is { } logger)
@@ -183,34 +184,37 @@ public static partial class ToolBoundary
     private static partial void ToolFailedWithoutText(ILogger logger, LogLevel level, WriteOutcome? outcome, string code, ModuleFailure failure,
         string cause);
 
-    private static Tool? FindTool(RequestContext<CallToolRequestParams> context)
+    private static McpServerTool? FindTool(RequestContext<CallToolRequestParams> context)
     {
-        Tool? tool = (context.MatchedPrimitive as McpServerTool)?.ProtocolTool;
+        var tool = context.MatchedPrimitive as McpServerTool;
         if (tool is null && context.Params?.Name is { } name
             && context.Server.ServerOptions.ToolCollection is { } tools && tools.TryGetPrimitive(name, out McpServerTool? registered))
         {
-            tool = registered.ProtocolTool;
+            tool = registered;
         }
 
         return tool;
     }
 
     // Returns the refusal for a call that must not reach its tool, or null when the call may proceed.
-    private static CallToolResult? Refuse(RequestContext<CallToolRequestParams> context, Tool? tool)
+    private static CallToolResult? Refuse(RequestContext<CallToolRequestParams> context, McpServerTool? registered)
     {
-        if (tool is null)
+        if (registered is null)
         {
             // The SDK answers an unknown tool with its own protocol error.
             return null;
         }
 
+        Tool tool = registered.ProtocolTool;
         if (AppToolVisibility.IsAppOnly(tool) && !McpAppDisplay.IsAvailable(context.Server.ClientCapabilities))
         {
             return ToolResults.Error(ModuleFailure.Forbidden, $"'{tool.Name}' is available only inside the Epic app view. " +
                 "This client did not declare MCP Apps support, so the tool is not offered here.", WriteOutcome.Rejected);
         }
 
-        IReadOnlyList<string> problems = ToolArguments.Validate(tool.InputSchema, context.Params?.Arguments);
+        // The SDK puts the method of a tool first among its metadata. Its parameters say what the schema does not.
+        MethodInfo? method = registered.Metadata.OfType<MethodInfo>().FirstOrDefault();
+        IReadOnlyList<string> problems = ToolArguments.Validate(tool.InputSchema, context.Params?.Arguments, method);
         return problems.Count == 0
             ? null
             : ToolResults.Error(ModuleFailure.Validation,

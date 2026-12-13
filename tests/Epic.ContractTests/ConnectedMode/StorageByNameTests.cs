@@ -30,8 +30,9 @@ public sealed class StorageByNameTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     /// <summary>
-    /// A write whose storage is a number, a number as text or a list of names is rejected with what to pass. Nothing
-    /// is asked of the host and nothing is stored on this PC, also where the converter would read the local storage.
+    /// A write whose storage is a number, a number as text, a list of names or a name in another letter case is
+    /// rejected with what to pass. Nothing is asked of the host and nothing is stored on this PC, also where the
+    /// converter would read the local storage.
     /// </summary>
     /// <param name="storage">The storage argument as JSON.</param>
     /// <param name="problem">The sentence that says what the argument must be.</param>
@@ -46,6 +47,8 @@ public sealed class StorageByNameTests : IDisposable
     [Arguments("\" 1 \"", NotAName)]
     [Arguments("\"connected, local\"", NotAName)]
     [Arguments("\"local,connected\"", NotAName)]
+    [Arguments("\"Connected\"", NotAName)]
+    [Arguments("\"LOCAL\"", NotAName)]
     public async Task Write_WhoseStorageIsNotAName_IsRejectedAndNothingIsSentOrStored(string storage, string problem,
         CancellationToken cancellationToken)
     {

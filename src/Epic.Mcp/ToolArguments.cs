@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
+using ModelContextProtocol;
 
 namespace Epic.Mcp;
 
@@ -11,10 +13,12 @@ namespace Epic.Mcp;
 /// argument the tool does not declare, and a value of the wrong JSON type at any depth. It also holds a call to
 /// the two constraints a tool declares in its schema and binding does not enforce: a value that is none of the
 /// names an <c>enum</c> lists, and a number outside a declared <c>minimum</c> or <c>maximum</c>. A listed name
-/// passes in another letter case and with spaces around it, as binding reads it. A number, a number as text and
+/// passes in another letter case and with spaces around it, where binding reads it so. A number, a number as text and
 /// a comma-separated list of names do not pass, although binding reads each as a member of an enumeration: the
 /// schema lists no number, and the member that a number selects follows the order of the members in the code.
-/// So a caller that fills in zero does not choose what the first member happens to be. It does not enforce the
+/// So a caller that fills in zero does not choose what the first member happens to be. A schema says
+/// <c>integer</c> for a whole number of every width, so the check takes the width from the method of the tool and
+/// reports a number that the parameter, or a member below it, cannot hold. It does not enforce the
 /// <c>required</c> list of a nested object or reject its unknown members, because binding accepts both and the
 /// tool reports them in its own words. Other schema rules are left to binding and the tool. Stateless and safe
 /// for concurrent use.
@@ -33,11 +37,16 @@ public static class ToolArguments
     /// </summary>
     /// <param name="inputSchema">The JSON Schema object the tool lists as its input schema.</param>
     /// <param name="arguments">The arguments of one call by name; null means none were sent.</param>
+    /// <param name="method">
+    /// The method that the arguments are bound to, which tells how wide each whole number is and which spellings of
+    /// a name are read; null when it is not known, and then neither is checked.
+    /// </param>
     /// <returns>
     /// One caller-readable sentence per problem, at most eight, in schema order for missing arguments and then
     /// in call order. Empty when the preflight identifies no errors. No sentence repeats an argument value.
     /// </returns>
-    public static IReadOnlyList<string> Validate(JsonElement inputSchema, IEnumerable<KeyValuePair<string, JsonElement>>? arguments)
+    public static IReadOnlyList<string> Validate(JsonElement inputSchema, IEnumerable<KeyValuePair<string, JsonElement>>? arguments,
+        MethodInfo? method = null)
     {
         var problems = new List<string>();
         if (inputSchema.ValueKind != JsonValueKind.Object)
@@ -63,6 +72,7 @@ public static class ToolArguments
         }
 
         string[] parameters = [.. properties.EnumerateObject().Select(property => property.Name)];
+        ParameterInfo[] bound = method?.GetParameters() ?? [];
         foreach ((string name, JsonElement value) in supplied)
         {
             if (!properties.TryGetProperty(name, out JsonElement schema))
@@ -73,7 +83,7 @@ public static class ToolArguments
                 continue;
             }
 
-            Check(name, schema, value, problems);
+            Check(name, schema, value, Array.Find(bound, parameter => parameter.Name == name)?.ParameterType, problems);
         }
 
         return Limit(problems);
@@ -82,7 +92,8 @@ public static class ToolArguments
     private static List<string> Limit(List<string> problems) =>
         problems.Count <= MaxProblems ? problems : problems.GetRange(0, MaxProblems);
 
-    private static void Check(string path, JsonElement schema, JsonElement value, List<string> problems)
+    // The type is what binding reads the value into, or null when that is not known.
+    private static void Check(string path, JsonElement schema, JsonElement value, Type? type, List<string> problems)
     {
         if (problems.Count >= MaxProblems || schema.ValueKind != JsonValueKind.Object)
         {
@@ -113,7 +124,7 @@ public static class ToolArguments
         }
 
         if (schema.TryGetProperty("enum", out JsonElement choices) && Names(choices) is { Length: > 0 } allowed
-            && !IsName(allowed, value))
+            && !(IsName(allowed, value) && IsReadInto(type, value)))
         {
             problems.Add($"'{path}' must be one of: {string.Join(", ", allowed)}.");
             return;
@@ -125,6 +136,12 @@ public static class ToolArguments
             return;
         }
 
+        if (WidthOf(type) is { } width && WholeNumber(value) is { } number && (number < width.Low || number > width.High))
+        {
+            problems.Add(string.Create(CultureInfo.InvariantCulture, $"'{path}' must be between {width.Low} and {width.High}."));
+            return;
+        }
+
         if (value.ValueKind == JsonValueKind.Object && schema.TryGetProperty("properties", out JsonElement properties)
             && properties.ValueKind == JsonValueKind.Object)
         {
@@ -132,16 +149,17 @@ public static class ToolArguments
             {
                 if (properties.TryGetProperty(member.Name, out JsonElement memberSchema))
                 {
-                    Check(path + "." + member.Name, memberSchema, member.Value, problems);
+                    Check(path + "." + member.Name, memberSchema, member.Value, MemberOf(type, member.Name), problems);
                 }
             }
         }
         else if (value.ValueKind == JsonValueKind.Array && schema.TryGetProperty("items", out JsonElement items))
         {
             int index = 0;
+            Type? itemType = type is null ? null : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).ElementType;
             foreach (JsonElement item in value.EnumerateArray())
             {
-                Check($"{path}[{index++}]", items, item, problems);
+                Check($"{path}[{index++}]", items, item, itemType, problems);
             }
         }
     }
@@ -161,6 +179,26 @@ public static class ToolArguments
         JsonValueKind.Number => false,
         _ => true
     };
+
+    // Binding reads the name that a member declares for JSON in its own letter case only, so the converter decides whether
+    // a listed name in another spelling is read. Only a member of an enumeration is asked for.
+    private static bool IsReadInto(Type? type, JsonElement value)
+    {
+        if (type is null || !(Nullable.GetUnderlyingType(type) ?? type).IsEnum)
+        {
+            return true;
+        }
+
+        try
+        {
+            value.Deserialize(type, McpJsonUtilities.DefaultOptions);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     // Returns the range a number must be in when it is outside it, or null when it is inside or the schema declares none.
     private static string? OutOfRange(JsonElement schema, JsonElement value)
@@ -191,6 +229,32 @@ public static class ToolArguments
             _ => null
         };
     }
+
+    // The type that binding reads a member of an object into, or null when the type of the object is not known or has no such member.
+    private static Type? MemberOf(Type? type, string name) => type is null
+        ? null
+        : McpJsonUtilities.DefaultOptions.GetTypeInfo(type).Properties.FirstOrDefault(member => member.Name == name)?.PropertyType;
+
+    // The whole numbers that a type holds, or null for a type that is no whole number.
+    private static (Int128 Low, Int128 High)? WidthOf(Type? type) =>
+        Type.GetTypeCode(type is null ? null : Nullable.GetUnderlyingType(type) ?? type) switch
+        {
+            TypeCode.SByte => (sbyte.MinValue, sbyte.MaxValue),
+            TypeCode.Byte => (byte.MinValue, byte.MaxValue),
+            TypeCode.Int16 => (short.MinValue, short.MaxValue),
+            TypeCode.UInt16 => (ushort.MinValue, ushort.MaxValue),
+            TypeCode.Int32 => (int.MinValue, int.MaxValue),
+            TypeCode.UInt32 => (uint.MinValue, uint.MaxValue),
+            TypeCode.Int64 => (long.MinValue, long.MaxValue),
+            TypeCode.UInt64 => (ulong.MinValue, ulong.MaxValue),
+            _ => null
+        };
+
+    // The whole number that a value holds as a number or as text, or null when it holds none. Binding reads no fraction and
+    // no exponent as a whole number, also when the value is whole, and no text with spaces around the number.
+    private static Int128? WholeNumber(JsonElement value) =>
+        Int128.TryParse(value.ValueKind == JsonValueKind.String ? value.GetString() : value.GetRawText(), NumberStyles.AllowLeadingSign,
+            CultureInfo.InvariantCulture, out Int128 number) ? number : null;
 
     private static bool TryReadTypes(JsonElement schema, out string[] types, out bool allowsNull)
     {
@@ -225,9 +289,7 @@ public static class ToolArguments
     {
         "string" => value.ValueKind == JsonValueKind.String && (format != "uuid" || IsUuid(value.GetString())),
         // Binding reads a number from text as well, so text that holds a number is accepted here too.
-        "integer" => value.ValueKind == JsonValueKind.Number
-            ? value.TryGetInt64(out _) || value.TryGetUInt64(out _)
-            : value.ValueKind == JsonValueKind.String && long.TryParse(value.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out _),
+        "integer" => value.ValueKind is JsonValueKind.Number or JsonValueKind.String && WholeNumber(value) is not null,
         "number" => value.ValueKind == JsonValueKind.Number || (value.ValueKind == JsonValueKind.String
             && double.TryParse(value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out _)),
         "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
@@ -254,7 +316,7 @@ public static class ToolArguments
         JsonValueKind.String when expected.Contains("string") => "a string that is not a UUID",
         JsonValueKind.String when expected.Any(type => type is "integer" or "number") => "a string that is not a number",
         JsonValueKind.String => "a string",
-        JsonValueKind.Number when expected.Contains("integer") && !value.TryGetInt64(out _) && !value.TryGetUInt64(out _) => "a number that is not whole",
+        JsonValueKind.Number when expected.Contains("integer") && WholeNumber(value) is null => "a number that is not whole",
         JsonValueKind.Number => "a number",
         JsonValueKind.True or JsonValueKind.False => "a boolean",
         JsonValueKind.Object => "an object",
