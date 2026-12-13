@@ -817,8 +817,7 @@ public sealed class RequestPipelineTests
 
     private static RequestEnvelope Envelope(string type = "notes.add_note", int version = 1, string target = Notebook,
         string input = """{"text":"Remember"}""", string? preconditions = null) =>
-        new(type, version, s_request, target, preconditions is null ? null : JsonDocument.Parse(preconditions).RootElement.Clone(),
-            JsonDocument.Parse(input).RootElement.Clone());
+        new(type, version, s_request, target, preconditions is null ? null : JsonElement.Parse(preconditions), JsonElement.Parse(input));
 
     // One UTF-16 code unit as JSON writes it inside a string: a backslash, the letter u and four hexadecimal digits.
     private static string Escape(int codeUnit) => $"\\u{codeUnit:X4}";
