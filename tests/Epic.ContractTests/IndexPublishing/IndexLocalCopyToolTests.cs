@@ -1,0 +1,417 @@
+using System.Text.Json;
+using Epic.ContractTests.ConnectedMode;
+using Epic.Index;
+using Epic.Mcp;
+using Epic.Mcp.Host;
+using Epic.Modules.Index.Publishing;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+
+namespace Epic.ContractTests.IndexPublishing;
+
+/// <summary>
+/// Verifies the three tools that the Index view calls for the copy of an index on this PC: the JSON the view reads,
+/// and that a publish from the view also sends nothing before the person said yes.
+/// </summary>
+[Property("Boundary", "Contract")]
+public sealed class IndexLocalCopyToolTests
+{
+    private const string CompareTool = "index_local_copy_compare";
+    private const string FetchTool = "index_local_copy_fetch";
+    private const string PublishTool = "index_local_copy_publish";
+
+    private const string IndexJson = """{ "workspaceId": "71000000-0000-0000-0000-000000000001", "shortKey": "arch" }""";
+
+    private const string FolderStep =
+        """{ "kind": "folder", "id": "Decisions", "name": "Decisions", "fate": "done", "reason": null, "previousRevision": null, "revision": null }""";
+
+    private const string DocumentStep =
+        """{ "kind": "document", "id": "a1b2c3d4", "name": "adr-0042.md", "fate": "done", "reason": null, "previousRevision": null, "revision": null }""";
+
+    private const string DossierStep =
+        """
+        {
+          "kind": "dossier", "id": "72000000-0000-0000-0000-000000000002", "name": "Payment architecture", "fate": "done", "reason": null,
+          "previousRevision": "73000000-0000-0000-0000-000000000003", "revision": "74000000-0000-0000-0000-000000000004"
+        }
+        """;
+
+    private const string LeftStep =
+        """
+        {
+          "kind": "document", "id": "e5f6a7b8", "name": "adr-0043.md", "fate": "left",
+          "reason": "The host holds another document with that filename in that folder.", "previousRevision": null, "revision": null
+        }
+        """;
+
+    private static string Plan => TransferSamples.Plan().Text;
+
+    private static object Scope => new { workspaceId = TransferSamples.Workspace, shortKey = TransferSamples.ShortKey };
+
+    // What the view reads after the whole sample plan was sent.
+    private static string Sent { get; } = IndexPublishingSession.Compact($$"""
+        {
+          "index": {{IndexJson}}, "dossierId": null,
+          "steps": [ {{FolderStep}}, {{DocumentStep}}, {{DossierStep}}, {{LeftStep}} ],
+          "complete": true, "stopped": null, "requiresConfirmation": false, "question": null
+        }
+        """);
+
+    /// <summary>
+    /// A comparison of an index that this PC holds gives each thing its state, the plan, and what a publish would send
+    /// and leave.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Compare_ThisPcHoldsTheIndex_ReturnsTheStatesAndThePlan(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken);
+
+        // Act
+        CallToolResult result = await session.CallAsync(CompareTool, Scope, cancellationToken);
+
+        // Assert
+        await Assert.That(Json(result)).IsEqualTo(IndexPublishingSession.Compact($$"""
+            {
+              "index": {{IndexJson}}, "dossierId": null,
+              "onThisPc": true, "onTheHost": true, "workspaceOnThisPc": true, "workspaceOnTheHost": true,
+              "things": [
+                {
+                  "kind": "index", "id": "arch", "name": "Architecture", "state": "same",
+                  "localRevision": null, "hostRevision": null, "folder": null, "note": null
+                },
+                {
+                  "kind": "document", "id": "e5f6a7b8", "name": "adr-0043.md", "state": "clash",
+                  "localRevision": null, "hostRevision": null, "folder": "Decisions",
+                  "note": "The host holds another document with that filename in that folder."
+                },
+                {
+                  "kind": "dossier", "id": "{{TransferSamples.Dossier}}", "name": "Payment architecture", "state": "localAhead",
+                  "localRevision": "{{TransferSamples.Newest}}", "hostRevision": "{{TransferSamples.Earlier}}", "folder": null, "note": null
+                }
+              ],
+              "plan": "publish-v1.plain.{{TransferSamples.Digest}}@{{TransferSamples.IndexAddressText}}",
+              "wouldSend": [ {{FolderStep}}, {{DocumentStep}}, {{DossierStep}} ],
+              "wouldLeave": [ {{LeftStep}} ]
+            }
+            """));
+        await Assert.That(await SchemaProblemsAsync(session, CompareTool, result, cancellationToken)).IsEmpty();
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
+    }
+
+    /// <summary>
+    /// When this PC does not hold the index the comparison is returned without a plan, so the view can offer to make
+    /// the copy.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Compare_OnlyTheHostHoldsTheIndex_ReturnsTheComparisonWithoutAPlan(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing
+        {
+            Plan = () => throw new IndexNotFoundException("This PC does not hold the index."),
+            Compare = () => TransferSamples.Compare(onThisPc: false)
+        };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken);
+
+        // Act
+        CallToolResult result = await session.CallAsync(CompareTool, Scope, cancellationToken);
+
+        // Assert
+        JsonElement content = result.StructuredContent!.Value;
+        await Assert.That((content.GetProperty("onThisPc").GetBoolean(), content.GetProperty("onTheHost").GetBoolean(),
+            content.GetProperty("plan").ValueKind, content.GetProperty("wouldSend").GetArrayLength(), content.GetProperty("wouldLeave").GetArrayLength()))
+            .IsEqualTo((false, true, JsonValueKind.Null, 0, 0));
+        await Assert.That(content.GetProperty("things").EnumerateArray().Select(thing => thing.GetProperty("state").GetString()!).Distinct())
+            .IsEquivalentTo(new[] { "onlyOnHost" });
+        await Assert.That(await SchemaProblemsAsync(session, CompareTool, result, cancellationToken)).IsEmpty();
+    }
+
+    /// <summary>
+    /// An index that neither place holds is not found.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Compare_NeitherPlaceHoldsTheIndex_IsNotFound(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing
+        {
+            Plan = () => throw new IndexNotFoundException("This PC does not hold the index."),
+            Compare = () => throw new IndexNotFoundException("Neither place holds the index.")
+        };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken);
+
+        // Act
+        CallToolResult result = await session.CallAsync(CompareTool, Scope, cancellationToken);
+
+        // Assert
+        await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, ConnectedIndexServer.MessageOf(result)))
+            .IsEqualTo(("NotFound", "Neither place holds the index."));
+    }
+
+    /// <summary>
+    /// The plan is null when nothing would be sent, and the view still reads what was left and why.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Compare_NothingWouldBeSent_HasNoPlan(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using IndexPublishingSession session = await StartAsync(new() { Plan = () => TransferSamples.Plan([]) }, cancellationToken);
+
+        // Act
+        CallToolResult result = await session.CallAsync(CompareTool, Scope, cancellationToken);
+
+        // Assert
+        JsonElement content = result.StructuredContent!.Value;
+        await Assert.That((content.GetProperty("plan").ValueKind, content.GetProperty("wouldSend").GetArrayLength(), content.GetProperty("wouldLeave").GetArrayLength()))
+            .IsEqualTo((JsonValueKind.Null, 0, 1));
+    }
+
+    /// <summary>
+    /// The view compares and fetches one dossier with the person's choice for it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task CompareAndFetch_OneDossierWithAChoice_PassBothToThePairing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing { Plan = () => TransferSamples.Plan(dossierId: TransferSamples.Dossier, publishMine: true) };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken);
+        Guid workspaceId = TransferSamples.Workspace;
+        string shortKey = TransferSamples.ShortKey;
+        Guid dossierId = TransferSamples.Dossier;
+
+        // Act
+        CallToolResult compared = await session.CallAsync(CompareTool, new { workspaceId, shortKey, dossierId, publishMine = true }, cancellationToken);
+        (IndexDestination Index, Guid? DossierId, bool Choice)? planned = pairing.Scope;
+        await session.CallAsync(FetchTool, new { workspaceId, shortKey, dossierId, takeHost = true }, cancellationToken);
+
+        // Assert
+        await Assert.That(planned).IsEqualTo((TransferSamples.Destination, (Guid?)dossierId, true));
+        await Assert.That(pairing.Scope).IsEqualTo((TransferSamples.Destination, (Guid?)dossierId, true));
+        await Assert.That(compared.StructuredContent!.Value.GetProperty("dossierId").GetGuid()).IsEqualTo(dossierId);
+        await Assert.That(compared.StructuredContent.Value.GetProperty("plan").GetString()).StartsWith("publish-v1.mine.");
+    }
+
+    /// <summary>
+    /// A fetch returns every thing with its fate. A run that stopped is a result and no error: it is not complete and
+    /// carries the message of what stopped it.
+    /// </summary>
+    /// <param name="stops">True when the host goes down during the run.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Fetch_ARun_ReturnsTheStepsAndWhetherItIsComplete(bool stops, CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Down = "The host could not be reached.";
+        var pairing = new ScriptedIndexPairing
+        {
+            Fetch = () => TransferSamples.Run([.. TransferSamples.WouldSend, TransferSamples.LeftDocument], stops ? new IndexStorageException(Down) : null)
+        };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken);
+
+        // Act
+        CallToolResult result = await session.CallAsync(FetchTool, Scope, cancellationToken);
+
+        // Assert
+        string stopped = stops ? JsonSerializer.Serialize(Down) : "null";
+        await Assert.That(Json(result)).IsEqualTo(IndexPublishingSession.Compact($$"""
+            {
+              "index": {{IndexJson}}, "dossierId": null,
+              "steps": [ {{FolderStep}}, {{DocumentStep}}, {{DossierStep}}, {{LeftStep}} ],
+              "complete": {{JsonSerializer.Serialize(!stops)}}, "stopped": {{stopped}}, "requiresConfirmation": false, "question": null
+            }
+            """));
+        await Assert.That(await SchemaProblemsAsync(session, FetchTool, result, cancellationToken)).IsEmpty();
+    }
+
+    /// <summary>
+    /// A client that can ask puts the question to the person. After the yes the plan is sent and the steps come back.
+    /// The view shows them to the person, so no receipt is kept.
+    /// </summary>
+    /// <param name="protocolVersion">The revision the client connects with.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(WorkspaceWire.Handshake)]
+    [Arguments(WorkspaceWire.PerRequest)]
+    public async Task Publish_PersonSaysYes_SendsThePlanAndReturnsTheSteps(string protocolVersion, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept", protocolVersion,
+            apps: true);
+
+        // Act
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        await Assert.That(Json(result)).IsEqualTo(Sent);
+        await Assert.That(await SchemaProblemsAsync(session, PublishTool, result, cancellationToken)).IsEmpty();
+        await Assert.That(session.Questions).IsEquivalentTo(new[] { PublishQuestion.Of(TransferSamples.Plan()) });
+        await Assert.That(pairing.Calls.Count(call => call == ScriptedIndexPairing.Published)).IsEqualTo(1);
+        await Assert.That(receipts.Kept).IsEmpty();
+    }
+
+    /// <summary>
+    /// A client that cannot ask gets the question back and nothing is sent, until the view calls again after the
+    /// person agreed in its own dialog.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ClientCannotAsk_ReturnsTheQuestionUntilTheViewConfirms(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken);
+
+        // Act
+        CallToolResult pending = await session.CallAsync(PublishTool, new { plan = Plan }, cancellationToken);
+        bool sentBeforeTheYes = pairing.Calls.Contains(ScriptedIndexPairing.Published);
+        CallToolResult confirmed = await session.CallAsync(PublishTool, new { plan = Plan, confirmed = true }, cancellationToken);
+
+        // Assert
+        string question = JsonSerializer.Serialize(PublishQuestion.Of(TransferSamples.Plan()));
+        await Assert.That(Json(pending)).IsEqualTo(IndexPublishingSession.Compact($$"""
+            {
+              "index": {{IndexJson}}, "dossierId": null, "steps": [], "complete": false, "stopped": null,
+              "requiresConfirmation": true, "question": {{question}}
+            }
+            """));
+        await Assert.That(await SchemaProblemsAsync(session, PublishTool, pending, cancellationToken)).IsEmpty();
+        await Assert.That(sentBeforeTheYes).IsFalse();
+        await Assert.That(Json(confirmed)).IsEqualTo(Sent);
+    }
+
+    /// <summary>
+    /// When the client can ask, the person's no holds against a view that claims the yes.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_PersonSaysNoWhileTheViewClaimsTheYes_SendsNothing(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken, "decline");
+
+        // Act
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan, confirmed = true }, cancellationToken);
+
+        // Assert
+        (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(result);
+        await Assert.That((kind, writeOutcome)).IsEqualTo(("Forbidden", "Rejected"));
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
+    }
+
+    /// <summary>
+    /// A text that is no plan, and a plan that no longer holds, are refused with the words that tell the view to
+    /// compare again. Nobody is asked.
+    /// </summary>
+    /// <param name="changed">True for a plan that no longer holds.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Publish_APlanThatDoesNotHold_IsRefusedWithTheWordsCompareAgain(bool changed, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing { Plan = () => TransferSamples.Plan(digest: new string('B', 64)) };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = changed ? Plan : "publish everything", confirmed = true }, cancellationToken);
+
+        // Assert
+        (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(result);
+        await Assert.That((kind, writeOutcome, session.Questions.Count)).IsEqualTo(("Validation", "Rejected", 0));
+        await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains("compare again", StringComparison.OrdinalIgnoreCase);
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
+    }
+
+    /// <summary>
+    /// A comparison hands out no plan when nothing would be sent. When such a plan arrives all the same, nobody is
+    /// asked and nothing runs.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_NothingWouldBeSent_ReturnsWhatWasLeftWithoutAsking(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing { Plan = () => TransferSamples.Plan([]) };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        await Assert.That(Json(result)).IsEqualTo(IndexPublishingSession.Compact($$"""
+            {
+              "index": {{IndexJson}}, "dossierId": null, "steps": [ {{LeftStep}} ], "complete": true, "stopped": null,
+              "requiresConfirmation": false, "question": null
+            }
+            """));
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
+    }
+
+    /// <summary>
+    /// An installation that does not allow a write to the host refuses the view as well, before the person is asked.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_WithoutThePermissionToShare_IsForbiddenBeforeAnybodyIsAsked(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken,
+            "accept", apps: true, authorization: new CapabilityAuthorization("index.read,index.write"));
+
+        // Act
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan, confirmed = true }, cancellationToken);
+
+        // Assert
+        await Assert.That(ConnectedIndexServer.FailureOf(result).Kind).IsEqualTo("Forbidden");
+        await Assert.That((pairing.Calls.Count, session.Questions.Count)).IsEqualTo((0, 0));
+    }
+
+    /// <summary>
+    /// A client without MCP Apps support, which hands every listed tool to its model, is neither offered the tools of
+    /// the view nor allowed to call the publish. So a model cannot claim the person's yes.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ClientWithoutApps_IsNeitherListedNorCallable(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken);
+
+        // Act
+        IList<McpClientTool> listed = await session.Client.ListToolsAsync(cancellationToken: cancellationToken);
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan, confirmed = true }, cancellationToken);
+
+        // Assert
+        await Assert.That(listed.Select(tool => tool.Name).Where(ToolSurface.NeedAHost.Contains)).IsEmpty();
+        await Assert.That((result.IsError, ToolResults.WriteOutcomeOf(result))).IsEqualTo((true, WriteOutcome.Rejected));
+        await Assert.That(pairing.Calls).IsEmpty();
+    }
+
+    private static Task<IndexPublishingSession> StartAsync(ScriptedIndexPairing pairing, CancellationToken cancellationToken, string? answer = null) =>
+        IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken, answer, apps: true);
+
+    private static string Json(CallToolResult result) => IndexPublishingSession.Compact(result.StructuredContent!.Value.GetRawText());
+
+    // Where a result differs from the output schema that its tool declares to the view.
+    private static async Task<IReadOnlyList<string>> SchemaProblemsAsync(IndexPublishingSession session, string tool, CallToolResult result,
+        CancellationToken cancellationToken)
+    {
+        IList<McpClientTool> tools = await session.Client.ListToolsAsync(cancellationToken: cancellationToken);
+        return ToolSurface.ResultProblems(tools.Single(listed => listed.Name == tool).ProtocolTool, result);
+    }
+}

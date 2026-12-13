@@ -29,8 +29,9 @@ namespace Epic.Modules.Index;
 /// </para>
 /// <para>
 /// The tools that carry an index between this PC and the host take no storage, because each of them works on both
-/// places. Three are for a model only (<see cref="IndexPublishTools"/>). In a connected installation they declare the
-/// open world as well. They are registered in both modes, and an installation without a host refuses their calls.
+/// places: three for a model only (<see cref="IndexPublishTools"/>) and three for the app view only
+/// (<see cref="IndexLocalCopyTools"/>). In a connected installation they declare the open world as well. They are
+/// registered in both modes, and an installation without a host refuses their calls.
 /// </para>
 /// </remarks>
 internal static class IndexToolSurface
@@ -59,7 +60,10 @@ internal static class IndexToolSurface
         Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Change), [McpUiToolVisibility.Model]),
         Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Fetch), [McpUiToolVisibility.Model]),
         Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Preview), [McpUiToolVisibility.Model]),
-        Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Publish), [McpUiToolVisibility.Model])
+        Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Publish), [McpUiToolVisibility.Model]),
+        Describe(typeof(IndexLocalCopyTools), nameof(IndexLocalCopyTools.Compare), [McpUiToolVisibility.App]),
+        Describe(typeof(IndexLocalCopyTools), nameof(IndexLocalCopyTools.Fetch), [McpUiToolVisibility.App]),
+        Describe(typeof(IndexLocalCopyTools), nameof(IndexLocalCopyTools.Publish), [McpUiToolVisibility.App])
     ];
 
     /// <summary>
@@ -87,7 +91,7 @@ internal static class IndexToolSurface
         var name = method.GetCustomAttribute<McpServerToolAttribute>()?.Name
             ?? throw new InvalidOperationException($"Index tool '{methodName}' must declare its wire name.");
         return new(method, name, visibility, method.GetParameters().Any(parameter => parameter.ParameterType == typeof(IndexStorage?)),
-            tools == typeof(IndexPublishTools));
+            tools == typeof(IndexPublishTools) || tools == typeof(IndexLocalCopyTools));
     }
 
     private static McpServerTool Create(ToolMethod registration, bool connected, RequestRegistry<IndexRequestOperations> requests)

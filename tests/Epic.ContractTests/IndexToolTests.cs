@@ -33,8 +33,9 @@ public sealed class IndexToolTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     /// <summary>
-    /// The successful result of every Index tool has the shape its output schema declares. The two tools of typed
-    /// requests declare none, because they answer in text only: <see cref="IndexRequestConformanceTests"/> holds them.
+    /// The successful result of every Index tool has the shape its output schema declares. The tools that answer in
+    /// text only declare none, and the tests of the typed requests and of a publish hold them. The tools that need a
+    /// host are refused here, and the tests of the local copy hold them.
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
@@ -98,7 +99,7 @@ public sealed class IndexToolTests : IDisposable
         Call("index_dossier_activity", new { workspaceId = s_workspace, shortKey = Index, dossierId = draft.DossierId });
 
         // Assert
-        await Assert.That(results.Select(result => result.Name).Distinct()).IsEquivalentTo(declared.Keys.Except(ToolSurface.TextOnly));
+        await Assert.That(results.Select(result => result.Name).Distinct()).IsEquivalentTo(declared.Keys.Except(ToolSurface.TextOnly).Except(ToolSurface.NeedAHost));
         await Assert.That(results.SelectMany(result => ToolSurface.ResultProblems(declared[result.Name], result.Result))).IsEmpty();
     }
 

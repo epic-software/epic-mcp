@@ -35,6 +35,16 @@ internal static class ToolSurface
     };
 
     /// <summary>
+    /// The tools of the view that work on this PC and on the host in one call. An installation without a host lists
+    /// them and refuses them, so a test that calls the tools of a standalone installation has no result of theirs.
+    /// <c>IndexLocalCopyToolTests</c> holds their results against the declared schemas.
+    /// </summary>
+    internal static readonly IReadOnlySet<string> NeedAHost = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "index_local_copy_compare", "index_local_copy_fetch", "index_local_copy_publish"
+    };
+
+    /// <summary>
     /// Lists what one module's tools lack, including a difference between the tools it declares and the tools it lists.
     /// </summary>
     /// <param name="module">
