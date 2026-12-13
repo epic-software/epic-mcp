@@ -429,6 +429,47 @@ public sealed class IndexPublishToolTests
     }
 
     /// <summary>
+    /// The answer to the write of a document was lost. The document may be on the host, so the receipt names it as not
+    /// confirmed, counts it apart from what was left and asks for a new preview. No receipt is kept.
+    /// </summary>
+    /// <param name="sentBefore">Whether the host took something before that write.</param>
+    /// <param name="outcome">The outcome of the receipt.</param>
+    /// <param name="difference">The line that counts.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments(true, "partly_applied", "Sent 1 folder. Not confirmed: 1 document. Left 1 dossier.")]
+    [Arguments(false, "unknown", "Sent nothing. Not confirmed: 1 document. Left 1 dossier.")]
+    public async Task Publish_AnswerToAWriteIsLost_NamesTheThingAsNotConfirmed(bool sentBefore, string outcome, string difference,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Lost = "The host did not confirm this document.";
+        TransferStep unconfirmed = TransferSamples.OfDocument(TransferFate.Unconfirmed) with { Reason = Lost };
+        TransferStep[] steps = sentBefore
+            ? [TransferSamples.OfFolder(), unconfirmed, TransferSamples.OfLeftDossier()]
+            : [unconfirmed, TransferSamples.OfLeftDossier()];
+        var pairing = new ScriptedIndexPairing
+        {
+            Publish = (_, _) => TransferSamples.Run(steps, new IndexCommitUnknownException("The host did not confirm this write.", new IOException()))
+        };
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"), Text(receipt, "difference")))
+            .IsEqualTo((outcome, "outcome_unknown", "refresh", difference));
+        await Assert.That(receipt["effects"]!.AsArray().Select(effect => effect!["kind"]!.GetValue<string>()))
+            .IsEquivalentTo(new[] { "unconfirmed_document", "left_dossier" }, CollectionOrdering.Matching);
+        await Assert.That(receipt["effects"]![0]!["reason"]!.GetValue<string>()).IsEqualTo(Lost);
+        await Assert.That(ConnectedIndexServer.FailureOf(result).WriteOutcome).IsEqualTo("Unknown");
+        await Assert.That(receipts.Kept).IsEmpty();
+    }
+
+    /// <summary>
     /// The host refuses one thing that the person agreed to send, for example a document that is larger than it takes
     /// in one request. With something else sent the publish is partly applied, and with nothing sent it is refused:
     /// it never reads as a publish that had nothing to do. Neither receipt is kept, so the rest can follow.

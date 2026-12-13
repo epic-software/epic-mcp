@@ -56,6 +56,7 @@ internal static class LocalCopyWire
         TransferFate.Done => LocalCopyFate.Done,
         TransferFate.AlreadyThere => LocalCopyFate.AlreadyThere,
         TransferFate.Left => LocalCopyFate.Left,
+        TransferFate.Unconfirmed => LocalCopyFate.Unconfirmed,
         _ => throw new ArgumentOutOfRangeException(nameof(fate))
     };
 }

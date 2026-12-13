@@ -24,5 +24,11 @@ internal enum LocalCopyFate
     /// It was left as it is. The step says why.
     /// </summary>
     [JsonStringEnumMemberName("left")]
-    Left
+    Left,
+
+    /// <summary>
+    /// It was sent and the answer was lost, so it may or may not be stored. It is not left as it is.
+    /// </summary>
+    [JsonStringEnumMemberName("unconfirmed")]
+    Unconfirmed
 }

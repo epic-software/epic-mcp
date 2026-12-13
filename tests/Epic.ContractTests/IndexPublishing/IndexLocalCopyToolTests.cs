@@ -3,6 +3,7 @@ using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
@@ -231,6 +232,34 @@ public sealed class IndexLocalCopyToolTests
             }
             """));
         await Assert.That(await SchemaProblemsAsync(session, FetchTool, result, cancellationToken)).IsEmpty();
+    }
+
+    /// <summary>
+    /// A thing that was sent and whose answer was lost has a fate of its own, so the view does not show it as left.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_AnswerToAWriteIsLost_ReturnsTheThingAsUnconfirmed(CancellationToken cancellationToken)
+    {
+        // Arrange
+        TransferStep unconfirmed = TransferSamples.OfDocument(TransferFate.Unconfirmed) with { Reason = "The host did not confirm this document." };
+        var pairing = new ScriptedIndexPairing
+        {
+            Publish = (_, _) => TransferSamples.Run([TransferSamples.OfFolder(), unconfirmed, TransferSamples.LeftDocument],
+                new IndexCommitUnknownException("The host did not confirm this write.", new IOException()))
+        };
+        await using IndexPublishingSession session = await StartAsync(pairing, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(PublishTool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonElement content = result.StructuredContent!.Value;
+        await Assert.That(string.Join(' ', content.GetProperty("steps").EnumerateArray().Select(step => step.GetProperty("fate").GetString())))
+            .IsEqualTo("done unconfirmed left");
+        await Assert.That(content.GetProperty("complete").GetBoolean()).IsFalse();
+        await Assert.That(content.GetProperty("stopped").GetString()).StartsWith("The answer to the last write was lost");
+        await Assert.That(await SchemaProblemsAsync(session, PublishTool, result, cancellationToken)).IsEmpty();
     }
 
     /// <summary>

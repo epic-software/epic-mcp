@@ -10,8 +10,8 @@ namespace Epic.Requests;
 public sealed record RequestEffect(string Kind, string Address, string? PreviousRevision = null, string? Revision = null)
 {
     /// <summary>
-    /// Gets why a thing was left as it is, for an effect that names a thing the request did not change, or
-    /// <see langword="null"/>.
+    /// Gets why a thing was left as it is, for an effect that names a thing the request did not change, or why it is
+    /// not known whether the request changed it. Otherwise <see langword="null"/>.
     /// </summary>
     public string? Reason { get; init; }
 }

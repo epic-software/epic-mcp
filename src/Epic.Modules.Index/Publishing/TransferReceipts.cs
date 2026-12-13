@@ -38,6 +38,7 @@ internal static class TransferReceipts
 {
     private const string AlreadyThere = "already_there";
     private const string Left = "left";
+    private const string Unconfirmed = "unconfirmed";
 
     private const string AnswerLost =
         "The answer to the last write was lost, so what it wrote may or may not be stored. Nothing was tried after it.";
@@ -87,7 +88,8 @@ internal static class TransferReceipts
     /// </summary>
     /// <remarks>
     /// The index, each document and each dossier is one effect. A folder has no address, so the folders are counted
-    /// in the difference and are no effects.
+    /// in the difference and are no effects. A thing whose write was sent and not answered is neither stored nor left:
+    /// it has a kind of its own and is counted apart.
     /// </remarks>
     /// <param name="words">The words of the fetch or of the publish.</param>
     /// <param name="transfer">What the run reports.</param>
@@ -142,9 +144,16 @@ internal static class TransferReceipts
         if (!transfer.StoredSomething)
         {
             RequestReceipt refusal = Refuse(words, requestId, stopped.Failure with { Message = message }, stopped.Cause);
-            return MayHaveChanged(transfer, stopped.Failure)
-                ? refusal with { Retry = RequestRetry.Refresh, Next = words.AfterStop }
-                : refusal with { Next = refusal.Retry == RequestRetry.Wait ? words.AfterWait : null };
+            if (!MayHaveChanged(transfer, stopped.Failure))
+            {
+                return refusal with { Next = refusal.Retry == RequestRetry.Wait ? words.AfterWait : null };
+            }
+
+            RequestReceipt again = refusal with { Retry = RequestRetry.Refresh, Next = words.AfterStop };
+            // Nothing else in such a receipt says which thing may be stored, so the effects name it.
+            return transfer.Steps.Any(step => step.Fate == TransferFate.Unconfirmed)
+                ? again with { Effects = made.Effects, Difference = made.Difference }
+                : again;
         }
 
         return Head(words, requestId, RequestOutcome.PartlyApplied) with
@@ -331,19 +340,26 @@ internal static class TransferReceipts
         TransferFate.Done => words.Done,
         TransferFate.AlreadyThere => AlreadyThere,
         TransferFate.Left => Left,
+        TransferFate.Unconfirmed => Unconfirmed,
         _ => throw new ArgumentOutOfRangeException(nameof(fate))
     };
 
-    // One line such as "Sent 1 folder, 2 documents and 1 dossier. Left 1 dossier."
+    // One line such as "Sent 1 folder, 2 documents and 1 dossier. Not confirmed: 1 document. Left 1 dossier."
     private static string Difference(TransferVocabulary words, IReadOnlyList<TransferStep> steps)
     {
         string done = TransferWords.Count(steps.Where(step => step.Fate == TransferFate.Done));
         string there = TransferWords.Count(steps.Where(step => step.Fate == TransferFate.AlreadyThere));
+        string unconfirmed = TransferWords.Count(steps.Where(step => step.Fate == TransferFate.Unconfirmed));
         string left = TransferWords.Count(steps.Where(step => step.Fate == TransferFate.Left));
         var line = new StringBuilder(done.Length == 0 ? $"{words.Did} nothing." : $"{words.Did} {done}.");
         if (there.Length > 0)
         {
             line.Append(" Already there: ").Append(there).Append('.');
+        }
+
+        if (unconfirmed.Length > 0)
+        {
+            line.Append(" Not confirmed: ").Append(unconfirmed).Append('.');
         }
 
         if (left.Length > 0)

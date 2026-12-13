@@ -38,7 +38,8 @@ public sealed record RequestReceipt
 
     /// <summary>
     /// Gets what the request made or changed, and for a request that writes in more than one commit also what it
-    /// left as it is, each with its reason. Empty for a refusal.
+    /// left as it is and what it could not confirm, each with its reason. Empty for a refusal, unless its outcome is
+    /// unknown and the request knows which thing that is about.
     /// </summary>
     public IReadOnlyList<RequestEffect> Effects { get; init; } = [];
 
@@ -129,7 +130,7 @@ public sealed record RequestReceipt
     /// effects and the difference. A refusal holds the type, the version, the request ID, the outcome, the code, the
     /// retry class, the message, and where they apply the field, the address of a contract, the current state and
     /// the next step. A request that was partly applied holds the effects and the difference of what committed, and
-    /// then the members of a refusal for what stopped the rest.
+    /// then the members of a refusal for what stopped the rest. So does one with an unknown outcome that names effects.
     /// </returns>
     public string ToJson() => RequestJson.Write(writer =>
     {
@@ -145,7 +146,7 @@ public sealed record RequestReceipt
             writer.WriteString("state", Operation?.State.Name());
             writer.WriteEndObject();
         }
-        else if (Succeeded || Outcome == RequestOutcome.PartlyApplied)
+        else if (Succeeded || Outcome == RequestOutcome.PartlyApplied || Effects.Count > 0)
         {
             writer.WriteStartArray("effects");
             foreach (RequestEffect effect in Effects)
