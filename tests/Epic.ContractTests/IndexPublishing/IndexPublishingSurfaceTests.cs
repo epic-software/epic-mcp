@@ -100,7 +100,7 @@ public sealed class IndexPublishingSurfaceTests
     public async Task Tool_OnAnInstallationWithoutAHost_IsListedAndRefused(string tool, CancellationToken cancellationToken)
     {
         // Arrange
-        static T NotConnected<T>() => throw new IndexRuleException(IndexStorages.NotConnected);
+        static T NotConnected<T>() => throw new IndexRuleException(PairingTexts.NotConnected);
         var pairing = new ScriptedIndexPairing
         {
             Compare = NotConnected<IndexComparison>,
@@ -123,7 +123,7 @@ public sealed class IndexPublishingSurfaceTests
         // Assert
         await Assert.That(listed).IsTrue();
         await Assert.That(ConnectedIndexServer.FailureOf(result).Kind).IsEqualTo("Validation");
-        await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains(IndexStorages.NotConnected);
+        await Assert.That(ConnectedIndexServer.MessageOf(result)).Contains(PairingTexts.NotConnected);
         await Assert.That(session.Questions).IsEmpty();
     }
 

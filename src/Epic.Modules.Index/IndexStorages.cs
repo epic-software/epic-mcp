@@ -91,6 +91,11 @@ internal sealed class IndexStorages
     internal IndexOperations For(IndexStorage? storage) => _offered[OfRead(storage)];
 
     /// <summary>
+    /// Gets whether this installation is connected to a host, and so has the two storages that an index can be in.
+    /// </summary>
+    internal bool Connected => _connected;
+
+    /// <summary>
     /// Names the storage that a read reaches.
     /// </summary>
     /// <param name="storage">The storage that the call names, or <see langword="null"/> for the installation's own.</param>

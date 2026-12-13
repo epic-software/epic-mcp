@@ -69,7 +69,7 @@ public sealed class StandalonePairingTests
 
         // Assert
         IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
-        await Assert.That(error.Message).IsEqualTo(IndexStorages.NotConnected);
+        await Assert.That(error.Message).IsEqualTo(PairingTexts.NotConnected);
         await Assert.That((places.ThisPc.Writes, places.Host.Writes)).IsEqualTo((0, 0));
     }
 }

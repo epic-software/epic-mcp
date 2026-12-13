@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -107,12 +108,20 @@ internal static class TransferReceipts
     /// <param name="requestId">The ID of the request.</param>
     /// <param name="transfer">What the run reports.</param>
     /// <param name="authorization">The permissions of the caller, for the classification of what stopped the run.</param>
-    /// <returns>The receipt, with the outcome that the two facts of the run give.</returns>
+    /// <returns>
+    /// The receipt. A run that stopped, or in which a step was refused that the run set out to do, is partly applied
+    /// when it stored something and refused when it did not.
+    /// </returns>
     internal static RequestReceipt Of(TransferVocabulary words, Guid requestId, IndexTransfer transfer, ICapabilityAuthorization authorization)
     {
         RequestMade made = Made(words, transfer);
         if (Stopped(transfer, authorization) is not { } stopped)
         {
+            if (transfer.FellShort)
+            {
+                return OfRefusedSteps(words, requestId, transfer, made);
+            }
+
             return Head(words, requestId, transfer.StoredSomething ? RequestOutcome.Applied : RequestOutcome.AlreadyApplied) with
             {
                 Effects = made.Effects,
@@ -126,16 +135,68 @@ internal static class TransferReceipts
             return Refuse(words, requestId, stopped.Failure, stopped.Cause, words.AfterStop);
         }
 
+        string message = StopMessage(transfer, stopped.Failure);
         return Head(words, requestId, RequestOutcome.PartlyApplied) with
         {
             Effects = made.Effects,
             Difference = made.Difference,
-            Code = CodeOf(stopped.Failure.Failure),
-            Message = stopped.Failure.Message,
+            Code = stopped.Failure.Failure.ToRequestCode(),
+            Message = message,
             Next = words.AfterStop,
             // Part of the run committed. So the failure states no outcome for the whole call, unless a write is unsettled.
-            Failure = stopped.Failure with { WriteOutcome = stopped.Failure.WriteOutcome == WriteOutcome.Unknown ? WriteOutcome.Unknown : null },
+            Failure = stopped.Failure with
+            {
+                Message = message,
+                WriteOutcome = stopped.Failure.WriteOutcome == WriteOutcome.Unknown ? WriteOutcome.Unknown : null
+            },
             Cause = stopped.Cause
+        };
+    }
+
+    /// <summary>
+    /// Says what stopped a run, for a reader who also sees what the run stored.
+    /// </summary>
+    /// <remarks>
+    /// The budget for writes to the host speaks of one write: nothing was stored, so repeat the call. Both are wrong
+    /// for a run that stored something, whose plan no longer fits, so such a run gets a sentence of its own.
+    /// </remarks>
+    /// <param name="transfer">What the run reports.</param>
+    /// <param name="failure">The classified failure that stopped it.</param>
+    /// <returns>The message.</returns>
+    internal static string StopMessage(IndexTransfer transfer, ToolFailure failure)
+    {
+        ArgumentNullException.ThrowIfNull(transfer);
+        ArgumentNullException.ThrowIfNull(failure);
+        if (!transfer.StoredSomething || transfer.Stopped is not ShareBudgetExceededException budget)
+        {
+            return failure.Message;
+        }
+
+        long seconds = Math.Max(1, (long)Math.Ceiling(budget.RetryAfter.TotalSeconds));
+        return string.Create(CultureInfo.InvariantCulture,
+            $"The limit on writes to the host was reached before everything was sent. Wait {seconds} second{(seconds == 1 ? "" : "s")}, then publish the rest.");
+    }
+
+    // The run reached its end, and a storage refused a step that the run set out to do, such as a document that is
+    // larger than the host takes in one request. What was stored stays. A run in which every step was refused stored
+    // nothing, and that is a refusal: it must not read as a run that had nothing to do.
+    private static RequestReceipt OfRefusedSteps(TransferVocabulary words, Guid requestId, IndexTransfer transfer, RequestMade made)
+    {
+        string reasons = TransferWords.Reasons(transfer.Steps.Where(step => step.Fate == TransferFate.Left));
+        if (!transfer.StoredSomething)
+        {
+            return Refuse(words, requestId, RequestCode.RuleViolated, $"Nothing was {words.Done}. {reasons}", next: words.AfterLeft);
+        }
+
+        string message = $"Not everything was {words.Done}. {reasons}";
+        return Head(words, requestId, RequestOutcome.PartlyApplied) with
+        {
+            Effects = made.Effects,
+            Difference = made.Difference,
+            Code = RequestCode.RuleViolated,
+            Message = message,
+            Next = words.AfterLeft,
+            Failure = ToolFailure.Create(RequestCode.RuleViolated.Failure(), message)
         };
     }
 
@@ -190,10 +251,10 @@ internal static class TransferReceipts
     {
         ArgumentNullException.ThrowIfNull(words);
         ArgumentNullException.ThrowIfNull(failure);
-        RequestOutcome outcome = OutcomeOf(failure.WriteOutcome ?? WriteOutcome.Rejected);
+        var outcome = (failure.WriteOutcome ?? WriteOutcome.Rejected).ToRequestOutcome();
         return Head(words, requestId, outcome) with
         {
-            Code = CodeOf(failure.Failure),
+            Code = failure.Failure.ToRequestCode(),
             Message = failure.Message,
             Next = next ?? (outcome == RequestOutcome.Unknown ? words.AfterStop : null),
             Failure = failure,
@@ -262,27 +323,5 @@ internal static class TransferReceipts
         Version = TransferVocabulary.Version,
         RequestId = requestId,
         Outcome = outcome
-    };
-
-    // The table of the request library for a failure that arrives classified and not as a refusal with a code of its own.
-    private static RequestCode CodeOf(ModuleFailure failure) => failure switch
-    {
-        ModuleFailure.Forbidden => RequestCode.NotAllowed,
-        ModuleFailure.Throttled => RequestCode.BudgetSpent,
-        ModuleFailure.Validation => RequestCode.RuleViolated,
-        ModuleFailure.NotFound => RequestCode.NotFound,
-        ModuleFailure.Conflict => RequestCode.AlreadyExists,
-        ModuleFailure.Unavailable => RequestCode.StorageUnavailable,
-        ModuleFailure.OutcomeUnknown => RequestCode.OutcomeUnknown,
-        _ => throw new ArgumentOutOfRangeException(nameof(failure))
-    };
-
-    // The table of the request library for the outcome of a request that failed with a stated write outcome.
-    private static RequestOutcome OutcomeOf(WriteOutcome outcome) => outcome switch
-    {
-        WriteOutcome.Rejected => RequestOutcome.Rejected,
-        WriteOutcome.NotCommitted => RequestOutcome.NotCommitted,
-        WriteOutcome.Unknown => RequestOutcome.Unknown,
-        _ => throw new ArgumentOutOfRangeException(nameof(outcome))
     };
 }

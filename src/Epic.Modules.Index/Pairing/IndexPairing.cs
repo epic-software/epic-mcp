@@ -22,12 +22,12 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
 {
     /// <inheritdoc/>
     public async Task<IndexComparison> CompareAsync(IndexDestination index, Guid? dossierId, CancellationToken cancellationToken) =>
-        (await ReadAsync(storages.For(IndexStorage.Connected), index, dossierId, cancellationToken)).Comparison;
+        (await ReadAsync(Host(), index, dossierId, cancellationToken)).Comparison;
 
     /// <inheritdoc/>
     public async Task<IndexTransfer> FetchAsync(IndexDestination index, Guid? dossierId, bool takeHost, CancellationToken cancellationToken)
     {
-        IndexOperations host = storages.For(IndexStorage.Connected);
+        IndexOperations host = Host();
         if (takeHost && dossierId is null)
         {
             throw new IndexRuleException(PairingTexts.TakeHostNeedsADossier, nameof(takeHost));
@@ -56,7 +56,7 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
     /// <inheritdoc/>
     public async Task<PublishPlan> PlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken)
     {
-        IndexOperations host = storages.For(IndexStorage.Connected);
+        IndexOperations host = Host();
         if (publishMine && dossierId is null)
         {
             throw new IndexRuleException(PairingTexts.PublishMineNeedsADossier, nameof(publishMine));
@@ -89,9 +89,14 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(beforeHostWrite);
-        IndexOperations host = storages.For(IndexStorage.Connected);
+        IndexOperations host = Host();
         return await new IndexPublish(storages.Local, host, plan, beforeHostWrite, cancellationToken).RunAsync();
     }
+
+    // These operations take no storage, so the refusal of a storage argument would name something the caller did not pass.
+    private IndexOperations Host() => storages.Connected
+        ? storages.For(IndexStorage.Connected)
+        : throw new IndexRuleException(PairingTexts.NotConnected);
 
     // Reads both places and compares them. Nothing here writes.
     private async Task<PairedListings> ReadAsync(IndexOperations host, IndexDestination index, Guid? dossierId, CancellationToken cancellationToken)

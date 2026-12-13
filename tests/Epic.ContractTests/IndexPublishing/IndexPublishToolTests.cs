@@ -4,6 +4,7 @@ using Epic.ContractTests.ConnectedMode;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Mcp.Host;
+using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
@@ -239,6 +240,40 @@ public sealed class IndexPublishToolTests
         await Assert.That(receipt["effects"]!.AsArray().Select(effect => effect!["kind"]!.GetValue<string>()))
             .IsEquivalentTo(new[] { "sent_document", "left_dossier", "left_document" }, CollectionOrdering.Matching);
         await Assert.That(Text(receipt, "next")).StartsWith("Run index_publish_preview again");
+        await Assert.That(Text(receipt, "message")).StartsWith("The limit on writes to the host was reached before everything was sent. Wait ")
+            .And.DoesNotContain("Nothing was stored");
+        await Assert.That(receipts.Kept).IsEmpty();
+    }
+
+    /// <summary>
+    /// The host refuses one thing that the person agreed to send, for example a document that is larger than it takes
+    /// in one request. With something else sent the publish is partly applied, and with nothing sent it is refused:
+    /// it never reads as a publish that had nothing to do. Neither receipt is kept, so the rest can follow.
+    /// </summary>
+    /// <param name="sent">Whether the host took something else of the plan.</param>
+    /// <param name="outcome">The outcome of the receipt.</param>
+    /// <param name="message">How the message starts.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments(true, "partly_applied", "Not everything was sent. adr-0042.md: ")]
+    [Arguments(false, "rejected", "Nothing was sent. adr-0042.md: ")]
+    public async Task Publish_TheHostRefusesOneThing_SaysWhichAndKeepsNoReceipt(bool sent, string outcome, string message, CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Refused = "The host refused this request as too large.";
+        TransferStep refused = TransferSamples.OfDocument(TransferFate.Left) with { Reason = Refused };
+        TransferStep[] steps = sent ? [TransferSamples.OfFolder(), refused] : [refused];
+        var pairing = new ScriptedIndexPairing { Publish = (_, _) => TransferSamples.Run(steps) with { FellShort = true } };
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "message"))).IsEqualTo((outcome, "rule_violated", message + Refused));
         await Assert.That(receipts.Kept).IsEmpty();
     }
 

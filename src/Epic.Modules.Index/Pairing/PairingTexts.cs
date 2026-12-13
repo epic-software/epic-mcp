@@ -13,6 +13,12 @@ namespace Epic.Modules.Index.Pairing;
 internal static class PairingTexts
 {
     /// <summary>
+    /// What every operation is told on an installation that is not connected to a host.
+    /// </summary>
+    internal const string NotConnected =
+        "This installation is not connected to a host, so an index is in one place only: there is nothing to compare, to fetch or to publish.";
+
+    /// <summary>
     /// What a fetch is told that asks for the version of the host without naming a dossier.
     /// </summary>
     internal const string TakeHostNeedsADossier =

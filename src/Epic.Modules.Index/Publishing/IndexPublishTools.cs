@@ -215,7 +215,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             // The run. Each write to the host demands its permission first, which draws on the budget of such writes.
             IndexTransfer transfer = await pairing.PublishAsync(current, () => authorization.Demand(IndexActions.Share), cancellationToken);
             RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer, authorization);
-            return transfer.Stopped is null ? await KeepAsync(text, sent) : sent;
+            return transfer.Stopped is null && !transfer.FellShort ? await KeepAsync(text, sent) : sent;
         }) switch
         {
             ModuleResult<RequestReceipt>.Succeeded decided => decided.Value,

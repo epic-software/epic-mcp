@@ -6,7 +6,7 @@ namespace Epic.Requests;
 /// Extends <see cref="ModuleFailure"/> with the refusal code of a failure that reached the pipeline as a classified
 /// exception.
 /// </summary>
-internal static class ModuleFailureExtensions
+public static class ModuleFailureExtensions
 {
     /// <summary>
     /// Gets the code of a failure that reached the pipeline as a classified exception and not as a refusal of a handler.
@@ -18,7 +18,7 @@ internal static class ModuleFailureExtensions
     /// <param name="failure">The failure kind that the classifier of the module gave.</param>
     /// <returns>The code.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="failure"/> is not a known failure kind.</exception>
-    internal static RequestCode ToRequestCode(this ModuleFailure failure) => failure switch
+    public static RequestCode ToRequestCode(this ModuleFailure failure) => failure switch
     {
         ModuleFailure.Forbidden => RequestCode.NotAllowed,
         ModuleFailure.Throttled => RequestCode.BudgetSpent,

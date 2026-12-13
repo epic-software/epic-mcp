@@ -18,6 +18,11 @@ internal static class TransferWords
     /// </summary>
     internal const int MaxNameLength = 60;
 
+    /// <summary>
+    /// How many things a sentence gives the reason of, at most.
+    /// </summary>
+    internal const int MaxReasons = 3;
+
     // The order in which a run goes, which is also the order in which a sentence names the kinds.
     private static readonly (PairedKind Kind, string One, string Many)[] s_kinds =
     [
@@ -50,6 +55,23 @@ internal static class TransferWords
         }
 
         throw new ArgumentOutOfRangeException(nameof(kind));
+    }
+
+    /// <summary>
+    /// Says why things were left, by name.
+    /// </summary>
+    /// <param name="steps">The steps that were left, in the order of the run.</param>
+    /// <returns>
+    /// One line such as <c>big.md: The host refused this request as too large.</c>, with at most
+    /// <see cref="MaxReasons"/> things and the number of the others.
+    /// </returns>
+    internal static string Reasons(IEnumerable<TransferStep> steps)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        TransferStep[] left = [.. steps];
+        string line = string.Join(' ', left.Take(MaxReasons).Select(step => $"{OneLine(step.Name)}: {step.Reason}"));
+        int others = left.Length - MaxReasons;
+        return others <= 0 ? line : $"{line} And {others.ToString(CultureInfo.InvariantCulture)} more.";
     }
 
     /// <summary>

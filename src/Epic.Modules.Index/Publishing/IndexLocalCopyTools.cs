@@ -160,5 +160,7 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
 
     // A run that stopped is a result: the view shows what was stored and the message of what stopped it.
     private LocalCopyTransferResult Report(IndexTransfer transfer) =>
-        LocalCopyTransferResult.From(transfer, TransferReceipts.Stopped(transfer, authorization)?.Failure.Message);
+        LocalCopyTransferResult.From(transfer, TransferReceipts.Stopped(transfer, authorization) is { } stopped
+            ? TransferReceipts.StopMessage(transfer, stopped.Failure)
+            : null);
 }
