@@ -14,6 +14,8 @@ public sealed class HostTransport : IDisposable
     /// </summary>
     public static readonly TimeSpan DefaultRequestBudget = TimeSpan.FromSeconds(100);
 
+    private const int NotModified = 304;
+
     private readonly HttpMessageInvoker _sender;
 
     /// <summary>
@@ -71,7 +73,10 @@ public sealed class HostTransport : IDisposable
         {
             using HttpResponseMessage response = await _sender.SendAsync(request, budget.Token).ConfigureAwait(false);
             int status = (int)response.StatusCode;
-            if (status is >= 300 and < 400 || (response.RequestMessage?.RequestUri ?? target) != target)
+            // A 304 answers a request that named what its sender holds. It names no other address, so it is no
+            // redirect. Without such a request it is an answer that nothing asked for, and it is refused like one.
+            bool notModified = status == NotModified && request.Headers.IfNoneMatch.Count > 0;
+            if ((status is >= 300 and < 400 && !notModified) || (response.RequestMessage?.RequestUri ?? target) != target)
             {
                 throw new HostUnavailableException(HostUnavailableReason.Redirected);
             }

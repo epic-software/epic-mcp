@@ -441,6 +441,121 @@ public sealed class HostConnectionTests
         await Assert.That(host.Requests).IsEmpty();
     }
 
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("7", 7)]
+    [Arguments("0", 0)]
+    [Arguments("Wed, 21 Oct 2037 07:28:00 GMT", null)]
+    [Arguments("soon", null)]
+    public async Task ReadAsync_AnswerThatNamesATimeToWait_CarriesItOnlyAsANumberOfSeconds(string retryAfter, int? seconds,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(429, new Dictionary<string, string> { ["Retry-After"] = retryAfter });
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, answer.RetryAfter)).IsEqualTo((429, seconds is { } count ? TimeSpan.FromSeconds(count) : (TimeSpan?)null));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments("\"v1\"", "\"v1\"")]
+    [Arguments("W/\"v1\"", null)]
+    [Arguments("v1", null)]
+    public async Task ReadAsync_AnswerWithAnEntityTag_CarriesOnlyAStrongOne(string tag, string? expected, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, new Dictionary<string, string> { ["ETag"] = tag }, "# One", "text/markdown");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, "text/markdown", 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(answer.EntityTag).IsEqualTo(expected);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task ReadAsync_WithTheTagOfAHeldBody_NamesItAndTakesNotModifiedAsAnAnswer(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(304, new Dictionary<string, string> { ["ETag"] = "\"v1\"" });
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.ReadAsync(Path, "text/markdown", "\"v1\"", 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, answer.Body.Length, answer.EntityTag)).IsEqualTo((304, 0, "\"v1\""));
+        await Assert.That((host.Headers[0].GetValueOrDefault("If-None-Match"), host.Requests[0].Token)).IsEqualTo(("\"v1\"", Token));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    public async Task ReadAsync_WithoutAHeldBody_SendsNoTagAndRefusesNotModifiedLikeARedirect(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(304);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, "text/markdown", null, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, host.Requests.Count, host.Headers[0].ContainsKey("If-None-Match")))
+            .IsEqualTo((HostUnavailableReason.Redirected, 1, false));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    [Arguments(301)]
+    [Arguments(302)]
+    [Arguments(307)]
+    public async Task ReadAsync_RedirectForARequestThatNamesATag_IsStillNotFollowed(int status, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(status);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, "text/markdown", "\"v1\"", 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, host.Requests.Count)).IsEqualTo((HostUnavailableReason.Redirected, 1));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    [Arguments("W/\"v1\"")]
+    [Arguments("v1")]
+    [Arguments("")]
+    public async Task ReadAsync_HeldTagThatIsNotAStrongTag_IsRefusedBeforeAnythingIsSent(string tag, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var host = new ScriptedHost();
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.ReadAsync(Path, "text/markdown", tag, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(host.Requests).IsEmpty();
+    }
+
     private static Task<HostAnswer> SendAsync(HostConnection connection, string method, CancellationToken cancellationToken) => method == "GET"
         ? connection.ReadAsync(Path, Json, 1024, cancellationToken)
         : connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);

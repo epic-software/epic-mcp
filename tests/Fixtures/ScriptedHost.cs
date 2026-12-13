@@ -36,6 +36,26 @@ internal sealed class ScriptedHost : HttpMessageHandler
         Answer((_, _) => Task.FromResult(Response(status, body, contentType)));
 
     /// <summary>
+    /// Scripts an answer with a status, headers of its own and, optionally, a body.
+    /// </summary>
+    /// <param name="status">The status of the answer.</param>
+    /// <param name="headers">The headers of the answer, each as the host would write its value.</param>
+    /// <param name="body">The body, or <see langword="null"/> for an answer without one.</param>
+    /// <param name="contentType">The content type of the body.</param>
+    internal ScriptedHost Answer(int status, IReadOnlyDictionary<string, string> headers, string? body = null,
+        string contentType = "application/json; charset=utf-8") =>
+        Answer((_, _) =>
+        {
+            HttpResponseMessage response = Response(status, body is null ? null : Encoding.UTF8.GetBytes(body), contentType);
+            foreach ((string name, string value) in headers)
+            {
+                response.Headers.TryAddWithoutValidation(name, value);
+            }
+
+            return Task.FromResult(response);
+        });
+
+    /// <summary>
     /// Scripts a failure of the connection.
     /// </summary>
     internal ScriptedHost Fail(Exception failure) => Answer((_, _) => Task.FromException<HttpResponseMessage>(failure));

@@ -52,6 +52,37 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
         SendAsync(new(HttpMethod.Get, settings.Address.Resolve(path, query), accept, null, maximumAnswerBytes), cancellationToken);
 
     /// <summary>
+    /// Reads a resource of the host unless the host still has the body that the caller holds.
+    /// </summary>
+    /// <remarks>
+    /// The request names the tag in <c>If-None-Match</c>. A host that still has that body answers 304 without one,
+    /// and the caller uses what it holds. The host receives the request with its token either way, so it decides at
+    /// every read whether the signed-in person may read the resource.
+    /// </remarks>
+    /// <param name="path">The absolute path, with escaped segments.</param>
+    /// <param name="accept">The media type to ask for.</param>
+    /// <param name="heldEntityTag">
+    /// The strong entity tag of the body the caller holds, as <see cref="HostAnswer.EntityTag"/> gave it, or
+    /// <see langword="null"/> when it holds none.
+    /// </param>
+    /// <param name="maximumAnswerBytes">The largest body to accept.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The answer, whatever its status. The status is 304 when the host still has the body of the tag.</returns>
+    /// <exception cref="ArgumentException"><paramref name="heldEntityTag"/> is not a strong entity tag in its quoted form.</exception>
+    /// <exception cref="HostSignInRequiredException">There is no sign-in that the host accepts.</exception>
+    /// <exception cref="HostUnavailableException">There is no usable answer.</exception>
+    public Task<HostAnswer> ReadAsync(string path, string accept, string? heldEntityTag, int maximumAnswerBytes, CancellationToken cancellationToken)
+    {
+        EntityTagHeaderValue? held = null;
+        if (heldEntityTag is not null && (!EntityTagHeaderValue.TryParse(heldEntityTag, out held) || held.IsWeak))
+        {
+            throw new ArgumentException("An entity tag is sent back as the strong tag the host gave, in its quoted form.", nameof(heldEntityTag));
+        }
+
+        return SendAsync(new(HttpMethod.Get, settings.Address.Resolve(path), accept, null, maximumAnswerBytes, held), cancellationToken);
+    }
+
+    /// <summary>
     /// Sends a write to the host as one JSON object and expects JSON back.
     /// </summary>
     /// <param name="method">POST or PUT.</param>
@@ -128,10 +159,22 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
             request.Content = new ReadOnlyMemoryContent(json) { Headers = { ContentType = new(JsonMediaType) } };
         }
 
+        if (exchange.Held is { } held)
+        {
+            request.Headers.IfNoneMatch.Add(held);
+        }
+
         return await transport.ExchangeAsync(request, exchange.MaximumAnswerBytes,
-            static (response, body) => new HostAnswer((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType, body),
+            static (response, body) => new HostAnswer((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType, body)
+            {
+                // The contract gives the time to wait as a number of seconds. A date is not read: it would be measured
+                // against the clock of this PC, which the host does not know.
+                RetryAfter = response.Headers.RetryAfter?.Delta,
+                EntityTag = response.Headers.ETag is { IsWeak: false } tag ? tag.Tag : null
+            },
             cancellationToken).ConfigureAwait(false);
     }
 
-    private sealed record Exchange(HttpMethod Method, Uri Target, string Accept, ReadOnlyMemory<byte>? Json, int MaximumAnswerBytes);
+    private sealed record Exchange(HttpMethod Method, Uri Target, string Accept, ReadOnlyMemory<byte>? Json, int MaximumAnswerBytes,
+        EntityTagHeaderValue? Held = null);
 }
