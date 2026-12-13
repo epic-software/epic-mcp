@@ -27,6 +27,8 @@ internal enum PairedState
 
     /// <summary>
     /// A dossier whose newest revision on this PC is a revision that the host also holds, with a newer one on the host.
+    /// The host also counts as ahead when it holds the version of this PC under the ID that a publish of the person's
+    /// own version gives it, which is so after such a publish stopped before this PC saved that revision.
     /// </summary>
     HostAhead,
 
