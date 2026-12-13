@@ -57,19 +57,29 @@ internal sealed class PairedInstallation : IAsyncDisposable
     internal static async Task<PairedInstallation> StartAsync(string? answer, CancellationToken cancellationToken,
         IReadOnlyList<string>? offered = null)
     {
+        // Until the installation is returned, what was made is this method's own to release.
         var storage = new TemporaryDirectory();
-        string pc = Path.Combine(storage.Path, "pc.db");
-        string host = Path.Combine(storage.Path, "host.db");
-        await PrepareAsync(pc, cancellationToken);
-        await PrepareAsync(host, cancellationToken);
-        IndexTestApplication onTheHost = Application(host);
-        var reference = new ReferenceIndexHost(onTheHost.Catalogs, onTheHost.Documents, ConnectedIndex.Token, onTheHost.Dossiers)
+        ConnectedIndexServer? server = null;
+        InterruptibleHost? network = null;
+        try
         {
-            Offered = offered ?? IndexContractOperations.All
-        };
-        var network = new InterruptibleHost(reference);
-        ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(network, cancellationToken, localDatabase: pc, answer: answer);
-        return new(storage, server, Application(pc), onTheHost, network);
+            string pc = Path.Combine(storage.Path, "pc.db");
+            string host = Path.Combine(storage.Path, "host.db");
+            await PrepareAsync(pc, cancellationToken);
+            await PrepareAsync(host, cancellationToken);
+            IndexTestApplication onTheHost = Application(host);
+            network = new InterruptibleHost(new ReferenceIndexHost(onTheHost.Catalogs, onTheHost.Documents, ConnectedIndex.Token, onTheHost.Dossiers)
+            {
+                Offered = offered ?? IndexContractOperations.All
+            });
+            server = await ConnectedIndexServer.StartAsync(network, cancellationToken, localDatabase: pc, answer: answer);
+            return new(storage, server, Application(pc), onTheHost, network);
+        }
+        catch
+        {
+            await ReleaseAsync(storage, server, network);
+            throw;
+        }
     }
 
     /// <summary>
@@ -82,7 +92,7 @@ internal sealed class PairedInstallation : IAsyncDisposable
     internal async Task<JsonElement> AskAsync(string tool, object arguments, CancellationToken cancellationToken)
     {
         CallToolResult result = await Server.CallAsync(tool, arguments, cancellationToken);
-        return JsonDocument.Parse(result.Content.OfType<TextContentBlock>().First().Text).RootElement.Clone();
+        return JsonElement.Parse(result.Content.OfType<TextContentBlock>().First().Text);
     }
 
     /// <summary>
@@ -136,10 +146,27 @@ internal sealed class PairedInstallation : IAsyncDisposable
         return content.ToString();
     }
 
-    public async ValueTask DisposeAsync()
+    /// <summary>
+    /// Stops the installation and removes both databases.
+    /// </summary>
+    public ValueTask DisposeAsync() => ReleaseAsync(_storage, Server, Network);
+
+    // The databases go last, after everything that has them open, and also when something before them fails to stop.
+    private static async ValueTask ReleaseAsync(TemporaryDirectory storage, ConnectedIndexServer? server, InterruptibleHost? network)
     {
-        await Server.DisposeAsync();
-        _storage.Dispose();
+        try
+        {
+            if (server is not null)
+            {
+                await server.DisposeAsync();
+            }
+
+            network?.Dispose();
+        }
+        finally
+        {
+            storage.Dispose();
+        }
     }
 
     private static IndexTestApplication Application(string database) =>
