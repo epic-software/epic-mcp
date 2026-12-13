@@ -157,8 +157,8 @@ internal static class TransferReceipts
     /// Says what stopped a run, for a reader who also sees what the run stored.
     /// </summary>
     /// <remarks>
-    /// The budget for writes to the host speaks of one write: nothing was stored, so repeat the call. Both are wrong
-    /// for a run that stored something, whose plan no longer fits, so such a run gets a sentence of its own.
+    /// A spent budget and a host that throttles speak of one call: nothing was stored, so repeat it as it was. Both are
+    /// wrong for a run that stored something, whose plan no longer fits, so such a run gets a sentence of its own.
     /// </remarks>
     /// <param name="transfer">What the run reports.</param>
     /// <param name="failure">The classified failure that stopped it.</param>
@@ -167,14 +167,19 @@ internal static class TransferReceipts
     {
         ArgumentNullException.ThrowIfNull(transfer);
         ArgumentNullException.ThrowIfNull(failure);
-        if (!transfer.StoredSomething || transfer.Stopped is not ShareBudgetExceededException budget)
+        (string Limit, TimeSpan Wait)? paced = transfer.Stopped switch
+        {
+            ShareBudgetExceededException budget => ("The limit on writes to the host was reached before everything was sent.", budget.RetryAfter),
+            IndexThrottledException { RetryAfter: { } wait } => ("The host is handling too many requests, so this stopped before its end.", wait),
+            _ => null
+        };
+        if (!transfer.StoredSomething || paced is not { } stop)
         {
             return failure.Message;
         }
 
-        long seconds = Math.Max(1, (long)Math.Ceiling(budget.RetryAfter.TotalSeconds));
-        return string.Create(CultureInfo.InvariantCulture,
-            $"The limit on writes to the host was reached before everything was sent. Wait {seconds} second{(seconds == 1 ? "" : "s")}, then publish the rest.");
+        long seconds = Math.Max(1, (long)Math.Ceiling(stop.Wait.TotalSeconds));
+        return string.Create(CultureInfo.InvariantCulture, $"{stop.Limit} Wait {seconds} second{(seconds == 1 ? "" : "s")}, then go on with the rest.");
     }
 
     // The run reached its end, and a storage refused a step that the run set out to do, such as a document that is
