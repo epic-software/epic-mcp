@@ -69,6 +69,8 @@ internal sealed class ConnectedIndex : IAsyncDisposable
 
     internal IIndexDocuments Documents => Operations.Documents;
 
+    internal IIndexDossiers Dossiers => Operations.Dossiers;
+
     private IndexOperations Operations => _services.GetRequiredKeyedService<IndexOperations>(IndexStorage.Connected);
 
     /// <summary>

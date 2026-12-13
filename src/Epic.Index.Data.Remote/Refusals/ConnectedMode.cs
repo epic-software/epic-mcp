@@ -3,12 +3,15 @@ using Epic.Index.Domain;
 namespace Epic.Index.Data.Remote.Refusals;
 
 /// <summary>
-/// The answer to an Index operation that the connected storage does not offer yet.
+/// The answer to an Index operation that the connected storage does not offer, or that its host does not.
 /// </summary>
 internal static class ConnectedMode
 {
+    /// <summary>
+    /// What a caller is told about an operation that no host offers through local Epic yet: a summary.
+    /// </summary>
     internal const string NotAvailable =
-        "This Index operation is not available for connected indexes yet. Summaries and dossiers work for local indexes only.";
+        "This Index operation is not available for connected indexes yet. Summaries work for local indexes only.";
 
     /// <summary>
     /// What a caller is told about an operation that the host of this installation does not state in its contract.

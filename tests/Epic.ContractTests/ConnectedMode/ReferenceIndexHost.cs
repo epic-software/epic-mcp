@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -24,7 +25,12 @@ namespace Epic.ContractTests.ConnectedMode;
 /// <para>It plays three hosts, by <see cref="Offered"/>: one that states every operation it serves, one that states a
 /// chosen few, and one from before the contract answer existed, which has no such answer.</para>
 /// </remarks>
-internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocuments documents, string acceptedToken) : HttpMessageHandler
+/// <param name="catalogs">Lists and creates the indexes and folders of the host.</param>
+/// <param name="documents">Keeps the documents of the host.</param>
+/// <param name="acceptedToken">The access token that the host accepts.</param>
+/// <param name="dossiers">Keeps the dossiers of the host. A host that states no operation on dossiers needs none.</param>
+internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocuments documents, string acceptedToken,
+    IIndexDossiers? dossiers = null) : HttpMessageHandler
 {
     private const string Json = "application/json; charset=utf-8";
     private static readonly ModuleInvocation s_invocation = new(IndexFailures.DeniedMessage, IndexFailures.Classify);
@@ -49,6 +55,12 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
     /// is answered as any unknown address is.
     /// </remarks>
     internal IReadOnlyList<string>? Offered { get; set; } = IndexContractOperations.FirstSlice;
+
+    /// <summary>
+    /// Gets or sets the largest page of a list that the host gives, in bytes, whatever a request asks for. A host may
+    /// give a smaller page than was asked for.
+    /// </summary>
+    internal int LargestPageBytes { get; set; } = int.MaxValue;
 
     /// <inheritdoc/>
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -104,7 +116,7 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
             }),
             ("GET", ["api", "index", var workspace, var key, "documents", var document]) =>
                 await TextAsync(request, () => documents.ReadMarkdownAsync(Id(workspace), key, document, cancellationToken)),
-            _ => new HttpResponseMessage(HttpStatusCode.NotFound)
+            _ => await BeyondTheFirstSliceAsync(request, path, body, cancellationToken)
         };
     }
 
@@ -152,10 +164,13 @@ internal sealed class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocument
     }
 
     // The size and the start of the page that a request for a list asks for, read before the list is.
-    private static IndexPageRequest Page(Uri address)
+    private IndexPageRequest Page(Uri address)
     {
         ILookup<string, string?> query = IndexApiExchange.Query(address);
-        return IndexPageRequest.Read([.. query[IndexPageRequest.MaxBytesName]], [.. query[IndexPageRequest.AfterName]]);
+        var asked = IndexPageRequest.Read([.. query[IndexPageRequest.MaxBytesName]], [.. query[IndexPageRequest.AfterName]]);
+        return asked.MaxBytes <= LargestPageBytes
+            ? asked
+            : IndexPageRequest.Read([LargestPageBytes.ToString(CultureInfo.InvariantCulture)], [.. query[IndexPageRequest.AfterName]]);
     }
 
     private static Guid Id(string value) => Guid.TryParseExact(value, "D", out Guid id)

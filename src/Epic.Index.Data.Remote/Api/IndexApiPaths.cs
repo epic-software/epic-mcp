@@ -18,6 +18,16 @@ public static class IndexApiPaths
     /// </summary>
     public const string Contract = "/api/index/contract";
 
+    /// <summary>
+    /// The name of the query value that holds the revision of a dossier to read.
+    /// </summary>
+    public const string RevisionParameter = "revision";
+
+    /// <summary>
+    /// The name of the query value that holds the sequence below which the history of a dossier is read.
+    /// </summary>
+    public const string BeforeParameter = "before";
+
     internal static string Indexes(Guid workspaceId) => $"/api/index/{workspaceId:D}";
 
     internal static string Sources(Guid workspaceId, string shortKey) => $"{Index(workspaceId, shortKey)}/sources";
@@ -28,6 +38,30 @@ public static class IndexApiPaths
 
     internal static string Document(Guid workspaceId, string shortKey, string documentId) =>
         $"{Index(workspaceId, shortKey)}/documents/{Segment(documentId, nameof(documentId))}";
+
+    internal static string DocumentOriginal(Guid workspaceId, string shortKey, string documentId) =>
+        $"{Document(workspaceId, shortKey, documentId)}/original";
+
+    internal static string Dossiers(Guid workspaceId, string shortKey) => $"{Index(workspaceId, shortKey)}/dossiers";
+
+    internal static string Dossier(Guid workspaceId, string shortKey, Guid dossierId) => $"{Dossiers(workspaceId, shortKey)}/{dossierId:D}";
+
+    internal static string DossierRevision(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId) =>
+        $"{Dossier(workspaceId, shortKey, dossierId)}/revisions/{revisionId:D}";
+
+    internal static string DossierPage(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId) =>
+        $"{DossierRevision(workspaceId, shortKey, dossierId, revisionId)}/pages/{pageId:D}";
+
+    internal static string DossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId) =>
+        $"{DossierRevision(workspaceId, shortKey, dossierId, revisionId)}/sources/{Segment(documentId, nameof(documentId))}";
+
+    internal static string DossierDraft(Guid workspaceId, string shortKey, Guid dossierId) => $"{Dossier(workspaceId, shortKey, dossierId)}/draft";
+
+    internal static string DossierActivity(Guid workspaceId, string shortKey, Guid dossierId) =>
+        $"{Dossier(workspaceId, shortKey, dossierId)}/activity";
+
+    internal static string DossierUpload(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId) =>
+        $"{Dossier(workspaceId, shortKey, dossierId)}/uploads/{uploadRevisionId:D}";
 
     private static string Index(Guid workspaceId, string shortKey) => $"/api/index/{workspaceId:D}/{Segment(shortKey, nameof(shortKey))}";
 

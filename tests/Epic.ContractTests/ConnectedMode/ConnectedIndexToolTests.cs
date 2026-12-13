@@ -19,9 +19,10 @@ namespace Epic.ContractTests.ConnectedMode;
 
 /// <summary>
 /// Calls the Index tools through the MCP pipeline with the module of a connected installation: for the connected
-/// storage the six tools of the first slice give the results of standalone mode and every other tool that names an
-/// index is refused, for the local storage every tool works on the local database and asks nothing of the host, and
-/// neither the token nor text of an unusable answer reaches a result or the log. A write says where it goes: without
+/// storage the six tools of the first slice give the results of standalone mode, the dossier tools do so on a host that
+/// states dossiers (<c>ConnectedDossierToolTests</c>) and are refused on any other, the summaries are refused, for the
+/// local storage every tool works on the local database and asks nothing of the host, and neither the token nor text of
+/// an unusable answer reaches a result or the log. A write says where it goes: without
 /// a storage it is refused, for the host it needs the sharing action and draws on the sharing budget, and every
 /// result of a tool that takes a storage names the storage that answered.
 /// </summary>
@@ -30,13 +31,16 @@ public sealed class ConnectedIndexToolTests : IDisposable
 {
     private const string Key = "wire";
     private const string NotAvailable =
-        "This Index operation is not available for connected indexes yet. Summaries and dossiers work for local indexes only.";
+        "This Index operation is not available for connected indexes yet. Summaries work for local indexes only.";
+    private const string NotOffered =
+        "This Index operation is not available for connected indexes yet. The host that this installation is connected to does not offer it.";
     private const string NotConnected =
         "This installation is not connected to a host, so it has no connected indexes. Omit storage or pass local.";
     private const string NamesNoStorage =
         "This installation keeps indexes in two places, so a write must say where it goes. Pass storage connected for the host, " +
         "where everyone who signs in reads what is stored, or storage local for the database on this PC. Nothing was stored.";
     private const string Connected = "connected";
+    private const string SummaryRequest = "index_document_summary_request";
     private const string RenewedToken = "access-token-two";
     private const string HostOnlyText = "text-only-the-host-knows";
     private static readonly string[] s_slice =
@@ -112,24 +116,52 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
-    /// A tool outside the first slice is refused for a connected index with the message of the connected storage,
-    /// whether the call names that storage or, for a read, leaves it out. Nothing is asked of the host, and the local
-    /// database is not opened: the server of this test has none, so opening it would fail in another way.
+    /// A dossier tool is refused for a connected index when the host does not state dossiers, whether it answers what
+    /// it offers or has no such answer, and whether the call names the connected storage or, for a read, leaves it out.
+    /// The host is asked what it offers and nothing else, and the local database is not opened: the server of this test
+    /// has none, so opening it would fail in another way.
     /// </summary>
     /// <param name="tool">The name of the tool.</param>
     /// <param name="named">Whether the call names the connected storage.</param>
+    /// <param name="answersWhatItOffers">Whether the host has an answer that states what it offers.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
     [EpicRequirement("REQ-C06")]
-    [MethodDataSource(nameof(RefusedCalls))]
-    public async Task ToolOutsideTheSlice_ForAConnectedIndex_IsRefusedWithoutAskingTheHost(string tool, bool named, CancellationToken cancellationToken)
+    [MethodDataSource(nameof(DossierCalls))]
+    public async Task DossierTool_AgainstAHostThatStatesNoDossiers_IsRefusedAndOnlyAsksWhatTheHostOffers(string tool, bool named,
+        bool answersWhatItOffers, CancellationToken cancellationToken)
     {
         // Arrange
         ReferenceIndexHost host = await HostAsync(cancellationToken);
+        host.Offered = answersWhatItOffers ? IndexContractOperations.FirstSlice : null;
         await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken);
 
         // Act
-        CallToolResult result = await server.CallAsync(tool, ArgumentsOutsideTheSlice(tool, named ? "connected" : null), cancellationToken);
+        CallToolResult result = await server.CallAsync(tool, ArgumentsOutsideTheSlice(tool, named ? Connected : null), cancellationToken);
+
+        // Assert
+        await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, ConnectedIndexServer.MessageOf(result),
+                string.Join(',', host.Exchanges.Select(static exchange => exchange.Request["path"]))))
+            .IsEqualTo(("Validation", NotOffered, "/api/index/contract"));
+    }
+
+    /// <summary>
+    /// A summary of a document is refused for a connected index with the message of the connected storage, also on a host
+    /// that states every operation. Nothing is asked of the host, and the local database is not opened: the server of
+    /// this test has none, so opening it would fail in another way.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C06")]
+    public async Task SummaryTool_ForAConnectedIndex_IsRefusedWithoutAskingTheHost(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ReferenceIndexHost host = await HostAsync(cancellationToken);
+        host.Offered = IndexContractOperations.All;
+        await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken);
+
+        // Act
+        CallToolResult result = await server.CallAsync(SummaryRequest, ArgumentsOutsideTheSlice(SummaryRequest, Connected), cancellationToken);
 
         // Assert
         await Assert.That((ConnectedIndexServer.FailureOf(result).Kind, ConnectedIndexServer.MessageOf(result), host.Exchanges.Count))
@@ -318,7 +350,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
-    /// The two tests above name every Index tool that is not in the first slice. The two tools of typed requests
+    /// The tests above name every Index tool that is not in the first slice. The two tools of typed requests
     /// are left out: they take no storage and act on this PC, and <see cref="IndexRequestConformanceTests"/> holds
     /// them in a connected installation.
     /// </summary>
@@ -335,7 +367,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
         // Assert
         await Assert.That(tools.Select(tool => tool.Name).Except(s_slice).Except(ToolSurface.TextOnly))
-            .IsEquivalentTo(ToolsRefusedForAConnectedIndex().Concat(ToolsKeyedByARequest()));
+            .IsEquivalentTo(DossierTools().Append(SummaryRequest).Concat(ToolsKeyedByARequest()));
     }
 
     /// <summary>
@@ -638,12 +670,11 @@ public sealed class ConnectedIndexToolTests : IDisposable
     }
 
     /// <summary>
-    /// Lists the Index tools that name an index and that the connected storage does not offer yet.
+    /// Lists the Index tools that work on dossiers, which the connected storage offers when its host states them.
     /// </summary>
     /// <returns>The names of the tools.</returns>
-    public static IEnumerable<string> ToolsRefusedForAConnectedIndex() =>
+    public static IEnumerable<string> DossierTools() =>
     [
-        "index_document_summary_request",
         "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read", "index_dossier_draft_read",
         "index_dossier_save", "index_dossier_upload", "index_dossier_activity"
     ];
@@ -656,20 +687,24 @@ public sealed class ConnectedIndexToolTests : IDisposable
         ["index_document_summary_read", "index_document_summary_save", "index_document_summary_status"];
 
     /// <summary>
-    /// Lists the Index tools that write and take a storage: three of the first slice and three that the connected
-    /// storage does not offer.
+    /// Lists the Index tools that write and take a storage: three of the first slice, the summary request and two that
+    /// work on dossiers.
     /// </summary>
     /// <returns>The names of the tools.</returns>
     public static IEnumerable<string> ToolsThatWrite() =>
         ["index_create", "index_folder_create", "index_upload", "index_document_summary_request", "index_dossier_save", "index_dossier_upload"];
 
     /// <summary>
-    /// Lists each refused tool naming the connected storage and, for a read, once more leaving the storage out. A
-    /// write that leaves it out is refused before its storage is chosen.
+    /// Lists each dossier tool naming the connected storage and, for a read, once more leaving the storage out, each
+    /// against a host that answers what it offers and one that does not. A write that leaves the storage out is refused
+    /// before its storage is chosen.
     /// </summary>
-    /// <returns>The name of the tool and whether the call names the storage.</returns>
-    public static IEnumerable<(string Tool, bool Named)> RefusedCalls() =>
-        ToolsRefusedForAConnectedIndex().SelectMany(tool => ToolsThatWrite().Contains(tool) ? new[] { (tool, true) } : [(tool, true), (tool, false)]);
+    /// <returns>The name of the tool, whether the call names the storage and whether the host answers what it offers.</returns>
+    public static IEnumerable<(string Tool, bool Named, bool AnswersWhatItOffers)> DossierCalls() =>
+        from tool in DossierTools()
+        from named in ToolsThatWrite().Contains(tool) ? new[] { true } : [true, false]
+        from answers in new[] { true, false }
+        select (tool, named, answers);
 
     private static Dictionary<string, object?> WriteArguments(string tool, string? storage) =>
         s_slice.Contains(tool) ? SliceArguments(tool, storage) : ArgumentsOutsideTheSlice(tool, storage);
@@ -695,7 +730,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
         Guid workspaceId = CatalogSeed.Workspace;
         object arguments = tool switch
         {
-            "index_document_summary_request" => new { workspaceId, shortKey = Key, documentId = "0123abcd", suggestTitle = true },
+            SummaryRequest => new { workspaceId, shortKey = Key, documentId = "0123abcd", suggestTitle = true },
             "index_document_summary_read" or "index_document_summary_status" => new { requestId = s_request },
             "index_document_summary_save" => new { requestId = s_request, sentences = new[] { "Evidence for the claim." }, suggestedTitle = "Evidence" },
             "index_dossier_list" => new { workspaceId, shortKey = Key },
@@ -767,6 +802,6 @@ public sealed class ConnectedIndexToolTests : IDisposable
         await TestDatabase.CreateAsync(Database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(Database, cancellationToken: cancellationToken);
         var local = new IndexTestApplication(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
-        return new(local.Catalogs, local.Documents, ConnectedIndex.Token);
+        return new(local.Catalogs, local.Documents, ConnectedIndex.Token, local.Dossiers);
     }
 }

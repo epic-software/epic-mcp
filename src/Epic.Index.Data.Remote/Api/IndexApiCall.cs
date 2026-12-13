@@ -12,5 +12,8 @@ internal enum IndexApiCall
     Create,
 
     /// <summary>An upload, which has failures of its own for a missing destination and a conflict.</summary>
-    Upload
+    Upload,
+
+    /// <summary>A write under an ID its caller chose, which is safe to repeat and has the general failures.</summary>
+    Save
 }

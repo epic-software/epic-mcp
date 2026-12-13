@@ -14,8 +14,8 @@ public static class IndexRemoteRegistration
 {
     /// <summary>
     /// Adds the Index operations of the connected storage under the key <see cref="IndexStorage.Connected"/>: the
-    /// operations that a host carries out, and refusals for the operations that a host does not offer yet. The
-    /// connection to the host is registered by the caller.
+    /// operations that a host carries out, and refusals for the summaries, which no host offers yet. The connection to
+    /// the host is registered by the caller.
     /// </summary>
     /// <param name="services">The services of the local host.</param>
     /// <remarks>
@@ -42,7 +42,7 @@ public static class IndexRemoteRegistration
             IndexApi api = provider.GetRequiredService<IndexApi>();
             return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api),
                 new IndexSummaries(new RefusingSummaryStore(), new RefusingDocumentStore()),
-                new IndexDossiers(new RefusingDossierStore(), provider.GetRequiredService<TimeProvider>()));
+                new RemoteIndexDossiers(api));
         });
     }
 }

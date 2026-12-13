@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using Epic.Index;
+using Epic.Index.Lists;
 using Epic.Mcp;
+using Epic.Modules.Index.Paging;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -49,15 +52,23 @@ internal sealed partial class IndexTools
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
+    /// <param name="progress">Receives one report per page read; bound by the SDK to the request's progress token.</param>
     /// <param name="storage">The storage that keeps the index, or null for the installation's own.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The saved dossiers of the index.</returns>
     [McpServerTool(Name = DossierListName, Title = "List dossiers", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(DossierListResult))]
     [Description("Lists saved dossiers in the selected Epic index. Use the returned dossier ID with index_dossier_read to open its main page.")]
-    public partial ValueTask<CallToolResult> ListDossiers(Guid workspaceId, string shortKey,
+    public partial ValueTask<CallToolResult> ListDossiers(Guid workspaceId, string shortKey, IProgress<ProgressNotificationValue> progress,
         [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        ReadAsync(storage, async () => new DossierListResult(await storages.For(storage).Dossiers.ListDossiersAsync(workspaceId, shortKey, cancellationToken)));
+        ReadAsync(storage, async () =>
+        {
+            IIndexDossiers dossiers = storages.For(storage).Dossiers;
+            // Only a storage that gives this list in pages has progress to report.
+            return new DossierListResult(await (dossiers is IIndexDossierListProgress inPages
+                ? inPages.ListDossiersAsync(workspaceId, shortKey, new IndexListToolProgress(progress), cancellationToken)
+                : dossiers.ListDossiersAsync(workspaceId, shortKey, cancellationToken)));
+        });
 
     /// <summary>
     /// Gives readers a stable entry page and only the metadata needed to choose further reads.
