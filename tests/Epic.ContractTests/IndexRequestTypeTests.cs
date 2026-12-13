@@ -1,7 +1,15 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Index;
+using Epic.Index.Data.Sql;
+using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Modules.Index;
 using Epic.Requests;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
@@ -196,6 +204,41 @@ public sealed class IndexRequestTypeTests : IDisposable
         await Assert.That(result.IsError is true).IsTrue();
         await Assert.That((Code(receipt), Retry(receipt), Outcome(receipt))).IsEqualTo(("rule_violated", "fix_request", "rejected"));
         await Assert.That((await application.Catalogs.CatalogAsync(cancellationToken)).Indexes).IsEmpty();
+    }
+
+    /// <summary>
+    /// The module with its own registrations and the budgets of a PC, as a host composes it, applies a typed request
+    /// once: the schema check passes on a migrated database, the store of the module resolves, and a repeat answers
+    /// from the record of requests.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Request_ThroughTheModuleWithItsOwnRegistrations_IsAppliedOnce(CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication application = await WorldAsync(withIndex: false, cancellationToken);
+        var module = new IndexModule(Database);
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization(null));
+        await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, services =>
+        {
+            module.ConfigureServices(services);
+            services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(Database));
+            services.AddSingleton<ICapabilityAuthorization>(authorization);
+        }, cancellationToken);
+        var request = JsonSerializer.SerializeToElement(CreateIndex(Index)).EnumerateObject()
+            .ToDictionary(member => member.Name, member => (object?)member.Value);
+
+        // Act
+        await IndexSqlRegistration.VerifySchemaAsync(Database, cancellationToken);
+        CallToolResult first = await session.Client.CallToolAsync(IndexRequestDoor.ChangeTool, request, cancellationToken: cancellationToken);
+        CallToolResult second = await session.Client.CallToolAsync(IndexRequestDoor.ChangeTool, request, cancellationToken: cancellationToken);
+
+        // Assert
+        JsonObject applied = IndexRequestDoor.ReceiptOf(first);
+        await Assert.That(Outcome(applied)).IsEqualTo("applied").Because(applied.ToJsonString());
+        await Assert.That(Outcome(IndexRequestDoor.ReceiptOf(second))).IsEqualTo("already_applied");
+        await Assert.That((await application.Catalogs.CatalogAsync(cancellationToken)).Indexes.Select(index => index.ShortKey))
+            .IsEquivalentTo(new[] { Index });
     }
 
     private async Task<IndexTestApplication> WorldAsync(bool withIndex, CancellationToken cancellationToken)
