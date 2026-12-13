@@ -42,9 +42,12 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
     /// What was brought and what was already there, in the order of the run, and then what the comparison left: a
     /// clash, and a dossier that changed in both places without the choice of the person.
     /// </returns>
+    /// <exception cref="IndexRuleException">The host does not offer an operation that the fetch needs. Nothing was stored.</exception>
+    /// <exception cref="IndexStorageException">The host could not be asked what it offers. Nothing was stored.</exception>
     /// <exception cref="OperationCanceledException">The run was cancelled.</exception>
     internal async Task<IndexTransfer> RunAsync()
     {
+        await NeededOperations.RequireAsync(host, NeededOperations.OfFetch(comparison, takeHost), cancellationToken);
         List<TransferStep> left = [];
         foreach (PairedThing thing in comparison.Things)
         {

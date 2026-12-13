@@ -152,6 +152,30 @@ public sealed class LocalCopyWorkflowTests
     }
 
     /// <summary>
+    /// Requires that a host of the first six operations gets no part of an index: it cannot take a document, so the
+    /// preview is refused and no empty index is left there.
+    /// </summary>
+    [Test]
+    public async Task Publish_ToAHostOfTheFirstSliceAlone_IsRefusedAndMakesNoIndexThere(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using PairedInstallation sut =
+            await PairedInstallation.StartAsync(Accept, cancellationToken, offered: IndexContractOperations.FirstSlice);
+        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        string host = await sut.ContentAsync(onTheHost: true, cancellationToken);
+
+        // Act
+        CallToolResult preview = await sut.Server.CallAsync("index_publish_preview", new { address = Index }, cancellationToken);
+
+        // Assert
+        await Assert.That(preview.IsError ?? false).IsTrue();
+        await Assert.That(ConnectedIndexServer.FailureOf(preview).Kind).IsEqualTo("Validation");
+        await Assert.That(ConnectedIndexServer.MessageOf(preview)).Contains("does not offer it");
+        await Assert.That(sut.Network.Writes).IsEqualTo(0);
+        await Assert.That(await sut.ContentAsync(onTheHost: true, cancellationToken)).IsEqualTo(host);
+    }
+
+    /// <summary>
     /// The host takes requests up to a size. A larger document is left with its name and the reason, what else was
     /// sent stays, and after the limit is gone a new preview sends the document alone.
     /// </summary>

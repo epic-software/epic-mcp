@@ -17,11 +17,12 @@ namespace Epic.ContractTests.Pairing;
 /// <para>
 /// Every write that a caller makes through the operations is counted before it is carried out, also when it is then
 /// refused. One write at a time can be told to fail: as a throttle, as a refusal, or after it stored, as an answer
-/// that was lost. What a test stores to arrange its case is not counted. An operation that the pairing has no use for
+/// that was lost. What a test stores to arrange its case is not counted. An operation that the place does not offer is
+/// refused, as the storage of a host refuses it before it sends anything. An operation that the pairing has no use for
 /// is not supported, so a call of one fails the test.
 /// </para>
 /// </remarks>
-internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDossiers
+internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDossiers, IIndexOffer
 {
     /// <summary>
     /// What a write that the place throttles is told.
@@ -32,6 +33,11 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     /// What a write that the place refuses is told.
     /// </summary>
     internal const string Refused = "The host refused the values of this operation.";
+
+    /// <summary>
+    /// What a caller of an operation is told that the place does not offer.
+    /// </summary>
+    internal const string NotOffered = "The host does not offer this operation.";
 
     /// <summary>
     /// What a write is told that the place stored and whose answer was lost.
@@ -51,6 +57,12 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     /// Gets the number of writes that callers made through the operations, refused ones included.
     /// </summary>
     internal int Writes { get; private set; }
+
+    /// <summary>
+    /// Gets or sets the operations that the place offers, by their names in <see cref="IndexContractOperations"/>. A
+    /// call of another one is refused before anything is counted or stored.
+    /// </summary>
+    internal IReadOnlyCollection<string> Offered { get; set; } = IndexContractOperations.All;
 
     /// <summary>
     /// Gets the number of originals that callers read.
@@ -181,6 +193,13 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
             : [];
 
     /// <inheritdoc/>
+    public Task RequireAsync(string operation, CancellationToken cancellationToken) => ReadAsync(() =>
+    {
+        Demand(operation);
+        return true;
+    }, cancellationToken);
+
+    /// <inheritdoc/>
     public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => ReadAsync(() => new IndexCatalog([.. _workspaces],
         [.. _indexes.Values.Select(index => index.Entry).OrderBy(entry => entry.Title, StringComparer.Ordinal)]), cancellationToken);
 
@@ -194,11 +213,12 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
 
     /// <inheritdoc/>
     public Task<IndexEntry> CreateIndexAsync(Guid workspaceId, string shortKey, string title, string description,
-        CancellationToken cancellationToken) => WriteAsync(() => Create(workspaceId, shortKey, title, description), cancellationToken);
+        CancellationToken cancellationToken) =>
+        WriteAsync(IndexContractOperations.CreateIndex, () => Create(workspaceId, shortKey, title, description), cancellationToken);
 
     /// <inheritdoc/>
     public Task<IndexFolder> CreateFolderAsync(Guid workspaceId, string shortKey, string name, CancellationToken cancellationToken) =>
-        WriteAsync(() => AddFolder(workspaceId, shortKey, name), cancellationToken);
+        WriteAsync(IndexContractOperations.CreateFolder, () => AddFolder(workspaceId, shortKey, name), cancellationToken);
 
     /// <inheritdoc/>
     public Task<UploadResult> UploadAsync(UploadCommand command, CancellationToken cancellationToken) => throw NotCalled();
@@ -211,6 +231,7 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     public Task<byte[]> ReadOriginalAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
         ReadAsync(() =>
         {
+            Demand(IndexContractOperations.ReadDocumentOriginal);
             OriginalReads++;
             StoredDocument stored = Require(workspaceId, shortKey).Documents.FirstOrDefault(held => held.Document.Id == documentId)
                 ?? throw new IndexNotFoundException("The document is unavailable in this index.");
@@ -219,16 +240,20 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
 
     /// <inheritdoc/>
     public Task<AdmitDocumentResult> AdmitDocumentAsync(AdmitDocumentCommand command, CancellationToken cancellationToken) =>
-        WriteAsync(() => Admit(command), cancellationToken);
+        WriteAsync(IndexContractOperations.AdmitDocument, () => Admit(command), cancellationToken);
 
     /// <inheritdoc/>
     public Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
-        ReadAsync<IReadOnlyList<DossierEntry>>(() => [.. Require(workspaceId, shortKey).Dossiers.Values
-            .Select(chain => Entry(chain[^1])).OrderBy(entry => entry.Title, StringComparer.Ordinal)], cancellationToken);
+        ReadAsync<IReadOnlyList<DossierEntry>>(() =>
+        {
+            Demand(IndexContractOperations.ListDossiers);
+            return [.. Require(workspaceId, shortKey).Dossiers.Values
+                .Select(chain => Entry(chain[^1])).OrderBy(entry => entry.Title, StringComparer.Ordinal)];
+        }, cancellationToken);
 
     /// <inheritdoc/>
     public Task<DossierEntry> SaveDossierAsync(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken) =>
-        WriteAsync(() => Save(workspaceId, shortKey, draft), cancellationToken);
+        WriteAsync(IndexContractOperations.SaveDossier, () => Save(workspaceId, shortKey, draft), cancellationToken);
 
     /// <inheritdoc/>
     public Task<DossierEntry> UploadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
@@ -239,6 +264,7 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     public Task<DossierRead> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId,
         CancellationToken cancellationToken) => ReadAsync(() =>
     {
+        Demand(IndexContractOperations.ReadDossier);
         StoredIndex index = Require(workspaceId, shortKey);
         DossierDraft revision = Find(index, dossierId, revisionId);
         DossierSource[] sources = [.. index.Documents.Where(held => revision.SourceIds.Contains(held.Document.Id)).Select(held =>
@@ -259,6 +285,7 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
         ReadAsync(() =>
         {
+            Demand(IndexContractOperations.ReadDossierDraft);
             BeforeDraftRead?.Invoke();
             DossierDraft newest = Find(Require(workspaceId, shortKey), dossierId, null);
             return newest with { ExpectedRevisionId = newest.RevisionId };
@@ -381,10 +408,19 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
         return read();
     }
 
-    private async Task<T> WriteAsync<T>(Func<T> write, CancellationToken cancellationToken)
+    private void Demand(string operation)
+    {
+        if (!Offered.Contains(operation))
+        {
+            throw new IndexRuleException(NotOffered);
+        }
+    }
+
+    private async Task<T> WriteAsync<T>(string operation, Func<T> write, CancellationToken cancellationToken)
     {
         await Task.Yield();
         cancellationToken.ThrowIfCancellationRequested();
+        Demand(operation);
         Writes++;
         if (_failure is null || Writes != _failingWrite)
         {

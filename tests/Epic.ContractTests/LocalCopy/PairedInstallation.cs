@@ -52,8 +52,10 @@ internal sealed class PairedInstallation : IAsyncDisposable
     /// </summary>
     /// <param name="answer">What the person answers to a question, or <see langword="null"/> for a client that cannot ask.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
+    /// <param name="offered">The operations that the host states, or <see langword="null"/> for all of them.</param>
     /// <returns>The installation, which the caller disposes.</returns>
-    internal static async Task<PairedInstallation> StartAsync(string? answer, CancellationToken cancellationToken)
+    internal static async Task<PairedInstallation> StartAsync(string? answer, CancellationToken cancellationToken,
+        IReadOnlyList<string>? offered = null)
     {
         var storage = new TemporaryDirectory();
         string pc = Path.Combine(storage.Path, "pc.db");
@@ -63,7 +65,7 @@ internal sealed class PairedInstallation : IAsyncDisposable
         IndexTestApplication onTheHost = Application(host);
         var reference = new ReferenceIndexHost(onTheHost.Catalogs, onTheHost.Documents, ConnectedIndex.Token, onTheHost.Dossiers)
         {
-            Offered = IndexContractOperations.All
+            Offered = offered ?? IndexContractOperations.All
         };
         var network = new InterruptibleHost(reference);
         ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(network, cancellationToken, localDatabase: pc, answer: answer);

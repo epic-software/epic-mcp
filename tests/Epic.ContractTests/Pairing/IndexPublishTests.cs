@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Domain;
 using Epic.Modules.Index.Pairing;
 
 namespace Epic.ContractTests.Pairing;
@@ -256,6 +257,32 @@ public sealed class IndexPublishTests
         IndexSources onHost = await places.Host.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
         await Assert.That((onHost.Folders.Count, onHost.Documents.Count)).IsEqualTo((1, 2));
         await Assert.That(places.Host.RevisionsOf(s_index, s_dossier)).IsEquivalentTo([s_one]);
+    }
+
+    /// <summary>
+    /// A publish to a host that does not offer an operation of the plan is refused before leave is asked for any write,
+    /// also when the index is there and the first steps could go.
+    /// </summary>
+    /// <param name="onTheHost">Whether the host holds the index.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Publish_ToAHostThatDoesNotOfferWhatThePlanNeeds_IsRefusedBeforeLeaveIsAsked(bool onTheHost, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces(onTheHost: onTheHost);
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.Host.Offered = IndexContractOperations.FirstSlice;
+        int asked = 0;
+
+        // Act
+        Func<Task> act = () => places.Pairing.PublishAsync(plan, () => asked++, cancellationToken);
+
+        // Assert
+        IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That((error.Message, asked, places.Host.Writes)).IsEqualTo((InMemoryPlace.NotOffered, 0, 0));
     }
 
     /// <summary>

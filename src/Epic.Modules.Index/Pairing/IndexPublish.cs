@@ -44,9 +44,13 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
     /// Carries out the publish.
     /// </summary>
     /// <returns>What became of each step of the plan, in the order of the run, and then what the plan left.</returns>
+    /// <exception cref="IndexRuleException">The host does not offer an operation that the plan needs. Nothing was sent.</exception>
+    /// <exception cref="IndexStorageException">The host could not be asked what it offers. Nothing was sent.</exception>
     /// <exception cref="OperationCanceledException">The run was cancelled.</exception>
     internal async Task<IndexTransfer> RunAsync()
     {
+        // The plan asked this too. A host can have changed since, and here the question comes before the first leave.
+        await NeededOperations.RequireAsync(host, NeededOperations.OfPublish(plan.WouldSend), cancellationToken);
         Dictionary<(PairedKind Kind, string Id), PairedThing> things = [];
         foreach (PairedThing thing in plan.Comparison.Things)
         {

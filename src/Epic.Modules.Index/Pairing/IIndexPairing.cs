@@ -65,7 +65,8 @@ internal interface IIndexPairing
     /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
     /// <returns>What was brought, what was already there and what was left, with the reason.</returns>
     /// <exception cref="Epic.Index.Domain.IndexRuleException">
-    /// This PC has no workspace with that ID, or <paramref name="takeHost"/> is set without a dossier.
+    /// This PC has no workspace with that ID, the host does not offer an operation that the fetch needs, or
+    /// <paramref name="takeHost"/> is set without a dossier. Nothing was stored.
     /// </exception>
     /// <exception cref="IndexNotFoundException">The host holds no such index, or no such dossier.</exception>
     Task<IndexTransfer> FetchAsync(IndexDestination index, Guid? dossierId, bool takeHost, CancellationToken cancellationToken);
@@ -81,7 +82,10 @@ internal interface IIndexPairing
     /// </param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>The plan with its digest.</returns>
-    /// <exception cref="Epic.Index.Domain.IndexRuleException"><paramref name="publishMine"/> is set without a dossier.</exception>
+    /// <exception cref="Epic.Index.Domain.IndexRuleException">
+    /// The host does not offer an operation that the publish needs, or <paramref name="publishMine"/> is set without a
+    /// dossier.
+    /// </exception>
     /// <exception cref="IndexNotFoundException">This PC holds no such index, or no such dossier.</exception>
     Task<PublishPlan> PlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken);
 
@@ -96,9 +100,14 @@ internal interface IIndexPairing
     /// </param>
     /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
     /// <returns>What was sent, what was already there and what was left, with the reason.</returns>
+    /// <exception cref="Epic.Index.Domain.IndexRuleException">
+    /// The host does not offer an operation that the plan needs. Nothing was sent, and
+    /// <paramref name="beforeHostWrite"/> was not called.
+    /// </exception>
+    /// <exception cref="IndexStorageException">The host could not be asked what it offers, before the first write.</exception>
     /// <remarks>
     /// Each step is safe to repeat: a folder that exists is not created again, and a document or a revision that is
-    /// there under its ID with the same content answers as a repeat. A failure of the host or of
+    /// there under its ID with the same content answers as a repeat. Once the run has begun, a failure of the host or of
     /// <paramref name="beforeHostWrite"/> stops the run and is reported in <see cref="IndexTransfer.Stopped"/>; it is
     /// not thrown, so that what was sent is reported with it. Cancellation is thrown.
     /// </remarks>

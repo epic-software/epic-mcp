@@ -386,6 +386,55 @@ public sealed class PublishPlanTests
     }
 
     /// <summary>
+    /// A plan is refused when the host does not offer an operation that its publish needs, whether or not the host has
+    /// the index already.
+    /// </summary>
+    /// <param name="missing">The operation that the host does not offer.</param>
+    /// <param name="onTheHost">Whether the host holds the index.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(IndexContractOperations.ListDossiers, false)]
+    [Arguments(IndexContractOperations.AdmitDocument, false)]
+    [Arguments(IndexContractOperations.AdmitDocument, true)]
+    [Arguments(IndexContractOperations.SaveDossier, false)]
+    [Arguments(IndexContractOperations.SaveDossier, true)]
+    public async Task Plan_ForAHostThatDoesNotOfferWhatThePublishNeeds_IsRefused(string missing, bool onTheHost, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces(onTheHost: onTheHost);
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.Host.Offered = [.. IndexContractOperations.All.Where(operation => operation != missing)];
+
+        // Act
+        Func<Task> act = () => places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(error.Message).IsEqualTo(InMemoryPlace.NotOffered);
+    }
+
+    /// <summary>
+    /// A host is asked only for what the publish would send: one that cannot save a dossier still gets a folder and a
+    /// document.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_WithoutADossierForAHostThatCannotSaveOne_WouldSendTheRest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.Offered = [.. IndexContractOperations.All.Where(operation => operation != IndexContractOperations.SaveDossier)];
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(plan.WouldSend.Select(step => step.Kind)).IsEquivalentTo([PairedKind.Folder, PairedKind.Document], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
     /// The choice to publish the local version is a choice for one dossier: a plan of a whole index with it is refused.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>

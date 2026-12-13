@@ -199,6 +199,30 @@ public sealed class IndexFetchTests
     }
 
     /// <summary>
+    /// A fetch from a host that does not offer a read the fetch needs is refused, and this PC does not get an empty copy.
+    /// </summary>
+    /// <param name="missing">The operation that the host does not offer.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(IndexContractOperations.ReadDocumentOriginal)]
+    [Arguments(IndexContractOperations.ReadDossierDraft)]
+    public async Task Fetch_FromAHostThatDoesNotOfferWhatItNeeds_IsRefusedAndStoresNothing(string missing, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces(onThisPc: false);
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.Host.Offered = [.. IndexContractOperations.All.Where(operation => operation != missing)];
+
+        // Act
+        Func<Task> act = () => places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That((error.Message, places.ThisPc.Writes)).IsEqualTo((InMemoryPlace.NotOffered, 0));
+    }
+
+    /// <summary>
     /// A fetch of an index that the host does not hold is not found.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>

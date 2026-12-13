@@ -103,7 +103,9 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
             sources[candidate] = await local.SourceIdsOfAsync(index, places.Local.Dossier(candidate), cancellationToken);
         }
 
-        return PublishPlanner.Plan(places.Comparison, publishMine, sources);
+        PublishPlan plan = PublishPlanner.Plan(places.Comparison, publishMine, sources);
+        await NeededOperations.RequireAsync(host, NeededOperations.OfPublish(plan.WouldSend), cancellationToken);
+        return plan;
     }
 
     /// <inheritdoc/>
