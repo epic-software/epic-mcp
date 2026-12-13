@@ -1,0 +1,43 @@
+namespace Epic.Modules.Index.Pairing;
+
+/// <summary>
+/// Names how one thing of an index stands on this PC against the same thing on the host.
+/// </summary>
+internal enum PairedState
+{
+    /// <summary>
+    /// This PC holds it and the host does not. A publish sends it and a fetch leaves it.
+    /// </summary>
+    OnlyLocal,
+
+    /// <summary>
+    /// The host holds it and this PC does not. A fetch brings it and a publish leaves it.
+    /// </summary>
+    OnlyOnHost,
+
+    /// <summary>
+    /// Both hold it: a folder with the same name, a document with the same ID and size, a dossier with the same newest revision.
+    /// </summary>
+    Same,
+
+    /// <summary>
+    /// A dossier whose newest revision on the host is a revision that this PC also holds, with a newer one on this PC.
+    /// </summary>
+    LocalAhead,
+
+    /// <summary>
+    /// A dossier whose newest revision on this PC is a revision that the host also holds, with a newer one on the host.
+    /// </summary>
+    HostAhead,
+
+    /// <summary>
+    /// A dossier where neither newest revision is a revision of the other place. Nothing merges: the person chooses.
+    /// </summary>
+    ChangedInBoth,
+
+    /// <summary>
+    /// Two documents with the same folder and filename and different IDs, or one document ID with two sizes. Neither a
+    /// publish nor a fetch touches it.
+    /// </summary>
+    Clash
+}
