@@ -163,7 +163,7 @@ public sealed class HostSignInTests
     [Arguments("no state", "does not belong to this sign-in")]
     [Arguments("another issuer", "does not come from the authorization server")]
     [Arguments("no issuer where one is promised", "does not come from the authorization server")]
-    [Arguments("refused", "refused the sign-in: access_denied: The person [2J said no.")]
+    [Arguments("refused", "refused the sign-in: access was denied")]
     [Arguments("no code", "holds no code")]
     public async Task SignInAsync_AnswerThatIsNotAGrantForThisSignIn_KeepsNothingAndRedeemsNothing(string answer, string reason,
         CancellationToken cancellationToken)
@@ -191,7 +191,7 @@ public sealed class HostSignInTests
 
         // Assert
         HostSignInException failure = (await Assert.That(act).ThrowsExactly<HostSignInException>())!;
-        await Assert.That(failure.Message).Contains(reason);
+        await Assert.That(failure.Message).Contains(reason).And.DoesNotContain("said");
         await Assert.That((store.Tokens, server.Requests.Count(request => request.Method == "POST"))).IsEqualTo((null, 0));
     }
 
@@ -234,7 +234,9 @@ public sealed class HostSignInTests
 
     [Test]
     [EpicRequirement("REQ-C10")]
-    [Arguments(400, """{"error":"invalid_grant","error_description":"The code\u001b[31m expired."}""", "refused the sign-in (status 400): invalid_grant: The code [31m expired.")]
+    [Arguments(400, """{"error":"invalid_grant","error_description":"The code\u001b[31m expired."}""", "refused the sign-in (status 400): the code of this sign-in is not valid")]
+    [Arguments(400, "{}", "refused the sign-in (status 400): it gave no reason.")]
+    [Arguments(403, "<html>blocked</html>", "refused the sign-in (status 403): it gave no reason.")]
     [Arguments(200, """{"token_type":"Bearer"}""", "gave no token")]
     [Arguments(200, """{"token_type":"mac","access_token":"token-of-another-kind"}""", "gave no token")]
     [Arguments(200, """{"token_type":"Bearer","access_token":"line one\r\nX-Injected: yes"}""", "gave no token")]
@@ -253,7 +255,7 @@ public sealed class HostSignInTests
 
         // Assert
         HostSignInException failure = (await Assert.That(act).ThrowsExactly<HostSignInException>())!;
-        await Assert.That(failure.Message).Contains(reason).And.DoesNotContain("\n").And.DoesNotContain("\u001b");
+        await Assert.That(failure.Message).Contains(reason).And.DoesNotContain("\n").And.DoesNotContain("\u001b").And.DoesNotContain("expired");
         await Assert.That(store.Tokens).IsNull();
     }
 

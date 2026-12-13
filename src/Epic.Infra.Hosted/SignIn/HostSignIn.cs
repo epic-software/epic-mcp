@@ -180,9 +180,7 @@ public sealed class HostSignIn
 
         if (answer.TryGetValue("error", out string? error))
         {
-            string reason = string.Join(": ", new[] { error, answer.GetValueOrDefault("error_description") }
-                .Select(TokenEndpoint.Printable).Where(static part => part.Length != 0));
-            throw new HostSignInException($"The sign-in page refused the sign-in: {(reason.Length == 0 ? "no reason given" : reason)}");
+            throw new HostSignInException($"The sign-in page refused the sign-in: {RefusalWords.Of(error)} Nothing was stored.");
         }
 
         return answer.TryGetValue("code", out string? code) && code.Length != 0

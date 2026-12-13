@@ -83,6 +83,8 @@ internal static class HostedCommand
                 await output.WriteLineAsync($"Signing in to {settings.Address}.").ConfigureAwait(false);
                 await signIn.SignInAsync(IndexModule.HostSignInPath, page =>
                 {
+                    // The person must be able to open the page, so its whole address is printed. It holds the state and
+                    // the hash of the proof key of this sign-in. The code and the proof key itself are never in it.
                     output.WriteLine("Your browser opens the sign-in page. If it does not, open this address yourself:");
                     output.WriteLine(page.AbsoluteUri);
                     openBrowser(page);

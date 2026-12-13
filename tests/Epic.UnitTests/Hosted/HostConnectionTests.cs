@@ -376,6 +376,41 @@ public sealed class HostConnectionTests
             .IsEqualTo((HostUnavailableReason.NoAnswer, true, lost, 1));
     }
 
+    /// <summary>
+    /// For an answer that is no valid HTTP, .NET quotes the line that it cannot read. A host, or a proxy in front of it,
+    /// can repeat the token of the request there, and a log writes a failure with everything behind it.
+    /// </summary>
+    /// <param name="where">Where .NET puts the quote.</param>
+    /// <param name="cancellationToken">Cancels the write when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C08")]
+    [Arguments("in the failure of the request")]
+    [Arguments("behind the failure of the request")]
+    [Arguments("in the failure of the body")]
+    public async Task WriteAsync_AnswerThatIsNoHttpRepeatsTheToken_LeavesItOutOfTheWholeFailure(string where, CancellationToken cancellationToken)
+    {
+        // Arrange
+        const string Quote = "Received an invalid header line: 'Authorization Bearer " + Token + "'.";
+        Exception failed = where switch
+        {
+            "in the failure of the request" => new HttpRequestException(HttpRequestError.InvalidResponse, Quote),
+            "behind the failure of the request" => new HttpRequestException(HttpRequestError.InvalidResponse,
+                "An error occurred while sending the request.", new HttpIOException(HttpRequestError.InvalidResponse, Quote)),
+            _ => new HttpIOException(HttpRequestError.InvalidResponse, Quote)
+        };
+        ScriptedHost host = new ScriptedHost().Fail(failed);
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = () => connection.WriteAsync(HttpMethod.Put, Path, s_body, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.NoAnswer, true));
+        await Assert.That($"{failure}").Contains("not valid HTTP").And.DoesNotContain(Token);
+    }
+
     [Test]
     [EpicRequirement("REQ-C15")]
     [Arguments(true)]

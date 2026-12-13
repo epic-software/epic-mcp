@@ -5,14 +5,12 @@ namespace Epic.Infra.Hosted.SignIn.Flow;
 /// client: local Epic holds no client secret.
 /// </summary>
 /// <remarks>
-/// No message made here holds a code, a verifier or a token. What an authorization server says about a refusal is
-/// shortened to one line of visible characters before a person reads it.
+/// No message made here holds a code, a verifier or a token, and none holds text of an answer, because an answer can
+/// repeat what it was sent. A person reads the status and the words of <see cref="RefusalWords"/>.
 /// </remarks>
 /// <param name="http">Sends the requests.</param>
 internal sealed class TokenEndpoint(SignInHttp http)
 {
-    private const int MaximumReasonLength = 300;
-
     /// <summary>
     /// Exchanges the code of a sign-in for tokens.
     /// </summary>
@@ -30,7 +28,8 @@ internal sealed class TokenEndpoint(SignInHttp http)
         ], cancellationToken).ConfigureAwait(false);
         if (answer.Status != 200)
         {
-            throw new HostSignInException($"The authorization server refused the sign-in (status {answer.Status}){Reason(answer)}");
+            throw new HostSignInException(
+                $"The authorization server refused the sign-in (status {answer.Status}): {RefusalWords.Of(answer.Text("error"))}");
         }
 
         return TokenGrant.From(answer) ?? throw new HostSignInException("The authorization server gave no token that local Epic can use.");
@@ -69,29 +68,6 @@ internal sealed class TokenEndpoint(SignInHttp http)
     // does not come from the authorization server as RFC 6749 describes it: a proxy on the way can answer with the same
     // status and a page of its own.
     private static bool RefusesRefreshToken(SignInAnswer answer) => answer.Text("error") is "invalid_grant" or "interaction_required";
-
-    // The error code and description of RFC 6749, section 5.2, as one line that is safe to print in a terminal.
-    private static string Reason(SignInAnswer answer)
-    {
-        string reason = string.Join(": ", new[] { answer.Text("error"), answer.Text("error_description") }
-            .Select(Printable).Where(static part => part.Length != 0));
-        return reason.Length == 0 ? "." : $": {reason}";
-    }
-
-    /// <summary>
-    /// Reduces text of an authorization server to one line of visible ASCII characters.
-    /// </summary>
-    internal static string Printable(string? text)
-    {
-        if (string.IsNullOrWhiteSpace(text))
-        {
-            return "";
-        }
-
-        string line = string.Join(' ', new string([.. text.Select(static c => c is >= ' ' and <= '~' ? c : ' ')])
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries));
-        return line.Length <= MaximumReasonLength ? line : string.Concat(line.AsSpan(0, MaximumReasonLength - 3), "...");
-    }
 }
 
 /// <summary>

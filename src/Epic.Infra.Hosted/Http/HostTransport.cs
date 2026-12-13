@@ -101,12 +101,30 @@ public sealed class HostTransport : IDisposable
         }
         catch (HttpRequestException failure)
         {
-            throw new HostUnavailableException(NeverLeft(failure) ? HostUnavailableReason.NoConnection : HostUnavailableReason.NoAnswer, failure);
+            throw new HostUnavailableException(NeverLeft(failure) ? HostUnavailableReason.NoConnection : HostUnavailableReason.NoAnswer,
+                WithoutAnswer(failure));
         }
         catch (IOException failure)
         {
-            throw new HostUnavailableException(HostUnavailableReason.NoAnswer, failure);
+            throw new HostUnavailableException(HostUnavailableReason.NoAnswer, WithoutAnswer(failure));
         }
+    }
+
+    // For an answer that is no valid HTTP, .NET quotes the line that it cannot read: the status line, a header or the
+    // length of a part. Such a line can repeat what the other side was sent, and a log writes a failure with everything
+    // behind it. So the quote goes no further, and what stays is the kind of the failure.
+    private static Exception WithoutAnswer(Exception failure)
+    {
+        for (Exception? cause = failure; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is HttpRequestException { HttpRequestError: HttpRequestError.InvalidResponse }
+                or HttpIOException { HttpRequestError: HttpRequestError.InvalidResponse })
+            {
+                return new HttpRequestException(HttpRequestError.InvalidResponse, "The answer is not valid HTTP.");
+            }
+        }
+
+        return failure;
     }
 
     // Without a connection the request never left, so a write that fails this way stored nothing.

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -44,9 +45,22 @@ internal sealed partial class SignInHttp(HostTransport transport)
     }
 
     /// <summary>
-    /// Gives an address as a person may read it: without a query, which can hold values of a sign-in.
+    /// Gives an address as a person may read it: the scheme, the host name in its ASCII form and the port. An address can
+    /// come from the metadata of a host or an authorization server, and any other part of it can hold a value that one of
+    /// them was sent, such as a token.
     /// </summary>
-    internal static string Shown(Uri address) => address.IsAbsoluteUri ? address.GetLeftPart(UriPartial.Path) : "a relative address";
+    internal static string Shown(Uri address)
+    {
+        if (!address.IsAbsoluteUri)
+        {
+            return "a relative address";
+        }
+
+        string host = address.HostNameType == UriHostNameType.Dns ? address.IdnHost : address.Host;
+        return address.IsDefaultPort
+            ? $"{address.Scheme}://{host}"
+            : string.Create(CultureInfo.InvariantCulture, $"{address.Scheme}://{host}:{address.Port}");
+    }
 
     // RFC 9728, section 5.1: a resource names its metadata in the resource_metadata parameter of a Bearer challenge.
     private static string? MetadataAddress(HttpHeaderValueCollection<AuthenticationHeaderValue> challenges) => challenges
@@ -86,6 +100,12 @@ internal sealed partial class SignInHttp(HostTransport transport)
 /// </remarks>
 internal sealed record SignInAnswer(int Status, string? MetadataAddress, JsonElement? Json)
 {
+    /// <summary>
+    /// Describes the answer without its body, which can hold tokens, so that it can appear in a log or a message.
+    /// </summary>
+    /// <returns>The status.</returns>
+    public override string ToString() => $"answer of a sign-in with status {Status}";
+
     /// <summary>
     /// Reads a member that is a string.
     /// </summary>
@@ -129,8 +149,7 @@ internal sealed record SignInAnswer(int Status, string? MetadataAddress, JsonEle
         long seconds = value.ValueKind switch
         {
             JsonValueKind.Number when value.TryGetInt64(out long number) => number,
-            JsonValueKind.String when long.TryParse(value.GetString(), System.Globalization.NumberStyles.None,
-                System.Globalization.CultureInfo.InvariantCulture, out long digits) => digits,
+            JsonValueKind.String when long.TryParse(value.GetString(), NumberStyles.None, CultureInfo.InvariantCulture, out long digits) => digits,
             _ => 0
         };
         return seconds is > 0 and <= 366L * 24 * 60 * 60 ? TimeSpan.FromSeconds(seconds) : null;

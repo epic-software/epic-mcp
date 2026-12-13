@@ -41,8 +41,8 @@ public enum HostUnavailableReason
 }
 
 /// <summary>
-/// Reports that a request to the host produced no usable answer. The message holds nothing of an answer's body and
-/// nothing of a token.
+/// Reports that a request to the host produced no usable answer. The message holds nothing of an answer and nothing of
+/// a token, and neither does the failure behind it.
 /// </summary>
 public sealed class HostUnavailableException : Exception
 {
