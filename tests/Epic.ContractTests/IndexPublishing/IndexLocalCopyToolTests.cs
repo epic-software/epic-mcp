@@ -98,12 +98,12 @@ public sealed class IndexLocalCopyToolTests
             }
             """));
         await Assert.That(await SchemaProblemsAsync(session, CompareTool, result, cancellationToken)).IsEmpty();
-        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.ComparedWithPlan });
     }
 
     /// <summary>
     /// When this PC does not hold the index the comparison is returned without a plan, so the view can offer to make
-    /// the copy.
+    /// the copy. The two places are read once for it, as for an index that this PC holds.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
@@ -128,6 +128,7 @@ public sealed class IndexLocalCopyToolTests
         await Assert.That(content.GetProperty("things").EnumerateArray().Select(thing => thing.GetProperty("state").GetString()!).Distinct())
             .IsEquivalentTo(new[] { "onlyOnHost" });
         await Assert.That(await SchemaProblemsAsync(session, CompareTool, result, cancellationToken)).IsEmpty();
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.ComparedWithPlan });
     }
 
     /// <summary>

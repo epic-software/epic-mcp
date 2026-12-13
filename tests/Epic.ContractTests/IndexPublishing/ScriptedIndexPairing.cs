@@ -20,6 +20,11 @@ internal sealed class ScriptedIndexPairing : IIndexPairing
     internal const string Compared = "compare";
 
     /// <summary>
+    /// How <see cref="Calls"/> names a comparison with the plan from the same reading.
+    /// </summary>
+    internal const string ComparedWithPlan = "compare with plan";
+
+    /// <summary>
     /// How <see cref="Calls"/> names a fetch.
     /// </summary>
     internal const string Fetched = "fetch";
@@ -109,18 +114,23 @@ internal sealed class ScriptedIndexPairing : IIndexPairing
         AnswerAsync(Compared, (index, dossierId, false), Compare);
 
     /// <inheritdoc/>
-    public async Task<ComparedPlan> CompareWithPlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken)
-    {
-        try
+    /// <remarks>
+    /// It is one reading of the two places and one call in <see cref="Calls"/>. The answer is the plan of the test with
+    /// its comparison, or the comparison of the test alone when its plan says that this PC does not hold the index.
+    /// </remarks>
+    public Task<ComparedPlan> CompareWithPlanAsync(IndexDestination index, Guid? dossierId, bool publishMine, CancellationToken cancellationToken) =>
+        AnswerAsync(ComparedWithPlan, (index, dossierId, publishMine), () =>
         {
-            PublishPlan plan = await PlanAsync(index, dossierId, publishMine, cancellationToken);
-            return new(plan.Comparison, plan);
-        }
-        catch (IndexNotFoundException)
-        {
-            return new(await CompareAsync(index, dossierId, cancellationToken), null);
-        }
-    }
+            try
+            {
+                PublishPlan plan = Plan();
+                return new ComparedPlan(plan.Comparison, plan);
+            }
+            catch (IndexNotFoundException)
+            {
+                return new ComparedPlan(Compare(), null);
+            }
+        });
 
     /// <inheritdoc/>
     public Task<IndexTransfer> FetchAsync(IndexDestination index, Guid? dossierId, bool takeHost, CancellationToken cancellationToken) =>

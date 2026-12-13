@@ -59,9 +59,8 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     /// Compares an index on this PC with the host and says what a publish would send and leave.
     /// </summary>
     /// <remarks>
-    /// The plan is asked first, because it holds the comparison it was computed from: an index that this PC holds is
-    /// then read once in each place. Only when this PC does not hold the index, or not the dossier, is the comparison
-    /// asked by itself, and it is returned without a plan.
+    /// The comparison and the plan come from one reading of the two places. When this PC does not hold the index, or
+    /// not the dossier, there is nothing to publish and the comparison is returned without a plan.
     /// </remarks>
     /// <param name="workspaceId">ID of the workspace that owns the index, in both places.</param>
     /// <param name="shortKey">Key of the index within the workspace, in both places.</param>
@@ -75,19 +74,7 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     public partial ValueTask<CallToolResult> Compare(Guid workspaceId, string shortKey, Guid? dossierId = null, bool publishMine = false,
         CancellationToken cancellationToken = default) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () =>
-        {
-            var index = new IndexDestination(workspaceId, shortKey);
-            try
-            {
-                return LocalCopyComparisonResult.From(await pairing.PlanAsync(index, dossierId, publishMine, cancellationToken));
-            }
-            catch (IndexNotFoundException)
-            {
-                // This PC holds no such index or no such dossier, so there is no plan. The comparison says where it is,
-                // and is itself refused as not found when the host holds none either.
-                return LocalCopyComparisonResult.From(await pairing.CompareAsync(index, dossierId, cancellationToken));
-            }
-        });
+            LocalCopyComparisonResult.From(await pairing.CompareWithPlanAsync(new(workspaceId, shortKey), dossierId, publishMine, cancellationToken)));
 
     /// <summary>
     /// Brings what is only on the host into the copy of an index on this PC.

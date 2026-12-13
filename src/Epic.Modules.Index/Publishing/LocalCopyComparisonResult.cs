@@ -34,29 +34,18 @@ internal sealed record LocalCopyComparisonResult(
     [property: Description("What differs and a publish would leave, each with the reason; empty when nothing would be left.")] IReadOnlyList<LocalCopyStep> WouldLeave)
 {
     /// <summary>
-    /// Projects the comparison of an index that this PC does not hold, or of a dossier that it does not hold.
+    /// Projects a comparison with the plan that follows from it.
     /// </summary>
-    /// <param name="comparison">The comparison.</param>
-    /// <returns>The comparison without a plan.</returns>
-    internal static LocalCopyComparisonResult From(IndexComparison comparison) => From(comparison, null, [], []);
-
-    /// <summary>
-    /// Projects the comparison that a plan was computed from, with the plan.
-    /// </summary>
-    /// <param name="plan">The plan.</param>
+    /// <param name="compared">The comparison, with the plan when this PC holds what was asked.</param>
     /// <returns>The comparison with what a publish would send and leave. The text of the plan is left out when nothing would be sent.</returns>
-    internal static LocalCopyComparisonResult From(PublishPlan plan)
+    internal static LocalCopyComparisonResult From(ComparedPlan compared)
     {
-        ArgumentNullException.ThrowIfNull(plan);
-        return From(plan.Comparison, plan.WouldSend.Count > 0 ? plan.Text : null, plan.WouldSend, plan.WouldLeave);
-    }
-
-    private static LocalCopyComparisonResult From(IndexComparison comparison, string? plan, IReadOnlyList<TransferStep> send,
-        IReadOnlyList<TransferStep> leave)
-    {
-        ArgumentNullException.ThrowIfNull(comparison);
+        ArgumentNullException.ThrowIfNull(compared);
+        (IndexComparison comparison, PublishPlan? plan) = compared;
+        IReadOnlyList<TransferStep> send = plan?.WouldSend ?? [];
+        IReadOnlyList<TransferStep> leave = plan?.WouldLeave ?? [];
         return new(LocalCopyIndex.From(comparison.Index), comparison.DossierId, comparison.OnThisPc, comparison.OnTheHost,
-            comparison.WorkspaceOnThisPc, comparison.WorkspaceOnTheHost, [.. comparison.Things.Select(LocalCopyThing.From)], plan,
-            [.. send.Select(LocalCopyStep.From)], [.. leave.Select(LocalCopyStep.From)]);
+            comparison.WorkspaceOnThisPc, comparison.WorkspaceOnTheHost, [.. comparison.Things.Select(LocalCopyThing.From)],
+            send.Count > 0 ? plan?.Text : null, [.. send.Select(LocalCopyStep.From)], [.. leave.Select(LocalCopyStep.From)]);
     }
 }
