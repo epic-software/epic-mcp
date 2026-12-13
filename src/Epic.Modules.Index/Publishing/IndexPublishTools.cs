@@ -1,0 +1,283 @@
+using System.ComponentModel;
+using System.Text.Json;
+using Epic.Index;
+using Epic.Index.Domain;
+using Epic.Mcp;
+using Epic.Modules.Index.Pairing;
+using Epic.Requests;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
+
+namespace Epic.Modules.Index.Publishing;
+
+/// <summary>
+/// Offers a model the three tools that carry an index between this PC and the host: fetch, the preview of a publish,
+/// and the publish.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The three return text only: no structured content and no output schema, as the tools of typed requests do. A fetch
+/// and a publish answer with a receipt of the request library. A refusal is an error result whose text is the receipt
+/// and whose metadata carries the failure, as every other failed Index tool call does.
+/// </para>
+/// <para>
+/// A model writes on this PC only. The publish is its one door to the host, and that door asks the person: nothing is
+/// sent before the person said yes through the client, and a client that cannot ask gets a refusal. The tool has no
+/// argument that stands for the yes, because a model can set an argument itself.
+/// </para>
+/// <para>
+/// The tools are registered in every installation. On an installation that is not connected to a host the pairing
+/// refuses each of them. Whether a call reaches outside the PC is declared where the tools are registered.
+/// </para>
+/// <para>
+/// The class and its tool methods are <c>partial</c> so the MCP SDK generator copies each <c>param</c> text of a
+/// method into the input schema, where a model reads it.
+/// </para>
+/// </remarks>
+/// <param name="pairing">Compares the two places and carries what differs.</param>
+/// <param name="storages">The storages of the installation. The local one says whether a workspace may be reached.</param>
+/// <param name="authorization">The permissions and the budget of the caller.</param>
+/// <param name="recorder">Takes the record of each fetch and each publish.</param>
+/// <param name="receipts">
+/// Keeps the receipt of a publish that completed, under its plan. A host that composes the module without the SQL
+/// storage has none: a publish then works and keeps nothing. A repeat of it is refused, because the host changed with
+/// the first call, and does not get the first receipt.
+/// </param>
+internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStorages storages, ICapabilityAuthorization authorization,
+    IRequestRecorder recorder, IIndexPublishReceipts? receipts = null)
+{
+    /// <summary>
+    /// Names the tool that brings what is only on the host into the copy on this PC.
+    /// </summary>
+    internal const string FetchName = "index_fetch";
+
+    /// <summary>
+    /// Names the tool that says what a publish would send.
+    /// </summary>
+    internal const string PreviewName = "index_publish_preview";
+
+    /// <summary>
+    /// Names the tool that sends local changes to the host.
+    /// </summary>
+    internal const string PublishName = "index_publish";
+
+    private const string NotAPlan =
+        "That text is not a plan. A plan is the member plan of a result of " + PreviewName + ", passed unchanged.";
+
+    private const string PlanChanged =
+        "Either place changed since the preview, so the plan no longer says what would be sent. Nothing was sent.";
+
+    private const string Declined = "The person declined the publish. Nothing was sent.";
+
+    private const string CannotAsk =
+        "This client cannot ask the person, and Epic sends nothing to the host without their yes. Nothing was sent.";
+
+    private const string NotKept =
+        "The receipt could not be kept on this PC. Do not repeat this plan: the host changed with this publish, so a repeat is refused.";
+
+    /// <summary>
+    /// Brings what is only on the host into the copy of an index on this PC, and answers with a receipt.
+    /// </summary>
+    /// <remarks>
+    /// Every call is a new request with a new request ID. A repeat is safe without one: what this PC already holds is
+    /// not fetched twice. An address of another form is refused before a permission is demanded.
+    /// </remarks>
+    /// <param name="address">Address of an index, or of one dossier to fetch only that dossier and its sources.</param>
+    /// <param name="takeHost">For one dossier that changed in both places: save the version of the host as the next local revision. The local work stays readable as earlier revisions.</param>
+    /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
+    /// <returns>The receipt as one block of JSON text: what was brought, what was already there and what was left, with the reason.</returns>
+    [McpServerTool(Name = FetchName, Title = "Fetch an index from the host", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Brings what is only on the host into the copy of an index on this PC: folders, documents and the newest revision of each dossier where the host is ahead. Makes the copy when there is none. Writes nothing to the host and overwrites nothing local. Returns what was brought and what was left, with the reason.")]
+    public async partial ValueTask<CallToolResult> Fetch(string address, bool takeHost = false, CancellationToken cancellationToken = default)
+    {
+        var requestId = Guid.NewGuid();
+        RequestReceipt receipt;
+        if (TransferTarget.Read(address) is not { } target)
+        {
+            receipt = TransferReceipts.Refuse(TransferVocabulary.Fetch, requestId, RequestCode.InvalidTarget, TransferTarget.NoTarget);
+        }
+        else
+        {
+            receipt = await IndexToolEnvelope.Invocation.InvokeAsync(authorization, [IndexActions.Read, IndexActions.Write], writes: true,
+                async () => await pairing.FetchAsync(target.Index, target.DossierId, takeHost, cancellationToken)) switch
+            {
+                ModuleResult<IndexTransfer>.Succeeded ran => TransferReceipts.Of(TransferVocabulary.Fetch, requestId, ran.Value, authorization),
+                ModuleResult<IndexTransfer>.Failed failed => TransferReceipts.Refuse(TransferVocabulary.Fetch, requestId, failed.Failure, failed.Cause)
+            };
+        }
+
+        return Answer(TransferVocabulary.Fetch, receipt, confirmed: false);
+    }
+
+    /// <summary>
+    /// Says what a publish would send and what it would leave, and returns the plan that a publish takes.
+    /// </summary>
+    /// <remarks>
+    /// The preview reads both places and writes in neither. It is no request and has no receipt: a refusal is the
+    /// error result of a read, as <c>index_read</c> gives it.
+    /// </remarks>
+    /// <param name="address">Address of an index, or of one dossier to publish only that dossier and its sources.</param>
+    /// <param name="publishMine">For one dossier that changed in both places: publish the local version as the next revision on the host. The version of the host stays readable there.</param>
+    /// <param name="cancellationToken">Cancels the reads.</param>
+    /// <returns>One block of JSON text: the address, what would be sent, what would be left, one line that counts both, the plan when something would be sent, and the next step.</returns>
+    [McpServerTool(Name = PreviewName, Title = "Preview a publish to the host", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Shows what index_publish would send to the host for an index or one dossier, and what it would leave and why. Changes nothing. Returns the plan that index_publish takes. Show the person what would be sent before you publish.")]
+    public partial ValueTask<CallToolResult> Preview(string address, bool publishMine = false, CancellationToken cancellationToken = default) =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () =>
+        {
+            TransferTarget target = TransferTarget.Read(address) ?? throw new IndexRuleException(TransferTarget.NoTarget, nameof(address));
+            return ToolResults.Text(PublishPreviewText.Write(
+                await pairing.PlanAsync(target.Index, target.DossierId, publishMine, cancellationToken)));
+        });
+
+    /// <summary>
+    /// Sends what a plan names to the host, after the person said yes, and answers with a receipt.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The order of the steps is the body of this method, and a step that moves, moves here. It reads the plan. It
+    /// demands the permission to read and checks that the installation allows a write to the host, which draws nothing
+    /// from the budget of such writes. It refuses a workspace that this installation may not serve. It returns the
+    /// receipt that is kept under the plan, and then asks nobody. It computes the plan again and refuses when either
+    /// place changed. It asks the person once. Only after the yes it sends, and each write to the host then demands
+    /// its permission and draws on its budget. A run that reached its end keeps its receipt under the plan.
+    /// </para>
+    /// <para>
+    /// The request ID follows from the plan, so a repeat of the same plan carries the same ID. On the protocol
+    /// revision that answers with an input-required result this method runs twice: the first run ends at the question
+    /// and the second run, with the answer, passes the same steps and asks the same text.
+    /// </para>
+    /// </remarks>
+    /// <param name="plan">The plan from index_publish_preview.</param>
+    /// <param name="requestContext">The request, which carries what the client can do and the person's answer.</param>
+    /// <param name="cancellationToken">Cancels the run. What it sent before stays.</param>
+    /// <returns>The receipt as one block of JSON text: what was sent, what was already there and what was left, or why nothing was sent.</returns>
+    [McpServerTool(Name = PublishName, Title = "Publish an index to the host", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Sends local changes of an index to the host, where everyone who signs in there reads them. Takes the plan of index_publish_preview and sends exactly that. Epic asks the person once before it sends anything. Refused when either place changed since the preview. Returns what was sent, what was already there and what was left.")]
+    public async partial ValueTask<CallToolResult> Publish(string plan, RequestContext<CallToolRequestParams> requestContext,
+        CancellationToken cancellationToken = default)
+    {
+        // The plan. Two spellings of one plan are one plan, so the request ID and the kept receipt go by its one form.
+        PublishPlanReference? reference = PublishPlanText.Read(plan);
+        string text = reference is null ? plan ?? "" : PublishPlanText.Write(reference with { Digest = reference.Digest.ToUpperInvariant() });
+        Guid requestId = TransferReceipts.PublishRequestId(text);
+        if (reference is null)
+        {
+            return Answer(TransferVocabulary.Publish, TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.InvalidInput, NotAPlan,
+                field: nameof(plan), next: "Run " + PreviewName + " and pass the plan it returns."), confirmed: false);
+        }
+
+        bool confirmed = false;
+        RequestReceipt receipt = await IndexToolEnvelope.Invocation.InvokeAsync(authorization, [IndexActions.Read], writes: true, async () =>
+        {
+            // The permission. A caller who may not write to the host is refused here, before a kept receipt is read and
+            // before the person is asked. The check draws nothing: the budget is drawn for each write, after the yes.
+            if (!authorization.Allows(IndexActions.Share))
+            {
+                throw new CapabilityDeniedException(IndexActions.Share);
+            }
+
+            // The kept receipt. A publish that completed under this plan is answered again, and nobody is asked.
+            if (await FindKeptAsync(reference.Index, text, cancellationToken) is { } kept)
+            {
+                return TransferReceipts.Repeat(requestId, kept);
+            }
+
+            // The plan again. A digest that differs means that either place changed since the preview.
+            PublishPlan current = await pairing.PlanAsync(reference.Index, reference.DossierId, reference.PublishMine, cancellationToken);
+            if (!string.Equals(current.Digest, reference.Digest, StringComparison.OrdinalIgnoreCase))
+            {
+                return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
+                    next: "Run " + PreviewName + " again and show the person what would be sent now.");
+            }
+
+            if (current.WouldSend.Count == 0)
+            {
+                // A preview hands out no plan for this. Nothing would be sent, so nobody is asked and the pairing is not run.
+                return TransferReceipts.Of(TransferVocabulary.Publish, requestId, new(current.Index, current.DossierId, current.WouldLeave), authorization);
+            }
+
+            // The person's yes. Nothing above wrote anything, and nothing below runs without it.
+            switch (await PersonConfirmation.AskAsync(requestContext, PublishQuestion.Of(current), cancellationToken))
+            {
+                case PersonAnswer.Yes:
+                    break;
+                case PersonAnswer.No:
+                    return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.Declined, Declined,
+                        next: "Do not publish this again unless the person asks for it.");
+                default:
+                    return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.CannotAsk, CannotAsk,
+                        next: "The person can publish from the Index view of Epic, which asks them itself.");
+            }
+
+            confirmed = true;
+
+            // The run. Each write to the host demands its permission first, which draws on the budget of such writes.
+            IndexTransfer transfer = await pairing.PublishAsync(current, () => authorization.Demand(IndexActions.Share), cancellationToken);
+            RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer, authorization);
+            return transfer.Stopped is null ? await KeepAsync(text, sent) : sent;
+        }) switch
+        {
+            ModuleResult<RequestReceipt>.Succeeded decided => decided.Value,
+            ModuleResult<RequestReceipt>.Failed failed => TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, failed.Failure, failed.Cause)
+        };
+        return Answer(TransferVocabulary.Publish, receipt, confirmed);
+    }
+
+    // The last two steps of every fetch and publish: the log line, and the receipt as the result of the tool.
+    private CallToolResult Answer(TransferVocabulary words, RequestReceipt receipt, bool confirmed)
+    {
+        // The record names a fixed type, an ID and fixed names, so the log line holds no text that a client sent.
+        recorder.Record(new(words.Type, TransferVocabulary.Version, receipt.RequestId, receipt.Outcome, receipt.Code, RequestDoor.ModelTool, confirmed,
+            Fingerprint: null));
+        return ToolResults.Receipt(receipt);
+    }
+
+    // Finds what an earlier publish under this plan made. Receipts are kept by the text of the plan alone, so nothing
+    // in their table knows the operator's workspace limit. The local catalog knows it: reading the index there refuses
+    // a workspace outside the limit, and an index that this PC does not hold, as it does for every other Index tool.
+    private async ValueTask<RequestMade?> FindKeptAsync(IndexDestination index, string plan, CancellationToken cancellationToken)
+    {
+        if (receipts is null)
+        {
+            return null;
+        }
+
+        _ = await storages.Local.Catalogs.SourcesAsync(index.WorkspaceId, index.ShortKey, cancellationToken);
+        return await receipts.FindAsync(plan, cancellationToken) is { } kept ? ReadKept(kept) : null;
+    }
+
+    // Keeps the receipt of a run that reached its end. The host holds what was sent whether or not this write works,
+    // so a failure here does not turn the receipt into a refusal: it says that a repeat will not find it. A caller who
+    // gave up in this last step is the one whose repeat needs the receipt, so the write is not cancelled with the call.
+    private async ValueTask<RequestReceipt> KeepAsync(string plan, RequestReceipt receipt)
+    {
+        try
+        {
+            if (receipts is not null)
+            {
+                await receipts.KeepAsync(plan, new RequestMade(receipt.Effects, receipt.Difference ?? "").ToJson(), CancellationToken.None);
+                return receipt;
+            }
+        }
+        catch (IndexStorageException)
+        {
+            // The receipt below says that nothing was kept.
+        }
+
+        return receipt with { Next = receipt.Next is null ? NotKept : $"{receipt.Next} {NotKept}" };
+    }
+
+    // A kept receipt that cannot be read is invalid data of the storage on this PC, and is reported as such.
+    private static RequestMade ReadKept(string kept)
+    {
+        try
+        {
+            return RequestMade.Read(kept);
+        }
+        catch (JsonException error)
+        {
+            throw new IndexStorageException("The receipt that is kept for this plan on this PC cannot be read.", error);
+        }
+    }
+}

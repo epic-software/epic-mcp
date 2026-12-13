@@ -29,7 +29,10 @@ internal static class ToolSurface
     /// The tools that return text only, because only a model reads them. Such a tool has one form of result and
     /// declares no output schema, so that no client hands a model another form than the one the tool wrote.
     /// </summary>
-    internal static readonly IReadOnlySet<string> TextOnly = new HashSet<string>(StringComparer.Ordinal) { "index_change", "index_read" };
+    internal static readonly IReadOnlySet<string> TextOnly = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "index_change", "index_read", "index_fetch", "index_publish_preview", "index_publish"
+    };
 
     /// <summary>
     /// Lists what one module's tools lack, including a difference between the tools it declares and the tools it lists.

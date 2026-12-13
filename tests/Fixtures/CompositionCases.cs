@@ -21,7 +21,8 @@ internal static class CompositionCases
         ["index"] = ["index_catalog", "index_sources", "index_document_read", "index_create", "index_folder_create", "index_upload",
             "index_document_summary_read", "index_document_summary_save", "index_document_summary_request", "index_document_summary_status",
             "index_dossier_list", "index_dossier_read", "index_dossier_page_read", "index_dossier_source_read", "index_dossier_activity",
-            "index_dossier_draft_read", "index_dossier_upload", "index_dossier_save", "index_read", "index_change"]
+            "index_dossier_draft_read", "index_dossier_upload", "index_dossier_save", "index_read", "index_change",
+            "index_fetch", "index_publish_preview", "index_publish"]
     };
     internal static readonly IReadOnlyDictionary<string, string[]> Actions = new Dictionary<string, string[]>
     {

@@ -2,6 +2,7 @@ using System.Reflection;
 using Epic.Index;
 using Epic.Index.Requests;
 using Epic.Mcp;
+using Epic.Modules.Index.Publishing;
 using Epic.Modules.Index.Requests;
 using Epic.Modules.Index.SchemaText;
 using Epic.Requests;
@@ -25,6 +26,11 @@ namespace Epic.Modules.Index;
 /// <para>
 /// The two tools of typed requests (<see cref="IndexRequestTools"/>) are for a model only. The tool that takes a
 /// request gets the names of the request types of the installation here, from the registry.
+/// </para>
+/// <para>
+/// The tools that carry an index between this PC and the host take no storage, because each of them works on both
+/// places. Three are for a model only (<see cref="IndexPublishTools"/>). In a connected installation they declare the
+/// open world as well. They are registered in both modes, and an installation without a host refuses their calls.
 /// </para>
 /// </remarks>
 internal static class IndexToolSurface
@@ -50,7 +56,10 @@ internal static class IndexToolSurface
         AppOnly(nameof(IndexTools.RequestSummary)),
         AppOnly(nameof(IndexTools.SummaryStatus)),
         Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Read), [McpUiToolVisibility.Model]),
-        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Change), [McpUiToolVisibility.Model])
+        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Change), [McpUiToolVisibility.Model]),
+        Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Fetch), [McpUiToolVisibility.Model]),
+        Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Preview), [McpUiToolVisibility.Model]),
+        Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Publish), [McpUiToolVisibility.Model])
     ];
 
     /// <summary>
@@ -77,7 +86,8 @@ internal static class IndexToolSurface
             ?? throw new InvalidOperationException($"Missing Index tool method '{methodName}'.");
         var name = method.GetCustomAttribute<McpServerToolAttribute>()?.Name
             ?? throw new InvalidOperationException($"Index tool '{methodName}' must declare its wire name.");
-        return new(method, name, visibility, method.GetParameters().Any(parameter => parameter.ParameterType == typeof(IndexStorage?)));
+        return new(method, name, visibility, method.GetParameters().Any(parameter => parameter.ParameterType == typeof(IndexStorage?)),
+            tools == typeof(IndexPublishTools));
     }
 
     private static McpServerTool Create(ToolMethod registration, bool connected, RequestRegistry<IndexRequestOperations> requests)
@@ -93,10 +103,13 @@ internal static class IndexToolSurface
         if (registration.TakesStorage)
         {
             StorageNamedResult.Declare(tool.ProtocolTool);
-            if (connected)
-            {
-                (tool.ProtocolTool.Annotations ??= new()).OpenWorldHint = true;
-            }
+        }
+
+        // A call of either kind of tool can reach the host of a connected installation: one names the storage, the
+        // other works on both places.
+        if (connected && (registration.TakesStorage || registration.PairsWithHost))
+        {
+            (tool.ProtocolTool.Annotations ??= new()).OpenWorldHint = true;
         }
 
         if (registration.Name == IndexRequestTools.ChangeName)
@@ -107,5 +120,5 @@ internal static class IndexToolSurface
         return tool;
     }
 
-    private sealed record ToolMethod(MethodInfo Method, string Name, string[]? Visibility, bool TakesStorage);
+    private sealed record ToolMethod(MethodInfo Method, string Name, string[]? Visibility, bool TakesStorage, bool PairsWithHost);
 }

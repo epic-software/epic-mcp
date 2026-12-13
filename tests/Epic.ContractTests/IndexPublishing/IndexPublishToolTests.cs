@@ -1,0 +1,414 @@
+using System.Text.Json.Nodes;
+using System.Threading.RateLimiting;
+using Epic.ContractTests.ConnectedMode;
+using Epic.Database.Migrations;
+using Epic.Index;
+using Epic.Mcp.Host;
+using Epic.Modules.Index.Publishing;
+using Epic.Testing;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using ModelContextProtocol.Protocol;
+
+namespace Epic.ContractTests.IndexPublishing;
+
+/// <summary>
+/// Verifies <c>index_publish</c>, the one door of a model to the host: it takes a plan, sends nothing before the
+/// person said yes, and answers a repeat of a publish that completed from the receipt that was kept.
+/// </summary>
+/// <remarks>
+/// The scripted pairing records its calls and the question to the person in one list, so the order of the steps is
+/// read from that list.
+/// </remarks>
+[Property("Boundary", "Contract")]
+public sealed class IndexPublishToolTests
+{
+    private const string Tool = "index_publish";
+
+    private static string Plan => TransferSamples.Plan().Text;
+
+    /// <summary>
+    /// After the person's yes the plan is sent once, on either protocol revision. The receipt names what was sent and
+    /// what was left, and it is kept under the plan.
+    /// </summary>
+    /// <param name="protocolVersion">The revision the client connects with.</param>
+    /// <param name="steps">The order of the steps. With per-request capabilities the tool runs again with the answer.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments(WorkspaceWire.Handshake, "plan ask publish")]
+    [Arguments(WorkspaceWire.PerRequest, "plan ask plan publish")]
+    public async Task Publish_PersonSaysYes_SendsThePlanOnceAndKeepsTheReceipt(string protocolVersion, string steps, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept", protocolVersion);
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError == true).IsFalse();
+        await Assert.That(receipt.ToJsonString()).IsEqualTo(IndexPublishingSession.Compact($$"""
+            {
+              "type": "index.publish", "version": 1, "requestId": "{{TransferReceipts.PublishRequestId(Plan)}}", "outcome": "applied",
+              "effects": [
+                { "kind": "sent_document", "address": "{{TransferSamples.IndexAddressText}}/documents/a1b2c3d4" },
+                {
+                  "kind": "sent_dossier", "address": "{{TransferSamples.DossierAddressText}}",
+                  "previousRevision": "{{TransferSamples.Earlier}}", "revision": "{{TransferSamples.Newest}}"
+                },
+                {
+                  "kind": "left_document", "address": "{{TransferSamples.IndexAddressText}}/documents/e5f6a7b8",
+                  "reason": "The host holds another document with that filename in that folder."
+                }
+              ],
+              "difference": "Sent 1 folder, 1 document and 1 dossier. Left 1 document.",
+              "next": "Read why each thing was left; where the host is ahead, run index_fetch first and then index_publish_preview again."
+            }
+            """));
+        await Assert.That(string.Join(' ', pairing.Calls)).IsEqualTo(steps);
+        await Assert.That(session.Questions).IsEquivalentTo(new[] { PublishQuestion.Of(TransferSamples.Plan()) });
+        await Assert.That(receipts.Kept.Keys).IsEquivalentTo(new[] { Plan });
+    }
+
+    /// <summary>
+    /// A repeat of a publish that completed, such as after a lost answer, returns what the first call made as already
+    /// applied, with the same request ID. Nobody is asked and the pairing is not reached.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ReceiptKeptUnderThePlan_IsAlreadyAppliedAndAsksNobody(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession before = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), receipts, cancellationToken, "accept");
+        JsonObject first = IndexRequestDoor.ReceiptOf(await before.CallAsync(Tool, new { plan = Plan }, cancellationToken));
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "decline");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject repeat = IndexRequestDoor.ReceiptOf(result);
+        first["outcome"] = "already_applied";
+        await Assert.That(result.IsError == true).IsFalse();
+        await Assert.That(repeat.ToJsonString()).IsEqualTo(first.ToJsonString());
+        await Assert.That(pairing.Calls).IsEmpty();
+        await Assert.That(session.Questions).IsEmpty();
+    }
+
+    /// <summary>
+    /// A text that is no plan is refused as invalid input that names the argument, before anything else happens.
+    /// </summary>
+    /// <param name="plan">The text.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments("")]
+    [Arguments("publish everything")]
+    [Arguments("publish-v1.plain.AAAA@epic://index/71000000-0000-0000-0000-000000000001/arch")]
+    public async Task Publish_ATextThatIsNoPlan_IsRefusedAsInvalidInput(string plan, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "field"))).IsEqualTo(("rejected", "invalid_input", "plan"));
+        await Assert.That((pairing.Calls.Count, receipts.Lookups)).IsEqualTo((0, 0));
+    }
+
+    /// <summary>
+    /// A plan is refused when either place changed since the preview, with the next step to preview again. Nobody is
+    /// asked about a plan that no longer says what would be sent.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_EitherPlaceChangedSinceThePreview_IsRefusedAsHeadChanged(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing { Plan = () => TransferSamples.Plan(digest: new string('B', 64)) };
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("rejected", "head_changed", "refresh"));
+        await Assert.That(Text(receipt, "next")).StartsWith("Run index_publish_preview again");
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
+    }
+
+    /// <summary>
+    /// A person who declines or dismisses the question refuses the publish: nothing is sent and no receipt is kept.
+    /// </summary>
+    /// <param name="protocolVersion">The revision the client connects with.</param>
+    /// <param name="answer">What the person did with the question.</param>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [Arguments(WorkspaceWire.Handshake, "decline")]
+    [Arguments(WorkspaceWire.PerRequest, "decline")]
+    [Arguments(WorkspaceWire.PerRequest, "cancel")]
+    public async Task Publish_PersonSaysNo_SendsNothing(string protocolVersion, string answer, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, answer, protocolVersion);
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("rejected", "declined", "no_retry"));
+        await Assert.That(session.Questions.Count).IsEqualTo(1);
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
+        await Assert.That(receipts.Kept).IsEmpty();
+    }
+
+    /// <summary>
+    /// A client that cannot ask its person gets a refusal, and nothing is sent. The tool has no argument that claims
+    /// the yes, and a call that sends one all the same sends nothing either.
+    /// </summary>
+    /// <param name="protocolVersion">The revision the client connects with.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(WorkspaceWire.Handshake)]
+    [Arguments(WorkspaceWire.PerRequest)]
+    public async Task Publish_ClientCannotAsk_SendsNothing(string protocolVersion, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken,
+            protocolVersion: protocolVersion);
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        CallToolResult claimed = await session.CallAsync(Tool, new { plan = Plan, confirmed = true }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("rejected", "cannot_ask", "no_retry"));
+        await Assert.That((result.IsError, claimed.IsError)).IsEqualTo((true, true));
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
+    }
+
+    /// <summary>
+    /// Each write to the host draws on the budget for sharing. When it is spent the publish stops, names what was
+    /// sent, and keeps no receipt, because the same plan no longer holds.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_SharingBudgetSpentHalfway_IsPartlyAppliedAndKeepsNoReceipt(CancellationToken cancellationToken)
+    {
+        // Arrange
+        static TokenBucketRateLimiter Budget(int calls) => new(new TokenBucketRateLimiterOptions
+        {
+            TokenLimit = calls,
+            TokensPerPeriod = 1,
+            ReplenishmentPeriod = TimeSpan.FromHours(1),
+            QueueLimit = 0,
+            AutoReplenishment = false
+        });
+        var pairing = new ScriptedIndexPairing();
+        var receipts = new InMemoryPublishReceipts();
+        using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization(null), Budget(100), Budget(100), sharing: Budget(2));
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept",
+            authorization: authorization);
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("partly_applied", "budget_spent", "wait"));
+        await Assert.That(Text(receipt, "difference")).IsEqualTo("Sent 1 folder and 1 document. Left 1 document and 1 dossier.");
+        await Assert.That(receipt["effects"]!.AsArray().Select(effect => effect!["kind"]!.GetValue<string>()))
+            .IsEquivalentTo(new[] { "sent_document", "left_dossier", "left_document" }, CollectionOrdering.Matching);
+        await Assert.That(Text(receipt, "next")).StartsWith("Run index_publish_preview again");
+        await Assert.That(receipts.Kept).IsEmpty();
+    }
+
+    /// <summary>
+    /// An installation that does not allow a write to the host refuses before it looks up a kept receipt and before
+    /// it asks the person.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_WithoutThePermissionToShare_IsRefusedBeforeAnybodyIsAsked(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        var receipts = new InMemoryPublishReceipts();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept",
+            authorization: new CapabilityAuthorization("index.read,index.write"));
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("rejected", "not_allowed", "after_permission"));
+        await Assert.That((pairing.Calls.Count, receipts.Lookups, session.Questions.Count)).IsEqualTo((0, 0, 0));
+    }
+
+    /// <summary>
+    /// The kept receipt of an index in a workspace outside the operator's limit is not returned. The plan is refused
+    /// as every Index tool refuses such a workspace, and the same plan without the limit gets the receipt. Both run on
+    /// the SQL storage and the workspace catalog of production.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_WorkspaceOutsideTheOperatorsLimit_IsNotFoundAlthoughAReceiptIsKept(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        string database = Path.Combine(directory.Path, "epic.db");
+        await TestDatabase.CreateAsync(database, cancellationToken);
+        var permitted = Guid.NewGuid();
+        await using (EpicDbContext db = EpicDbContextFactory.Create(database))
+        {
+            string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
+            db.InsertWorkspace(TransferSamples.Workspace.ToString("D"), organization, "hidden", "Hidden");
+            db.InsertWorkspace(permitted.ToString("D"), organization, "permitted", "Permitted");
+        }
+
+        var unlimited = new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database));
+        var limited = new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database, WorkspaceAccess.Only(permitted)));
+        new IndexCatalogs(unlimited).CreateIndex(TransferSamples.Workspace, TransferSamples.ShortKey, "Architecture", "", cancellationToken);
+        await using (IndexPublishingSession publisher = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), unlimited, cancellationToken,
+            "accept", catalogs: new IndexCatalogs(unlimited)))
+        {
+            await publisher.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        }
+
+        // Epic does not start in connected mode while the limit is set, so the limited installation is a standalone one.
+        var pairing = new ScriptedIndexPairing();
+        await using IndexPublishingSession outside = await IndexPublishingSession.StartAsync(pairing, limited, cancellationToken, "accept",
+            connected: false, catalogs: new IndexCatalogs(limited));
+        await using IndexPublishingSession inside = await IndexPublishingSession.StartAsync(pairing, unlimited, cancellationToken, "accept",
+            connected: false, catalogs: new IndexCatalogs(unlimited));
+
+        // Act
+        CallToolResult refused = await outside.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+        CallToolResult sources = await outside.CallAsync("index_sources",
+            new { workspaceId = TransferSamples.Workspace, shortKey = TransferSamples.ShortKey }, cancellationToken);
+        CallToolResult repeated = await inside.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(refused);
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "code"), Text(receipt, "message")))
+            .IsEqualTo(("rejected", "not_found", ConnectedIndexServer.MessageOf(sources)));
+        await Assert.That((ConnectedIndexServer.FailureOf(refused).Kind, ConnectedIndexServer.FailureOf(sources).Kind)).IsEqualTo(("NotFound", "NotFound"));
+        await Assert.That(receipt.ContainsKey("effects")).IsFalse();
+        await Assert.That(Text(IndexRequestDoor.ReceiptOf(repeated), "outcome")).IsEqualTo("already_applied");
+        await Assert.That(pairing.Calls).IsEmpty();
+    }
+
+    /// <summary>
+    /// A host that composes the module without the storage of kept receipts starts, and publishes. The receipt says
+    /// that it was not kept. A repeat is refused as out of date, because the host changed with the first call, and
+    /// nothing is sent twice.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_CompositionWithoutKeptReceipts_PublishesAndRefusesARepeat(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing();
+        pairing.Plan = () => TransferSamples.Plan(wouldLeave: [], digest: pairing.Sent is null ? null : new string('B', 64));
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts: null, cancellationToken, "accept");
+
+        // Act
+        JsonObject first = IndexRequestDoor.ReceiptOf(await session.CallAsync(Tool, new { plan = Plan }, cancellationToken));
+        JsonObject repeat = IndexRequestDoor.ReceiptOf(await session.CallAsync(Tool, new { plan = Plan }, cancellationToken));
+
+        // Assert
+        await Assert.That(Text(first, "outcome")).IsEqualTo("applied");
+        await Assert.That(Text(first, "next")).StartsWith("The receipt could not be kept on this PC");
+        await Assert.That((Text(repeat, "outcome"), Text(repeat, "code"))).IsEqualTo(("rejected", "head_changed"));
+        await Assert.That(session.Questions.Count).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// What was sent is on the host whether or not its receipt can be kept, so a storage that fails there does not
+    /// turn the publish into a refusal.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_ReceiptCannotBeKept_IsAppliedAndSaysSo(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var receipts = new InMemoryPublishReceipts { Failure = new IndexStorageException("The Index database cannot be updated.") };
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), receipts, cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError == true).IsFalse();
+        await Assert.That(Text(receipt, "outcome")).IsEqualTo("applied");
+        await Assert.That(Text(receipt, "next"))
+            .EndsWith("The receipt could not be kept on this PC. Do not repeat this plan: the host changed with this publish, so a repeat is refused.");
+    }
+
+    /// <summary>
+    /// The digest of a plan reads in either case, so a plan whose letters changed case is the same request with the
+    /// same kept receipt.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ThePlanInAnotherCase_IsTheSameRequest(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), new InMemoryPublishReceipts(),
+            cancellationToken, "accept");
+        JsonObject first = IndexRequestDoor.ReceiptOf(await session.CallAsync(Tool, new { plan = Plan }, cancellationToken));
+        string lower = Plan.Replace(TransferSamples.Digest, TransferSamples.Digest.ToLowerInvariant(), StringComparison.Ordinal);
+
+        // Act
+        JsonObject repeat = IndexRequestDoor.ReceiptOf(await session.CallAsync(Tool, new { plan = lower }, cancellationToken));
+
+        // Assert
+        await Assert.That(Text(repeat, "outcome")).IsEqualTo("already_applied");
+        await Assert.That(Text(repeat, "requestId")).IsEqualTo(Text(first, "requestId"));
+        await Assert.That(session.Questions.Count).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A plan under which nothing would be sent is not handed out by a preview. When one arrives all the same, nobody
+    /// is asked and nothing runs.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    public async Task Publish_NothingWouldBeSent_IsAlreadyAppliedWithoutAsking(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var pairing = new ScriptedIndexPairing { Plan = () => TransferSamples.Plan([]) };
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, new InMemoryPublishReceipts(), cancellationToken, "accept");
+
+        // Act
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        // Assert
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That((Text(receipt, "outcome"), Text(receipt, "difference"))).IsEqualTo(("already_applied", "Sent nothing. Left 1 document."));
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
+    }
+
+    private static string? Text(JsonObject receipt, string member) => receipt[member]?.GetValue<string>();
+}
