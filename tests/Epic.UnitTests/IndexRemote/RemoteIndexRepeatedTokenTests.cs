@@ -227,10 +227,11 @@ public sealed class RemoteIndexRepeatedTokenTests
         }
     }
 
-    // A token of the host for one person. Its signature is one character all the way, so no two tokens share a run of it.
+    // A token of the host for one person. Behind the header two of these tokens share no run of 32 characters: they
+    // differ from the name of the person on, and each has a signature of one character of its own.
     private static string Token(string person, char signature)
     {
-        string claims = Part($$"""{"sub":"{{person}}","scope":"index.read index.write"}""");
+        string claims = Part($$"""{"sub":"{{person}}"}""");
         return $"{s_header}.{claims}.{new string(signature, 43)}";
     }
 
