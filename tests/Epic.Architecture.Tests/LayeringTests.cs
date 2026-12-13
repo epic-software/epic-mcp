@@ -509,6 +509,27 @@ public sealed class LayeringTests
         }
     }
 
+    /// <summary>
+    /// Keeps every storage row inside the assembly that maps it, so no other assembly couples to the columns of a
+    /// table. An adapter publishes operations, as the ledger of requests does, and not its rows.
+    /// </summary>
+    /// <param name="assemblyName">A production assembly built from the current source project inventory.</param>
+    [Test]
+    [Property("Requirement", "assembly-boundaries")]
+    [MethodDataSource(nameof(ProductionAssemblies))]
+    public async Task Assembly_PublishesNoStorageRow(string assemblyName)
+    {
+        // Arrange
+
+        // Act
+        string[] rows = [.. System.Reflection.Assembly.Load(assemblyName).GetExportedTypes()
+            .Where(type => type.Name.EndsWith("Row", StringComparison.Ordinal))
+            .Select(type => type.FullName!)];
+
+        // Assert
+        await Assert.That(rows).IsEmpty();
+    }
+
     [Test]
     [Arguments("Epic.ContractTests", true)]
     [Arguments("Epic.Reviews.Tests", true)]

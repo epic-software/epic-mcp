@@ -6,8 +6,9 @@ namespace Epic.Infra.Sqlite;
 /// <remarks>
 /// The row is written in the same write as the effect of the request and is never changed. It holds no input of
 /// the request: the fingerprint is a digest, and the receipt names addresses and one line that the server wrote.
+/// A module reaches the table through <see cref="RequestLedger"/> and never through this row.
 /// </remarks>
-public sealed class RequestRow
+internal sealed class RequestRow
 {
     /// <summary>
     /// Gets the ID of the request. Unique in the database, across all request types and modules.
