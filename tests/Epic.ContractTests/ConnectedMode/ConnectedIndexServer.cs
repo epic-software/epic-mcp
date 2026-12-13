@@ -59,6 +59,7 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     /// <summary>
     /// Starts the server.
     /// </summary>
+    /// <remarks>A start that fails or is cancelled releases everything it made and <paramref name="remote"/>, as the server does at its end.</remarks>
     /// <param name="remote">Everything that the network holds.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="tokens">The token source. Without one, a fixed token is used, unless <paramref name="store"/> is given.</param>
@@ -73,11 +74,33 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
         IHostAccessTokens? tokens = null, IHostTokenStore? store = null, string? localDatabase = null, ICapabilityAuthorization? authorization = null,
         string? answer = null)
     {
-        var module = new IndexModule(NoDatabase.Path, ConnectedIndex.Settings);
         var log = new FailureLogCapture();
         var transport = new HostTransport(remote, TimeSpan.FromSeconds(30));
-        var input = new Pipe();
-        var output = new Pipe();
+        IHost? host = null;
+        try
+        {
+            var input = new Pipe();
+            var output = new Pipe();
+            host = Build(transport, log, input, output, tokens, store, localDatabase, authorization);
+            await host.StartAsync(cancellationToken);
+            var asked = new ConcurrentQueue<string>();
+            McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
+                ClientOptions(answer, asked), cancellationToken: cancellationToken);
+            return new(host, transport, client, log, asked);
+        }
+        catch
+        {
+            // No caller has the server yet, so nobody else can release what was made of it.
+            await ReleaseAsync(host, transport, log);
+            throw;
+        }
+    }
+
+    // The program of a connected installation with the Index module, over two pipes in place of the standard streams.
+    private static IHost Build(HostTransport transport, FailureLogCapture log, Pipe input, Pipe output, IHostAccessTokens? tokens,
+        IHostTokenStore? store, string? localDatabase, ICapabilityAuthorization? authorization)
+    {
+        var module = new IndexModule(NoDatabase.Path, ConnectedIndex.Settings);
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddProvider(log);
         builder.Services.AddSingleton(authorization ?? new CapabilityAuthorization(null));
@@ -104,13 +127,15 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
         builder.Services.AddSingleton(local.Changes);
         builder.Services.AddSingleton(local.Receipts);
         module.ConfigureMcp(mcp);
-        IHost host = builder.Build();
-        await host.StartAsync(cancellationToken);
+        return builder.Build();
+    }
+
+    private static McpClientOptions ClientOptions(string? answer, ConcurrentQueue<string> asked)
+    {
         // The client declares MCP Apps support, as the Epic app view does, so the tools that only the view may call are offered.
         ClientCapabilities? capabilities = JsonSerializer.Deserialize<ClientCapabilities>(
             """{"extensions":{"io.modelcontextprotocol/ui":{"mimeTypes":["text/html;profile=mcp-app"]}}}""");
         var options = new McpClientOptions { Capabilities = capabilities };
-        var asked = new ConcurrentQueue<string>();
         if (answer is not null)
         {
             options.Capabilities!.Elicitation = new ElicitationCapability { Form = new() };
@@ -124,9 +149,7 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
             };
         }
 
-        McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),
-            options, cancellationToken: cancellationToken);
-        return new(host, transport, client, log, asked);
+        return options;
     }
 
     /// <summary>
@@ -154,10 +177,31 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await Client.DisposeAsync();
-        await _host.StopAsync();
-        _host.Dispose();
-        _transport.Dispose();
-        Log.Dispose();
+        try
+        {
+            await Client.DisposeAsync();
+        }
+        finally
+        {
+            await ReleaseAsync(_host, _transport, Log);
+        }
+    }
+
+    // The container releases neither the transport nor the log, because it was given both and made neither.
+    private static async ValueTask ReleaseAsync(IHost? host, HostTransport transport, FailureLogCapture log)
+    {
+        try
+        {
+            if (host is not null)
+            {
+                await host.StopAsync();
+            }
+        }
+        finally
+        {
+            host?.Dispose();
+            transport.Dispose();
+            log.Dispose();
+        }
     }
 }
