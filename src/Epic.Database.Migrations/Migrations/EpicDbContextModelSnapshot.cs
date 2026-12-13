@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261208211748_RetainCheckoutProvenance";
+    public override string LastMigrationId => "20261213150157_RecordRequests";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1105,6 +1105,60 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("ConfigurationSpecs", t =>
                     {
                         t.HasCheckConstraint("CK_ConfigurationSpecs_Json", "json_valid(Json) AND json_extract(Json, '$.id') IS OwnerId");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.Infra.Sqlite.RequestRow", b =>
+            {
+                b.Property<string>("RequestId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Asker")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("CommittedAt")
+                    .HasColumnType("INTEGER");
+
+                b.Property<bool>("Confirmed")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Door")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Outcome")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Target")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Type")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Version")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.HasKey("RequestId");
+
+                b.HasIndex("WorkspaceId", "CommittedAt");
+
+                b.ToTable("Requests", t =>
+                    {
+                        t.HasCheckConstraint("CK_Requests_ReceiptJson", "json_valid(ReceiptJson)");
                     });
             });
 

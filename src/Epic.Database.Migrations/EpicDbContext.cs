@@ -26,6 +26,7 @@ public sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : DbC
         ReviewsDataModel.Configure(model);
         IndexDataModel.Configure(model);
         SettingsDataModel.Configure(model);
+        RequestLedger.Configure(model);
         DesignerDataModel.Configure(model);
         DesignerDataModel.ConfigureOwnership(model, WorkspaceDataModel.WorkspaceKey, WorkspaceDataModel.ProviderConnectionKey);
     }
