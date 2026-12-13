@@ -190,6 +190,7 @@ public sealed class SqliteUnitOfWork<TContext>(
     public sealed class WriteLease : IDisposable
     {
         private readonly TContext _context;
+        private IDisposable? _turn;
         private bool _closed;
         private bool _committed;
 
@@ -245,12 +246,13 @@ public sealed class SqliteUnitOfWork<TContext>(
         }
 
         /// <summary>
-        /// Uses the provider's immediate write transaction and configured command timeout.
+        /// Waits for its turn among the writers, then uses the provider's immediate write transaction.
         /// </summary>
         internal void BeginWrite(CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Context.Database.OpenConnection();
+            _turn = SqliteWriterQueue.Enter((SqliteConnection)Context.Database.GetDbConnection(), cancellationToken);
             Transaction = Context.Database.BeginTransaction();
         }
 
@@ -282,6 +284,9 @@ public sealed class SqliteUnitOfWork<TContext>(
             Release(Transaction);
             Release(Snapshot);
             Release(_context);
+
+            // The turn ends after the transaction, so the next writer of this process finds the database free.
+            Release(_turn);
             if (cleanup is not null && primary is not null)
             {
                 primary.Data["SQLite cleanup failure"] = cleanup;
