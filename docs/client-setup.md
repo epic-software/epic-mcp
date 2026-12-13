@@ -139,6 +139,20 @@ The installer’s printed registration enables `reviews,index,workspace-catalog`
 - Index lists the workspaces authorized by `index_catalog`, including those outside the Workspace installation organization. Index detail links include the owning workspace. Older Index detail bookmarks that omit the workspace need to be reopened from the Index dashboard.
 - In an empty Designer view, use **Refresh workspaces** after a workspace is registered elsewhere. The host checks both Workspace and Designer read permissions.
 
+## Keep a copy of a host index on your PC
+
+In [connected mode](security-configuration.md#connected-mode), an index of the host can have a copy in the database on your PC. The two belong together by their workspace ID and short key. Fetch the copy, change it on your PC, and publish when you decide to.
+
+| Tool | What it does |
+| --- | --- |
+| `index_fetch` | Brings what is only on the host into the copy, and makes the copy when there is none. Writes nothing to the host. |
+| `index_publish_preview` | Shows what a publish would send and what it would leave, with the reason. Returns the plan that `index_publish` takes. |
+| `index_publish` | Sends what the plan names to the host, where everyone who signs in can read it. |
+
+These tools return text and are offered to the model only. The Index view does the same through `index_local_copy_compare`, `index_local_copy_fetch` and `index_local_copy_publish`.
+
+Epic asks you before a publish sends anything. A model can publish only through a client that supports elicitation; otherwise `index_publish` is refused, and you can publish from the Index view, which asks in its own dialog. A plan is refused when either place changed since the preview: preview again. An installation without a host lists the six tools and refuses them.
+
 ## Renamed tools
 
 | Previous name | Current name |
