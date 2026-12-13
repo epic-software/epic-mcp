@@ -269,7 +269,11 @@ public sealed class ConnectedIndexToolTests : IDisposable
         // Arrange
         static TokenBucketRateLimiter Budget(int calls) => new(new TokenBucketRateLimiterOptions
         {
-            TokenLimit = calls, TokensPerPeriod = 1, ReplenishmentPeriod = TimeSpan.FromHours(1), QueueLimit = 0, AutoReplenishment = false
+            TokenLimit = calls,
+            TokensPerPeriod = 1,
+            ReplenishmentPeriod = TimeSpan.FromHours(1),
+            QueueLimit = 0,
+            AutoReplenishment = false
         });
         ReferenceIndexHost host = await HostAsync(cancellationToken);
         using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization(null), Budget(100), Budget(100), sharing: Budget(1));
@@ -357,7 +361,13 @@ public sealed class ConnectedIndexToolTests : IDisposable
         Guid folderId = folder.StructuredContent!.Value.GetProperty("id").GetGuid();
         CallToolResult uploaded = await server.CallAsync("index_upload", new
         {
-            uploadId = s_upload, workspaceId, shortKey = Key, folderId, fileName = "evidence.md", contentText = "# Evidence", storage = Local
+            uploadId = s_upload,
+            workspaceId,
+            shortKey = Key,
+            folderId,
+            fileName = "evidence.md",
+            contentText = "# Evidence",
+            storage = Local
         }, cancellationToken);
         string documentId = uploaded.StructuredContent!.Value.GetProperty("receipt").GetProperty("documentId").GetString()!;
         CallToolResult[] rest =
