@@ -35,7 +35,8 @@ public static class IndexRemoteRegistration
         ArgumentNullException.ThrowIfNull(services);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageBytes);
         services.TryAddSingleton(TimeProvider.System);
-        services.AddSingleton(provider => new IndexApi(provider.GetRequiredService<HostConnection>(), pageBytes));
+        services.AddSingleton(provider => new IndexApi(provider.GetRequiredService<HostConnection>(), pageBytes,
+            provider.GetRequiredService<TimeProvider>()));
         services.AddKeyedSingleton(IndexStorage.Connected, static (provider, _) =>
         {
             IndexApi api = provider.GetRequiredService<IndexApi>();

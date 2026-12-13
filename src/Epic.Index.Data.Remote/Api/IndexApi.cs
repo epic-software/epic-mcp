@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 
@@ -15,7 +16,10 @@ namespace Epic.Index.Data.Remote.Api;
 /// An answer of the host is untrusted input. It is read up to a size limit, must have the expected media type and
 /// form, and a message it carries is shortened and stripped of control characters before a person or a model sees it.
 /// </remarks>
-internal sealed class IndexApi(HostConnection connection, int pageBytes)
+/// <param name="connection">The connection to the host.</param>
+/// <param name="pageBytes">The largest page of a list to ask the host for, in bytes.</param>
+/// <param name="clock">Measures the time of a list read.</param>
+internal sealed class IndexApi(HostConnection connection, int pageBytes, TimeProvider clock)
 {
     // The largest document plus room for a byte order mark. A list arrives in pages, each asked for below this.
     private const int MaximumAnswerBytes = (int)MarkdownDocument.MaximumSize + 1024;
@@ -36,6 +40,15 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
     /// The most pages of one list that local Epic follows. A host with pages of 4 MiB needs 25 for the largest list.
     /// </summary>
     internal const int MaximumListPages = 1000;
+
+    /// <summary>
+    /// The longest that local Epic reads the pages of one list, from the first request to the last answer.
+    /// </summary>
+    /// <remarks>
+    /// Each request has the time limit of the connection. Without a limit of its own, a list in many slow pages
+    /// would be read for as long as its caller waits.
+    /// </remarks>
+    internal static readonly TimeSpan MaximumListTime = TimeSpan.FromMinutes(5);
 
     private const int Mebibyte = 1024 * 1024;
     private const int MaximumCursorLength = 256;
@@ -74,22 +87,33 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
     /// sends back and that no earlier page of this read named, the pages together stay within
     /// <see cref="MaximumListBytes"/>, and there are at most <see cref="MaximumListPages"/> of them. The bytes count
     /// the answers that are used: an answer that is given up before the one repeat of a read is not counted, so what
-    /// a host can make local Epic receive for one list is bounded by the number of pages and not by that sum.
+    /// a host can make local Epic receive for one list is bounded by the number of pages and not by that sum. The
+    /// pages together get <see cref="MaximumListTime"/>: when it has passed, a request that is under way is given up
+    /// and no further page is asked for.
     /// </remarks>
     /// <param name="path">The path of the list.</param>
     /// <param name="isComplete">Tells whether a page holds every value its record needs.</param>
     /// <param name="describe">Gives the number of entries of a page and the cursor it names.</param>
+    /// <param name="progress">Is told after every page how far the read has come, or <see langword="null"/> when nobody follows it.</param>
     /// <param name="cancellationToken">Cancels the read between and during the pages.</param>
     /// <returns>The pages, in the order the host gave them.</returns>
     internal async Task<IReadOnlyList<TPage>> ReadListAsync<TPage>(string path, Func<TPage, bool> isComplete, Func<TPage, IndexApiPage> describe,
-        CancellationToken cancellationToken) where TPage : class
+        IProgress<IndexListProgress>? progress, CancellationToken cancellationToken) where TPage : class
     {
         List<TPage> pages = [];
         HashSet<string> named = new(StringComparer.Ordinal);
         long read = 0;
+        int listed = 0;
         string? after = null;
+        using var limit = new CancellationTokenSource(MaximumListTime, clock);
+        using var withinLimit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
         do
         {
+            if (limit.IsCancellationRequested)
+            {
+                throw TookTooLong();
+            }
+
             if (pages.Count == MaximumListPages)
             {
                 throw new IndexStorageException(
@@ -100,8 +124,22 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
             KeyValuePair<string, string>[] query = after is null
                 ? [new(MaxBytesParameter, _pageBytes)]
                 : [new(MaxBytesParameter, _pageBytes), new(AfterParameter, after)];
-            HostAnswer answer = await SendAsync(IndexApiCall.Read,
-                () => connection.ReadAsync(path, query, Json, MaximumAnswerBytes, cancellationToken)).ConfigureAwait(false);
+            HostAnswer answer;
+            try
+            {
+                answer = await SendAsync(IndexApiCall.Read,
+                    () => connection.ReadAsync(path, query, Json, MaximumAnswerBytes, withinLimit.Token)).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The caller sees its own token and not the one that also carries the time limit.
+                throw new OperationCanceledException(cancellationToken);
+            }
+            catch (OperationCanceledException) when (limit.IsCancellationRequested)
+            {
+                throw TookTooLong();
+            }
+
             read += answer.Body.Length;
             if (read > MaximumListBytes)
             {
@@ -118,11 +156,17 @@ internal sealed class IndexApi(HostConnection connection, int pageBytes)
             }
 
             pages.Add(page);
+            listed += entries;
+            progress?.Report(new(pages.Count, listed));
         }
         while (after is not null);
 
         return pages;
     }
+
+    private static IndexStorageException TookTooLong() => new(
+        $"The host took longer than {MaximumListTime.TotalMinutes:0} minutes to give this list, so local Epic stopped reading it. Try again later.",
+        new HostAnswerException("The pages of one list took longer than local Epic reads a list."));
 
     /// <summary>
     /// Reads the whole text of one document.

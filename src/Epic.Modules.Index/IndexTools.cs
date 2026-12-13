@@ -3,6 +3,8 @@ using System.ComponentModel.DataAnnotations;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
+using Epic.Modules.Index.Paging;
+using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
@@ -109,30 +111,36 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <summary>
     /// Lists registered workspaces and indexes for navigation.
     /// </summary>
+    /// <remarks>
+    /// A storage on a host gives the list in pages. When the request carries a progress token, one notification follows
+    /// each page; without a token the SDK drops the reports.
+    /// </remarks>
+    /// <param name="progress">Receives one report per page read; bound by the SDK to the request's progress token.</param>
     /// <param name="storage">The storage to list, or null for the installation's own.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The workspaces and their indexes.</returns>
     [McpServerTool(Name = CatalogName, Title = "List workspaces and indexes", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(IndexCatalog))]
     [Description("Lists Epic workspaces and their knowledge indexes. Use a workspace ID and an index short key with index_sources to list folders and documents.")]
-    public partial ValueTask<CallToolResult> Catalog([Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null,
-        CancellationToken cancellationToken = default) =>
-        ReadAsync(storage, () => storages.For(storage).Catalogs.CatalogAsync(cancellationToken));
+    public partial ValueTask<CallToolResult> Catalog(IProgress<ProgressNotificationValue> progress,
+        [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
+        ReadAsync(storage, () => storages.For(storage).Catalogs.CatalogAsync(new IndexListToolProgress(progress), cancellationToken));
 
     /// <summary>
     /// Lists folders and current document metadata in the selected index.
     /// </summary>
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
+    /// <param name="progress">Receives one report per page read; bound by the SDK to the request's progress token.</param>
     /// <param name="storage">The storage that keeps the index, or null for the installation's own.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The folders and document metadata.</returns>
     [McpServerTool(Name = SourcesName, Title = "List folders and documents of an index", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSources))]
     [Description("Lists the folders and the uploaded documents of one Epic knowledge index, with each document's ID, title, description and size. Read a document with index_document_read.")]
-    public partial ValueTask<CallToolResult> Sources(Guid workspaceId, string shortKey,
+    public partial ValueTask<CallToolResult> Sources(Guid workspaceId, string shortKey, IProgress<ProgressNotificationValue> progress,
         [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        ReadAsync(storage, () => storages.For(storage).Catalogs.SourcesAsync(workspaceId, shortKey, cancellationToken));
+        ReadAsync(storage, () => storages.For(storage).Catalogs.SourcesAsync(workspaceId, shortKey, new IndexListToolProgress(progress), cancellationToken));
 
     /// <summary>
     /// Starts an index in an existing workspace.

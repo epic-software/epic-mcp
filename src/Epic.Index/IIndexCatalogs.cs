@@ -1,3 +1,5 @@
+using Epic.Index.Lists;
+
 namespace Epic.Index;
 
 /// <summary>
@@ -19,6 +21,19 @@ public interface IIndexCatalogs
     Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lists the workspaces and indexes available for navigation, and reports how far the read has come.
+    /// </summary>
+    /// <remarks>
+    /// A storage that gives the list in one read reports nothing, which is what this default does. A storage that
+    /// reads it in pages over a network reports after every page.
+    /// </remarks>
+    /// <param name="progress">Is told after every page how far the read has come, or <see langword="null"/> when nobody follows it.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The workspaces and indexes the caller may use.</returns>
+    Task<IndexCatalog> CatalogAsync(IProgress<IndexListProgress>? progress, CancellationToken cancellationToken) =>
+        CatalogAsync(cancellationToken);
+
+    /// <summary>
     /// Lists source metadata in the selected workspace and index.
     /// </summary>
     /// <param name="workspaceId">The workspace that owns the index.</param>
@@ -26,6 +41,22 @@ public interface IIndexCatalogs
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>The folders and document metadata of the index.</returns>
     Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Lists source metadata in the selected workspace and index, and reports how far the read has come.
+    /// </summary>
+    /// <remarks>
+    /// A storage that gives the list in one read reports nothing, which is what this default does. A storage that
+    /// reads it in pages over a network reports after every page.
+    /// </remarks>
+    /// <param name="workspaceId">The workspace that owns the index.</param>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="progress">Is told after every page how far the read has come, or <see langword="null"/> when nobody follows it.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The folders and document metadata of the index.</returns>
+    Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, IProgress<IndexListProgress>? progress,
+        CancellationToken cancellationToken) =>
+        SourcesAsync(workspaceId, shortKey, cancellationToken);
 
     /// <summary>
     /// Creates an index in a workspace.

@@ -31,11 +31,20 @@ internal sealed class ConnectedIndex : IAsyncDisposable
     /// <param name="host">The host.</param>
     /// <param name="tokens">The token source. Without one, a fixed token is used.</param>
     /// <param name="pageBytes">The size of a page to ask the host for. Without one, the size local Epic asks for by itself.</param>
-    internal ConnectedIndex(HttpMessageHandler host, IHostAccessTokens? tokens = null, int? pageBytes = null)
+    /// <param name="clock">
+    /// The clock that measures the read of a list and how long an answer about the contract is kept. Without one, the
+    /// clock of the system. The time limit of one request is not measured by it.
+    /// </param>
+    internal ConnectedIndex(HttpMessageHandler host, IHostAccessTokens? tokens = null, int? pageBytes = null, TimeProvider? clock = null)
     {
         _transport = new(host, TimeSpan.FromSeconds(30));
         var services = new ServiceCollection();
         Register(services, _transport, tokens ?? new FixedHostTokens(Token));
+        if (clock is not null)
+        {
+            services.AddSingleton(clock);
+        }
+
         services.AddHostConnection(Settings);
         if (pageBytes is { } bytes)
         {

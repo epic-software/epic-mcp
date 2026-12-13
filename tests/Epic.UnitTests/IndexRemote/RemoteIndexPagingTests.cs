@@ -1,15 +1,18 @@
 using System.Text;
 using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Data.Remote.Api;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
 using Epic.Testing;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Epic.UnitTests.IndexRemote;
 
 /// <summary>
 /// Checks, against a scripted host, how the list operations of connected mode read a list that a host answers in
-/// pages: which page they ask for next, how they join the pages, and where they stop reading a host that does not
-/// end its list.
+/// pages: which page they ask for next, how they join the pages, what they report on the way, and where they stop
+/// reading a host that does not end its list or takes too long over it.
 /// </summary>
 public sealed class RemoteIndexPagingTests
 {
@@ -347,6 +350,128 @@ public sealed class RemoteIndexPagingTests
         await Assert.That(refusal.Message).IsEqualTo("The list cannot be continued from this place.");
     }
 
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task CatalogAsync_AnswerInThreePages_ReportsEveryPageWithTheEntriesReadSoFar(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Answer(200, CatalogPage("", Entry("one") + "," + Entry("two"), "\"c1\""))
+            .Answer(200, CatalogPage("", Entry("three"), "\"c2\""))
+            .Answer(200, CatalogPage(Workspace, "", "null"));
+        await using var index = new ConnectedIndex(host);
+        var reports = new Reports();
+
+        // Act
+        await index.Catalogs.CatalogAsync(reports, cancellationToken);
+
+        // Assert
+        await Assert.That(reports.Seen).IsEquivalentTo([new IndexListProgress(1, 2), new IndexListProgress(2, 3), new IndexListProgress(3, 4)]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task SourcesAsync_AnswerInTwoPages_ReportsEveryPageWithTheEntriesReadSoFar(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Answer(200, $$"""{"folders":[],"documents":[{{Document}}],"next":"d.0123abcd"}""")
+            .Answer(200, $$"""{"folders":[{{Folder}}],"documents":[],"next":null}""");
+        await using var index = new ConnectedIndex(host);
+        var reports = new Reports();
+
+        // Act
+        await index.Catalogs.SourcesAsync(s_workspace, "research", reports, cancellationToken);
+
+        // Assert
+        await Assert.That(reports.Seen).IsEquivalentTo([new IndexListProgress(1, 1), new IndexListProgress(2, 2)]);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task CatalogAsync_TimeForAListIsUpBetweenTwoPages_IsUnavailableAndTheNextPageIsNotAskedFor(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var clock = new FakeTimeProvider();
+        ScriptedHost host = new ScriptedHost().Answer(200, CatalogPage("", Entry("one"), "\"c1\""))
+            .Answer(200, CatalogPage(Workspace, "", "null"));
+        await using var index = new ConnectedIndex(host, clock: clock);
+        var reports = new Reports(() => clock.Advance(IndexApi.MaximumListTime));
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(reports, cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That((failure.Message, host.Requests.Count)).IsEqualTo(
+            ("The host took longer than 5 minutes to give this list, so local Epic stopped reading it. Try again later.", 1));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task CatalogAsync_TimeForAListIsUpWhileAPageIsUnderWay_GivesThatPageUpAndIsUnavailable(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var clock = new FakeTimeProvider();
+        ScriptedHost host = new ScriptedHost().Answer(200, CatalogPage("", Entry("one"), "\"c1\""))
+            .Answer(async (_, cancelled) =>
+            {
+                clock.Advance(IndexApi.MaximumListTime);
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancelled);
+                throw new InvalidOperationException("The wait ended without a cancellation.");
+            });
+        await using var index = new ConnectedIndex(host, clock: clock);
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
+        await Assert.That((failure.Message, host.Requests.Count)).IsEqualTo(
+            ("The host took longer than 5 minutes to give this list, so local Epic stopped reading it. Try again later.", 2));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task CatalogAsync_PagesThatTakeJustLessThanTheTimeForAList_AreRead(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var clock = new FakeTimeProvider();
+        ScriptedHost host = new ScriptedHost().Answer(200, CatalogPage("", Entry("one"), "\"c1\""))
+            .Answer(200, CatalogPage(Workspace, "", "null"));
+        await using var index = new ConnectedIndex(host, clock: clock);
+        var reports = new Reports(() => clock.Advance(IndexApi.MaximumListTime - TimeSpan.FromTicks(1)));
+
+        // Act
+        IndexCatalog catalog = await index.Catalogs.CatalogAsync(reports, cancellationToken);
+
+        // Assert
+        await Assert.That((catalog.Indexes.Count, catalog.Workspaces.Count, host.Requests.Count)).IsEqualTo((1, 1, 2));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task CatalogAsync_CallerCancelsWhileAPageIsUnderWay_EndsWithTheCancellationAndNotAsAFailureOfTheHost(
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        ScriptedHost host = new ScriptedHost().Answer(async (_, cancelled) =>
+        {
+            await caller.CancelAsync();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancelled);
+            throw new InvalidOperationException("The wait ended without a cancellation.");
+        });
+        await using var index = new ConnectedIndex(host, clock: new FakeTimeProvider());
+
+        // Act
+        Func<Task> act = () => index.Catalogs.CatalogAsync(caller.Token);
+
+        // Assert
+        OperationCanceledException cancelled = (await Assert.That(act).ThrowsExactly<OperationCanceledException>())!;
+        await Assert.That(cancelled.CancellationToken).IsEqualTo(caller.Token);
+    }
+
     private static string Entry(string key) =>
         $$"""{"workspaceId":"40000000-0000-0000-0000-0000000000a1","shortKey":"{{key}}","title":"Research","description":"Notes"}""";
 
@@ -386,5 +511,20 @@ public sealed class RemoteIndexPagingTests
         }
 
         return last ? host.Answer(200, Page("null"), "application/json; charset=utf-8") : host;
+    }
+
+    // Keeps every report on the calling thread, and does something of a test's choosing after the first.
+    private sealed class Reports(Action? afterFirst = null) : IProgress<IndexListProgress>
+    {
+        internal List<IndexListProgress> Seen { get; } = [];
+
+        public void Report(IndexListProgress value)
+        {
+            Seen.Add(value);
+            if (Seen.Count == 1)
+            {
+                afterFirst?.Invoke();
+            }
+        }
     }
 }

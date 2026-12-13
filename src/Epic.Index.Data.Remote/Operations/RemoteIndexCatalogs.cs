@@ -1,4 +1,5 @@
 using Epic.Index.Data.Remote.Api;
+using Epic.Index.Lists;
 
 namespace Epic.Index.Data.Remote.Operations;
 
@@ -8,19 +9,25 @@ namespace Epic.Index.Data.Remote.Operations;
 /// <remarks>The host applies every rule and decides what the signed-in person may do.</remarks>
 internal sealed class RemoteIndexCatalogs(IndexApi api) : IIndexCatalogs
 {
-    public async Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken)
+    public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => CatalogAsync(null, cancellationToken);
+
+    public async Task<IndexCatalog> CatalogAsync(IProgress<IndexListProgress>? progress, CancellationToken cancellationToken)
     {
         IReadOnlyList<IndexCatalogPage> pages = await api.ReadListAsync<IndexCatalogPage>(IndexApiPaths.Catalog,
             static page => page.Workspaces.All(static workspace => workspace is not null) && page.Indexes.All(static index => index is not null),
-            static page => new(page.Workspaces.Count + page.Indexes.Count, page.Next), cancellationToken).ConfigureAwait(false);
+            static page => new(page.Workspaces.Count + page.Indexes.Count, page.Next), progress, cancellationToken).ConfigureAwait(false);
         return new([.. pages.SelectMany(static page => page.Workspaces)], [.. pages.SelectMany(static page => page.Indexes)]);
     }
 
-    public async Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken)
+    public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        SourcesAsync(workspaceId, shortKey, null, cancellationToken);
+
+    public async Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, IProgress<IndexListProgress>? progress,
+        CancellationToken cancellationToken)
     {
         IReadOnlyList<IndexSourcesPage> pages = await api.ReadListAsync<IndexSourcesPage>(IndexApiPaths.Sources(workspaceId, shortKey),
             static page => page.Folders.All(static folder => folder is not null) && page.Documents.All(static document => document is not null),
-            static page => new(page.Folders.Count + page.Documents.Count, page.Next), cancellationToken).ConfigureAwait(false);
+            static page => new(page.Folders.Count + page.Documents.Count, page.Next), progress, cancellationToken).ConfigureAwait(false);
         return new([.. pages.SelectMany(static page => page.Folders)], [.. pages.SelectMany(static page => page.Documents)]);
     }
 
