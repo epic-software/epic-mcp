@@ -40,7 +40,7 @@ public sealed class RemoteIndexSignInChangedTests
         // Assert
         IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
         await Assert.That(failure.Message).IsEqualTo("This request was started with the sign-in that was kept on this PC then, and a new sign-in has "
-            + "replaced it since, so this request was not sent. Send it again to use the new sign-in.");
+            + "replaced it since. This request was not sent as the new sign-in. Send it again to use the new sign-in.");
         await Assert.That(((failure.InnerException as HostUnavailableException)?.Reason, host.Requests.Count))
             .IsEqualTo(((HostUnavailableReason?)HostUnavailableReason.SignInChanged, 1));
     }

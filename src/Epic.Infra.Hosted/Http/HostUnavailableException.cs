@@ -98,8 +98,8 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.KeptSignInUnavailable =>
             "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so this request was not sent.",
         HostUnavailableReason.SignInChanged =>
-            "This request was started with the sign-in that was kept on this PC then, and a new sign-in has replaced it since, so this request was "
-            + "not sent. Send it again to use the new sign-in.",
+            "This request was started with the sign-in that was kept on this PC then, and a new sign-in has replaced it since. This request was "
+            + "not sent as the new sign-in. Send it again to use the new sign-in.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }
