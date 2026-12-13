@@ -21,7 +21,6 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
 
     private const string DefaultSourceFolder = "Dossier sources";
     private const string UnavailableRevision = "This dossier revision is unavailable in the selected index.";
-    private const string UnavailableDestination = "Choose an index and an unused dossier identity.";
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
@@ -33,13 +32,20 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
     /// <remarks>
     /// Requires a domain-admitted composition and its normalized request hash. Checks retained upload passages with an
     /// ordinal substring match, keeps statement revisions immutable and compares the expected head, all under one
-    /// writer lock. An identical replay returns before anything is staged, so no revision time is rewritten.
+    /// writer lock. An identical replay returns before anything is staged, so no revision time is rewritten. A draft
+    /// that expects a revision of a dossier that is not in the index is not found and no conflict: the same dossier ID
+    /// can be in another storage, which this store does not know.
     /// </remarks>
     public DossierEntry SaveDossier(Guid workspaceId, string shortKey, DossierRevision revision, string requestHash,
         CancellationToken cancellationToken) =>
         _work.Write<DossierEntry>(db =>
         {
             Guid workspace = catalog.RequireWorkspace(workspaceId, cancellationToken);
+            if (!new IndexStore(db).Exists(workspace, shortKey))
+            {
+                throw new IndexNotFoundException(IndexStore.Unavailable);
+            }
+
             Dossier subject = revision.Dossier;
             var documents = new DocumentStore(db);
             var revisions = new DossierRevisionStore(db, documents);
@@ -57,28 +63,30 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             }
 
             SavedDossier? head = revisions.Find(workspace, shortKey, subject.Id, null);
-            if (head?.Entry.RevisionId != revision.ExpectedRevisionId)
-            {
-                throw new IndexConflictException("The dossier changed. Reload its current revision before saving.");
-            }
-
             Guid dossierRowId;
             if (head is null)
             {
-                if (!new IndexStore(db).Exists(workspace, shortKey))
+                // A dossier that is not here did not change. Its draft was read somewhere else, or the dossier is new.
+                bool elsewhere = revisions.IsDossierUsed(workspace, subject.Id);
+                if (revision.ExpectedRevisionId is not null)
                 {
-                    throw new IndexNotFoundException(UnavailableDestination);
+                    throw new IndexNotFoundException(elsewhere ? InAnotherIndex(subject.Id) : NotInThisStorage(subject.Id));
                 }
 
-                if (revisions.IsDossierUsed(workspace, subject.Id))
+                if (elsewhere)
                 {
-                    throw new IndexRuleException(UnavailableDestination);
+                    throw new IndexRuleException(InAnotherIndex(subject.Id));
                 }
 
                 dossierRowId = revisions.AddDossier(subject.Id, workspace, shortKey);
             }
             else
             {
+                if (head.Entry.RevisionId != revision.ExpectedRevisionId)
+                {
+                    throw new IndexConflictException("The dossier changed. Reload its current revision before saving.");
+                }
+
                 dossierRowId = head.Revision.DossierRowId;
             }
 
@@ -246,6 +254,14 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
             T result = await read(saved).ConfigureAwait(false);
             return result;
         }, IndexStorageFailures.Translate, cancellationToken);
+
+    private static string NotInThisStorage(Guid dossierId) =>
+        $"This storage has no dossier with the ID {dossierId} in this workspace. Save the draft to the storage it was read from, or leave out " +
+        "expectedRevisionId to make the dossier here.";
+
+    private static string InAnotherIndex(Guid dossierId) =>
+        $"The dossier {dossierId} is in another index of this workspace. Save the draft to that index, or give it a new dossierId " +
+        "and leave out expectedRevisionId to make a dossier here.";
 
     // The citations of uploaded documents, one group per cited document.
     private static IEnumerable<IGrouping<DocumentId, SourceReference>> CitationsByDocument(IEnumerable<StatementRevision> statements) =>

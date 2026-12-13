@@ -29,6 +29,9 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     /// <param name="cancellationToken">Cancels before admission and during storage operations.</param>
     /// <returns>The saved revision, or its previous result for the same revision ID and normalized request hash.</returns>
     /// <exception cref="IndexRuleException">Required metadata, identities, source membership or embed placements are invalid.</exception>
+    /// <exception cref="IndexNotFoundException">
+    /// The index does not exist, or the draft expects a revision of a dossier that the index does not hold.
+    /// </exception>
     /// <exception cref="IndexConflictException">Storage rejects a stale expected revision or a conflicting retry.</exception>
     /// <exception cref="OperationCanceledException">Cancellation is requested.</exception>
     /// <remarks>

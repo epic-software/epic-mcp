@@ -81,7 +81,7 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
 
             if (new IndexStore(db).Find(workspace, shortKey) is not { } index)
             {
-                return new(Refuse(new IndexChangeRefusal.NotFound("Choose an index in this workspace.")), HasWrite: false);
+                return new(Refuse(new IndexChangeRefusal.NotFound(IndexStore.Unavailable)), HasWrite: false);
             }
 
             Guid folderId = FindOrStageFolder(new FolderStore(db), index, document.FolderName, out bool folderMade);

@@ -336,6 +336,11 @@ internal sealed class InMemoryPlace : IPairedPlace
                 : throw new IndexConflictException("This dossier revision ID was already used for a different draft.");
         }
 
+        if (chain is null && draft.ExpectedRevisionId is not null)
+        {
+            throw new IndexNotFoundException($"This storage has no dossier with the ID {draft.DossierId} in this workspace.");
+        }
+
         if (chain?[^1].RevisionId != draft.ExpectedRevisionId)
         {
             throw new IndexConflictException("The dossier changed. Reload its current revision before saving.");
@@ -343,7 +348,7 @@ internal sealed class InMemoryPlace : IPairedPlace
 
         if (chain is null && _indexes.Any(other => other.Key.WorkspaceId == workspaceId && other.Value.Dossiers.ContainsKey(draft.DossierId)))
         {
-            throw new IndexRuleException("Choose an index and an unused dossier identity.");
+            throw new IndexRuleException($"The dossier {draft.DossierId} is in another index of this workspace.");
         }
 
         if (draft.SourceIds.Any(source => !index.Documents.Any(held => held.Document.Id == source)))

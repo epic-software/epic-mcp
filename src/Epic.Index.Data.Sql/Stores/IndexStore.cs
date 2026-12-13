@@ -14,6 +14,11 @@ namespace Epic.Index.Data.Sql.Stores;
 internal sealed class IndexStore(IndexDbContext db)
 {
     /// <summary>
+    /// States that a workspace has no index under the key that a caller gave.
+    /// </summary>
+    internal const string Unavailable = "Choose an index in this workspace.";
+
+    /// <summary>
     /// Tells whether a workspace has an index under a key.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>

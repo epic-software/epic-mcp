@@ -44,7 +44,7 @@ internal sealed class DocumentStore(IndexDbContext db)
         var fileNameKey = IndexNameKey.Write(document.OriginalFileName);
         if (!new IndexStore(db).Exists(workspace, shortKey))
         {
-            return new UploadRejection.DestinationMissing("Choose an index in this workspace.");
+            return new UploadRejection.DestinationMissing(IndexStore.Unavailable);
         }
 
         if (!new FolderStore(db).Exists(workspace, shortKey, folderId))
@@ -93,7 +93,7 @@ internal sealed class DocumentStore(IndexDbContext db)
         var fileNameKey = IndexNameKey.Write(document.OriginalFileName);
         if (!new IndexStore(db).Exists(workspace, shortKey))
         {
-            throw new IndexNotFoundException("Choose an index in this workspace.");
+            throw new IndexNotFoundException(IndexStore.Unavailable);
         }
 
         Guid folderId = new FolderStore(db).Find(workspace, shortKey, folderName)
