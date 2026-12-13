@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { ToolError } from "@epic/web-ui/tools"
 import type { CompareRequest, IndexComparison, IndexTransfer } from "../src/features/index/local-copy/local-copy.ts"
 import { createPublishFlow, type PublishFlow } from "../src/features/index/local-copy/publish-flow.ts"
 import { answering, comparison, index, later, step, transfer } from "./index-local-copy-fixtures.ts"
+import { refusal } from "./index-local-copy-refusal.ts"
 
 const planned = (plan: string) => comparison({ plan, wouldSend: [step("dossier", "brief")] })
 
@@ -62,7 +64,7 @@ test("a plan that no longer matches brings the new list, and only that list can 
   const result = transfer()
   const { flow, publishes, compares, settled } = publishing({
     comparisons: [planned("plan-1"), planned("plan-2")],
-    results: [new Error("The two places changed since the comparison. Compare again."), result],
+    results: [refusal("plan", "The two places changed since the comparison."), result],
   })
   await flow.start()
   await flow.publish()
@@ -87,6 +89,16 @@ test("a publish that was refused keeps its list and says why", async () => {
   assert.equal(state.comparison.plan, "plan-1")
   // A lost answer may still have sent something, so the page compares after a failure too.
   assert.equal(settled.count, 1)
+})
+
+test("a denial of the host keeps the list and its message, also when it asks to compare again", async () => {
+  const denied = new ToolError("write-rejected", "index_local_copy_publish", "You may not write here. Compare again after your role changed.",
+    { code: "MOD106", writeOutcome: "Rejected" })
+  const { flow, compares } = publishing({ comparisons: [planned("plan-1")], results: [denied] })
+  await flow.start()
+  await flow.publish()
+  assert.equal(reviewed(flow).error, denied.message)
+  assert.equal(compares.length, 1)
 })
 
 test("a publish that stopped shows what was sent, and the rest starts from a new comparison", async () => {

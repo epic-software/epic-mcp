@@ -1,5 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { ToolError } from "@epic/web-ui/tools"
+import { asksToCompareAgain, refusedWithoutHost } from "../src/features/index/local-copy/local-copy.ts"
 import { createLocalCopyTools, localCopyParsers } from "../src/features/index/local-copy/local-copy-tools.ts"
 import { comparison, index, step, thing, transfer } from "./index-local-copy-fixtures.ts"
 
@@ -59,6 +61,24 @@ test("each tool gets the index by name, a choice only when one was made, and nev
     { name: "index_local_copy_publish", arguments: { plan: "plan" } },
     { name: "index_local_copy_publish", arguments: { plan: "plan", confirmed: true } },
   ])
+})
+
+test("a refusal brings what local Epic named in the failure metadata, and a message alone names nothing", async () => {
+  const failure = (member?: string) => ({ code: "MOD103", failure: "Validation", message: "Refused.", writeOutcome: null, ...(member ? { member } : {}) })
+  const answers = [failure("connection"), failure("plan"), failure()]
+  const tools = createLocalCopyTools({
+    async callServerTool() {
+      return { isError: true, _meta: { "epic/failure": answers.shift() },
+        content: [{ type: "text", text: "This installation is not connected to a host. Compare again." }] }
+    },
+  } as never)
+  const refused = async () => tools.compare(index).then(() => assert.fail("The comparison was not refused."), (error: unknown) => error)
+
+  const [connection, plan, unnamed] = [await refused(), await refused(), await refused()]
+  assert.ok(connection instanceof ToolError && plan instanceof ToolError && unnamed instanceof ToolError)
+  assert.deepEqual([connection.member, plan.member, unnamed.member], ["connection", "plan", undefined])
+  assert.deepEqual([connection, plan, unnamed].map(refusedWithoutHost), [true, false, false])
+  assert.deepEqual([connection, plan, unnamed].map(asksToCompareAgain), [false, true, false])
 })
 
 test("an answer for another index or another dossier is refused", async () => {

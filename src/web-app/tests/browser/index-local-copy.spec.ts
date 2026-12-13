@@ -206,11 +206,11 @@ test("a document that clashes shows its note on the Sources page and offers no c
 test("an index on this PC stays in use when the comparison fails, and shows nothing of a host that does not exist", async ({ page }) => {
   await answerLocalCopy(page, {
     host: held, pc: { ...held, dossiers: [brief] },
-    comparisons: [{ refused: "The host is not reachable." }, { refused: "This installation is not connected to a host, so it has no connected indexes." }],
+    comparisons: [{ refused: "The host says that this index is not connected to a host group." }, { refused: "There is no host.", member: "connection" }],
   })
   await page.goto(localPage)
   const app = page.frameLocator("iframe[title=Epic]")
-  await expect(notice(app)).toContainText("Could not compare with the host. The host is not reachable.")
+  await expect(notice(app)).toContainText("Could not compare with the host. The host says that this index is not connected to a host group.")
   await expect(app.getByRole("button", { name: /^Brief/ })).toBeEnabled()
 
   await notice(app).getByRole("button", { name: "Compare with the host again" }).click()

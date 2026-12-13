@@ -3,8 +3,8 @@ import type { DossierEntry } from "../../../src/features/index/dossier-model"
 import type { IndexCatalog, IndexSources } from "../../../src/features/index/index-navigation"
 import type { IndexComparison, IndexTransfer } from "../../../src/features/index/local-copy/local-copy"
 
-/** An answer of a tool, or the message it refuses with. */
-type Answer<T> = T | { refused: string }
+/** An answer of a tool, or the message it refuses with, and what local Epic names in the metadata of a refusal of its own. */
+type Answer<T> = T | { refused: string; member?: "connection" | "plan" }
 
 /** One place of the indexes: its catalog, and the same sources and dossiers for each of its indexes. */
 interface Place {
@@ -95,7 +95,9 @@ export async function answerLocalCopy(page: Page, config: LocalCopyCase) {
       if (!answer) return
       calls.push({ tool, args })
       event.stopImmediatePropagation()
-      const result = "refused" in answer ? { isError: true, content: [{ type: "text", text: answer.refused }] } : { content: [], structuredContent: answer }
+      const failure = "refused" in answer && { code: "MOD103", failure: "Validation", message: answer.refused, ...("member" in answer ? { member: answer.member } : {}) }
+      const result = failure ? { isError: true, _meta: { "epic/failure": failure }, content: [{ type: "text", text: failure.message }] }
+        : { content: [], structuredContent: answer }
       const reply = () => (event.source as Window).postMessage({ jsonrpc: "2.0", id: request.id, result }, { targetOrigin: location.origin })
       if (held.includes(tool)) void released.then(reply)
       else reply()

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { ToolError } from "@epic/web-ui/tools"
 import {
   asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, needsAttention, notBrought, notPublished,
   refusedWithoutHost, stepsByFate, unknownTo,
 } from "../src/features/index/local-copy/local-copy.ts"
 import { comparison, step, thing } from "./index-local-copy-fixtures.ts"
+import { refusal } from "./index-local-copy-refusal.ts"
 
 test("the rows of this PC are marked by how they stand against the host", () => {
   const marks = localCopyMarks(comparison({ things: [
@@ -87,10 +89,22 @@ test("counts and reports keep the order and the fate of a run", () => {
   assert.deepEqual([done, alreadyThere, left].map(list => list.map(item => item.id)), [["b", "d"], ["a"], ["c"]])
 })
 
-test("the refusals that change what the page does are told apart by their words", () => {
-  assert.equal(refusedWithoutHost(new Error("This installation is not connected to a host, so it has no connected indexes.")), true)
-  assert.equal(refusedWithoutHost(new Error("The host is not reachable.")), false)
-  assert.equal(asksToCompareAgain(new Error("The two places changed. Compare again.")), true)
-  assert.equal(asksToCompareAgain(new Error("You said no.")), false)
+test("the refusals that change what the page does are told apart by what local Epic names, and never by words", () => {
+  const withoutHost = "This installation is not connected to a host, so it has no connected indexes."
+  const changed = "The two places changed. Compare again."
+  assert.equal(refusedWithoutHost(refusal("connection")), true)
+  assert.equal(asksToCompareAgain(refusal("plan")), true)
+  assert.equal(asksToCompareAgain(new ToolError("write-rejected", "index_local_copy_publish", "Refused.", { code: "MOD105", member: "plan", writeOutcome: "Rejected" })), true)
+  assert.equal(refusedWithoutHost(refusal("plan", withoutHost)), false)
+  assert.equal(asksToCompareAgain(refusal("connection", changed)), false)
+
+  // A host writes its own messages. A denial, a refused value and a conflict from there can hold any of these words.
+  for (const code of ["MOD101", "MOD103", "MOD105", "MOD106", undefined]) {
+    assert.equal(refusedWithoutHost(new ToolError("rejected", "index_local_copy_compare", withoutHost, { code })), false, code)
+    assert.equal(asksToCompareAgain(new ToolError("rejected", "index_local_copy_publish", changed, { code })), false, code)
+  }
+  // A failure of another kind is no statement about the installation or the plan.
+  assert.equal(refusedWithoutHost(new ToolError("rejected", "index_local_copy_compare", withoutHost, { code: "MOD101", member: "connection" })), false)
+  assert.equal(asksToCompareAgain(new Error(changed)), false)
   assert.equal(asksToCompareAgain("compare again"), false)
 })

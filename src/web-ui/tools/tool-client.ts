@@ -15,14 +15,18 @@ export class ToolError extends Error {
   readonly tool: string
   readonly code: string | undefined
   readonly writeOutcome: WriteOutcome | undefined
+  /** What the failure is about, when the server names it. A caller decides by this name and never by the words of the message, which can be those of a host. */
+  readonly member: string | undefined
 
-  constructor(kind: ToolFailureKind, tool: string, message: string, options?: ErrorOptions & { code?: string; writeOutcome?: WriteOutcome }) {
+  constructor(kind: ToolFailureKind, tool: string, message: string,
+    options?: ErrorOptions & { code?: string; writeOutcome?: WriteOutcome; member?: string }) {
     super(message, options)
     this.name = "ToolError"
     this.kind = kind
     this.tool = tool
     this.code = options?.code
     this.writeOutcome = options?.writeOutcome
+    this.member = options?.member
   }
 }
 
@@ -34,13 +38,14 @@ export function toolResultMessage(result: ToolResult) {
   return result.content.find(block => block.type === "text")?.text
 }
 
-function failureDetails(result: ToolResult): { code?: string; writeOutcome?: WriteOutcome } {
+function failureDetails(result: ToolResult): { code?: string; writeOutcome?: WriteOutcome; member?: string } {
   const metadata = result._meta?.["epic/failure"]
   const failure = metadata && typeof metadata === "object" ? metadata : undefined
   const code = failure && "code" in failure && typeof failure.code === "string" ? failure.code : undefined
+  const member = failure && "member" in failure && typeof failure.member === "string" ? failure.member : undefined
   const outcome = failure && "writeOutcome" in failure ? failure.writeOutcome : result._meta?.["epic/writeOutcome"]
   const writeOutcome = outcome === "Rejected" || outcome === "NotCommitted" || outcome === "Unknown" ? outcome : undefined
-  return { code, writeOutcome }
+  return { code, writeOutcome, member }
 }
 
 function hostFailure(tool: string, failure: unknown, reachedServer: boolean) {

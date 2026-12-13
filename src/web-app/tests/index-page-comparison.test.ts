@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { ToolError } from "@epic/web-ui/tools"
 import type { CompareRequest, IndexComparison } from "../src/features/index/local-copy/local-copy.ts"
 import { createPageComparison, lastComparison } from "../src/features/index/local-copy/page-comparison.ts"
 import { answering, comparison, index, thing } from "./index-local-copy-fixtures.ts"
+import { refusal } from "./index-local-copy-refusal.ts"
 
 const other = { ...index, shortKey: "handbook" }
 const settle = () => new Promise(resolve => setImmediate(resolve))
@@ -91,8 +93,19 @@ test("a comparison that failed keeps the last marks, waits for the person and ca
   assert.equal(store.getSnapshot().phase, "ready")
 })
 
+test("a host that says in its own words that something is not connected to a host can be asked again", async () => {
+  const denied = new ToolError("rejected", "index_local_copy_compare", "Your account is not connected to a host group.", { code: "MOD106" })
+  const { store } = page(denied, comparison())
+  store.show(index, {})
+  await settle()
+  const failed = store.getSnapshot()
+  assert.equal(failed.phase === "failed" && failed.error, "Your account is not connected to a host group.")
+  await store.compare(index)
+  assert.equal(store.getSnapshot().phase, "ready")
+})
+
 test("an installation without a host is asked once and shows nothing", async () => {
-  const { store, calls } = page(new Error("This installation is not connected to a host, so it has no connected indexes."))
+  const { store, calls } = page(refusal("connection"))
   store.show(index, {})
   await settle()
   assert.deepEqual(store.getSnapshot(), { phase: "standalone" })

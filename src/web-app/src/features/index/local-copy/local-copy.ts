@@ -1,3 +1,4 @@
+import { ToolError } from "@epic/web-ui/tools"
 import type { IndexScope } from "../index-navigation.ts"
 
 // An index on the host and the index on this PC with the same workspace ID and short key are one index in two
@@ -212,15 +213,19 @@ export function stepsByFate(steps: readonly TransferStep[]) {
   }
 }
 
-/** A standalone installation refuses the three tools with these words. It has no host to compare with. */
-export function refusedWithoutHost(failure: unknown) {
-  return failure instanceof Error && /not connected to a host/i.test(failure.message)
+/** The codes of a refusal of what was asked: the input or the state it speaks of does not hold. No other failure changes what the page does. */
+const refusalCodes: ReadonlySet<string | undefined> = new Set(["MOD103", "MOD105"])
+
+/** Local Epic names what a refusal of its own is about. A refusal that came from a host has no name, whatever its message says. */
+function refusedOver(failure: unknown, member: "connection" | "plan") {
+  return failure instanceof ToolError && failure.member === member && refusalCodes.has(failure.code)
 }
 
-/** A publish refuses a plan that no longer matches the two places with these words. */
-export function asksToCompareAgain(failure: unknown) {
-  return failure instanceof Error && /compare again/i.test(failure.message)
-}
+/** A standalone installation refuses the three tools over its connection. It has no host to compare with. */
+export const refusedWithoutHost = (failure: unknown) => refusedOver(failure, "connection")
+
+/** A publish refuses a plan that no longer matches the two places. */
+export const asksToCompareAgain = (failure: unknown) => refusedOver(failure, "plan")
 
 export function failureMessage(failure: unknown, fallback: string) {
   return failure instanceof Error && failure.message ? failure.message : fallback
