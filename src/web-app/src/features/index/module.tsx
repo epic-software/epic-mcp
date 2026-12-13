@@ -11,6 +11,8 @@ import { RegisterViewPicker } from "../../lib/view-picker"
 
 const home = href(indexHome, {})
 type IndexScope = {
+  /** The storage the pages show. It is the one the address names, except while a draft holds the pages of the other storage. */
+  storage?: IndexStorage
   requestedWorkspaceId?: string
   heldWorkspaceId?: string
   discoverWorkspace: boolean
@@ -30,10 +32,35 @@ function ConnectedIndexScope({ children }: { children: ReactNode }) {
   return <ConnectedInstallation.Provider value>{children}</ConnectedInstallation.Provider>
 }
 
-// Each storage has its own workspaces, selection and drafts, so the scope starts again when the address names another storage.
+/**
+ * Each storage has its own workspaces, selection and drafts, so the scope starts again when the pages show another storage.
+ * The address names the storage to show, and a page link to the other storage asks before it discards a draft. Back and
+ * Forward bring such an address without a link. The scope then keeps the storage it shows and asks the same question
+ * through the page guard: without a draft the pages follow the address at once. With one the address returns to the
+ * page of the draft, so the editor, the page navigation and the next save stay in one storage, and the pages follow
+ * only after the person discards the draft.
+ */
 function IndexWorkspaceScope({ context, hash, children }: { context: PageContext; hash: string; children: ReactNode }) {
-  const storage = indexStorage(hash)
-  return <IndexStorageScope key={storage ?? "own"} context={context} storage={storage}>{children}</IndexStorageScope>
+  const named = indexStorage(hash)
+  const [shown, setShown] = useState({ storage: named, hash })
+  if (named === shown.storage && hash !== shown.hash) setShown({ storage: named, hash })
+  const leavePage = useRef(context.leavePage)
+  useLayoutEffect(() => { leavePage.current = context.leavePage })
+  useLayoutEffect(() => {
+    if (named === shown.storage) return
+    let asked = false
+    let released = false
+    leavePage.current(() => {
+      released = true
+      // After a discard the address is the page of the draft again, so it goes where the person was going.
+      if (asked) navigateHash(hash)
+      else setShown({ storage: named, hash })
+    })
+    if (released) return
+    asked = true
+    navigateHash(shown.hash)
+  }, [named, hash, shown.storage, shown.hash])
+  return <IndexStorageScope key={shown.storage ?? "own"} context={context} storage={shown.storage}>{children}</IndexStorageScope>
 }
 
 function IndexStorageScope({ context, storage, children }: { context: PageContext; storage?: IndexStorage; children: ReactNode }) {
@@ -90,7 +117,7 @@ function IndexStorageScope({ context, storage, children }: { context: PageContex
   const fixedOwner = Boolean(workspace) && (catalog.length === 1 || (selected && !restored))
   const preferredOwner = fixedOwner || (selected && restored) ? workspace?.id : undefined
   return <IndexWorkspace.Provider value={{
-    requestedWorkspaceId: held ? lastSelection?.requestedId : requested, heldWorkspaceId: held?.id,
+    storage, requestedWorkspaceId: held ? lastSelection?.requestedId : requested, heldWorkspaceId: held?.id,
     discoverWorkspace: held ? lastSelection?.discoverWorkspace ?? discoverWorkspace : discoverWorkspace, preferredOwner, fixedOwner,
     // A launch that named a workspace this PC does not have says nothing about the workspaces of the host.
     unavailable: (!hosted && context.workspaceUnavailable) || (requested !== undefined && !workspace),
@@ -103,7 +130,12 @@ function IndexStorageScope({ context, storage, children }: { context: PageContex
 function IndexPage({ context, route, hash }: { context: PageContext; route: IndexLocation; hash: string }) {
   const scope = useContext(IndexWorkspace)
   const app = context.services.bridge
-  const storage = indexStorage(hash)
+  const storage = scope?.storage
+  // While the scope holds a draft against an address of the other storage, the page stays the last one of its own storage.
+  const own = indexStorage(hash) === storage
+  const [last, setLast] = useState({ route, hash })
+  if (own && hash !== last.hash) setLast({ route, hash })
+  const page = own ? { route, hash } : last
   const connected = useContext(ConnectedInstallation)
   const gateway = useMemo(() => createIndexGateway(app, storage, connected), [app, storage, connected])
   const renderDiagram = useMemo(() => createMermaidRenderer(app), [app])
@@ -114,7 +146,7 @@ function IndexPage({ context, route, hash }: { context: PageContext; route: Inde
         discoverWorkspace={scope.discoverWorkspace}
         preferredOwner={scope.preferredOwner} fixedOwner={scope.fixedOwner}
         workspaceUnavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}
-        onCreatedWorkspace={scope.openCreatedOwner} route={route} hash={hash}
+        onCreatedWorkspace={scope.openCreatedOwner} route={page.route} hash={page.hash}
         onRoute={location => navigateHash(indexHref(location, storage))} />
     </IndexLinkOpener.Provider>
   </IndexDiagramRenderer.Provider>
