@@ -170,6 +170,118 @@ public sealed class SharingBudgetTests
     }
 
     /// <summary>
+    /// The check whether a budget is spent refuses as a demand does, with the same time to wait, and asks the limiters
+    /// for no permit.
+    /// </summary>
+    /// <param name="action">The action that is checked.</param>
+    /// <param name="refused">Whether the spent sharing budget must refuse it.</param>
+    [Test]
+    [Arguments(Share, true)]
+    [Arguments("index.write", false)]
+    [Arguments("reviews.publish", false)]
+    public async Task RequireBudget_SharingBudgetSpent_RefusesSharingAndDrawsNothing(string action, bool refused)
+    {
+        // Arrange
+        var wait = TimeSpan.FromSeconds(7);
+        var shared = new LimiterDouble(granted: true);
+        var publishing = new LimiterDouble(granted: true);
+        var sharing = new LimiterDouble(granted: false, wait);
+        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null), shared, publishing, sharing);
+        ShareBudgetExceededException? refusal = null;
+
+        // Act
+        try
+        {
+            subject.RequireBudget(action);
+        }
+        catch (ShareBudgetExceededException spent)
+        {
+            refusal = spent;
+        }
+
+        // Assert
+        await Assert.That((refusal is not null, refusal?.RetryAfter ?? wait)).IsEqualTo((refused, wait));
+        await Assert.That((shared.Requests, publishing.Requests, sharing.Requests)).IsEqualTo((0, 0, 0));
+    }
+
+    /// <summary>
+    /// The check also sees the limit that every action shares, because a demand would be refused by it.
+    /// </summary>
+    [Test]
+    public async Task RequireBudget_SharedLimitSpent_Refuses()
+    {
+        // Arrange
+        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: false),
+            new LimiterDouble(granted: true), new LimiterDouble(granted: true));
+
+        // Act
+        Action act = () => subject.RequireBudget(Share);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<OperationBudgetExceededException>();
+    }
+
+    /// <summary>
+    /// The check asks the wrapped authorization as well, so a spent budget of that one refuses too.
+    /// </summary>
+    [Test]
+    public async Task RequireBudget_BudgetOfTheWrappedAuthorizationSpent_Refuses()
+    {
+        // Arrange
+        using var wrapped = new RateLimitedAuthorization(new CapabilityAuthorization(null), new LimiterDouble(granted: true),
+            new LimiterDouble(granted: true), new LimiterDouble(granted: false, TimeSpan.FromSeconds(3)));
+        using var subject = new RateLimitedAuthorization(wrapped, new LimiterDouble(granted: true), new LimiterDouble(granted: true),
+            new LimiterDouble(granted: true));
+
+        // Act
+        Action act = () => subject.RequireBudget(Share);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<ShareBudgetExceededException>();
+    }
+
+    /// <summary>
+    /// With the limiters of production, the check passes as long as one sharing call is left, however often it is
+    /// made, and refuses once the last one is drawn, with the time of one more call.
+    /// </summary>
+    [Test]
+    public async Task RequireBudget_ProductionBudget_PassesUntilTheLastSharingCallIsDrawn()
+    {
+        // Arrange
+        const int AllowedAtOnce = 20;
+        using var subject = new RateLimitedAuthorization(new CapabilityAuthorization(null));
+        Action check = () => subject.RequireBudget(Share);
+
+        // Act
+        for (var call = 0; call < AllowedAtOnce; call++)
+        {
+            subject.RequireBudget(Share);
+            subject.RequireBudget(Share);
+            subject.Demand(Share);
+        }
+
+        // Assert
+        ShareBudgetExceededException refusal = (await Assert.That(check).ThrowsExactly<ShareBudgetExceededException>())!;
+        await Assert.That(refusal.RetryAfter).IsEqualTo(TimeSpan.FromSeconds(3));
+    }
+
+    /// <summary>
+    /// An authorization without a budget lets the check through, whatever it permits: the check decides no permission.
+    /// </summary>
+    [Test]
+    public async Task RequireBudget_AuthorizationWithoutABudget_LetsEveryActionThrough()
+    {
+        // Arrange
+        ICapabilityAuthorization subject = new CapabilityAuthorization("index.read");
+
+        // Act
+        Action act = () => subject.RequireBudget(Share);
+
+        // Assert
+        await Assert.That(act).ThrowsNothing();
+    }
+
+    /// <summary>
     /// A caller without the sharing permission is denied before any budget is touched.
     /// </summary>
     [Test]

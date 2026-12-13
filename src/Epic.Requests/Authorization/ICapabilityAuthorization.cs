@@ -57,6 +57,20 @@ public interface ICapabilityAuthorization
     void Demand(string action);
 
     /// <summary>
+    /// Refuses an action whose budget is spent, without consuming a permit of it.
+    /// </summary>
+    /// <param name="action">Ordinal, case-sensitive action identifier.</param>
+    /// <remarks>
+    /// A caller that does something outside this process before it calls <see cref="Demand(string)"/>, such as a
+    /// question to a host, asks this first. A caller who has to wait then sends nothing. It decides no permission and
+    /// promises no permit: another call may take the last one in the meantime, so the caller still demands the action.
+    /// The default lets every action through, which is right for an authorization without a budget. A budget decorator
+    /// raises the same exception as <see cref="Demand(string)"/>, which implements <see cref="IBudgetRefusal"/>, and
+    /// asks the authorization that it wraps as well.
+    /// </remarks>
+    void RequireBudget(string action) { }
+
+    /// <summary>
     /// Checks permission for an action of a typed request on its target, without consuming an operation permit.
     /// </summary>
     /// <param name="check">The action, the target and how the request came in.</param>

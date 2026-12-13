@@ -177,6 +177,40 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
     }
 
     /// <summary>
+    /// Refuses an action that <see cref="Demand(string)"/> would refuse now because a budget is spent, without
+    /// acquiring a permit of any budget.
+    /// </summary>
+    /// <param name="action">Ordinal action identifier.</param>
+    /// <remarks>
+    /// The wrapped authorization answers first, because it may hold budgets of its own. The permission is not checked
+    /// here. A limiter is asked for zero permits, which grants a lease as long as one permit is left and takes none.
+    /// </remarks>
+    /// <exception cref="OperationBudgetExceededException">No shared permit is left; callers may retry later.</exception>
+    /// <exception cref="PublishBudgetExceededException">
+    /// The publishing budget is spent; the exception states how long to wait.
+    /// </exception>
+    /// <exception cref="ShareBudgetExceededException">
+    /// The sharing budget is spent; the exception states how long to wait.
+    /// </exception>
+    public void RequireBudget(string action)
+    {
+        _permissions.RequireBudget(action);
+        using RateLimitLease lease = _limiter.AttemptAcquire(permitCount: 0);
+        if (!lease.IsAcquired)
+        {
+            throw new OperationBudgetExceededException();
+        }
+
+        foreach (ActionBudget budget in _budgets)
+        {
+            if (budget.Actions.Contains(action))
+            {
+                budget.RequirePermit();
+            }
+        }
+    }
+
+    /// <summary>
     /// Checks underlying permission for an action of a typed request without acquiring or queuing a permit.
     /// </summary>
     /// <param name="check">The action, the target and how the request came in.</param>
@@ -260,9 +294,17 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
         /// <summary>
         /// Takes one permit or refuses with the time to wait.
         /// </summary>
-        internal void Draw()
+        internal void Draw() => Take(1);
+
+        /// <summary>
+        /// Refuses with the time to wait when no permit is left, and takes none.
+        /// </summary>
+        internal void RequirePermit() => Take(0);
+
+        // Zero permits ask a limiter for its state: the lease is granted as long as one permit is left.
+        private void Take(int permits)
         {
-            using RateLimitLease permit = Limiter.AttemptAcquire();
+            using RateLimitLease permit = Limiter.AttemptAcquire(permits);
             if (!permit.IsAcquired)
             {
                 // A limiter that cannot say when a permit returns leaves the caller with the time one permit takes.

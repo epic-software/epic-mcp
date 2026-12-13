@@ -222,7 +222,8 @@ internal sealed partial class IndexTools
             dossiers => dossiers.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken), cancellationToken);
 
     // A host may not offer dossiers. A write for one that does not is refused before it is let through, so it draws
-    // nothing from the budget for writes to the host. A caller who may not share there is refused without asking it.
+    // nothing from the budget for writes to the host. The question what the host offers goes to the host itself, so a
+    // caller who may not share there, or whose budget for such writes is spent, is refused without asking it.
     private ValueTask<CallToolResult> WriteDossierAsync<T>(IndexStorage? storage, string operation, Func<IIndexDossiers, Task<T>> write,
         CancellationToken cancellationToken) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write], writes: true, async () =>
@@ -230,6 +231,7 @@ internal sealed partial class IndexTools
             IIndexDossiers dossiers = storages.For(storages.OfWrite(storage)).Dossiers;
             if (dossiers is IIndexOffer offer && authorization.Allows(IndexActions.Share))
             {
+                authorization.RequireBudget(IndexActions.Share);
                 await offer.RequireAsync(operation, cancellationToken);
             }
 

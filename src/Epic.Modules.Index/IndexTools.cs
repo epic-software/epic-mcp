@@ -306,7 +306,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// the installation may leave that action out, and the host program gives it a budget of its own. A write of an
     /// operation that only the local storage offers, a summary request, is refused for the host before that demand, so
     /// a refusal that could never reach the host does not draw on the budget for writes to it. A dossier write asks
-    /// what the host offers before it comes here, for the same reason.
+    /// what the host offers before it comes here, for the same reason, and asks nothing once that budget is spent.
     /// </remarks>
     /// <param name="storage">The storage that the call names, or <see langword="null"/> when it names none.</param>
     /// <param name="localOnly"><see langword="true"/> when only the local storage offers the operation.</param>
