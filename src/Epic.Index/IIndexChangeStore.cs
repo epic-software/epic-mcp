@@ -24,6 +24,10 @@ public sealed record IndexRequest(RequestEntry Entry, RequestBudget Budget);
 /// the row of the request, and commits once. A refusal writes nothing.
 /// </para>
 /// <para>
+/// Every operation creates one thing, and a repeat answers with the address of it. A retained receipt that does not
+/// name exactly that one thing is invalid data, which an operation reports as an <see cref="IndexStorageException"/>.
+/// </para>
+/// <para>
 /// The port is separate from <see cref="IIndexCatalogStore"/> and <see cref="IIndexDocumentStore"/>, which the
 /// tools of today run on and which also have an implementation that forwards to a host. A typed request of this
 /// port always acts on the storage of the installation it reached.

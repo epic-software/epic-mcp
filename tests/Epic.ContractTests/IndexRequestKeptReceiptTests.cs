@@ -1,0 +1,142 @@
+using System.Text.Json.Nodes;
+using Epic.Database.Migrations;
+using Epic.Index;
+using Epic.Index.Requests;
+using Epic.Mcp.Host;
+using Epic.Requests;
+using Microsoft.EntityFrameworkCore;
+using ModelContextProtocol.Protocol;
+
+namespace Epic.ContractTests;
+
+/// <summary>
+/// Verifies that a repeat of a typed request of Index answers only with a kept receipt that names what the request
+/// made. Every write of Index makes one thing, so a kept receipt without its address, or with another one, is
+/// invalid data of the store and not an answer.
+/// </summary>
+/// <remarks>
+/// Each test applies the example of a contract through the tool <c>index_change</c>, damages the row of the request
+/// in the SQLite database in a way that stays valid JSON and that the library of typed requests reads, and sends the
+/// same request again.
+/// </remarks>
+[Property("Boundary", "Contract")]
+[Property("Requirement", "request-pipeline")]
+public sealed class IndexRequestKeptReceiptTests : IDisposable
+{
+    private const string Index = "arch";
+    private static readonly Guid s_exampleWorkspace = new("9a8d0e88-16d9-4a3c-8d7a-5bd6ff26b902");
+    private static readonly string s_otherIndex = IndexAddress.OfIndex(s_exampleWorkspace, "other");
+    private readonly TemporaryDirectory _directory = new();
+
+    private string Database => Path.Combine(_directory.Path, "epic.db");
+
+    /// <summary>
+    /// Releases the database directory.
+    /// </summary>
+    public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// What can be wrong with the effects of a kept receipt that is valid JSON.
+    /// </summary>
+    public enum Damage
+    {
+        /// <summary>The receipt names no effect.</summary>
+        NoEffect,
+
+        /// <summary>The receipt names the effect twice.</summary>
+        TwoEffects,
+
+        /// <summary>The effect says that something changed, not that it was created.</summary>
+        AnotherKind,
+
+        /// <summary>The effect names an index that the request did not create or add to.</summary>
+        AnotherAddress
+    }
+
+    /// <summary>
+    /// Every way to damage a receipt, for every request type of Index.
+    /// </summary>
+    public static IEnumerable<(string Type, Damage Damage)> DamagedReceipts() =>
+        from type in new[] { CreateIndexRequest.TypeName, AddDocumentRequest.TypeName }
+        from damage in Enum.GetValues<Damage>()
+        select (type, damage);
+
+    /// <summary>
+    /// A repeat whose kept receipt does not name the one thing that the request created is refused as a storage
+    /// failure, and the refusal says that the request was committed. With the receipt as it was, the same repeat
+    /// answers that the request is already applied.
+    /// </summary>
+    /// <param name="type">The name of the request type.</param>
+    /// <param name="damage">What is wrong with the kept receipt.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [MethodDataSource(nameof(DamagedReceipts))]
+    public async Task Repeat_WhoseKeptReceiptDoesNotNameWhatWasCreated_IsRefusedAsAStorageFailure(string type, Damage damage,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
+        if (type == AddDocumentRequest.TypeName)
+        {
+            application.Catalogs.CreateIndex(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
+        }
+
+        await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, Database, new CapabilityAuthorization(null),
+            cancellationToken);
+        JsonObject request = await door.ExampleAsync(type, 1, cancellationToken);
+        await door.ChangeAsync(request, cancellationToken);
+        string kept = await KeptReceiptAsync(cancellationToken);
+        await KeepAsync(Damaged(kept, damage), cancellationToken);
+
+        // Act
+        CallToolResult refused = await door.ChangeAsync(request, cancellationToken);
+        await KeepAsync(kept, cancellationToken);
+        CallToolResult repeated = await door.ChangeAsync(request, cancellationToken);
+
+        // Assert
+        JsonObject refusal = IndexRequestDoor.ReceiptOf(refused);
+        await Assert.That(refused.IsError is true).IsTrue().Because(refusal.ToJsonString());
+        await Assert.That(refusal["code"]!.GetValue<string>()).IsEqualTo("storage_unavailable");
+        await Assert.That(refusal["message"]!.GetValue<string>()).Contains(request["requestId"]!.GetValue<string>()).And.Contains("committed");
+        JsonObject answer = IndexRequestDoor.ReceiptOf(repeated);
+        await Assert.That(answer["outcome"]!.GetValue<string>()).IsEqualTo("already_applied").Because(answer.ToJsonString());
+        await Assert.That(answer["effects"]!.AsArray().Count).IsEqualTo(1);
+    }
+
+    private static string Damaged(string kept, Damage damage)
+    {
+        JsonObject receipt = JsonNode.Parse(kept)!.AsObject();
+        JsonArray effects = receipt["effects"]!.AsArray();
+        switch (damage)
+        {
+            case Damage.NoEffect:
+                effects.Clear();
+                break;
+            case Damage.TwoEffects:
+                effects.Add(effects[0]!.DeepClone());
+                break;
+            case Damage.AnotherKind:
+                effects[0]!["kind"] = "changed";
+                break;
+            case Damage.AnotherAddress:
+                effects[0]!["address"] = s_otherIndex;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(damage), damage, "Say how this damage changes a receipt.");
+        }
+
+        return receipt.ToJsonString();
+    }
+
+    private async Task<string> KeptReceiptAsync(CancellationToken cancellationToken)
+    {
+        await using EpicDbContext db = EpicDbContextFactory.Create(Database);
+        return await db.Database.SqlQuery<string>($"SELECT ReceiptJson AS Value FROM Requests").SingleAsync(cancellationToken);
+    }
+
+    private async Task KeepAsync(string receipt, CancellationToken cancellationToken)
+    {
+        await using EpicDbContext db = EpicDbContextFactory.Create(Database);
+        await db.Database.ExecuteSqlAsync($"UPDATE Requests SET ReceiptJson = {receipt}", cancellationToken);
+    }
+}
