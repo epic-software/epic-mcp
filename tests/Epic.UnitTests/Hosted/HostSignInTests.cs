@@ -21,7 +21,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
@@ -44,7 +44,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
         await signIn.SignInAsync(Path, server.Browser(), s_wait, cancellationToken);
@@ -82,7 +82,8 @@ public sealed class HostSignInTests
             Scopes = named.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             OfferedScopes = offered?.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         };
-        await using ServiceProvider services = server.Services(new MemoryHostTokenStore());
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
         // Act
@@ -98,7 +99,8 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        await using ServiceProvider services = server.Services(new MemoryHostTokenStore());
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
         // Act
@@ -121,7 +123,8 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        await using ServiceProvider services = server.Services(new MemoryHostTokenStore());
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
         // Act
@@ -142,7 +145,8 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        await using ServiceProvider services = server.Services(new MemoryHostTokenStore());
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
         // Act
@@ -166,7 +170,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer { NamesIssuerInAnswer = answer.Contains("issuer", StringComparison.Ordinal) };
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
         Action<Uri> browser = server.Browser(parameters =>
@@ -197,7 +201,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
@@ -215,7 +219,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { CanProtect = false };
+        using var store = new MemoryHostTokenStore { CanProtect = false };
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
         int opened = 0;
@@ -240,7 +244,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(status, body) };
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
@@ -259,7 +263,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
@@ -279,7 +283,7 @@ public sealed class HostSignInTests
     public async Task SignOutAsync_RenewalInProgress_WaitsForItAndKeepsNoSignIn(CancellationToken cancellationToken)
     {
         // Arrange
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         using var running = new TestAuthorizationServer();
         await using ServiceProvider runningServices = running.Services(store, new StoppedClock(s_now));
         TaskCompletionSource release = Signal();
@@ -313,7 +317,7 @@ public sealed class HostSignInTests
         CancellationToken cancellationToken)
     {
         // Arrange
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         using var oldAccount = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(renewalStatus, renewalAnswer) };
         await using ServiceProvider runningServices = oldAccount.Services(store, new StoppedClock(s_now));
         TaskCompletionSource release = Signal();
@@ -344,7 +348,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         HostTokens kept = TestAuthorizationServer.Issued(s_now.AddHours(1));
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         using IDisposable renewal = await store.LockAsync(cancellationToken);
         using var server = new TestAuthorizationServer();
         await using ServiceProvider services = server.Services(store);
@@ -372,7 +376,7 @@ public sealed class HostSignInTests
     {
         // Arrange
         HostTokens kept = TestAuthorizationServer.Issued(s_now.AddHours(1)) with { AccessToken = "former-access" };
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         using IDisposable renewal = await store.LockAsync(cancellationToken);
         using var server = new TestAuthorizationServer();
         await using ServiceProvider services = server.Services(store);

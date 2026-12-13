@@ -26,7 +26,8 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        await using ServiceProvider services = server.Services(new MemoryHostTokenStore(), new StoppedClock(s_now));
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
         // Act
@@ -45,7 +46,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(secondsLeft is { } left ? s_now.AddSeconds(left) : null) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(secondsLeft is { } left ? s_now.AddSeconds(left) : null) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -65,7 +66,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -93,7 +94,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
         {
             TokenAnswer = () => TestAuthorizationServer.Json(200, TestAuthorizationServer.Grant(TestAuthorizationServer.RenewedAccessToken, null))
         };
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -121,7 +122,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -140,7 +141,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft), refreshToken: null) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -159,7 +160,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(status, """{"error":"invalid_grant"}""") };
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -189,7 +190,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
             }
         };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -238,7 +239,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
         using var stop = new CancellationTokenSource();
@@ -276,7 +277,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
         // Arrange
         using var server = new TestAuthorizationServer { BeforeTokenAnswer = answer => Task.Delay(Timeout.InfiniteTimeSpan, answer) };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new NoWaitClock());
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -293,7 +294,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -314,7 +315,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         store.WhileWaiting = () => store.Tokens = store.Tokens! with { AccessToken = "token-of-the-other-process", RefreshToken = "refresh-of-the-other-process" };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
@@ -342,7 +343,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
             TokenAnswer = () => TestAuthorizationServer.Json(200,
                 TestAuthorizationServer.Grant(TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken))
         };
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddMinutes(10)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddMinutes(10)) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -372,7 +373,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
             TokenAnswer = () => TestAuthorizationServer.Json(200,
                 TestAuthorizationServer.Grant(TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken))
         };
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -399,7 +400,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddSeconds(secondsLeft)) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -433,7 +434,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
             RefreshToken = "refresh-token-of-the-new-sign-in",
             SignIn = "sign-in-two"
         };
-        var store = new MemoryHostTokenStore { Tokens = newSignIn };
+        using var store = new MemoryHostTokenStore { Tokens = newSignIn };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -457,7 +458,7 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     {
         // Arrange
         using var server = new TestAuthorizationServer();
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) with { SignIn = null } };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) with { SignIn = null } };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 

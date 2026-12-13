@@ -243,9 +243,10 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
 internal sealed record SignInRequest(string Method, string Address, string? Token, IReadOnlyDictionary<string, string> Form);
 
 /// <summary>
-/// Keeps a sign-in in memory, where a test can read and replace it.
+/// Keeps a sign-in in memory, where a test can read and replace it. The test that makes it disposes it, after the
+/// services that use it: they get it as an instance, so they do not own it.
 /// </summary>
-internal sealed class MemoryHostTokenStore : IHostTokenStore
+internal sealed class MemoryHostTokenStore : IHostTokenStore, IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -305,6 +306,11 @@ internal sealed class MemoryHostTokenStore : IHostTokenStore
         WhileWaiting?.Invoke();
         return new Hold(_gate);
     }
+
+    /// <summary>
+    /// Frees the lock. No caller may hold it or wait for it by then.
+    /// </summary>
+    public void Dispose() => _gate.Dispose();
 
     private sealed class Hold(SemaphoreSlim gate) : IDisposable
     {

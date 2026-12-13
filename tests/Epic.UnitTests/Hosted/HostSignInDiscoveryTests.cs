@@ -22,7 +22,7 @@ public sealed class HostSignInDiscoveryTests
     {
         // Arrange
         using var server = new TestAuthorizationServer { MetadataLocation = location };
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
@@ -44,7 +44,7 @@ public sealed class HostSignInDiscoveryTests
     {
         // Arrange
         using var server = new TestAuthorizationServer { ChallengeStart = before };
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
@@ -61,7 +61,8 @@ public sealed class HostSignInDiscoveryTests
     {
         // Arrange
         using var server = new TestAuthorizationServer { ProofKeyMethods = null };
-        await using ServiceProvider services = server.Services(new MemoryHostTokenStore());
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
         // Act
@@ -110,7 +111,7 @@ public sealed class HostSignInDiscoveryTests
             default: server.MetadataLocation = "https://login.test/nowhere"; break;
         }
 
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
         int opened = 0;

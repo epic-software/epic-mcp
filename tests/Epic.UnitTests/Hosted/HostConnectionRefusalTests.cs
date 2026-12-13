@@ -36,7 +36,7 @@ public sealed class HostConnectionRefusalTests
         CancellationToken cancellationToken)
     {
         // Arrange
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         HostTokens newSignIn = TestAuthorizationServer.Issued(s_now.AddHours(1)) with
         {
             AccessToken = "access-token-of-the-new-sign-in",
@@ -79,7 +79,7 @@ public sealed class HostConnectionRefusalTests
         CancellationToken cancellationToken)
     {
         // Arrange
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         ScriptedHost host = new ScriptedHost()
             .Answer((_, _) =>
             {
@@ -115,7 +115,7 @@ public sealed class HostConnectionRefusalTests
         CancellationToken cancellationToken)
     {
         // Arrange
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
         ScriptedHost host = new ScriptedHost().Answer(401).Answer(200, "{}");
         var authorizationServer = new TestAuthorizationServer
         {

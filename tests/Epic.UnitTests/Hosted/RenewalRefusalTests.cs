@@ -33,7 +33,7 @@ public sealed class RenewalRefusalTests
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => Page(status) };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -72,7 +72,7 @@ public sealed class RenewalRefusalTests
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(status, body) };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -95,7 +95,7 @@ public sealed class RenewalRefusalTests
     {
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(400, """{"error":"interaction_required"}""") };
-        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        using var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 

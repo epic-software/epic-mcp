@@ -41,7 +41,7 @@ public sealed class UnreadableSignInAnswerTests
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(status, body) };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -68,7 +68,7 @@ public sealed class UnreadableSignInAnswerTests
             TokenAnswer = () => new(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }
         };
         HostTokens kept = TestAuthorizationServer.Issued(s_now);
-        var store = new MemoryHostTokenStore { Tokens = kept };
+        using var store = new MemoryHostTokenStore { Tokens = kept };
         await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
         IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
 
@@ -96,7 +96,7 @@ public sealed class UnreadableSignInAnswerTests
     {
         // Arrange
         using var server = new TestAuthorizationServer { TokenAnswer = () => TestAuthorizationServer.Json(status, body) };
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
 
@@ -136,7 +136,7 @@ public sealed class UnreadableSignInAnswerTests
             default: server.ProofKeyMethods = [Half]; break;
         }
 
-        var store = new MemoryHostTokenStore();
+        using var store = new MemoryHostTokenStore();
         await using ServiceProvider services = server.Services(store);
         HostSignIn signIn = services.GetRequiredService<HostSignIn>();
         int opened = 0;
