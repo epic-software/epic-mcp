@@ -121,7 +121,7 @@ public sealed class ConnectedDossierToolTests : IDisposable
         var reported = new TaskCompletionSource();
         await using IAsyncDisposable handler = server.Client.RegisterNotificationHandler(NotificationMethods.ProgressNotification, (notification, _) =>
         {
-            notified.Enqueue(JsonDocument.Parse(notification.Params!.ToJsonString()).RootElement);
+            notified.Enqueue(JsonElement.Parse(notification.Params!.ToJsonString()));
             if (notified.Count == 2)
             {
                 reported.TrySetResult();
