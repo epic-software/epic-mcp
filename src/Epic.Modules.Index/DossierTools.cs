@@ -4,6 +4,7 @@ using Epic.Index;
 using Epic.Index.Lists;
 using Epic.Mcp;
 using Epic.Modules.Index.Paging;
+using Epic.Modules.Index.Results;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -186,18 +187,23 @@ internal sealed partial class IndexTools
     /// <summary>
     /// Returns authored Markdown and embed positions so editing preserves evidence links.
     /// </summary>
+    /// <remarks>
+    /// Other people may have written the pages and the passages that the statements quote, on a host and, after a fetch,
+    /// on this PC. So the draft leads with the same notice as a read of the dossier, whichever storage answered.
+    /// </remarks>
     /// <param name="workspaceId">ID of the workspace that owns the index, from index_catalog.</param>
     /// <param name="shortKey">Key of the index within the workspace, from index_catalog.</param>
     /// <param name="dossierId">Dossier ID, from index_dossier_list.</param>
     /// <param name="storage">The storage that keeps the index, or null for the installation's own.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The current composition as a draft.</returns>
+    /// <returns>The current composition as a draft, framed as text that quotes third parties.</returns>
     [McpServerTool(Name = DossierDraftReadName, Title = "Load a dossier for editing", ReadOnly = true, Destructive = false, Idempotent = true,
-        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierDraft))]
-    [Description("Loads the current dossier composition as a complete draft: authored page Markdown without statement text, embed positions, statements, sources and the revision ID to save against. Change it and pass it to index_dossier_save with a new revisionId.")]
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierDraftResult))]
+    [Description("Loads the current dossier composition as a complete draft: authored page Markdown without statement text, embed positions, statements, sources and the revision ID to save against. Change it and pass it to index_dossier_save with a new revisionId. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> EditDossier(Guid workspaceId, string shortKey, Guid dossierId,
         [Description(IndexStorages.ArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        ReadAsync(storage, () => storages.For(storage).Dossiers.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken));
+        ReadAsync(storage, async () => DossierDraftResult.From(
+            await storages.For(storage).Dossiers.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken)));
 
     /// <summary>
     /// Saves a complete composition and returns the same revision on an identical retry.
