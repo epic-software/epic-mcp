@@ -1,3 +1,5 @@
+using Epic.Mcp;
+
 namespace Epic.Index;
 
 /// <summary>
@@ -94,7 +96,18 @@ public sealed record IndexSummaryUpdate(string Description, string? SuggestedTit
 /// <summary>
 /// Reports a storage failure without exposing a database error to callers.
 /// </summary>
-public class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner);
+public class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>
+    /// Gets what the keeper of the data stated about the write that failed, or <see langword="null"/> when it stated
+    /// nothing or the operation was a read.
+    /// </summary>
+    /// <remarks>
+    /// Set it only to what the keeper itself said. <see cref="WriteOutcome.NotCommitted"/> settles an earlier send of
+    /// the same write too, which nobody can derive from the failure of this attempt.
+    /// </remarks>
+    public WriteOutcome? WriteOutcome { get; init; }
+}
 
 /// <summary>
 /// Identifies a commit that requires readback or exact replay to confirm.

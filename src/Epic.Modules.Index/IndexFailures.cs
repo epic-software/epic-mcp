@@ -37,7 +37,8 @@ public static class IndexFailures
             IndexConflictException => new(ModuleFailure.Conflict, error.Message),
             // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
             IndexCommitUnknownException => new(ModuleFailure.OutcomeUnknown, error.Message, error),
-            IndexStorageException => new(ModuleFailure.Unavailable, error.Message, error),
+            // What the keeper of the data stated about the write stands above the default for a failed attempt.
+            IndexStorageException storage => new(ModuleFailure.Unavailable, error.Message, error, storage.WriteOutcome),
             _ => null
         };
     }
