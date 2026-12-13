@@ -7,8 +7,6 @@ namespace Epic.Modules.Index.Pairing;
 /// </summary>
 internal static class IndexDocumentExtensions
 {
-    private const string Ending = ".md";
-
     /// <summary>
     /// Gets the title to send with the document.
     /// </summary>
@@ -21,6 +19,7 @@ internal static class IndexDocumentExtensions
     /// <returns>The title, or <see langword="null"/> when it is the filename without its ending.</returns>
     internal static string? TitleToSend(this IndexDocument document)
     {
+        const string Ending = ".md";
         ArgumentNullException.ThrowIfNull(document);
         string fileName = document.OriginalFileName;
         return fileName.EndsWith(Ending, StringComparison.OrdinalIgnoreCase)

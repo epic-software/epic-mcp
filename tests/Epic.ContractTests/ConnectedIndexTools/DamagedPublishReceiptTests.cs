@@ -28,15 +28,16 @@ public sealed class DamagedPublishReceiptTests
     public async Task Publish_KeptReceiptHoldsHalfOfASurrogatePair_IsRefusedAsAStorageFailure(string before, CancellationToken cancellationToken)
     {
         // Arrange
+        string plan = TransferSamples.Plan().Text;
         var kept = new InMemoryPublishReceipts();
         await using (IndexPublishingSession first = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), kept, cancellationToken, "accept"))
         {
-            await first.CallAsync(Tool, new { plan = TransferSamples.Plan().Text }, cancellationToken);
+            await first.CallAsync(Tool, new { plan }, cancellationToken);
         }
 
-        (string plan, string receipt) = kept.Kept.Single();
+        (string under, string receipt) = kept.Kept.Single();
         var damaged = new InMemoryPublishReceipts();
-        await damaged.KeepAsync(plan, receipt.Replace(before, before + "\\ud800", StringComparison.Ordinal), cancellationToken);
+        await damaged.KeepAsync(under, receipt.Replace(before, before + "\\ud800", StringComparison.Ordinal), cancellationToken);
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(ScriptedIndexPairing.AfterThePublish(), damaged,
             cancellationToken, "accept");
 
@@ -44,7 +45,7 @@ public sealed class DamagedPublishReceiptTests
         CallToolResult result = await session.CallAsync(Tool, new { plan }, cancellationToken);
 
         // Assert
-        await Assert.That(damaged.Kept[plan]).Contains("\\ud800");
+        await Assert.That(damaged.Kept[under]).Contains("\\ud800");
         JsonObject refusal = IndexRequestDoor.ReceiptOf(result);
         await Assert.That(result.IsError is true).IsTrue().Because(refusal.ToJsonString());
         await Assert.That(refusal["code"]!.GetValue<string>()).IsEqualTo("storage_unavailable");

@@ -30,6 +30,8 @@ public sealed class IndexPublishToolTests
 
     private static string Plan => TransferSamples.Plan().Text;
 
+    private static string KeptPlan => PublishPlanText.KeptUnder(Plan, ConnectedIndex.Settings.Address.ToString());
+
     /// <summary>
     /// After the person's yes the plan is computed again and sent once, on either protocol revision. The receipt names
     /// what was sent and what was left, and it is kept under the plan.
@@ -78,7 +80,7 @@ public sealed class IndexPublishToolTests
         await Assert.That(string.Join(' ', pairing.Calls)).IsEqualTo("plan ask plan publish");
         await Assert.That(pairing.Sent).IsSameReferenceAs(computedLast);
         await Assert.That(session.Questions).IsEquivalentTo(new[] { PublishQuestion.Of(TransferSamples.Plan()) });
-        await Assert.That(receipts.Kept.Keys).IsEquivalentTo(new[] { PublishPlanText.KeptUnder(Plan, ConnectedIndex.Settings.Address.ToString()) });
+        await Assert.That(receipts.Kept.Keys).IsEquivalentTo(new[] { KeptPlan });
     }
 
     /// <summary>
@@ -271,7 +273,7 @@ public sealed class IndexPublishToolTests
                 return TransferSamples.Plan();
             }
 
-            _ = receipts.KeepAsync(Plan, made, CancellationToken.None);
+            _ = receipts.KeepAsync(KeptPlan, made, CancellationToken.None);
             return TransferSamples.Plan([], digest: new string('B', 64));
         };
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept", protocolVersion);
@@ -301,7 +303,7 @@ public sealed class IndexPublishToolTests
         {
             Publish = (_, _) =>
             {
-                _ = receipts.KeepAsync(Plan, made, CancellationToken.None);
+                _ = receipts.KeepAsync(KeptPlan, made, CancellationToken.None);
                 return TransferSamples.Run([TransferSamples.OfDocument(TransferFate.AlreadyThere)]);
             }
         };
