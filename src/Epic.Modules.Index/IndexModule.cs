@@ -112,9 +112,8 @@ public sealed class IndexModule : IMcpModule
     /// </remarks>
     private const string ConnectedInstructions =
         " This installation is connected to a host. Connected indexes are on the host, shared by everyone who signs in there; " +
-        "local indexes are on this PC. A tool that takes storage reads the connected ones unless it passes local; its result names " +
-        "the storage. A write with such a tool must pass storage: local keeps it on this PC, connected shares it, so pass connected " +
-        "only for what the person wants shared. " + IndexRequestTools.ChangeName + " and " + IndexTools.SaveSummaryName + " take no " +
+        "local indexes are on this PC. A tool that takes storage reads the connected ones unless it passes local. A write with such a " +
+        "tool must pass storage: pass connected only for what the person wants shared. " + IndexRequestTools.ChangeName + " and " + IndexTools.SaveSummaryName + " take no " +
         "storage and write on this PC. Only local indexes have summaries. " + IndexPublishTools.FetchName +
         " copies a host index to this PC: change that copy. Publishing is the person's decision: run " + IndexPublishTools.PreviewName +
         ", show them what it would send, and call " + IndexPublishTools.PublishName + " only when they ask.";

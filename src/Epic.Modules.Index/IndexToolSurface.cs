@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Reflection;
 using Epic.Index;
 using Epic.Index.Requests;
@@ -102,6 +103,13 @@ internal static class IndexToolSurface
         if (registration.Visibility is { } visibility)
         {
             McpApps.SetAppUi(tool, new() { Visibility = visibility });
+        }
+
+        if (registration.Method.DeclaringType == typeof(IndexPublishTools))
+        {
+            // The SDK adds the text on the result to the description of a tool without an output schema. The
+            // descriptions of these three say what they return, so a model would read it twice.
+            tool.ProtocolTool.Description = registration.Method.GetCustomAttribute<DescriptionAttribute>()!.Description;
         }
 
         if (registration.TakesStorage)

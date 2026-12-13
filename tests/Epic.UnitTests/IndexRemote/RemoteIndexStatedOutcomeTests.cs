@@ -49,14 +49,14 @@ public sealed class RemoteIndexStatedOutcomeTests : IDisposable
 
     [Test]
     [EpicRequirement("REQ-C05")]
-    [Arguments(429, "NotCommitted", WriteOutcome.NotCommitted)]
-    [Arguments(500, "NotCommitted", WriteOutcome.NotCommitted)]
-    [Arguments(500, "Rejected", WriteOutcome.Rejected)]
-    [Arguments(503, "NotCommitted", WriteOutcome.NotCommitted)]
-    [Arguments(503, "Rejected", WriteOutcome.Rejected)]
-    [Arguments(504, "NotCommitted", WriteOutcome.NotCommitted)]
-    public async Task UploadAsync_StorageFailureThatStatesAnOutcome_PassesTheStatedOutcomeOn(int status, string stated, WriteOutcome expected,
-        CancellationToken cancellationToken)
+    [Arguments(429, "NotCommitted", ModuleFailure.Throttled, WriteOutcome.NotCommitted)]
+    [Arguments(500, "NotCommitted", ModuleFailure.Unavailable, WriteOutcome.NotCommitted)]
+    [Arguments(500, "Rejected", ModuleFailure.Unavailable, WriteOutcome.Rejected)]
+    [Arguments(503, "NotCommitted", ModuleFailure.Unavailable, WriteOutcome.NotCommitted)]
+    [Arguments(503, "Rejected", ModuleFailure.Unavailable, WriteOutcome.Rejected)]
+    [Arguments(504, "NotCommitted", ModuleFailure.Unavailable, WriteOutcome.NotCommitted)]
+    public async Task UploadAsync_StorageFailureThatStatesAnOutcome_PassesTheStatedOutcomeOn(int status, string stated, ModuleFailure kind,
+        WriteOutcome expected, CancellationToken cancellationToken)
     {
         // Arrange
         _host.Answer(status, Stating(stated));
@@ -66,7 +66,7 @@ public sealed class RemoteIndexStatedOutcomeTests : IDisposable
         ModuleOperationFailure? failure = await FailureAsync(() => index.Documents.UploadAsync(Upload(), cancellationToken));
 
         // Assert
-        await Assert.That((failure?.Failure, failure?.WriteOutcome)).IsEqualTo((ModuleFailure.Unavailable, (WriteOutcome?)expected));
+        await Assert.That((failure?.Failure, failure?.WriteOutcome)).IsEqualTo((kind, (WriteOutcome?)expected));
     }
 
     [Test]
