@@ -41,8 +41,8 @@ public enum HostUnavailableReason
 }
 
 /// <summary>
-/// Reports that a request to the host produced no usable answer. The message holds nothing of an answer and nothing of
-/// a token, and neither does the failure behind it.
+/// Reports that a request to the host, or to the server that a person signs in at, produced no usable answer. The
+/// message holds nothing of an answer and nothing of a token, and neither does the failure behind it.
 /// </summary>
 public sealed class HostUnavailableException : Exception
 {
@@ -52,7 +52,16 @@ public sealed class HostUnavailableException : Exception
     /// <param name="reason">Why there is no usable answer.</param>
     /// <param name="innerException">The failure behind it, if any.</param>
     public HostUnavailableException(HostUnavailableReason reason, Exception? innerException = null)
-        : base(Describe(reason), innerException) => Reason = reason;
+        : base(Describe(reason, null), innerException) => Reason = reason;
+
+    /// <summary>
+    /// Creates the report about a server that the message names, because a sign-in asks more servers than the host.
+    /// </summary>
+    /// <param name="reason">Why there is no usable answer.</param>
+    /// <param name="server">The server that was asked, as a person may read it.</param>
+    /// <param name="innerException">The failure behind it, if any.</param>
+    internal HostUnavailableException(HostUnavailableReason reason, string server, Exception? innerException)
+        : base(Describe(reason, server), innerException) => Reason = reason;
 
     /// <summary>
     /// Gets why there is no usable answer.
@@ -77,13 +86,13 @@ public sealed class HostUnavailableException : Exception
     /// </summary>
     internal bool IsTransient => Reason is HostUnavailableReason.NoConnection or HostUnavailableReason.NoAnswer;
 
-    private static string Describe(HostUnavailableReason reason) => reason switch
+    private static string Describe(HostUnavailableReason reason, string? server) => reason switch
     {
-        HostUnavailableReason.NoConnection => "No connection to the host could be made.",
-        HostUnavailableReason.NoAnswer => "The connection to the host failed before its answer arrived.",
-        HostUnavailableReason.TimedOut => "The host did not answer in time.",
-        HostUnavailableReason.Redirected => "The host answered with a redirect, which local Epic does not follow.",
-        HostUnavailableReason.AnswerTooLarge => "The answer of the host is larger than local Epic accepts.",
+        HostUnavailableReason.NoConnection => $"No connection to {server ?? "the host"} could be made.",
+        HostUnavailableReason.NoAnswer => $"The connection to {server ?? "the host"} failed before its answer arrived.",
+        HostUnavailableReason.TimedOut => $"{server ?? "The host"} did not answer in time.",
+        HostUnavailableReason.Redirected => $"{server ?? "The host"} answered with a redirect, which local Epic does not follow.",
+        HostUnavailableReason.AnswerTooLarge => $"The answer of {server ?? "the host"} is larger than local Epic accepts.",
         HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so this request was not sent.",
         HostUnavailableReason.KeptSignInUnavailable =>
             "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing was sent to the host.",

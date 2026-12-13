@@ -80,6 +80,12 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
     /// </summary>
     internal Func<CancellationToken, Task>? BeforeTokenAnswer { get; set; }
 
+    /// <summary>
+    /// Gets answers that replace the correct ones, by the address that is asked. One that throws plays a server that
+    /// cannot be reached.
+    /// </summary>
+    internal Dictionary<string, Func<HttpResponseMessage>> Instead { get; } = new(StringComparer.Ordinal);
+
     internal List<SignInRequest> Requests { get; } = [];
 
     /// <summary>
@@ -146,6 +152,11 @@ internal sealed class TestAuthorizationServer : HttpMessageHandler
             ? new Dictionary<string, string>()
             : Parameters(await request.Content.ReadAsStringAsync(cancellationToken));
         Requests.Add(new(request.Method.Method, address, request.Headers.Authorization?.Parameter, form));
+        if (Instead.TryGetValue(address, out Func<HttpResponseMessage>? other))
+        {
+            return other();
+        }
+
         if (address == CatalogAddress)
         {
             return request.Headers.Authorization?.Parameter == _validAccessToken ? Json(200, """{"workspaces":[],"indexes":[]}""") : Challenge();

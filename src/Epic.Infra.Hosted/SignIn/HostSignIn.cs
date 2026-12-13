@@ -60,7 +60,7 @@ public sealed class HostSignIn
     /// <exception cref="HostSignInException">
     /// The sign-in did not complete, or it could not be kept on this PC. The sign-in kept before, if any, stays.
     /// </exception>
-    /// <exception cref="HostUnavailableException">The host or its authorization server could not be reached.</exception>
+    /// <exception cref="HostUnavailableException">The host or its authorization server could not be reached. The message names which.</exception>
     public async Task SignInAsync(string protectedPath, Action<Uri> openSignInPage, TimeSpan wait, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(openSignInPage);

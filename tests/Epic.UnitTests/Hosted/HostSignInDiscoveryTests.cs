@@ -1,3 +1,6 @@
+using System.Net;
+using System.Text;
+using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +14,9 @@ namespace Epic.UnitTests.Hosted;
 public sealed class HostSignInDiscoveryTests
 {
     private const string Path = "/api/index/catalog";
+
+    // RFC 8414 puts the metadata of https://login.test/tenant-one here. The test server publishes it at the third place.
+    private const string FirstPlace = "https://login.test/.well-known/oauth-authorization-server/tenant-one";
     private static readonly TimeSpan s_wait = TimeSpan.FromSeconds(20);
 
     [Test]
@@ -31,6 +37,94 @@ public sealed class HostSignInDiscoveryTests
 
         // Assert
         await Assert.That(store.Tokens?.AccessToken).IsEqualTo(TestAuthorizationServer.AccessToken);
+    }
+
+    /// <summary>
+    /// An authorization server can answer at a place where it publishes nothing with a redirect to a page, or with the
+    /// page itself. That is no metadata there, as a 404 is, so the next place is asked.
+    /// </summary>
+    /// <param name="answer">What the first place answers with.</param>
+    /// <param name="cancellationToken">Cancels the sign-in when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C10")]
+    [Arguments("a redirect")]
+    [Arguments("a large page")]
+    public async Task SignInAsync_FirstPlaceOfTheMetadataAnswersWithSomethingElse_AsksTheNextPlace(string answer, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        server.Instead[FirstPlace] = () => Elsewhere(answer);
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
+        HostSignIn signIn = services.GetRequiredService<HostSignIn>();
+
+        // Act
+        await signIn.SignInAsync(Path, server.Browser(), s_wait, cancellationToken);
+
+        // Assert
+        await Assert.That(store.Tokens?.AccessToken).IsEqualTo(TestAuthorizationServer.AccessToken);
+        await Assert.That(server.Requests.Select(static request => request.Address)).Contains(FirstPlace);
+    }
+
+    /// <summary>
+    /// When no place has metadata, the person is told which server publishes none. It is not the host.
+    /// </summary>
+    /// <param name="answer">What every place answers with.</param>
+    /// <param name="cancellationToken">Cancels the sign-in when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C10")]
+    [Arguments("a redirect")]
+    [Arguments("a large page")]
+    public async Task SignInAsync_EveryPlaceOfTheMetadataAnswersWithSomethingElse_NamesTheAuthorizationServer(string answer,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        foreach (string place in new[] { FirstPlace, "https://login.test/.well-known/openid-configuration/tenant-one", server.MetadataLocation })
+        {
+            server.Instead[place] = () => Elsewhere(answer);
+        }
+
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
+        HostSignIn signIn = services.GetRequiredService<HostSignIn>();
+
+        // Act
+        Func<Task> act = () => signIn.SignInAsync(Path, server.Browser(), s_wait, cancellationToken);
+
+        // Assert
+        HostSignInException failure = (await Assert.That(act).ThrowsExactly<HostSignInException>())!;
+        await Assert.That(failure.Message).IsEqualTo("The authorization server https://login.test publishes no metadata that local Epic can read.");
+    }
+
+    /// <summary>
+    /// The person signs in at another server than the host. When that server cannot be reached, the message names it, so
+    /// nobody looks for the cause at the host.
+    /// </summary>
+    /// <param name="address">The address that cannot be reached.</param>
+    /// <param name="message">What the person reads.</param>
+    /// <param name="cancellationToken">Cancels the sign-in when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C10")]
+    [Arguments("https://epic.test/api/index/catalog", "No connection to https://epic.test could be made.")]
+    [Arguments(FirstPlace, "No connection to https://login.test could be made.")]
+    [Arguments("https://login.test/tenant-one/oauth2/token", "No connection to https://login.test could be made.")]
+    public async Task SignInAsync_ServerThatCannotBeReached_IsNamedInTheMessage(string address, string message, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        server.Instead[address] = static () => throw new HttpRequestException(HttpRequestError.ConnectionError, "refused");
+        using var store = new MemoryHostTokenStore();
+        await using ServiceProvider services = server.Services(store);
+        HostSignIn signIn = services.GetRequiredService<HostSignIn>();
+
+        // Act
+        Func<Task> act = () => signIn.SignInAsync(Path, server.Browser(), s_wait, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Message, failure.Reason)).IsEqualTo((message, HostUnavailableReason.NoConnection));
+        await Assert.That(failure.InnerException).IsTypeOf<HttpRequestException>();
     }
 
     /// <summary>
@@ -125,5 +219,18 @@ public sealed class HostSignInDiscoveryTests
         await Assert.That((opened, store.Tokens, server.Requests.Count(request => !request.Address.StartsWith("https://epic.test/", StringComparison.Ordinal)
                 && !request.Address.StartsWith("https://login.test/", StringComparison.Ordinal))))
             .IsEqualTo((0, null, 0));
+    }
+
+    // An answer that is no metadata: the way to a page of the server, or a page above the size that a sign-in reads.
+    private static HttpResponseMessage Elsewhere(string answer)
+    {
+        if (answer == "a large page")
+        {
+            return new(HttpStatusCode.OK) { Content = new StringContent(new string('x', (256 * 1024) + 1), Encoding.UTF8, "text/html") };
+        }
+
+        var redirect = new HttpResponseMessage(HttpStatusCode.Redirect);
+        redirect.Headers.Location = new("https://login.test/start");
+        return redirect;
     }
 }

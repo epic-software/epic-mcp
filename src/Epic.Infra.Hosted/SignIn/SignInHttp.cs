@@ -11,7 +11,8 @@ namespace Epic.Infra.Hosted.SignIn;
 /// </summary>
 /// <remarks>
 /// It uses the transport of the host connection, so the same rules hold: no redirect is followed, no cookie is kept,
-/// and an answer has a time and a size limit. An address without TLS is refused before anything is sent.
+/// and an answer has a time and a size limit. An address without TLS is refused before anything is sent. A request
+/// without a usable answer is reported with the name of the server that was asked, which is often not the host.
 /// </remarks>
 /// <param name="transport">The HTTP client.</param>
 internal sealed partial class SignInHttp(HostTransport transport)
@@ -39,9 +40,16 @@ internal sealed partial class SignInHttp(HostTransport transport)
             request.Content = new FormUrlEncodedContent(form);
         }
 
-        return await transport.ExchangeAsync(request, MaximumAnswerBytes,
-            static (response, body) => new SignInAnswer((int)response.StatusCode, MetadataAddress(response.Headers.WwwAuthenticate), Json(body)),
-            cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await transport.ExchangeAsync(request, MaximumAnswerBytes,
+                static (response, body) => new SignInAnswer((int)response.StatusCode, MetadataAddress(response.Headers.WwwAuthenticate), Json(body)),
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (HostUnavailableException unavailable)
+        {
+            throw new HostUnavailableException(unavailable.Reason, Shown(address), unavailable.InnerException);
+        }
     }
 
     /// <summary>

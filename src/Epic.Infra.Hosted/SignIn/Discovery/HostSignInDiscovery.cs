@@ -1,4 +1,5 @@
 using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
 
 namespace Epic.Infra.Hosted.SignIn.Discovery;
 
@@ -34,6 +35,7 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
     /// <param name="cancellationToken">Cancels the requests.</param>
     /// <returns>Where and for what to sign in.</returns>
     /// <exception cref="HostSignInException">The host or its authorization server gave metadata that local Epic does not accept.</exception>
+    /// <exception cref="HostUnavailableException">One of them could not be reached. The message names it.</exception>
     internal async Task<SignInEndpoints> FindAsync(string protectedPath, CancellationToken cancellationToken)
     {
         Uri metadata = await ChallengeAsync(protectedPath, cancellationToken).ConfigureAwait(false);
@@ -129,10 +131,18 @@ internal sealed class HostSignInDiscovery(HostSettings settings, SignInHttp http
         ];
         foreach (string candidate in candidates.Distinct(StringComparer.Ordinal))
         {
-            SignInAnswer answer = await http.GetAsync(new(candidate), cancellationToken).ConfigureAwait(false);
-            if (answer.Status == 200 && answer.Json is not null)
+            try
             {
-                return answer;
+                SignInAnswer answer = await http.GetAsync(new(candidate), cancellationToken).ConfigureAwait(false);
+                if (answer.Status == 200 && answer.Json is not null)
+                {
+                    return answer;
+                }
+            }
+            catch (HostUnavailableException elsewhere) when (elsewhere.Reason is HostUnavailableReason.Redirected or HostUnavailableReason.AnswerTooLarge)
+            {
+                // The server is there and has no metadata at this address: it sends the caller to a page, or answers
+                // with one. That says no more than a 404 does, and each server publishes at one of the three places.
             }
         }
 
