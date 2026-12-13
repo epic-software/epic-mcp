@@ -5,7 +5,7 @@ namespace Epic.Index;
 /// <summary>
 /// Owns summary reservation and completion rules independently of upload admission.
 /// </summary>
-public sealed class IndexSummaries(IIndexSummaryStore store, IIndexDocumentStore documents)
+public sealed class IndexSummaries(IIndexSummaryStore store, IIndexDocumentReader documents)
 {
     /// <summary>
     /// Decodes the exact source attached to a reservation.

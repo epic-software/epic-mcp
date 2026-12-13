@@ -40,7 +40,7 @@ public static class IndexRemoteRegistration
         {
             IndexApi api = provider.GetRequiredService<IndexApi>();
             return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api),
-                new IndexSummaries(new RefusingSummaryStore(), new RefusingDocumentStore()),
+                new IndexSummaries(new RefusingSummaryStore(), new RefusingDocumentReader()),
                 new IndexDossiers(new RefusingDossierStore(), provider.GetRequiredService<TimeProvider>()));
         });
     }
