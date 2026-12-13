@@ -232,11 +232,13 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   }
 
   const loadDossierLists = useCallback((scope: ReadVisit, targets: readonly IndexScope[], force: boolean) => {
+    // A storage without dossiers has no list to read, on entry or on refresh.
+    if (!gateway.hasDossiers) return []
     const keys = JSON.stringify(targets.map(indexKey))
     if (!force && scope.dossierKeys === keys) return []
     scope.dossierKeys = keys
     return targets.map(target => readDossiers(target, scope.abort.signal))
-  }, [readDossiers])
+  }, [gateway.hasDossiers, readDossiers])
 
   const loadDocument = useCallback((scope: ReadVisit, target: IndexScope, document: IndexDocument, force: boolean) => {
     if (scope.abort.signal.aborted || (!force && scope.documentId === document.id)) return

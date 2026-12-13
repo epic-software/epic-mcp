@@ -61,6 +61,9 @@ const requestKeyed: ReadonlySet<keyof IndexResults> = new Set(["summaryStatus"])
  */
 export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge, storage?: IndexStorage, connected = false) {
   const named: NamedStorage | undefined = storage ?? (connected ? "connected" : undefined)
+  // The storage on the host keeps indexes, folders and documents and has no dossiers yet: the server refuses every
+  // dossier tool for it. A page of that storage reads no dossier list and shows no dossier control.
+  const hasDossiers = named !== "connected"
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
   const client = createToolClient(app)
 
@@ -129,7 +132,7 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge,
     return { requestId, delivery }
   }
 
-  return { call, requestSummary, canMessage, storage, named, openExternalLink: (url: string) => openExternalLink(app, url) }
+  return { call, requestSummary, canMessage, hasDossiers, storage, named, openExternalLink: (url: string) => openExternalLink(app, url) }
 }
 
 export type IndexGateway = ReturnType<typeof createIndexGateway>

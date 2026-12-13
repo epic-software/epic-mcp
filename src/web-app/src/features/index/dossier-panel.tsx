@@ -210,6 +210,20 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
       onUploaded={() => refreshDossier(index, view.dossier.id)} />
   }
 
+  // A storage without dossiers lists its indexes with the way to their sources. Nothing was read for them, so there is
+  // no list, no search, no state of a read and nothing to create.
+  if (workspace && !gateway.hasDossiers) return <IndexLayout sidebar={sidebar} actions={actions} crumbs={crumbs}>
+    {catalogFeedback}
+    <section aria-label={workspace.name + " indexes"}>
+      {indexes.length === 0 && <p className="px-5 py-6 text-sm text-muted-foreground">This workspace has no indexes yet.</p>}
+      {indexes.map(index => <section key={indexKey(index)} aria-label={index.title}
+        className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-5 py-2">
+        <h2 className="wrap-anywhere text-sm font-medium">{index.title}</h2>
+        <Button type="button" size="sm" variant="ghost" onClick={() => onSources(index)}><FolderOpen aria-hidden /> Sources</Button>
+      </section>)}
+    </section>
+  </IndexLayout>
+
   const failure = error &&
     <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>
 
