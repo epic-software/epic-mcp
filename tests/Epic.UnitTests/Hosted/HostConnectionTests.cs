@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using Epic.Infra.Hosted.Addressing;
@@ -355,6 +356,47 @@ public sealed class HostConnectionTests
         // Assert
         HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
         await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.NoConnection, false));
+    }
+
+    /// <summary>
+    /// A connection that is not made within the connect timeout carries nothing, so a write did not leave and a read is
+    /// sent once more. The real handler is used, because the form in which it reports that timeout is what the transport
+    /// has to know.
+    /// </summary>
+    /// <param name="writes">True for a write, false for a read.</param>
+    /// <param name="attempts">The number of connections that are tried.</param>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [Arguments(true, 1)]
+    [Arguments(false, 2)]
+    public async Task Request_ConnectionThatIsNotMadeInTime_NeverLeft(bool writes, int attempts, CancellationToken cancellationToken)
+    {
+        // Arrange
+        int connects = 0;
+        var handler = new SocketsHttpHandler
+        {
+            UseProxy = false,
+            ConnectTimeout = TimeSpan.FromMilliseconds(50),
+            ConnectCallback = async (_, token) =>
+            {
+                Interlocked.Increment(ref connects);
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                throw new UnreachableException();
+            }
+        };
+        using var transport = new HostTransport(handler, TimeSpan.FromSeconds(30));
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        Func<Task> act = writes
+            ? () => connection.WriteAsync(HttpMethod.Put, Path, s_body, 1024, cancellationToken)
+            : () => connection.ReadAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived, Volatile.Read(ref connects)))
+            .IsEqualTo((HostUnavailableReason.NoConnection, false, attempts));
     }
 
     [Test]

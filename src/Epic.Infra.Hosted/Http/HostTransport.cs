@@ -97,7 +97,11 @@ public sealed class HostTransport : IDisposable
         }
         catch (OperationCanceledException timeout)
         {
-            throw new HostUnavailableException(HostUnavailableReason.TimedOut, timeout);
+            // The handler reports its connect timeout as a cancellation that wraps a timeout. The request did not leave
+            // then. Once the budget has ended as well, it is not known which of the two ended the request.
+            throw new HostUnavailableException(timeout.InnerException is TimeoutException && !budget.IsCancellationRequested
+                ? HostUnavailableReason.NoConnection
+                : HostUnavailableReason.TimedOut, timeout);
         }
         catch (HttpRequestException failure)
         {

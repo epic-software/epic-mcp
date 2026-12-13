@@ -5,7 +5,7 @@ namespace Epic.Infra.Hosted.Http;
 /// </summary>
 public enum HostUnavailableReason
 {
-    /// <summary>No connection to the host was made, so the request did not leave.</summary>
+    /// <summary>No connection to the host was made, also not within the time that one gets, so the request did not leave.</summary>
     NoConnection,
 
     /// <summary>The connection failed after the request may have left.</summary>
