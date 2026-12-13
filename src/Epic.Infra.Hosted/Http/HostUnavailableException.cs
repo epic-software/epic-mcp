@@ -14,7 +14,10 @@ public enum HostUnavailableReason
     /// <summary>The host did not answer within the time a request gets.</summary>
     TimedOut,
 
-    /// <summary>The host answered with a redirect. Local Epic follows none.</summary>
+    /// <summary>
+    /// The host answered with a redirect. Local Epic follows none, so it does not learn whether the host carried the
+    /// request out.
+    /// </summary>
     Redirected,
 
     /// <summary>The answer is larger than the request allows.</summary>
@@ -59,8 +62,13 @@ public sealed class HostUnavailableException : Exception
     /// Gets whether the host may have carried the request out. After a write, a caller then does not know whether
     /// anything was stored.
     /// </summary>
+    /// <remarks>
+    /// A redirect is among these. The request reached the host, and a redirect does not say what the host did with
+    /// it: with 303 a host names the place of the result of a write that it carried out. Local Epic does not follow
+    /// the redirect to find out.
+    /// </remarks>
     public bool RequestMayHaveArrived => Reason is HostUnavailableReason.NoAnswer or HostUnavailableReason.TimedOut
-        or HostUnavailableReason.AnswerTooLarge;
+        or HostUnavailableReason.Redirected or HostUnavailableReason.AnswerTooLarge;
 
     /// <summary>
     /// Gets whether sending the same request again at once can succeed, as after a connection that the other side had

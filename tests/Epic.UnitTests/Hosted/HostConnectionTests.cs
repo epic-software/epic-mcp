@@ -217,8 +217,45 @@ public sealed class HostConnectionTests
 
         // Assert
         HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
-        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.Redirected, false));
+        await Assert.That(failure.Reason).IsEqualTo(HostUnavailableReason.Redirected);
         await Assert.That(host.Requests.Select(request => request.Address.Host)).IsEquivalentTo(["epic.test"]);
+    }
+
+    /// <summary>
+    /// A redirect answers a write without saying whether the host carried it out: with 303 a host says where the result
+    /// of a write is, and after any other redirect local Epic cannot tell. The redirect is not followed, so the write
+    /// is reported as one that may have arrived, and it is not sent again.
+    /// </summary>
+    /// <param name="method">The method of the write.</param>
+    /// <param name="status">The status of the redirect.</param>
+    /// <param name="cancellationToken">Cancels the write when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C05")]
+    [Arguments("POST", 303)]
+    [Arguments("PUT", 303)]
+    [Arguments("POST", 301)]
+    [Arguments("POST", 302)]
+    [Arguments("POST", 307)]
+    [Arguments("PUT", 308)]
+    public async Task WriteAsync_Redirect_IsNotFollowedAndSaysTheWriteMayHaveArrived(string method, int status, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer((_, _) =>
+        {
+            HttpResponseMessage response = ScriptedHost.Response(status, null, Json);
+            response.Headers.Location = new("https://other.test/api/index/catalog");
+            return Task.FromResult(response);
+        });
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        Func<Task> act = () => connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, failure.RequestMayHaveArrived)).IsEqualTo((HostUnavailableReason.Redirected, true));
+        await Assert.That(host.Requests.Select(request => (request.Method, request.Address.Host))).IsEquivalentTo([(method, "epic.test")]);
     }
 
     [Test]
