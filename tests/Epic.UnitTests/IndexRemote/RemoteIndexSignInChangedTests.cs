@@ -16,8 +16,9 @@ public sealed class RemoteIndexSignInChangedTests
     private static ConnectedIndex Sut(ScriptedHost host) => new(host, new ReplacedSignIn());
 
     /// <summary>
-    /// The host works and nothing was carried out, so the person is told that the sign-in changed and what to do. A
-    /// message that the host could not be used would send them to look at the host.
+    /// The host works, so the person is told that the sign-in changed and what to do. A message that the host could not
+    /// be used would send them to look at the host. The message speaks of its one request: an operation can have sent
+    /// others before it, and its caller recognises the case by the reason behind the failure.
     /// </summary>
     /// <param name="writes">True for a write, false for a read.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
@@ -38,8 +39,10 @@ public sealed class RemoteIndexSignInChangedTests
 
         // Assert
         IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
-        await Assert.That(failure.Message).Contains("a new sign-in has replaced it").And.Contains("Send it again");
-        await Assert.That(host.Requests.Count).IsEqualTo(1);
+        await Assert.That(failure.Message).IsEqualTo("This request was started with the sign-in that was kept on this PC then, and a new sign-in has "
+            + "replaced it since, so this request was not sent. Send it again to use the new sign-in.");
+        await Assert.That(((failure.InnerException as HostUnavailableException)?.Reason, host.Requests.Count))
+            .IsEqualTo(((HostUnavailableReason?)HostUnavailableReason.SignInChanged, 1));
     }
 
     // A token source whose kept sign-in is another one by the time the host refuses the first token.

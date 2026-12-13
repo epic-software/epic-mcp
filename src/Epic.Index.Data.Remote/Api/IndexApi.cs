@@ -311,8 +311,8 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
         {
             // The cause is on this PC and not at the host, so the person does not look for it there.
             throw new IndexStorageException(
-                "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing "
-                + "was sent to the host. Try again in a moment.",
+                "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so this request "
+                + "was not sent. Try again in a moment.",
                 unavailable);
         }
         catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInUnavailable)
@@ -326,7 +326,9 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
         }
         catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInChanged)
         {
-            // The host works and carried nothing out. The message says that the sign-in changed and what to do about it.
+            // The host works. The message says that the sign-in changed, that this one request was not sent and what to
+            // do. Earlier requests of the same operation may have been carried out, which its caller alone knows: it
+            // finds the reason on the inner exception.
             throw new IndexStorageException(unavailable.Message, unavailable);
         }
         catch (HostUnavailableException unavailable)

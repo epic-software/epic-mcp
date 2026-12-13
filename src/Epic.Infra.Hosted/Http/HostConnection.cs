@@ -20,7 +20,7 @@ namespace Epic.Infra.Hosted.Http;
 /// the request is sent, because the kept one is about to expire, comes from that same sign-in, and so does the token for
 /// the repeat after a 401. When the person signed in again in between, perhaps as somebody else, the request is not
 /// sent, or not sent again, and the caller learns that the sign-in changed
-/// (<see cref="HostUnavailableReason.SignInChanged"/>) and that the host carried nothing out. This holds for one
+/// (<see cref="HostUnavailableReason.SignInChanged"/>) and that this request was not sent. This holds for one
 /// request. An operation of several requests is held to one sign-in by the <see cref="SignInScope"/> that its caller
 /// starts: without one, the next request is sent as the sign-in that is kept by then.</para>
 /// <para>Every request names local Epic and the version of its build (<see cref="HostUserAgent"/>), and nothing

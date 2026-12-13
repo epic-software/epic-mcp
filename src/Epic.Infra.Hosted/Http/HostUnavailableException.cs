@@ -35,7 +35,8 @@ public enum HostUnavailableReason
     /// <summary>
     /// The person signed in again on this PC after the request was started, perhaps as somebody else, and the request
     /// needed a renewed token: before it was sent, or after the host refused the token that it was sent with. It was not
-    /// sent as the new sign-in, so the host carried nothing out.
+    /// sent as the new sign-in, so the host did not carry it out. This says nothing of the requests before it: in an
+    /// operation of several requests the host may have carried those out.
     /// </summary>
     SignInChanged
 }
@@ -95,10 +96,10 @@ public sealed class HostUnavailableException : Exception
         HostUnavailableReason.AnswerTooLarge => $"The answer of {server ?? "the host"} is larger than local Epic accepts.",
         HostUnavailableReason.SignInUnavailable => "The sign-in for the host could not be renewed now, so this request was not sent.",
         HostUnavailableReason.KeptSignInUnavailable =>
-            "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so nothing was sent to the host.",
+            "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so this request was not sent.",
         HostUnavailableReason.SignInChanged =>
-            "This request was started with the sign-in that was kept on this PC then, and a new sign-in has replaced it since. The request was "
-            + "not sent as the new sign-in, so the host carried nothing out. Send it again to use the new sign-in.",
+            "This request was started with the sign-in that was kept on this PC then, and a new sign-in has replaced it since, so this request was "
+            + "not sent. Send it again to use the new sign-in.",
         _ => throw new ArgumentOutOfRangeException(nameof(reason))
     };
 }
