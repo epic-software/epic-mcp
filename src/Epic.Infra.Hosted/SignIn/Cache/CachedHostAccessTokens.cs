@@ -19,7 +19,9 @@ namespace Epic.Infra.Hosted.SignIn.Cache;
 /// local Epic of the person reads the same kept sign-in, and the sign-in command can replace it at any moment, with
 /// the sign-in of the same person or of another one. When that happened, it gives no token and reports that the
 /// sign-in changed (<see cref="HostUnavailableReason.SignInChanged"/>), so a request that was sent as one sign-in is
-/// never sent again as another.
+/// never sent again as another. It is also another token than the refused one. When the authorization server answers
+/// the renewal with the refused token again, that answer is kept and no token is given, so the person signs in again.
+/// A renewal before a token expires has no such rule: nothing was refused then.
 /// </para>
 /// <para>
 /// When the kept sign-in cannot be read, written or removed now, the store reports it as unavailable
@@ -139,7 +141,11 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
             ExpiresAt = grant.Lifetime is { } lifetime ? clock.GetUtcNow() + lifetime : null
         };
         await store.WriteAsync(renewed).ConfigureAwait(false);
-        return Access(renewed);
+
+        // The authorization server gave the token again that the host just refused. What it answered is kept all the
+        // same, because it may have replaced the refresh token with this answer. But the host would refuse the token
+        // a second time, so there is none to send the request with.
+        return refused is not null && string.Equals(renewed.AccessToken, refused.Token, StringComparison.Ordinal) ? null : Access(renewed);
     }
 
     [return: NotNullIfNotNull(nameof(tokens))]

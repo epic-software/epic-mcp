@@ -97,6 +97,41 @@ public sealed class HostConnectionRefusalTests
             .IsEquivalentTo([TestAuthorizationServer.AccessToken, "access-token-of-the-other-process"]);
     }
 
+    /// <summary>
+    /// The host refuses a token, and the authorization server answers the renewal with that same token. The renewed
+    /// sign-in is kept, because the server may have replaced the refresh token with it, and the request is not sent
+    /// again with the token that the host refused.
+    /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments("GET")]
+    [Arguments("PUT")]
+    public async Task Send_RenewalGivesTheRefusedTokenAgain_KeepsTheRenewedSignInAndAsksForSignInAfterOneRequest(string method,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddHours(1)) };
+        ScriptedHost host = new ScriptedHost().Answer(401).Answer(200, "{}");
+        var authorizationServer = new TestAuthorizationServer
+        {
+            TokenAnswer = () => TestAuthorizationServer.Json(200,
+                TestAuthorizationServer.Grant(TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken))
+        };
+        await using ServiceProvider services = Services(host, authorizationServer, store);
+        HostConnection connection = services.GetRequiredService<HostConnection>();
+
+        // Act
+        Func<Task> act = () => SendAsync(connection, method, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<HostSignInRequiredException>();
+        await Assert.That(host.Requests.Select(request => request.Token ?? "")).IsEquivalentTo([TestAuthorizationServer.AccessToken]);
+        await Assert.That((store.Tokens?.AccessToken, store.Tokens?.RefreshToken))
+            .IsEqualTo((TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken));
+    }
+
     private static Task<HostAnswer> SendAsync(HostConnection connection, string method, CancellationToken cancellationToken) => method == "GET"
         ? connection.ReadAsync(Path, Json, 1024, cancellationToken)
         : connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);

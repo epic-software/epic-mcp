@@ -298,6 +298,64 @@ public sealed class CachedHostAccessTokensTests : IDisposable
     }
 
     /// <summary>
+    /// The authorization server answers the renewal with the token that the host just refused. Its answer is kept,
+    /// because it may have replaced the refresh token with it, and no token is given: the host would refuse the same
+    /// one again.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task RenewAsync_AuthorizationServerGivesTheRefusedTokenAgain_KeepsItsAnswerAndGivesNoToken(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer
+        {
+            TokenAnswer = () => TestAuthorizationServer.Json(200,
+                TestAuthorizationServer.Grant(TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken))
+        };
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now.AddMinutes(10)) };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        HostAccess? access = await tokens.RenewAsync(Refused(), cancellationToken);
+
+        // Assert
+        await Assert.That((access is null, server.Requests.Count)).IsEqualTo((true, 1));
+        await Assert.That(store.Tokens).IsEqualTo(TestAuthorizationServer.Issued(s_now.AddHours(1)) with
+        {
+            RefreshToken = TestAuthorizationServer.RenewedRefreshToken
+        });
+    }
+
+    /// <summary>
+    /// Before a token expires nothing was refused. When the authorization server then answers the renewal with the
+    /// same token and a later expiry, that token is the one to send.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C09")]
+    public async Task CurrentAsync_RenewalBeforeTheExpiryGivesTheSameTokenAgain_GivesThatToken(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer
+        {
+            TokenAnswer = () => TestAuthorizationServer.Json(200,
+                TestAuthorizationServer.Grant(TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken))
+        };
+        var store = new MemoryHostTokenStore { Tokens = TestAuthorizationServer.Issued(s_now) };
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        IHostAccessTokens tokens = services.GetRequiredService<IHostAccessTokens>();
+
+        // Act
+        HostAccess? access = await tokens.CurrentAsync(cancellationToken);
+
+        // Assert
+        await Assert.That((access?.Token, store.Tokens?.RefreshToken, store.Tokens?.ExpiresAt))
+            .IsEqualTo((TestAuthorizationServer.AccessToken, TestAuthorizationServer.RenewedRefreshToken, s_now.AddHours(1)));
+    }
+
+    /// <summary>
     /// A token comes with the name of its sign-in, and a renewal keeps that name: it is the same sign-in with new
     /// tokens.
     /// </summary>
