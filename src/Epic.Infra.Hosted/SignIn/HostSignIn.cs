@@ -107,7 +107,7 @@ public sealed class HostSignIn
     /// </remarks>
     /// <param name="cancellationToken">Ends the wait for a renewal in progress. The removal itself is not stopped.</param>
     /// <returns>A task that completes when the sign-in is removed.</returns>
-    /// <exception cref="HostSignInException">The sign-in could not be removed now.</exception>
+    /// <exception cref="HostSignInException">The sign-in could not be removed now. The kept sign-in, if any, stays.</exception>
     public async Task SignOutAsync(CancellationToken cancellationToken)
     {
         try
@@ -117,8 +117,8 @@ public sealed class HostSignIn
         }
         catch (HostUnavailableException unavailable)
         {
-            throw new HostSignInException("Local Epic could not remove the sign-in from this PC: its file stayed in use by another "
-                + "program. Run the sign-out again.", unavailable);
+            throw new HostSignInException("Local Epic could not remove the sign-in from this PC: a file of it stayed in use by another "
+                + "program. The kept sign-in, if any, stays. Run the sign-out again.", unavailable);
         }
     }
 

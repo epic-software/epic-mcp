@@ -52,6 +52,36 @@ public sealed class HostedCommandStoreFailureTests : IDisposable
     }
 
     /// <summary>
+    /// A write that failed earlier left a draft, and another program has that draft open. The sign-out fails and says that
+    /// the kept sign-in stays, which is so.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the command when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    public async Task RunAsync_SignOutWhileAnotherProgramKeepsADraftOpen_FailsInOneLineAndKeepsTheSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        Skip.Unless(OperatingSystem.IsWindows(), WindowsOnly);
+        using var server = new TestAuthorizationServer();
+        var store = new ProtectedHostTokenStore(ConnectedIndex.Settings, _directory.FullName, new NoWaitClock());
+        HostTokens kept = TestAuthorizationServer.Issued(s_expiry);
+        await store.WriteAsync(kept);
+        string draft = $"{SignInFile()}.0123456789abcdef0123456789abcdef.tmp";
+        File.WriteAllBytes(draft, [1, 2, 3]);
+        await using var scanner = new FileStream(draft, FileMode.Open, FileAccess.Read, FileShare.Read);
+        using var output = new StringWriter();
+        using var errors = new StringWriter();
+
+        // Act
+        int exitCode = await HostedCommand.RunAsync(s_signOut, s_program, _ => null, output, errors, _ => { }, Replace(server, store), cancellationToken);
+
+        // Assert
+        await Assert.That((exitCode, $"{output}", Lines(errors))).IsEqualTo((1, "", 1));
+        await Assert.That($"{errors}").Contains("could not remove the sign-in").And.Contains("The kept sign-in, if any, stays");
+        await Assert.That(await store.ReadAsync(cancellationToken)).IsEqualTo(kept);
+    }
+
+    /// <summary>
     /// The authorization server already redeemed the code when the sign-in turns out not to fit in the file. The
     /// command says that it could not keep the sign-in, and does not claim that it stopped before anything happened.
     /// </summary>

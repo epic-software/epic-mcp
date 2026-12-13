@@ -341,6 +341,35 @@ public sealed class ProtectedHostTokenStoreTests : IDisposable
             .IsEquivalentTo([otherFile, $"{otherFile}.0123456789abcdef0123456789abcdef.tmp"]);
     }
 
+    /// <summary>
+    /// Another program keeps a draft open that an earlier write left. The removal fails, and the sign-in is still there:
+    /// a failure never means that the person was signed out all the same. Once the draft is free, the removal works.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    public async Task ClearAsync_DraftStaysInUseByAnotherProgram_IsKeptSignInUnavailableAndKeepsTheSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        Skip.Unless(OperatingSystem.IsWindows(), WindowsOnly);
+        ProtectedHostTokenStore store = Store(new NoWaitClock());
+        HostTokens kept = TestAuthorizationServer.Issued(s_expiry);
+        await store.WriteAsync(kept);
+        string draft = $"{SignInFile()}.0123456789abcdef0123456789abcdef.tmp";
+        File.WriteAllBytes(draft, [1, 2, 3]);
+        await using var scanner = new FileStream(draft, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        // Act
+        Func<Task> act = () => store.ClearAsync();
+
+        // Assert
+        HostUnavailableException failure = (await Assert.That(act).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, await store.ReadAsync(cancellationToken))).IsEqualTo((HostUnavailableReason.KeptSignInUnavailable, kept));
+        await scanner.DisposeAsync();
+        await store.ClearAsync();
+        await Assert.That(_directory.GetFiles()).IsEmpty();
+    }
+
     [Test]
     [EpicRequirement("REQ-C09")]
     public async Task ClearAsync_NeverSignedInOnThisPc_DoesNothing(CancellationToken cancellationToken)

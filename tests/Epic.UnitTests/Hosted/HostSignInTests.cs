@@ -1,3 +1,4 @@
+using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Infra.Hosted.SignIn.Cache;
 using Epic.Testing;
@@ -257,6 +258,53 @@ public sealed class HostSignInTests
         HostSignInException failure = (await Assert.That(act).ThrowsExactly<HostSignInException>())!;
         await Assert.That(failure.Message).Contains(reason).And.DoesNotContain("\n").And.DoesNotContain("\u001b").And.DoesNotContain("expired");
         await Assert.That(store.Tokens).IsNull();
+    }
+
+    /// <summary>
+    /// A person who is signed in starts a new sign-in, perhaps as somebody else, and it ends before it is complete. The
+    /// sign-in kept before stays as it was, wherever the new one ended.
+    /// </summary>
+    /// <param name="end">Where the new sign-in ends.</param>
+    /// <param name="cancellationToken">Cancels the sign-in when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C25")]
+    [Arguments("the host does not say how to sign in")]
+    [Arguments("nobody comes back from the sign-in page")]
+    [Arguments("the sign-in page refuses")]
+    [Arguments("the token endpoint refuses the code")]
+    [Arguments("the token endpoint gives no token")]
+    [Arguments("the new sign-in cannot be written")]
+    public async Task SignInAsync_EndsBeforeItIsComplete_KeepsTheEarlierSignIn(string end, CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var server = new TestAuthorizationServer();
+        HostTokens earlier = TestAuthorizationServer.Issued(s_now.AddHours(1)) with
+        {
+            AccessToken = "earlier-access",
+            RefreshToken = "earlier-refresh"
+        };
+        using var store = new MemoryHostTokenStore { Tokens = earlier };
+        Action<Uri> browser = server.Browser();
+        TimeSpan wait = s_wait;
+        switch (end)
+        {
+            case "the host does not say how to sign in": server.MetadataChallenge = null; break;
+            case "nobody comes back from the sign-in page": browser = _ => { }; wait = TimeSpan.FromMilliseconds(200); break;
+            case "the sign-in page refuses": browser = server.Browser(answer => answer["error"] = "access_denied"); break;
+            case "the token endpoint refuses the code": server.TokenAnswer = () => TestAuthorizationServer.Json(400, """{"error":"invalid_grant"}"""); break;
+            case "the token endpoint gives no token": server.TokenAnswer = () => TestAuthorizationServer.Json(200, "{}"); break;
+            default: store.Failure = new HostUnavailableException(HostUnavailableReason.KeptSignInUnavailable); break;
+        }
+
+        await using ServiceProvider services = server.Services(store, new StoppedClock(s_now));
+        HostSignIn signIn = services.GetRequiredService<HostSignIn>();
+
+        // Act
+        Func<Task> act = () => signIn.SignInAsync(Path, browser, wait, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<HostSignInException>();
+        await Assert.That(store.Tokens).IsEqualTo(earlier);
     }
 
     [Test]

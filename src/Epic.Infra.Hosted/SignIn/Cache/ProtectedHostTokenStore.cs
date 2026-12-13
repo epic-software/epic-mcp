@@ -107,13 +107,15 @@ public sealed class ProtectedHostTokenStore(HostSettings settings, string direct
             return;
         }
 
-        await RetryAsync(() => Delete(_file), CancellationToken.None).ConfigureAwait(false);
-
-        // A write that ended between its draft and the move left the draft, which holds tokens too.
+        // A write that ended between its draft and the move left the draft, which holds tokens too. The drafts go first
+        // and the sign-in itself goes last: a removal that fails on a draft then reports a sign-in that is still there,
+        // and one that removed the sign-in has nothing left that can fail.
         foreach (string draft in await RetryAsync(Drafts, CancellationToken.None).ConfigureAwait(false))
         {
             await RetryAsync(() => Delete(draft), CancellationToken.None).ConfigureAwait(false);
         }
+
+        await RetryAsync(() => Delete(_file), CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <inheritdoc/>

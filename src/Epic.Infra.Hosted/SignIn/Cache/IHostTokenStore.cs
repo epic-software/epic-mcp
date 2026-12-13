@@ -48,11 +48,12 @@ public interface IHostTokenStore
     Task WriteAsync(HostTokens tokens);
 
     /// <summary>
-    /// Removes the sign-in for the host.
+    /// Removes the sign-in for the host, with every draft of it that a failed write left.
     /// </summary>
     /// <returns>A task that completes when the sign-in is removed.</returns>
     /// <exception cref="HostUnavailableException">
-    /// The sign-in could not be removed now. The reason is <see cref="HostUnavailableReason.KeptSignInUnavailable"/>.
+    /// The sign-in or a draft of it could not be removed now. The kept sign-in stays and still works, so the removal can be
+    /// tried again. The reason is <see cref="HostUnavailableReason.KeptSignInUnavailable"/>.
     /// </exception>
     Task ClearAsync();
 
