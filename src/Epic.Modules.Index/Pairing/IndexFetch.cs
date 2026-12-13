@@ -127,6 +127,12 @@ internal sealed class IndexFetch(IndexOperations local, IndexOperations host, In
         TransferStep step = thing.ToStep(thing.LocalRevision, thing.HostRevision);
         var dossierId = Guid.Parse(thing.Id);
         DossierDraft draft = await host.Dossiers.EditDossierAsync(Workspace, Key, dossierId, cancellationToken);
+        if (draft.RevisionId != thing.HostRevision)
+        {
+            // Its sources are not the ones that were compared, so nothing shows that this PC holds the same content.
+            return _run.FallShort(step, PairingTexts.ChangedOnTheHostSinceComparison);
+        }
+
         if (_run.LeftAmong(draft.SourceIds) is { Count: > 0 } left)
         {
             return step.Left(PairingTexts.NamesLeftSources(left));

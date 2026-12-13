@@ -93,6 +93,17 @@ internal static class PairingTexts
     internal const string ChangedSinceComparison = "It changed on this PC since the comparison, so compare again.";
 
     /// <summary>
+    /// Why a fetch leaves a dossier whose newest revision on the host is not the one that was compared.
+    /// </summary>
+    internal const string ChangedOnTheHostSinceComparison = "It changed on the host since the comparison, so fetch it again.";
+
+    /// <summary>
+    /// Why a document clashes that both places list with one size and whose original did not come with that size.
+    /// </summary>
+    internal const string NotReadWhole =
+        "Its original could not be read whole, so nothing shows that this PC and the host hold the same content under this document ID.";
+
+    /// <summary>
     /// Why a publish leaves what follows an index that the host did not take.
     /// </summary>
     internal const string IndexNotMadeOnTheHost = "The index could not be made on the host, so nothing of it was sent.";
@@ -133,6 +144,14 @@ internal static class PairingTexts
     /// <returns>The note.</returns>
     internal static string TwoSizes(long localSize, long hostSize) => string.Create(CultureInfo.InvariantCulture,
         $"This PC and the host hold different content under this document ID: {localSize} bytes here and {hostSize} bytes on the host.");
+
+    /// <summary>
+    /// Notes that one document ID holds two contents of one size.
+    /// </summary>
+    /// <param name="size">The size in both places, in bytes.</param>
+    /// <returns>The note.</returns>
+    internal static string TwoContents(long size) => string.Create(CultureInfo.InvariantCulture,
+        $"This PC and the host hold different content under this document ID, of {size} bytes in both places.");
 
     /// <summary>
     /// Notes that the host has another document with the folder and the filename of a local document.

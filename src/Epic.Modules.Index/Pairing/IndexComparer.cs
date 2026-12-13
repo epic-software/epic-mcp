@@ -8,8 +8,14 @@ namespace Epic.Modules.Index.Pairing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The comparison is a function of the lists it is given. It reads no storage and writes nothing, so a fetch, a plan
-/// and the marks in the view get the same answer from the same lists.
+/// The comparison is a function of what it is given. It reads no storage and writes nothing, so a fetch, a plan and
+/// the marks in the view get the same answer from the same lists.
+/// </para>
+/// <para>
+/// A document that both places hold is compared by its ID and its size. Its content is compared only when a dossier that
+/// differs between the places names it as a source, because a run carries that dossier to the content that the other
+/// place holds. <see cref="SourceContents"/> does that before. A document that no such dossier names can therefore
+/// differ in its content and count as the same.
 /// </para>
 /// <para>
 /// A list of the host is an answer of another program. An entry that repeats a key of an earlier entry is passed
@@ -52,18 +58,23 @@ internal static class IndexComparer
     /// For one dossier, the IDs of the documents that its newest revision names as sources in either place;
     /// <see langword="null"/> for the whole index.
     /// </param>
+    /// <param name="clashes">
+    /// The documents that both places hold under one ID and with one size and whose content differs, each with its note,
+    /// as <see cref="SourceContents"/> found them.
+    /// </param>
     /// <returns>
     /// The index, then the folders by name, the documents by filename and the dossiers by title, each with its state.
     /// A thing that this PC holds has the name it has there.
     /// </returns>
     internal static IndexComparison Compare(IndexDestination index, Guid? dossierId, PlaceListing local, PlaceListing host,
-        IReadOnlyDictionary<Guid, HeldRevisions> held, IReadOnlySet<string>? sources)
+        IReadOnlyDictionary<Guid, HeldRevisions> held, IReadOnlySet<string>? sources, IReadOnlyDictionary<string, string> clashes)
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(local);
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(held);
-        List<PairedThing> documents = Documents(local, host, sources);
+        ArgumentNullException.ThrowIfNull(clashes);
+        List<PairedThing> documents = Documents(local, host, sources, clashes);
         List<PairedThing> things = [];
         if ((local.Index ?? host.Index) is { } entry)
         {
@@ -91,7 +102,8 @@ internal static class IndexComparer
             }));
     }
 
-    private static List<PairedThing> Documents(PlaceListing local, PlaceListing host, IReadOnlySet<string>? sources)
+    private static List<PairedThing> Documents(PlaceListing local, PlaceListing host, IReadOnlySet<string>? sources,
+        IReadOnlyDictionary<string, string> clashes)
     {
         var here = new DocumentsOfPlace(local);
         var there = new DocumentsOfPlace(host);
@@ -113,11 +125,10 @@ internal static class IndexComparer
                     return InOnePlace(mine, folder, PairedState.OnlyLocal, there.Named(folder, mine.OriginalFileName), PairingTexts.NameTakenOnTheHost);
                 }
 
-                // A document does not change after its upload, so one ID with two sizes is two documents.
-                return mine.Size == theirs.Size
-                    ? new PairedThing(PairedKind.Document, id, mine.OriginalFileName, PairedState.Same, Folder: here.FolderOf(mine))
-                    : new PairedThing(PairedKind.Document, id, mine.OriginalFileName, PairedState.Clash, Folder: here.FolderOf(mine),
-                        Note: PairingTexts.TwoSizes(mine.Size, theirs.Size));
+                // A document does not change after its upload, so one ID with two sizes or two contents is two documents.
+                string? note = mine.Size == theirs.Size ? clashes.GetValueOrDefault(id) : PairingTexts.TwoSizes(mine.Size, theirs.Size);
+                return new PairedThing(PairedKind.Document, id, mine.OriginalFileName, note is null ? PairedState.Same : PairedState.Clash,
+                    Folder: here.FolderOf(mine), Note: note);
             }))];
     }
 

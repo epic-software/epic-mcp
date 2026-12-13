@@ -576,6 +576,56 @@ public sealed class IndexPublishTests
     }
 
     /// <summary>
+    /// A dossier is not sent to other content: the host holds another document of the same size under the ID of a
+    /// source, which a store of the host put there in an earlier run. The dossier is left, and what does not depend on
+    /// that document goes.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ADossierWhoseSourceHasOtherContentOnTheHost_IsLeftWhileTheRestGoes(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithTwoDossiersAndTheirSources();
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 24"));
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Act
+        IndexTransfer transfer = await places.Pairing.PublishAsync(plan, s_allowed, cancellationToken);
+
+        // Assert
+        await Assert.That(transfer.Steps).IsEquivalentTo(
+        [
+            new TransferStep(PairedKind.Document, Third, "adr-0043.md", TransferFate.Done),
+            new TransferStep(PairedKind.Dossier, s_other.ToString("D"), "Other dossier", TransferFate.Done, null, null, s_otherRevision),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.TwoContents(8)),
+            new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
+                "It names a source that was left: adr-0042.md.")
+        ], CollectionOrdering.Matching);
+        await Assert.That((places.Host.RevisionsOf(s_index, s_dossier).Count, places.Host.RevisionsOf(s_index, s_other).Count)).IsEqualTo((0, 1));
+    }
+
+    /// <summary>
+    /// The host answered that it holds the bytes of a document that was sent, so the next plan does not read them back.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Publish_ThatStoppedAfterADocument_IsFollowedByAPlanThatReadsNoOriginalOfTheHost(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithTwoDocumentsAndADossier();
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.Host.ThrottleWrite(3);
+        await places.Pairing.PublishAsync(plan, s_allowed, cancellationToken);
+
+        // Act
+        PublishPlan rest = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(rest.WouldSend.Select(step => step.Name)).IsEquivalentTo(["adr-0043.md", "Hosted MCP"], CollectionOrdering.Matching);
+        await Assert.That(places.Host.OriginalReads).IsEqualTo(0);
+    }
+
+    /// <summary>
     /// A document that the host refuses, because its filename was taken there after the plan, is left with what the
     /// host said, and so is the dossier that names it. The refusal of one thing does not stop the run.
     /// </summary>

@@ -314,6 +314,94 @@ public sealed class IndexFetchTests
     }
 
     /// <summary>
+    /// A dossier is not brought to other content: when this PC holds another document of the same size under the ID of
+    /// a source, the document clashes and the dossier is left, also with the choice for the version of the host.
+    /// </summary>
+    /// <param name="changedInBoth">Whether this PC has a version of the dossier of its own, which the choice replaces.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Fetch_ADossierWhoseSourceHasOtherContentHere_IsLeftWithTheClash(bool changedInBoth, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 24"));
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        if (changedInBoth)
+        {
+            places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, null, "Hosted MCP"));
+        }
+
+        // Act
+        IndexTransfer transfer = await places.Pairing.FetchAsync(s_index, s_dossier, changedInBoth, cancellationToken);
+
+        // Assert
+        Guid? local = changedInBoth ? s_two : null;
+        await Assert.That(transfer.Steps).IsEquivalentTo(
+        [
+            new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
+                "It names a source that was left: adr-0042.md.", local),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.TwoContents(8))
+        ], CollectionOrdering.Matching);
+        await Assert.That((transfer.StoredSomething, places.ThisPc.Writes)).IsEqualTo((false, 0));
+    }
+
+    /// <summary>
+    /// The document can be here from an earlier run that went wrong. A dossier that appears on the host later is still
+    /// not brought to it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Fetch_ADossierWhoseSourceCameWrongInAnEarlierFetch_IsLeftWithTheClash(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.ServesOriginalAs(First, PairedPlaces.Bytes("# ADR 24"));
+        IndexTransfer earlier = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+        places.Host.ServesOriginalAs(First, null);
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+
+        // Act
+        IndexTransfer transfer = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(earlier.StoredSomething).IsTrue();
+        await Assert.That(transfer.Steps.Select(step => (step.Name, step.Fate))).IsEquivalentTo(new[]
+        {
+            ("Hosted MCP", TransferFate.Left),
+            ("adr-0042.md", TransferFate.Left)
+        }, CollectionOrdering.Matching);
+        await Assert.That(places.ThisPc.RevisionsOf(s_index, s_dossier)).IsEmpty();
+    }
+
+    /// <summary>
+    /// A dossier that got a new revision on the host after the comparison is left: nobody compared the sources that the
+    /// new revision names.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Fetch_ADossierThatChangedOnTheHostSinceTheComparison_IsLeft(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 24"));
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null));
+        places.Host.BeforeDraftRead = () => places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, s_one, "Hosted MCP", First));
+
+        // Act
+        IndexTransfer transfer = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(transfer.Steps).IsEquivalentTo([new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP",
+            TransferFate.Left, "It changed on the host since the comparison, so fetch it again.")]);
+        await Assert.That((transfer.FellShort, places.ThisPc.Writes)).IsEqualTo((true, 0));
+    }
+
+    /// <summary>
     /// A fetch of one dossier brings that dossier with the sources it names and their folders, and nothing else of the
     /// index.
     /// </summary>

@@ -42,6 +42,7 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
 
     private readonly List<IndexWorkspace> _workspaces = [];
     private readonly Dictionary<IndexDestination, StoredIndex> _indexes = [];
+    private readonly Dictionary<string, byte[]> _served = new(StringComparer.Ordinal);
     private int _failingWrite;
     private Exception? _failure;
     private bool _storesBeforeItFails;
@@ -50,6 +51,33 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     /// Gets the number of writes that callers made through the operations, refused ones included.
     /// </summary>
     internal int Writes { get; private set; }
+
+    /// <summary>
+    /// Gets the number of originals that callers read.
+    /// </summary>
+    internal int OriginalReads { get; private set; }
+
+    /// <summary>
+    /// Gets or sets what happens in the place just before a draft is read, or <see langword="null"/> for nothing.
+    /// </summary>
+    internal Action? BeforeDraftRead { get; set; }
+
+    /// <summary>
+    /// Makes the place answer a read of an original with other bytes than it stores, as after a transfer that went wrong.
+    /// </summary>
+    /// <param name="documentId">The ID of the document.</param>
+    /// <param name="bytes">What the read gives, or <see langword="null"/> for the stored bytes again.</param>
+    internal void ServesOriginalAs(string documentId, byte[]? bytes)
+    {
+        if (bytes is null)
+        {
+            _served.Remove(documentId);
+        }
+        else
+        {
+            _served[documentId] = bytes;
+        }
+    }
 
     /// <summary>
     /// Gets the Index operations over this place, as a composition hands them to the pairing.
@@ -167,8 +195,13 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
 
     /// <inheritdoc/>
     public Task<byte[]> ReadOriginalAsync(Guid workspaceId, string shortKey, string documentId, CancellationToken cancellationToken) =>
-        ReadAsync(() => (Require(workspaceId, shortKey).Documents.FirstOrDefault(held => held.Document.Id == documentId)
-            ?? throw new IndexNotFoundException("The document is unavailable in this index.")).Bytes, cancellationToken);
+        ReadAsync(() =>
+        {
+            OriginalReads++;
+            StoredDocument stored = Require(workspaceId, shortKey).Documents.FirstOrDefault(held => held.Document.Id == documentId)
+                ?? throw new IndexNotFoundException("The document is unavailable in this index.");
+            return _served.GetValueOrDefault(documentId) ?? stored.Bytes;
+        }, cancellationToken);
 
     /// <inheritdoc/>
     public Task<AdmitDocumentResult> AdmitDocumentAsync(AdmitDocumentCommand command, CancellationToken cancellationToken) =>
@@ -212,6 +245,7 @@ internal sealed class InMemoryPlace : IIndexCatalogs, IIndexDocuments, IIndexDos
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
         ReadAsync(() =>
         {
+            BeforeDraftRead?.Invoke();
             DossierDraft newest = Find(Require(workspaceId, shortKey), dossierId, null);
             return newest with { ExpectedRevisionId = newest.RevisionId };
         }, cancellationToken);

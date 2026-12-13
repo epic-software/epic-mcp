@@ -118,6 +118,41 @@ public sealed class PublishPlanTests
     }
 
     /// <summary>
+    /// A preview shows that a dossier would go to other content: the host holds another document of the same size under
+    /// the ID of its source. The document and the dossier would be left, also with the choice for the local version.
+    /// </summary>
+    /// <param name="changedInBoth">Whether the host has a version of the dossier of its own, which the choice would follow.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Plan_ADossierWhoseSourceHasOtherContentOnTheHost_WouldLeaveBoth(bool changedInBoth, CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 24"));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        if (changedInBoth)
+        {
+            places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, null, "Hosted MCP"));
+        }
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, s_dossier, changedInBoth, cancellationToken);
+
+        // Assert
+        Guid? onHost = changedInBoth ? s_two : null;
+        await Assert.That(plan.WouldSend).IsEmpty();
+        await Assert.That(plan.WouldLeave).IsEquivalentTo(
+        [
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.TwoContents(8)),
+            new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
+                "It names a source that was left: adr-0042.md.", onHost)
+        ], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
     /// A thing that is only on the host is neither sent nor left by a publish, so the plan does not list it.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>

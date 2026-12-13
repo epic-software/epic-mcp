@@ -16,7 +16,9 @@ internal enum PairedState
     OnlyOnHost,
 
     /// <summary>
-    /// Both hold it: a folder with the same name, a document with the same ID and size, a dossier with the same newest revision.
+    /// Both hold it: a folder with the same name, a document with the same ID and size, a dossier with the same newest
+    /// revision. The content of a document is compared as well when a dossier that differs between the places names it.
+    /// For any other document the ID and the size are all that was compared.
     /// </summary>
     Same,
 
@@ -38,8 +40,8 @@ internal enum PairedState
     ChangedInBoth,
 
     /// <summary>
-    /// Two documents with the same folder and filename and different IDs, or one document ID with two sizes. Neither a
-    /// publish nor a fetch touches it.
+    /// Two documents with the same folder and filename and different IDs, or one document ID with two sizes or two
+    /// contents. Neither a publish nor a fetch touches it, and a dossier that names it is left as well.
     /// </summary>
     Clash
 }

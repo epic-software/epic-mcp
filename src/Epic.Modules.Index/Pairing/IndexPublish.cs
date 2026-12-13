@@ -24,10 +24,11 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="local">The Index operations over the database on this PC, which a publish reads.</param>
 /// <param name="host">The Index operations over the host, where a publish writes.</param>
 /// <param name="plan">The plan to carry out.</param>
+/// <param name="onTheHost">The digests that were found of the documents on the host. A document that was sent adds its own.</param>
 /// <param name="beforeHostWrite">Called before each write to the host; throws when the write is not allowed.</param>
 /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
-internal sealed class IndexPublish(IndexOperations local, IndexOperations host, PublishPlan plan, Action beforeHostWrite,
-    CancellationToken cancellationToken)
+internal sealed class IndexPublish(IndexOperations local, IndexOperations host, PublishPlan plan, DocumentDigests onTheHost,
+    Action beforeHostWrite, CancellationToken cancellationToken)
 {
     private readonly TransferRun _run = new(PairingTexts.IndexNotMadeOnTheHost, cancellationToken);
     private PlaceListing? _onThisPc;
@@ -117,6 +118,9 @@ internal sealed class IndexPublish(IndexOperations local, IndexOperations host, 
 
         AdmitDocumentResult admitted = await host.Documents.AdmitDocumentAsync(new(plan.Index, step.Id, folder, step.Name,
             listed?.Title, listed?.Description, Convert.ToBase64String(bytes)), cancellationToken);
+
+        // The host answered that it holds these bytes under this ID, so a later comparison need not read them back.
+        onTheHost.Keep(plan.Index, step.Id, bytes.Length, IndexRequestFingerprint.Digest(bytes));
         return admitted.Created ? step : step.AlreadyThere();
     }
 

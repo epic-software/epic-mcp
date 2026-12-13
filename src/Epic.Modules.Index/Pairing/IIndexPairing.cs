@@ -13,6 +13,11 @@ namespace Epic.Modules.Index.Pairing;
 /// reads both places.
 /// </para>
 /// <para>
+/// A dossier is carried over only to the content it was written for. Before that, each source that both places hold is
+/// compared by its digest, and a difference makes the document a clash and leaves the dossier. A document that no
+/// dossier of the run names is compared by its size alone.
+/// </para>
+/// <para>
 /// Nothing merges. A dossier that changed in both places is left, unless the caller chose for that one dossier:
 /// the version of the host on a fetch, or the local version on a publish. Either way the other version stays readable
 /// as an earlier revision.

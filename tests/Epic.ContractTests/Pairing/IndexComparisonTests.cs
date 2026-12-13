@@ -159,6 +159,83 @@ public sealed class IndexComparisonTests
     }
 
     /// <summary>
+    /// One document ID with one size and two contents is a clash when a dossier that differs names the document,
+    /// whichever place holds the newer dossier, and its note says so.
+    /// </summary>
+    /// <param name="dossierOnThisPc">Whether this PC has the dossier that the host does not have, and not the other way around.</param>
+    /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Compare_OneDocumentIdWithTwoContentsOfOneSize_IsAClashWhenADifferingDossierNamesIt(bool dossierOnThisPc,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithTwoContentsOfOneSize();
+        (dossierOnThisPc ? places.ThisPc : places.Host).HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+
+        // Act
+        IndexComparison comparison = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+
+        // Assert
+        PairedThing document = PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md");
+        await Assert.That((document.State, document.Note)).IsEqualTo((PairedState.Clash,
+            (string?)"This PC and the host hold different content under this document ID, of 8 bytes in both places."));
+    }
+
+    /// <summary>
+    /// A document that no differing dossier names is compared by its ID and its size alone. No original is read for it.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
+    [Test]
+    public async Task Compare_ADocumentThatNoDifferingDossierNames_IsComparedByItsSizeAlone(CancellationToken cancellationToken)
+    {
+        // Arrange
+        PairedPlaces places = WithTwoContentsOfOneSize();
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null));
+
+        // Act
+        IndexComparison comparison = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+
+        // Assert
+        await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.Same);
+        await Assert.That((places.ThisPc.OriginalReads, places.Host.OriginalReads)).IsEqualTo((0, 0));
+    }
+
+    /// <summary>
+    /// The digest of a source is taken from a dossier of the same place when one names it. Otherwise the original is
+    /// read, once for the life of the pairing.
+    /// </summary>
+    /// <param name="hostHasAnEarlierRevision">Whether the host holds an earlier revision of the dossier, which names the source.</param>
+    /// <param name="readsOfTheHost">How many originals three comparisons read from the host.</param>
+    /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
+    [Test]
+    [Arguments(true, 0)]
+    [Arguments(false, 1)]
+    public async Task Compare_TheContentOfASource_IsReadOnceAndOnlyWhenNoDossierStatesItsDigest(bool hostHasAnEarlierRevision, int readsOfTheHost,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.BothHaveDocument(First, Reports, "adr-0042.md", "# ADR 42");
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, s_one, "Hosted MCP", First));
+        if (hostHasAnEarlierRevision)
+        {
+            places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        }
+
+        // Act
+        IndexComparison comparison = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+        await places.Pairing.CompareAsync(s_index, s_dossier, cancellationToken);
+        await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+
+        // Assert
+        await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.Same);
+        await Assert.That((places.ThisPc.OriginalReads, places.Host.OriginalReads)).IsEqualTo((0, readsOfTheHost));
+    }
+
+    /// <summary>
     /// Two documents with the same folder and filename and different IDs clash, each with a note that names the other.
     /// The folder and the filename are compared as the store compares names.
     /// </summary>
@@ -515,5 +592,14 @@ public sealed class IndexComparisonTests
 
         // Assert
         await Assert.That((places.ThisPc.Writes, places.Host.Writes)).IsEqualTo((0, 0));
+    }
+
+    // One document ID in both places with eight bytes in each, which are not the same bytes.
+    private static PairedPlaces WithTwoContentsOfOneSize()
+    {
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 24"));
+        return places;
     }
 }

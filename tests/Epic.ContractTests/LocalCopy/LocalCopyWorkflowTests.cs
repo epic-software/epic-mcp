@@ -26,6 +26,9 @@ public sealed class LocalCopyWorkflowTests
     // A byte order mark and Windows line endings: a copy that went through text would lose the first and change its size.
     private static readonly byte[] s_evidence = [0xEF, 0xBB, 0xBF, .. Encoding.UTF8.GetBytes("# Evidence\r\n\r\nMeasured on the host.\r\n")];
 
+    // Other content of the same size: the ID and the size of a document do not tell it from the evidence.
+    private static readonly byte[] s_otherEvidence = [.. s_evidence[..^3], .. "!\r\n"u8];
+
     private static string Index => IndexAddress.OfIndex(CatalogSeed.Workspace, Key);
 
     private static string Dossier => IndexAddress.OfDossier(CatalogSeed.Workspace, Key, s_dossier);
@@ -330,6 +333,43 @@ public sealed class LocalCopyWorkflowTests
         await Assert.That(await SummaryAsync(sut.OnThisPc, cancellationToken)).IsEqualTo(kept);
         await Assert.That(await SummaryAsync(sut.OnTheHost, cancellationToken)).IsEqualTo(kept);
         await Assert.That(States(await CompareAsync(sut, cancellationToken)).Distinct()).IsEquivalentTo(["same"]);
+    }
+
+    /// <summary>
+    /// Requires that a dossier goes to neither place when the other place holds other content of the same size under the
+    /// ID of its source, and that the comparison and the preview show it before anything is carried over.
+    /// </summary>
+    /// <param name="publish">Whether the dossier is on this PC and would be published, and not on the host to be fetched.</param>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task DossierWhoseSourceHasOtherContentInTheOtherPlace_IsCarriedInNeitherDirection(bool publish, CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
+        IndexTestApplication from = publish ? sut.OnThisPc : sut.OnTheHost;
+        IndexTestApplication to = publish ? sut.OnTheHost : sut.OnThisPc;
+        string document = Seed(from, "evidence.md", cancellationToken);
+        to.Catalogs.CreateIndex(CatalogSeed.Workspace, Key, "Published", "An index with a copy", cancellationToken);
+        to.Catalogs.CreateFolder(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
+        to.Documents.AdmitDocument(new(new(CatalogSeed.Workspace, Key), document, "Sources", "evidence.md", null, null,
+            Convert.ToBase64String(s_otherEvidence)), cancellationToken);
+
+        // Act
+        CallToolResult compared = await CompareAsync(sut, cancellationToken);
+        JsonElement preview = await sut.AskAsync("index_publish_preview", new { address = Index }, cancellationToken);
+        await sut.AskAsync("index_fetch", new { address = Index }, cancellationToken);
+
+        // Assert
+        await Assert.That(States(compared)).Contains("clash");
+        await Assert.That(preview.TryGetProperty("plan", out _)).IsFalse();
+        JsonElement left = preview.GetProperty("wouldLeave").EnumerateArray().First();
+        await Assert.That((left.GetProperty("kind").GetString(), left.GetProperty("name").GetString())).IsEqualTo(("document", "evidence.md"));
+        await Assert.That(left.GetProperty("reason").GetString()).Contains("different content");
+        await Assert.That(await to.Dossiers.ListDossiersAsync(CatalogSeed.Workspace, Key, cancellationToken)).IsEmpty();
+        await Assert.That(await to.Documents.ReadOriginalAsync(CatalogSeed.Workspace, Key, document, cancellationToken))
+            .IsEquivalentTo(s_otherEvidence, CollectionOrdering.Matching);
+        await Assert.That(sut.Network.Writes).IsEqualTo(0);
     }
 
     /// <summary>

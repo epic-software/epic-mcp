@@ -8,9 +8,14 @@ namespace Epic.Modules.Index.Pairing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// It reads both places for every call and keeps nothing between two calls. The comparison is computed by
-/// <see cref="IndexComparer"/> and the plan by <see cref="PublishPlanner"/>, each from what it is given, and the two
-/// runs are <see cref="IndexFetch"/> and <see cref="IndexPublish"/>.
+/// It reads both places for every call. The comparison is computed by <see cref="IndexComparer"/> and the plan by
+/// <see cref="PublishPlanner"/>, each from what it is given, and the two runs are <see cref="IndexFetch"/> and
+/// <see cref="IndexPublish"/>.
+/// </para>
+/// <para>
+/// Between two calls it keeps one thing: the digests of documents that were found, for each place
+/// (<see cref="DocumentDigests"/>). A document does not change after its upload, so they save reads and decide nothing
+/// that a read would decide otherwise.
 /// </para>
 /// <para>
 /// Every operation asks for the storage of the host first, so an installation that is not connected refuses each of
@@ -20,6 +25,9 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="storages">The storages of the installation: the database on this PC and, when connected, the host.</param>
 internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
 {
+    private readonly DocumentDigests _onThisPc = new();
+    private readonly DocumentDigests _onTheHost = new();
+
     /// <inheritdoc/>
     public async Task<IndexComparison> CompareAsync(IndexDestination index, Guid? dossierId, CancellationToken cancellationToken) =>
         (await ReadAsync(Host(), index, dossierId, cancellationToken)).Comparison;
@@ -88,11 +96,11 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
         }
 
         // A dossier that names a document that is left is left too, so the plan needs the sources of what it would send.
-        var local = new PlaceReader(storages.Local);
+        var local = new PlaceReader(storages.Local, _onThisPc);
         Dictionary<Guid, IReadOnlyList<string>> sources = [];
         foreach (Guid candidate in PublishPlanner.DossiersToCheck(places.Comparison, publishMine))
         {
-            sources[candidate] = await local.SourcesOfAsync(index, candidate, cancellationToken);
+            sources[candidate] = await local.SourceIdsOfAsync(index, places.Local.Dossier(candidate), cancellationToken);
         }
 
         return PublishPlanner.Plan(places.Comparison, publishMine, sources);
@@ -104,7 +112,7 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(beforeHostWrite);
         IndexOperations host = Host();
-        return await new IndexPublish(storages.Local, host, plan, beforeHostWrite, cancellationToken).RunAsync();
+        return await new IndexPublish(storages.Local, host, plan, _onTheHost, beforeHostWrite, cancellationToken).RunAsync();
     }
 
     // These operations take no storage, so the refusal of a storage argument would name something the caller did not pass.
@@ -116,8 +124,8 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
     private async Task<PairedListings> ReadAsync(IndexOperations host, IndexDestination index, Guid? dossierId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(index);
-        var here = new PlaceReader(storages.Local);
-        var there = new PlaceReader(host);
+        var here = new PlaceReader(storages.Local, _onThisPc);
+        var there = new PlaceReader(host, _onTheHost);
         PlaceListing local = await here.ListAsync(index, cancellationToken);
         PlaceListing onHost = await there.ListAsync(index, cancellationToken);
         if (local.Index is null && onHost.Index is null)
@@ -128,15 +136,17 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
         HashSet<string>? sources = null;
         if (dossierId is { } dossier)
         {
-            if (!local.Holds(dossier) && !onHost.Holds(dossier))
+            DossierEntry? mine = local.Dossier(dossier);
+            DossierEntry? theirs = onHost.Dossier(dossier);
+            if (mine is null && theirs is null)
             {
                 throw new IndexNotFoundException(PairingTexts.NoDossierAnywhere);
             }
 
             // One dossier is compared with the documents that its newest revision names in either place.
             sources = new(StringComparer.Ordinal);
-            sources.UnionWith(local.Holds(dossier) ? await here.SourcesOfAsync(index, dossier, cancellationToken) : []);
-            sources.UnionWith(onHost.Holds(dossier) ? await there.SourcesOfAsync(index, dossier, cancellationToken) : []);
+            sources.UnionWith(await here.SourceIdsOfAsync(index, mine, cancellationToken));
+            sources.UnionWith(await there.SourceIdsOfAsync(index, theirs, cancellationToken));
         }
 
         Dictionary<Guid, HeldRevisions> held = [];
@@ -145,7 +155,10 @@ internal sealed class IndexPairing(IndexStorages storages) : IIndexPairing
             held[differing.DossierId] = await HeldAsync(here, there, index, differing, cancellationToken);
         }
 
-        return new(IndexComparer.Compare(index, dossierId, local, onHost, held, sources) with { HostAddress = storages.HostAddress }, local, onHost);
+        IReadOnlyDictionary<string, string> clashes =
+            await new SourceContents(here, there, local, onHost).ClashesAsync(index, dossierId, cancellationToken);
+        IndexComparison comparison = IndexComparer.Compare(index, dossierId, local, onHost, held, sources, clashes);
+        return new(comparison with { HostAddress = storages.HostAddress }, local, onHost);
     }
 
     // Asks each place for the newest revision of the other. When neither holds it, the host is also asked for the

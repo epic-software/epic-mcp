@@ -5,9 +5,15 @@ namespace Epic.Modules.Index.Pairing;
 /// <summary>
 /// Reads from one place what a comparison is computed from. It writes nothing.
 /// </summary>
+/// <remarks>
+/// One instance serves one comparison: it reads the sources of a dossier once. It is not safe for concurrent use.
+/// </remarks>
 /// <param name="place">The Index operations of the place: this PC or the host.</param>
-internal sealed class PlaceReader(IndexOperations place)
+/// <param name="digests">The digests that were found so far of the documents of that place.</param>
+internal sealed class PlaceReader(IndexOperations place, DocumentDigests digests)
 {
+    private readonly Dictionary<Guid, IReadOnlyList<string>> _sources = [];
+
     /// <summary>
     /// Lists what the place holds of an index.
     /// </summary>
@@ -56,16 +62,74 @@ internal sealed class PlaceReader(IndexOperations place)
     }
 
     /// <summary>
-    /// Reads the IDs of the documents that the newest revision of a dossier names as sources.
+    /// Reads the IDs of the documents that a dossier names as sources, in the revision that the place listed.
+    /// </summary>
+    /// <remarks>
+    /// The revision is named in the read. A newer one that was saved since the listing has other sources, and a run
+    /// leaves a dossier whose newest revision is not the one that was compared. The digest that the place states of
+    /// each source is kept.
+    /// </remarks>
+    /// <param name="index">The workspace ID and the short key.</param>
+    /// <param name="dossier">The dossier as the place lists it, or <see langword="null"/> when the place does not hold it.</param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    /// <returns>The document IDs; empty for a dossier that the place does not hold.</returns>
+    internal async Task<IReadOnlyList<string>> SourceIdsOfAsync(IndexDestination index, DossierEntry? dossier, CancellationToken cancellationToken)
+    {
+        if (dossier is null)
+        {
+            return [];
+        }
+
+        if (_sources.TryGetValue(dossier.Id, out IReadOnlyList<string>? known))
+        {
+            return known;
+        }
+
+        DossierRead saved =
+            await place.Dossiers.ReadDossierAsync(index.WorkspaceId, index.ShortKey, dossier.Id, dossier.RevisionId, cancellationToken);
+        foreach (DossierSource source in saved.Sources)
+        {
+            digests.Keep(index, source.Id, source.Size, source.Digest);
+        }
+
+        IReadOnlyList<string> sources = [.. saved.Sources.Select(source => source.Id)];
+        _sources.Add(dossier.Id, sources);
+        return sources;
+    }
+
+    /// <summary>
+    /// Gets the digest of a document when it was found before. Reads nothing.
     /// </summary>
     /// <param name="index">The workspace ID and the short key.</param>
-    /// <param name="dossierId">The ID of the dossier.</param>
+    /// <param name="document">The document as the place lists it.</param>
+    /// <returns>The SHA-256 digest of its original bytes as hexadecimal, or <see langword="null"/> when it is not known.</returns>
+    internal string? KnownDigestOf(IndexDestination index, IndexDocument document) => digests.Find(index, document.Id, document.Size);
+
+    /// <summary>
+    /// Gets the digest of a document, and computes it from the original bytes when it was not found before.
+    /// </summary>
+    /// <param name="index">The workspace ID and the short key.</param>
+    /// <param name="document">The document as the place lists it.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The document IDs.</returns>
-    internal async Task<IReadOnlyList<string>> SourcesOfAsync(IndexDestination index, Guid dossierId, CancellationToken cancellationToken)
+    /// <returns>
+    /// The SHA-256 digest of its original bytes as hexadecimal, or <see langword="null"/> when the place gave another
+    /// number of bytes than it lists. Such an original is not the whole document, so its digest says nothing.
+    /// </returns>
+    internal async Task<string?> DigestOfAsync(IndexDestination index, IndexDocument document, CancellationToken cancellationToken)
     {
-        DossierRead dossier =
-            await place.Dossiers.ReadDossierAsync(index.WorkspaceId, index.ShortKey, dossierId, null, cancellationToken);
-        return [.. dossier.Sources.Select(source => source.Id)];
+        if (KnownDigestOf(index, document) is { } known)
+        {
+            return known;
+        }
+
+        byte[] bytes = await place.Documents.ReadOriginalAsync(index.WorkspaceId, index.ShortKey, document.Id, cancellationToken);
+        if (bytes.Length != document.Size)
+        {
+            return null;
+        }
+
+        string digest = IndexRequestFingerprint.Digest(bytes);
+        digests.Keep(index, document.Id, document.Size, digest);
+        return digest;
     }
 }

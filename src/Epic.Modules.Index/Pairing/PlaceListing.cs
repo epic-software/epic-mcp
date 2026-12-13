@@ -26,9 +26,16 @@ internal sealed record PlaceListing(bool Workspace, IndexEntry? Index, IReadOnly
     internal static PlaceListing WithoutIndex(bool workspace) => new(workspace, null, [], [], []);
 
     /// <summary>
+    /// Finds a dossier that the place lists.
+    /// </summary>
+    /// <param name="dossierId">The ID of the dossier.</param>
+    /// <returns>The dossier with its newest revision, or <see langword="null"/> when the place does not hold it.</returns>
+    internal DossierEntry? Dossier(Guid dossierId) => Dossiers.FirstOrDefault(dossier => dossier.Id == dossierId);
+
+    /// <summary>
     /// Tells whether the place lists a dossier.
     /// </summary>
     /// <param name="dossierId">The ID of the dossier.</param>
     /// <returns><see langword="true"/> when the place holds the dossier.</returns>
-    internal bool Holds(Guid dossierId) => Dossiers.Any(dossier => dossier.Id == dossierId);
+    internal bool Holds(Guid dossierId) => Dossier(dossierId) is not null;
 }
