@@ -113,6 +113,29 @@ public sealed class RemoteIndexDossierRequestTests
         await Assert.That(host.Requests.Skip(1)).IsEquivalentTo([Get($"{s_dossier}/draft", Json)]);
     }
 
+    /// <summary>
+    /// What an editor does with a draft: it changes the text, gives the result a new revision ID and saves it. The save
+    /// names the revision that the draft was read at, so the host takes it as long as nobody saved in between.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C01")]
+    public async Task EditDossierAsync_DraftThatIsChangedAndSaved_FollowsTheRevisionItWasReadAt(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = DossierWire.Host().Answer(200, DossierWire.Json(DossierWire.Draft))
+            .Answer(200, DossierWire.Json(DossierWire.Entry with { RevisionId = DossierWire.Other, Title = "Plan B" }));
+        await using var index = new ConnectedIndex(host);
+        DossierDraft draft = await index.Dossiers.EditDossierAsync(DossierWire.Workspace, DossierWire.Key, DossierWire.Dossier, cancellationToken);
+
+        // Act
+        await index.Dossiers.SaveDossierAsync(DossierWire.Workspace, DossierWire.Key,
+            draft with { RevisionId = DossierWire.Other, Title = "Plan B" }, cancellationToken);
+
+        // Assert
+        await Assert.That(host.Requests[^1].Body ?? "").Contains($"\"expectedRevisionId\":\"{DossierWire.Revision:D}\"");
+    }
+
     [Test]
     [EpicRequirement("REQ-C01")]
     [Arguments(null, "")]
@@ -141,7 +164,7 @@ public sealed class RemoteIndexDossierRequestTests
         await using var index = new ConnectedIndex(host);
 
         // Act
-        DossierEntry saved = await index.Dossiers.SaveDossierAsync(DossierWire.Workspace, DossierWire.Key, DossierWire.Draft, cancellationToken);
+        DossierEntry saved = await index.Dossiers.SaveDossierAsync(DossierWire.Workspace, DossierWire.Key, DossierWire.NewDraft, cancellationToken);
 
         // Assert
         await Assert.That(saved).IsEqualTo(DossierWire.Entry);

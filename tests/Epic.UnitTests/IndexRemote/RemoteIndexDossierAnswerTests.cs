@@ -163,6 +163,11 @@ public sealed class RemoteIndexDossierAnswerTests
         (IndexContractOperations.ReadDossier, DossierWire.Json(DossierWire.Read with { Dossier = DossierWire.Entry with { Id = DossierWire.Other } })),
         (IndexContractOperations.ReadDossierPage, DossierWire.Json(DossierWire.PageRead with { Id = DossierWire.Other })),
         (IndexContractOperations.ReadDossierDraft, DossierWire.Json(DossierWire.Draft with { DossierId = DossierWire.Other })),
+        // A draft follows the revision it was read at. Saved as it stands, each of these would conflict with nothing.
+        (IndexContractOperations.ReadDossierDraft, DossierWire.Json(DossierWire.Draft with { ExpectedRevisionId = null })),
+        (IndexContractOperations.ReadDossierDraft, DossierWire.Json(DossierWire.Draft with { ExpectedRevisionId = DossierWire.Other })),
+        (IndexContractOperations.ReadDossierDraft,
+            DossierWire.Json(DossierWire.Draft with { RevisionId = Guid.Empty, ExpectedRevisionId = Guid.Empty })),
         // A history names no dossier. It must go back, and so must the place it continues from.
         (IndexContractOperations.ReadDossierActivity, DossierWire.Json(new DossierActivityResult(
             [DossierWire.Activity.Revisions[1], DossierWire.Activity.Revisions[0]], null))),

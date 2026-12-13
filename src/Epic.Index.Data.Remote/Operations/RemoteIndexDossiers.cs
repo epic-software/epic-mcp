@@ -91,9 +91,14 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
     {
         string path = IndexApiPaths.DossierDraft(workspaceId, shortKey, dossierId);
         await api.RequireAsync(IndexContractOperations.ReadDossierDraft, cancellationToken).ConfigureAwait(false);
-        return await api.ReadRecordAsync<DossierDraft>(path, [], DossierAnswers.IsComplete, draft => draft.DossierId == dossierId,
-            DossierRefusals.ReadDraft, cancellationToken).ConfigureAwait(false);
+        return await api.ReadRecordAsync<DossierDraft>(path, [], DossierAnswers.IsComplete,
+            draft => draft.DossierId == dossierId && IsOfItsHead(draft), DossierRefusals.ReadDraft, cancellationToken).ConfigureAwait(false);
     }
+
+    // A draft names the revision that it was read at twice: as its own, and as the one that a save of it follows. An
+    // editor keeps the second one. Without it, or with another one, the next save is refused as a conflict with a
+    // change that nobody made.
+    private static bool IsOfItsHead(DossierDraft draft) => draft.RevisionId != Guid.Empty && draft.ExpectedRevisionId == draft.RevisionId;
 
     public async Task<DossierActivityResult> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence,
         CancellationToken cancellationToken)

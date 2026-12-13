@@ -39,8 +39,16 @@ internal static class DossierWire
     internal static DossierRead Read { get; } = new(Entry, "In short", PageRead, [new(Page, Revision, "Overview", "", null)],
         [new(Document, "evidence.md", 10, "AB")]);
 
-    internal static DossierDraft Draft { get; } = new(Dossier, Revision, null, "Plan", "What to do", "In short",
+    /// <summary>
+    /// Gets the draft that a host gives of the saved dossier: the next save follows the revision it was read at.
+    /// </summary>
+    internal static DossierDraft Draft { get; } = new(Dossier, Revision, Revision, "Plan", "What to do", "In short",
         new(Page, "Overview", "Main ", [new(s_statement, 5)]), [], [Document], [Statement]);
+
+    /// <summary>
+    /// Gets the draft that a caller sends for a dossier that is not there yet, so it follows no revision.
+    /// </summary>
+    internal static DossierDraft NewDraft { get; } = Draft with { ExpectedRevisionId = null };
 
     internal static DossierActivityResult Activity { get; } = new(
         [new(Revision, 4, null, [new("titleUpdated", "Plan")]), new(Other, 3, null, [new("dossierCreated")])], 3);
@@ -158,7 +166,7 @@ internal static class DossierWire
             index.Dossiers.ReadDossierSourceAsync(Workspace, Key, Dossier, Revision, Document, cancellationToken),
         IndexContractOperations.ReadDossierDraft => index.Dossiers.EditDossierAsync(Workspace, Key, Dossier, cancellationToken),
         IndexContractOperations.ReadDossierActivity => index.Dossiers.ReadDossierActivityAsync(Workspace, Key, Dossier, null, cancellationToken),
-        IndexContractOperations.SaveDossier => index.Dossiers.SaveDossierAsync(Workspace, Key, Draft, cancellationToken),
+        IndexContractOperations.SaveDossier => index.Dossiers.SaveDossierAsync(Workspace, Key, NewDraft, cancellationToken),
         IndexContractOperations.UploadDossierSource => index.Dossiers.UploadDossierSourceAsync(Workspace, Key, Dossier, Revision, null, "notes.md",
             null, "# Notes", null, null, cancellationToken),
         IndexContractOperations.AdmitDocument => index.Documents.AdmitDocumentAsync(Admit, cancellationToken),
