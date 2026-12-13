@@ -58,7 +58,7 @@ test("Work on a local copy brings the index to this PC, opens it there and names
   await expect(arrival.getByRole("region", { name: "Brought to this PC" })).toContainText("Evidence.md")
   await expect(arrival.getByRole("region", { name: "Left as it is" })).toContainText("It names a source that was left.")
   await expect(app.getByRole("dialog")).toHaveCount(0)
-  await expect(notice(app)).toContainText("Everything on this PC is published.")
+  await expect(notice(app)).toContainText("Every folder, document and dossier on this PC is on the host.")
   expect(await calls("index_local_copy_fetch")).toEqual([copy])
   expect(await calls("workspace_launch")).toEqual([])
 
@@ -354,7 +354,7 @@ test("the local page marks what is not published, and Publish sends only after t
   await expect(dialog.getByRole("region", { name: "Sent" })).toContainText("Brief")
   expect(await calls("index_local_copy_publish")).toEqual([{ plan: "plan-1" }, { plan: "plan-1", confirmed: true }])
   await dialog.getByRole("button", { name: "Close" }).first().click()
-  await expect(notice(app)).toContainText("Everything on this PC is published.")
+  await expect(notice(app)).toContainText("Every folder, document and dossier on this PC is on the host.")
   await expect(row).not.toContainText("Not published")
   await expect(app.getByRole("button", { name: "Publish", exact: true })).toBeDisabled()
 })
@@ -413,7 +413,7 @@ test("a new folder is not published yet, and Publish can send it without a refre
   await page.goto(localPage + encodeURIComponent("/sources"))
   const app = page.frameLocator("iframe[title=Epic]")
   const publish = app.getByRole("button", { name: "Publish", exact: true })
-  await expect(notice(app)).toContainText("Everything on this PC is published.")
+  await expect(notice(app)).toContainText("Every folder, document and dossier on this PC is on the host.")
   await expect(publish).toBeDisabled()
 
   await app.getByRole("button", { name: "New folder", exact: true }).click()

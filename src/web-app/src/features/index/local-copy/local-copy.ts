@@ -156,6 +156,9 @@ export function notBrought(comparison: IndexComparison): PairedThing[] {
   return comparison.things.filter(thing => thing.state === "onlyOnHost" || thing.state === "hostAhead")
 }
 
+// A document is compared by its ID and its size, so what else of it changed is not known.
+const everythingIsThere = "Every folder, document and dossier on this PC is on the host. Changed titles and summaries of documents are not compared."
+
 /** Says in a sentence or two how the index on this PC stands against the host. Empty when only the things that need attention differ. */
 export function localCopySummary(comparison: IndexComparison): string {
   if (!comparison.workspaceOnTheHost) return "The host has no workspace with the ID of this one, so this index cannot be published. It stays on this PC."
@@ -164,7 +167,7 @@ export function localCopySummary(comparison: IndexComparison): string {
   const there = notBrought(comparison)
   const settled = !here.length && !needsAttention(comparison).some(thing => thing.state !== "hostAhead")
   return [
-    here.length ? `Not published yet: ${countByKind(here)}.` : settled ? "Everything on this PC is published." : "",
+    here.length ? `Not published yet: ${countByKind(here)}.` : settled ? everythingIsThere : "",
     there.length ? `Only on the host, or newer there: ${countByKind(there)}.` : "",
   ].filter(Boolean).join(" ")
 }

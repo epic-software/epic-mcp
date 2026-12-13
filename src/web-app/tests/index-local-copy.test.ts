@@ -47,11 +47,13 @@ test("the summary says what is not published, what the host has more, and when n
   const local = [thing("folder", "Evidence", "onlyLocal"), thing("document", "one", "onlyLocal"), thing("document", "two", "onlyLocal"), thing("dossier", "brief", "localAhead")]
   const host = [thing("dossier", "handbook", "onlyOnHost")]
 
-  assert.equal(localCopySummary(comparison({ things: [thing("index", "guide", "same")] })), "Everything on this PC is published.")
+  // The comparison reads no titles and no summaries of documents, so the summary does not promise them.
+  const settled = "Every folder, document and dossier on this PC is on the host. Changed titles and summaries of documents are not compared."
+  assert.equal(localCopySummary(comparison({ things: [thing("index", "guide", "same")] })), settled)
   assert.equal(localCopySummary(comparison({ things: local })), "Not published yet: 1 folder, 2 documents and 1 dossier.")
   assert.equal(localCopySummary(comparison({ things: [...local, ...host] })),
     "Not published yet: 1 folder, 2 documents and 1 dossier. Only on the host, or newer there: 1 dossier.")
-  assert.equal(localCopySummary(comparison({ things: host })), "Everything on this PC is published. Only on the host, or newer there: 1 dossier.")
+  assert.equal(localCopySummary(comparison({ things: host })), settled + " Only on the host, or newer there: 1 dossier.")
   // A dossier that waits for a choice is no finished index, and its own row says what to do.
   assert.equal(localCopySummary(comparison({ things: [thing("dossier", "both", "changedInBoth")] })), "")
   assert.match(localCopySummary(comparison({ onTheHost: false, things: local })), /on this PC only/)
