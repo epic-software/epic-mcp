@@ -71,6 +71,57 @@ public sealed class HostConnectionTests
             [new ReceivedRequest("POST", new Uri("https://epic.test/api/index/folders"), "Bearer", Token, Json, """{"name":"Sources"}""", Json)]);
     }
 
+    /// <summary>
+    /// Every request names local Epic and the version of its build in the user agent. Beside it a request carries the
+    /// token and the media type it accepts, and no other header, so nothing names the person or the PC.
+    /// </summary>
+    /// <param name="method">The method of the request.</param>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C14")]
+    [Arguments("GET")]
+    [Arguments("POST")]
+    public async Task Send_SignedIn_NamesLocalEpicAndItsBuildAndNothingElseAboutTheSender(string method, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        await SendAsync(connection, method, cancellationToken);
+
+        // Assert
+        IReadOnlyDictionary<string, string> headers = (await Assert.That(host.Headers).HasSingleItem())!;
+        await Assert.That(string.Join(',', headers.Keys.Order(StringComparer.Ordinal))).IsEqualTo("Accept,Authorization,User-Agent");
+        await Assert.That(headers["User-Agent"]).IsEqualTo(HostUserAgent.Value.ToString());
+        await Assert.That(headers["User-Agent"]).Matches(@"^Epic\.Mcp\.Host/[0-9A-Za-z][0-9A-Za-z.+\-]{0,63}$");
+    }
+
+    /// <summary>
+    /// The version in the user agent is the one the build stamped, with a long commit shortened. Text that is not a
+    /// version is not sent.
+    /// </summary>
+    /// <param name="stamped">The informational version of the build, or null when it has none.</param>
+    /// <param name="expected">The version that the host is told.</param>
+    [Test]
+    [EpicRequirement("REQ-C14")]
+    [Arguments("1.4.0", "1.4.0")]
+    [Arguments("1.4.0-beta.3", "1.4.0-beta.3")]
+    [Arguments("1.4.0+0778cbd33d9aa4dbb062021ba57682a15c4bcb26", "1.4.0+0778cbd33d9a")]
+    [Arguments(" 1.4.0 ", "1.4.0")]
+    [Arguments("1.4.0 on DESKTOP-ONE", "0.0.0-dev")]
+    [Arguments("", "0.0.0-dev")]
+    [Arguments(null, "0.0.0-dev")]
+    public async Task Create_StampedVersion_SendsAVersionAndNoOtherText(string? stamped, string expected)
+    {
+        // Act
+        string actual = HostUserAgent.Create(stamped).ToString();
+
+        // Assert
+        await Assert.That(actual).IsEqualTo($"Epic.Mcp.Host/{expected}");
+    }
+
     [Test]
     [EpicRequirement("REQ-C11")]
     public async Task ReadAsync_NobodySignedIn_AsksForSignInAndSendsNothing(CancellationToken cancellationToken)

@@ -13,7 +13,7 @@ These files describe the HTTP contract between local Epic in connected mode and 
 }
 ```
 
-* `request` is what local Epic sends. `query` is present for a list and holds the values of the query, each to be escaped as a query value: `maxBytes`, and `after` for a page that is not the first. `body` is present for a write and is JSON. Every request also carries `Authorization: Bearer <token>` and an `Accept` header; a write carries `Content-Type: application/json`.
+* `request` is what local Epic sends. `query` is present for a list and holds the values of the query, each to be escaped as a query value: `maxBytes`, and `after` for a page that is not the first. `body` is present for a write and is JSON. Every request also carries `Authorization: Bearer <token>` and an `Accept` header; a write carries `Content-Type: application/json`. A request names local Epic and the version of its build in `User-Agent`, as `Epic.Mcp.Host/<version>`. A host may ignore that header.
 * `answer` is what the host gives. `body` is the JSON of an answer with the media type `application/json`. `text` is the body of any other answer. An answer without `contentType` has no body.
 * `connector` is what local Epic makes of the answer: `result`, or a `failure` with its kind, its `code` and, for a write, its `writeOutcome`. These are the values a tool reports. It is absent in a file with a page that is not the last of its list, because local Epic reports a list only when it has every page, and in a file whose request local Epic does not send.
 * `operation` is present in the files that start with `stub-` and names the operation that is called.

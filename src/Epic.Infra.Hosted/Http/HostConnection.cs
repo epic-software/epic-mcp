@@ -13,6 +13,8 @@ namespace Epic.Infra.Hosted.Http;
 /// <para>A read is sent once more after a failure that an immediate repeat can cure. A write is never repeated by
 /// itself, with one exception: the host carried nothing out for a request that it answered with 401, so after a
 /// renewed token that request is sent once more, whether it reads or writes.</para>
+/// <para>Every request names local Epic and the version of its build (<see cref="HostUserAgent"/>), and nothing
+/// else about its sender.</para>
 /// </remarks>
 /// <param name="settings">What connects local Epic to the host.</param>
 /// <param name="transport">The HTTP client.</param>
@@ -120,6 +122,7 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
         using var request = new HttpRequestMessage(exchange.Method, exchange.Target);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.Add(new(exchange.Accept));
+        request.Headers.UserAgent.Add(HostUserAgent.Value);
         if (exchange.Json is { } json)
         {
             request.Content = new ReadOnlyMemoryContent(json) { Headers = { ContentType = new(JsonMediaType) } };

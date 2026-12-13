@@ -137,7 +137,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <summary>
     /// Starts an index in an existing workspace.
     /// </summary>
-    /// <param name="workspaceId">ID of a registered workspace, from index_catalog or workspace_catalog.</param>
+    /// <param name="workspaceId">ID of a workspace of the storage that will keep the index, from the workspaces that index_catalog lists for that storage.</param>
     /// <param name="shortKey">Key for the new index: 1 to 20 lowercase ASCII letters, digits or hyphens, unused in the workspace.</param>
     /// <param name="title">Display title of the index; must not be blank.</param>
     /// <param name="description">What the index collects. Omit or pass null for none.</param>

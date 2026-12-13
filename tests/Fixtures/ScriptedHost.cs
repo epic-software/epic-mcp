@@ -18,6 +18,12 @@ internal sealed class ScriptedHost : HttpMessageHandler
     internal List<ReceivedRequest> Requests { get; } = [];
 
     /// <summary>
+    /// The headers of every request in the order of <see cref="Requests"/>: each name with its values, joined by a space.
+    /// The headers of the body, such as its media type, are not among them.
+    /// </summary>
+    internal List<IReadOnlyDictionary<string, string>> Headers { get; } = [];
+
+    /// <summary>
     /// Scripts an answer with a status and, optionally, a body.
     /// </summary>
     internal ScriptedHost Answer(int status, string? body = null, string contentType = "application/json; charset=utf-8") =>
@@ -71,6 +77,7 @@ internal sealed class ScriptedHost : HttpMessageHandler
         Requests.Add(new(request.Method.Method, request.RequestUri!, request.Headers.Authorization?.Scheme,
             request.Headers.Authorization?.Parameter, request.Content?.Headers.ContentType?.ToString(), body,
             string.Join(",", request.Headers.Accept.Select(accept => accept.MediaType))));
+        Headers.Add(request.Headers.ToDictionary(header => header.Key, header => string.Join(' ', header.Value), StringComparer.OrdinalIgnoreCase));
         return _answers.Count == 0
             ? throw new InvalidOperationException($"No answer is scripted for request {Requests.Count}.")
             : await _answers.Dequeue()(request, cancellationToken);
