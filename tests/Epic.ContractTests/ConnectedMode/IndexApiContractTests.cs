@@ -26,6 +26,7 @@ public sealed partial class IndexApiContractTests : IDisposable
     private const string Key = "wire";
     private static readonly Guid s_upload = new("10000000-0000-0000-0000-000000000021");
     private static readonly Guid s_secondUpload = new("10000000-0000-0000-0000-000000000022");
+    private static readonly Guid s_passageUpload = new("10000000-0000-0000-0000-000000000023");
     private static readonly Guid s_folder = new("10000000-0000-0000-0000-000000000026");
     private static readonly Guid s_missingFolder = new("10000000-0000-0000-0000-00000000002f");
     private static readonly ModuleInvocation s_invocation = new(IndexFailures.DeniedMessage, IndexFailures.Classify);
@@ -108,8 +109,14 @@ public sealed partial class IndexApiContractTests : IDisposable
         await OtherCallerAsync(host, "20-catalog-without-page-size", HttpMethod.Get, "/api/index/catalog", null, cancellationToken);
         await OtherCallerAsync(host, "21-sources-after-unknown-place", HttpMethod.Get,
             $"/api/index/{CatalogSeed.Workspace:D}/{Key}/sources?maxBytes=1&after=nowhere", null, cancellationToken);
-        await DocumentStepsBeyondTheFirstSliceAsync(host, index, documentId, cancellationToken);
-        await DossierStepsAsync(host, index, inSmallPages, documentId, cancellationToken);
+        // The document that the later parts read and cite comes in as any upload does. So a host that states the
+        // original bytes or the dossiers replays them without the admission of a document under an ID.
+        JsonObject passage = await StepAsync("21a-upload-passage", true, () => index.Documents.UploadAsync(
+            new(s_passageUpload, new(CatalogSeed.Workspace, Key), folderId, "passage.md", Base64(PassageText), "Passage", null), cancellationToken));
+        string passageId = passage["result"]!["receipt"]!["documentId"]!.GetValue<string>();
+        _generated.Add(passageId, "{{passageId}}");
+        await DocumentStepsBeyondTheFirstSliceAsync(host, index, documentId, passageId, cancellationToken);
+        await DossierStepsAsync(host, index, inSmallPages, documentId, passageId, cancellationToken);
 
         // Assert
         // A cursor may hold an ID, so the longer value gets its placeholder first.
@@ -125,8 +132,7 @@ public sealed partial class IndexApiContractTests : IDisposable
 
         var stored = new JsonObject(actual.Select(step => KeyValuePair.Create(step.Key, (JsonNode?)IndexApiExchange.Read(step.Key))));
         await Assert.That(IndexApiExchange.Format(actual)).IsEqualTo(IndexApiExchange.Format(stored));
-        await Assert.That(Directory.EnumerateFiles(IndexApiExchange.Folder, "??-*.json").Select(file => Path.GetFileNameWithoutExtension(file)))
-            .IsEquivalentTo(actual.Select(step => step.Key));
+        await Assert.That(IndexApiExchange.Numbered()).IsEquivalentTo(actual.Select(step => step.Key));
     }
 
     /// <summary>
@@ -188,6 +194,8 @@ public sealed partial class IndexApiContractTests : IDisposable
     /// <returns>The names of the fixtures, without extension.</returns>
     public static IEnumerable<string> StubFixtures() =>
         Directory.EnumerateFiles(IndexApiExchange.Folder, "stub-*.json").Select(file => Path.GetFileNameWithoutExtension(file)).Order(StringComparer.Ordinal);
+
+    private static string Base64(string text) => Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
 
     // One call of local Epic and what it exchanged. A call beyond the first slice may ask first what the host offers,
     // so the exchange of the call is the last one.

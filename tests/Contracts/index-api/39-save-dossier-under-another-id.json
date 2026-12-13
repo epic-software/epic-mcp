@@ -32,7 +32,7 @@
         }
       ],
       "sourceIds": [
-        "0000000a"
+        "{{passageId}}"
       ],
       "statements": [
         {
@@ -45,7 +45,7 @@
               "publication": null,
               "publishedOn": null,
               "locator": "passage.md",
-              "documentId": "0000000a",
+              "documentId": "{{passageId}}",
               "passageLocation": null,
               "exactPassage": "An exact passage.",
               "retrievedAt": "2026-12-01T00:00:00+00:00"

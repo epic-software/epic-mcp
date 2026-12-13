@@ -1,7 +1,7 @@
 {
   "request": {
     "method": "GET",
-    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/0000000a/original"
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/{{passageId}}/original"
   },
   "answer": {
     "status": 200,

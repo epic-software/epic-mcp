@@ -30,7 +30,7 @@
                 "publication": null,
                 "publishedOn": null,
                 "locator": "passage.md",
-                "documentId": "0000000a",
+                "documentId": "{{passageId}}",
                 "passageLocation": null,
                 "exactPassage": "An exact passage.",
                 "retrievedAt": "2026-12-01T00:00:00+00:00"
@@ -57,7 +57,7 @@
           "digest": "360AA5EBFA18EFD19F60EB2432C11D53E21586FF3A392CA246980970DE15F0C4"
         },
         {
-          "id": "0000000a",
+          "id": "{{passageId}}",
           "originalFileName": "passage.md",
           "size": 33,
           "digest": "B6607A28DF1C1E4A100316A74C2BCF9EB26F2339C11DF77A80249379910E3D0D"
@@ -90,7 +90,7 @@
                 "publication": null,
                 "publishedOn": null,
                 "locator": "passage.md",
-                "documentId": "0000000a",
+                "documentId": "{{passageId}}",
                 "passageLocation": null,
                 "exactPassage": "An exact passage.",
                 "retrievedAt": "2026-12-01T00:00:00+00:00"
@@ -117,7 +117,7 @@
           "digest": "360AA5EBFA18EFD19F60EB2432C11D53E21586FF3A392CA246980970DE15F0C4"
         },
         {
-          "id": "0000000a",
+          "id": "{{passageId}}",
           "originalFileName": "passage.md",
           "size": 33,
           "digest": "B6607A28DF1C1E4A100316A74C2BCF9EB26F2339C11DF77A80249379910E3D0D"

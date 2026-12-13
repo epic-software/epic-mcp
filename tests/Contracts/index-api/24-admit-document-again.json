@@ -4,7 +4,7 @@
     "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/0000000a",
     "body": {
       "folder": "Sources",
-      "fileName": "passage.md",
+      "fileName": "admitted.md",
       "title": "Passage",
       "contentBase64": "77u/IyBQYXNzYWdlDQpBbiBleGFjdCBwYXNzYWdlLg0K"
     }
@@ -19,7 +19,7 @@
         "title": "Passage",
         "description": "",
         "size": 33,
-        "originalFileName": "passage.md"
+        "originalFileName": "admitted.md"
       },
       "created": false
     }
@@ -32,7 +32,7 @@
         "title": "Passage",
         "description": "",
         "size": 33,
-        "originalFileName": "passage.md"
+        "originalFileName": "admitted.md"
       },
       "created": false
     }

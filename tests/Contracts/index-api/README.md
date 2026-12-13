@@ -20,7 +20,26 @@ These files describe the HTTP contract between local Epic in connected mode and 
 
 ## Two kinds of fixtures
 
-**Numbered files** (`01-…` to `59-…`) are one workflow in order. `01-…` to `21-…` are the first slice, which every host serves: an empty catalog, an index, a folder, an upload and its repeats, the listings, a document, the refusals on the way, each list once more in two pages, and two requests for a list that a host refuses. From `22-…` on come the answer in which a host states what it offers and the operations beyond the first slice: a document that keeps the ID it has elsewhere (`23-…` to `28-…`), the original bytes of a document (`29-…` and `30-…`), the text of a document that the caller holds (`31-…` and `32-…`), and the dossiers with their refusals (`33-…` to `59-…`). A host that offers a part of those operations replays the files of that part and states its own list in `22-…`. A host replays the files in that order, as one signed-in person who may read and write Index data, against a workspace with the ID `10000000-0000-0000-0000-000000000010`, the code `fixture-workspace` and the name `Fixture workspace`, without indexes.
+**Numbered files** (`01-…` to `59-…`, with `21a-…` behind `21-…`) are one workflow in order. `01-…` to `21-…` are the first slice, which every host serves: an empty catalog, an index, a folder, an upload and its repeats, the listings, a document, the refusals on the way, each list once more in two pages, and two requests for a list that a host refuses. `21a-…` belongs to the first slice too: the upload of the passage that later files read and cite. From `22-…` on come the answer in which a host states what it offers, the operations beyond the first slice, and the read of a text that the caller holds. A host that offers a part of those operations states its own list in `22-…`, replays the files of that part and skips the others. A host replays the files in that order, as one signed-in person who may read and write Index data, against a workspace with the ID `10000000-0000-0000-0000-000000000010`, the code `fixture-workspace` and the name `Fixture workspace`, without indexes.
+
+| Files | Operation | What a host needs besides |
+| --- | --- | --- |
+| `01-…` to `21a-…` | The six of the first slice | Nothing |
+| `22-…` | The answer about what the host offers | Nothing; its `operations` are those of the host |
+| `23-…` to `28-…` | `admitDocument` | Nothing |
+| `29-…`, `30-…` | `readDocumentOriginal` | Nothing |
+| `31-…` | `readDocument` | `admitDocument`: the document is the one of `23-…` |
+| `32-…` | `readDocument` | An `ETag` with its texts |
+| `33-…`, `45-…` to `47-…` | `listDossiers` | From `45-…` on `saveDossier` and `uploadDossierSource` |
+| `34-…` to `39-…`, `44-…` | `saveDossier` | Nothing |
+| `40-…` to `43-…` | `uploadDossierSource` | `saveDossier` |
+| `48-…` to `50-…` | `readDossier` | `saveDossier` and `uploadDossierSource` |
+| `51-…`, `52-…` | `readDossierPage` | `saveDossier` |
+| `53-…`, `54-…` | `readDossierSource` | `saveDossier` |
+| `55-…`, `56-…` | `readDossierDraft` | `saveDossier` and `uploadDossierSource` |
+| `57-…` to `59-…` | `readDossierActivity` | `saveDossier` and `uploadDossierSource` |
+
+No part needs the admission of a document, except `31-…`, which reads the admitted one. The reads of a dossier show what `34-…`, `40-…` and `44-…` stored, because no other operation makes a dossier. A host that offers such a read without the two writes puts that dossier into its storage by other means, or leaves the file out. Three placeholders of the dossiers come from `48-…`; without that file a replayer takes them from the first answer that holds them. `IndexApiReplayTests` replays the files for a host of the first slice, for one with each part alone, for one with the original bytes and the dossiers, and for one with everything.
 
 These values are chosen by the host and differ per run:
 
@@ -28,6 +47,7 @@ These values are chosen by the host and differ per run:
 | --- | --- |
 | `{{folderId}}` | `id` in the answer of `04-create-folder` |
 | `{{documentId}}` | `receipt.documentId` in the answer of `07-upload` |
+| `{{passageId}}` | `receipt.documentId` in the answer of `21a-upload-passage` |
 | `{{sourcesCursor}}` | `next` in the answer of `16-sources-first-page` |
 | `{{catalogCursor}}` | `next` in the answer of `18-catalog-first-page` |
 | `{{dossiersCursor}}` | `next` in the answer of `46-dossiers-first-page` |
@@ -41,7 +61,7 @@ A replayer puts its own values in place of the placeholders before it sends a la
 
 `16-…` to `19-…`, `46-…` and `47-…` ask for pages of one byte (`maxBytes=1`). A page holds at least one entry while entries remain, so each of these pages holds exactly one, whatever the JSON of the host looks like. `20-…`, `21-…` and `39-…` are sent by another caller than local Epic: a list asked for without `maxBytes`, which is what a local Epic from before the lists were paged sends, a page asked for after a cursor that the host never gave, and a draft that is sent to the address of another revision than its own. Local Epic sends `22-…` by itself before the first operation beyond the first slice.
 
-**Files that start with `stub-`** are answers that a caller cannot make a host give: a refused token, a refusal by the request pipeline, a failing store, an unexpected failure. They state the form of those answers that local Epic understands. They are tested against a stub and are not replayed against a host.
+**Files that start with `stub-`** are answers that a caller cannot make a host give: a refused token, a refusal by the request pipeline, a failing store, an unexpected failure, a refusal with a status that no rule below names. They state the form of those answers that local Epic understands. They are tested against a stub and are not replayed against a host.
 
 ## Rules that the fixtures show
 
@@ -65,6 +85,11 @@ A replayer puts its own values in place of the placeholders before it sends a la
 * The `message` of a refusal of an operation beyond the first slice is for other callers of a host. Local Epic does not pass it on: it tells the refusal in words of its own, chosen by the status, `writeOutcome` and `member`.
 * A request that a host refuses as too large answers 413, and one that it throttles answers 429. Neither is carried out, so local Epic reports neither as a write whose outcome is unknown.
 * A host states what it offers at `GET /api/index/contract`: `{ "version": 1, "operations": [ ] }`, with the operations by the names `catalog`, `sources`, `createIndex`, `createFolder`, `upload`, `readDocument`, `listDossiers`, `readDossier`, `readDossierPage`, `readDossierSource`, `readDossierDraft`, `readDossierActivity`, `saveDossier`, `uploadDossierSource`, `admitDocument` and `readDocumentOriginal`. The path needs a token like every other. Local Epic reads the answer before an operation beyond the first six and keeps it for five minutes. It refuses an operation that the answer does not name before it sends anything of it, and it ignores a name it does not know. A list that holds anything but names is malformed: local Epic then refuses the operation and asks again at the next one. A host that answers 404 there is taken as a host of the first six operations. The version is raised when a member or an operation is removed or renamed; from a host with a higher version than it knows, local Epic uses the first six operations only.
+
+## Changes that a host that replays the files has to follow
+
+* 13 December 2026. `29-…`, `34-…` to `39-…`, `48-…`, `49-…`, `53-…` and `55-…` read or cite the passage that `21a-…` uploads, and no longer the document that `23-…` admits. A host without `admitDocument` could not answer them. New are the file `21a-upload-passage` and its placeholder `{{passageId}}`, which a replayer takes from the answer of that file. The document of `23-…` to `25-…` is named `admitted.md`, because `passage.md` is taken. Its ID, its content and `31-…` are as they were.
+* 13 December 2026. Local Epic holds an answer to more of the rules above: the size in a receipt and in the answer about a document that keeps its ID, the form of a document ID and the bound of a size, the newest revision named twice in a draft, at least one revision in a history asked for from the start, names alone in the list of operations, and no access token in a successful answer. An outcome counts only with the statuses that the rules name. A host that answers the files as they are stored follows all of them.
 
 ## Maintenance
 

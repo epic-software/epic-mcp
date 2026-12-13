@@ -1,0 +1,46 @@
+{
+  "request": {
+    "method": "PUT",
+    "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/uploads/10000000-0000-0000-0000-000000000023",
+    "body": {
+      "folderId": "{{folderId}}",
+      "fileName": "passage.md",
+      "contentBase64": "77u/IyBQYXNzYWdlDQpBbiBleGFjdCBwYXNzYWdlLg0K",
+      "title": "Passage"
+    }
+  },
+  "answer": {
+    "status": 200,
+    "contentType": "application/json; charset=utf-8",
+    "body": {
+      "receipt": {
+        "uploadId": "10000000-0000-0000-0000-000000000023",
+        "destination": {
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "shortKey": "wire"
+        },
+        "documentId": "{{passageId}}",
+        "folderId": "{{folderId}}",
+        "originalFileName": "passage.md",
+        "size": 33
+      },
+      "created": true
+    }
+  },
+  "connector": {
+    "result": {
+      "receipt": {
+        "uploadId": "10000000-0000-0000-0000-000000000023",
+        "destination": {
+          "workspaceId": "10000000-0000-0000-0000-000000000010",
+          "shortKey": "wire"
+        },
+        "documentId": "{{passageId}}",
+        "folderId": "{{folderId}}",
+        "originalFileName": "passage.md",
+        "size": 33
+      },
+      "created": true
+    }
+  }
+}

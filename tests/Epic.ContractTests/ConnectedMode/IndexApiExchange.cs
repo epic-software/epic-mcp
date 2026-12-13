@@ -106,6 +106,13 @@ internal sealed record IndexApiExchange(JsonObject Request, JsonObject Answer)
             StringComparer.Ordinal);
 
     /// <summary>
+    /// Lists the fixtures of the workflow in the order in which a host replays them: those whose names start with a number.
+    /// </summary>
+    /// <returns>The names of the fixtures, without extension.</returns>
+    internal static IEnumerable<string> Numbered() => Directory.EnumerateFiles(Folder, "*.json")
+        .Select(static file => Path.GetFileNameWithoutExtension(file)).Where(static name => char.IsAsciiDigit(name[0])).Order(StringComparer.Ordinal);
+
+    /// <summary>
     /// Reads a stored fixture.
     /// </summary>
     internal static JsonObject Read(string name) => JsonNode.Parse(File.ReadAllText(Path.Combine(Folder, name + ".json")))!.AsObject();

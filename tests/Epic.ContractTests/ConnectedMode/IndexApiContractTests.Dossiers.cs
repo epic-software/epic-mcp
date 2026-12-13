@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.Index;
@@ -16,7 +15,7 @@ public sealed partial class IndexApiContractTests
     private const string Passage = "An exact passage.";
 
     // A byte order mark and Windows line endings: what the text of a document leaves out or a copy could lose.
-    private const string AdmittedText = "﻿# Passage\r\n" + Passage + "\r\n";
+    private const string PassageText = "﻿# Passage\r\n" + Passage + "\r\n";
     private static readonly Guid s_dossier = new("10000000-0000-0000-0000-000000000030");
     private static readonly Guid s_firstRevision = new("10000000-0000-0000-0000-000000000031");
     private static readonly Guid s_otherRevision = new("10000000-0000-0000-0000-000000000032");
@@ -30,25 +29,25 @@ public sealed partial class IndexApiContractTests
     private static readonly Guid s_secondPage = new("10000000-0000-0000-0000-00000000003a");
     private static readonly Guid s_missing = new("10000000-0000-0000-0000-00000000003f");
 
-    private async Task DocumentStepsBeyondTheFirstSliceAsync(ReferenceIndexHost host, ConnectedIndex index, string documentId,
+    private async Task DocumentStepsBeyondTheFirstSliceAsync(ReferenceIndexHost host, ConnectedIndex index, string documentId, string passageId,
         CancellationToken cancellationToken)
     {
         Task<JsonObject> AdmitAsync(string name, string id, string folder, string fileName, string content) => RecordAsync(host, name, true,
-            () => index.Documents.AdmitDocumentAsync(new(new(CatalogSeed.Workspace, Key), id, folder, fileName, "Passage", null,
-                Convert.ToBase64String(Encoding.UTF8.GetBytes(content))), cancellationToken));
+            () => index.Documents.AdmitDocumentAsync(new(new(CatalogSeed.Workspace, Key), id, folder, fileName, "Passage", null, Base64(content)),
+                cancellationToken));
         Task<JsonObject> OriginalAsync(string name, string id) => RecordAsync(host, name, false,
             () => index.Documents.ReadOriginalAsync(CatalogSeed.Workspace, Key, id, cancellationToken));
 
-        await AdmitAsync("23-admit-document", AdmittedId, "Sources", "passage.md", AdmittedText);
+        await AdmitAsync("23-admit-document", AdmittedId, "Sources", "admitted.md", PassageText);
         // This is the first operation beyond the first slice, so local Epic asked just before it what the host offers.
         IndexApiExchange contract = host.Exchanges[^2];
         _observed["22-contract"] = new JsonObject { ["request"] = contract.Request, ["answer"] = contract.Answer };
-        await AdmitAsync("24-admit-document-again", AdmittedId, "Sources", "passage.md", AdmittedText);
-        await AdmitAsync("25-admit-document-other-content", AdmittedId, "Sources", "passage.md", "# Other passage");
+        await AdmitAsync("24-admit-document-again", AdmittedId, "Sources", "admitted.md", PassageText);
+        await AdmitAsync("25-admit-document-other-content", AdmittedId, "Sources", "admitted.md", "# Other passage");
         await AdmitAsync("26-admit-document-taken-filename", "0000000b", "Sources", "evidence.md", "# Other evidence");
         await AdmitAsync("27-admit-document-to-missing-folder", "0000000b", "Absent", "other.md", "# Other evidence");
         await AdmitAsync("28-admit-document-invalid-id", "Passage1", "Sources", "other.md", "# Other evidence");
-        await OriginalAsync("29-read-document-original", AdmittedId);
+        await OriginalAsync("29-read-document-original", passageId);
         await OriginalAsync("30-read-missing-document-original", "00000000");
         await RecordAsync(host, "31-read-admitted-document", false,
             () => index.Documents.ReadMarkdownAsync(CatalogSeed.Workspace, Key, AdmittedId, cancellationToken));
@@ -58,7 +57,7 @@ public sealed partial class IndexApiContractTests
     }
 
     private async Task DossierStepsAsync(ReferenceIndexHost host, ConnectedIndex index, ConnectedIndex inSmallPages, string documentId,
-        CancellationToken cancellationToken)
+        string passageId, CancellationToken cancellationToken)
     {
         Guid workspace = CatalogSeed.Workspace;
         IIndexDossiers dossiers = index.Dossiers;
@@ -68,14 +67,14 @@ public sealed partial class IndexApiContractTests
         Task<JsonObject> UploadAsync(string name, Guid dossier, Guid revision, string text) => RecordAsync(host, name, true,
             () => dossiers.UploadDossierSourceAsync(workspace, Key, dossier, revision, null, "notes.md", null, text, "Notes", null, cancellationToken));
 
-        DossierDraft draft = Draft(Passage);
+        DossierDraft draft = Draft(Passage, passageId);
         await ReadAsync("33-dossiers-empty", () => dossiers.ListDossiersAsync(workspace, Key, cancellationToken));
         await SaveAsync("34-save-dossier", draft);
         await SaveAsync("35-save-dossier-again", draft);
         await SaveAsync("36-save-dossier-other-content", draft with { Title = "Other title" });
         await SaveAsync("37-save-dossier-behind-the-head", draft with { RevisionId = s_otherRevision });
         await SaveAsync("38-save-dossier-passage-not-in-source",
-            Draft("A passage that the source does not hold.") with { RevisionId = s_otherRevision, ExpectedRevisionId = s_firstRevision });
+            Draft("A passage that the source does not hold.", passageId) with { RevisionId = s_otherRevision, ExpectedRevisionId = s_firstRevision });
         await OtherCallerAsync(host, "39-save-dossier-under-another-id", HttpMethod.Put,
             IndexApiPaths.DossierRevision(workspace, Key, s_dossier, s_otherRevision), JsonSerializer.Serialize(draft, ModuleContract.Json), cancellationToken);
         await UploadAsync("40-upload-dossier-source", s_dossier, s_uploadRevision, "# Notes");
@@ -104,7 +103,7 @@ public sealed partial class IndexApiContractTests
         await ReadAsync("52-read-missing-dossier-page",
             () => dossiers.ReadDossierPageAsync(workspace, Key, s_dossier, s_firstRevision, s_missing, cancellationToken));
         await ReadAsync("53-read-dossier-source",
-            () => dossiers.ReadDossierSourceAsync(workspace, Key, s_dossier, s_firstRevision, AdmittedId, cancellationToken));
+            () => dossiers.ReadDossierSourceAsync(workspace, Key, s_dossier, s_firstRevision, passageId, cancellationToken));
         await ReadAsync("54-read-source-that-is-not-attached",
             () => dossiers.ReadDossierSourceAsync(workspace, Key, s_dossier, s_firstRevision, documentId, cancellationToken));
         await ReadAsync("55-read-dossier-draft", () => dossiers.EditDossierAsync(workspace, Key, s_dossier, cancellationToken));
@@ -124,11 +123,12 @@ public sealed partial class IndexApiContractTests
     private void Chosen(JsonNode? value, string placeholder) =>
         _generated.Add(JsonEncodedText.Encode(value!.GetValue<string>()).ToString(), placeholder);
 
-    // A main page that embeds one statement citing the admitted document, and one subpage.
-    private static DossierDraft Draft(string passage) => new(s_dossier, s_firstRevision, null, "Contract dossier", "A dossier on a host", "One source",
+    // A main page that embeds one statement citing the uploaded passage, and one subpage.
+    private static DossierDraft Draft(string passage, string sourceId) => new(s_dossier, s_firstRevision, null, "Contract dossier",
+        "A dossier on a host", "One source",
         new(s_mainPage, "Overview", "Main body", [new(s_statementRevision, 4)]),
         [new(new(s_subpage, "Details", "Subpage body"), "For details.")],
-        [AdmittedId],
+        [sourceId],
         [new(s_statement, s_statementRevision, " claim",
-            [new("Passage", "passage.md", passage, new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), DocumentId: AdmittedId)])]);
+            [new("Passage", "passage.md", passage, new(2026, 12, 1, 0, 0, 0, TimeSpan.Zero), DocumentId: sourceId)])]);
 }
