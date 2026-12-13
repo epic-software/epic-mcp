@@ -53,9 +53,10 @@ internal sealed class PairedInstallation : IAsyncDisposable
     /// <param name="answer">What the person answers to a question, or <see langword="null"/> for a client that cannot ask.</param>
     /// <param name="cancellationToken">Cancels the start.</param>
     /// <param name="offered">The operations that the host states, or <see langword="null"/> for all of them.</param>
+    /// <param name="person">The sign-in on this PC, or <see langword="null"/> for one that stays the same.</param>
     /// <returns>The installation, which the caller disposes.</returns>
     internal static async Task<PairedInstallation> StartAsync(string? answer, CancellationToken cancellationToken,
-        IReadOnlyList<string>? offered = null)
+        IReadOnlyList<string>? offered = null, PersonOnThisPc? person = null)
     {
         // Until the installation is returned, what was made is this method's own to release.
         var storage = new TemporaryDirectory();
@@ -72,7 +73,7 @@ internal sealed class PairedInstallation : IAsyncDisposable
             {
                 Offered = offered ?? IndexContractOperations.All
             });
-            server = await ConnectedIndexServer.StartAsync(network, cancellationToken, localDatabase: pc, answer: answer);
+            server = await ConnectedIndexServer.StartAsync(network, cancellationToken, tokens: person, localDatabase: pc, answer: answer);
             return new(storage, server, Application(pc), onTheHost, network);
         }
         catch

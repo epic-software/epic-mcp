@@ -222,11 +222,40 @@ public sealed class LocalCopyWorkflowTests
 
         // Assert
         await Assert.That((stopped.GetProperty("outcome").GetString(), stopped.GetProperty("code").GetString(), stopped.GetProperty("retry").GetString()))
-            .IsEqualTo(("partly_applied", "budget_spent", "wait"));
+            .IsEqualTo(("partly_applied", "budget_spent", "refresh"));
         await Assert.That(stopped.GetProperty("message").GetString()).Contains("Wait 7 seconds");
         await Assert.That(stopped.GetProperty("difference").GetString()).IsEqualTo("Sent 1 index and 1 folder. Left 1 document and 1 dossier.");
         await Assert.That(finished.GetProperty("outcome").GetString()).IsEqualTo("applied");
         await Assert.That(sut.Network.Writes).IsEqualTo(2);
+        await Assert.That(States(await CompareAsync(sut, cancellationToken)).Distinct()).IsEquivalentTo(["same"]);
+    }
+
+    /// <summary>
+    /// Somebody else signs in on this PC while a publish runs. The person who said yes is no longer the one who would
+    /// send, so the publish stops there: nothing goes to the host under the second sign-in, and the receipt names what
+    /// the first one sent. A new preview and a new yes send the rest.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task Publish_WhileSomebodyElseSignsIn_SendsNothingUnderTheSecondSignIn(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var person = new PersonOnThisPc();
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken, person: person);
+        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        person.SignIn = () => sut.Network.Writes < 2 ? "first" : "second";
+
+        // Act
+        JsonElement stopped = await PublishAsync(sut, Index, publishMine: false, cancellationToken);
+        int sentByTheFirst = sut.Network.Writes;
+        person.SignIn = () => "second";
+        JsonElement finished = await PublishAsync(sut, Index, publishMine: false, cancellationToken);
+
+        // Assert
+        await Assert.That(stopped.GetProperty("outcome").GetString()).IsEqualTo("partly_applied");
+        await Assert.That(stopped.GetProperty("difference").GetString()).IsEqualTo("Sent 1 index and 1 folder. Left 1 document and 1 dossier.");
+        await Assert.That(sentByTheFirst).IsEqualTo(2);
+        await Assert.That(finished.GetProperty("outcome").GetString()).IsEqualTo("applied");
         await Assert.That(States(await CompareAsync(sut, cancellationToken)).Distinct()).IsEquivalentTo(["same"]);
     }
 
