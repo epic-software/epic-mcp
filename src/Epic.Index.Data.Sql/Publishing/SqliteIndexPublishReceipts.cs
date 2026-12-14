@@ -84,7 +84,7 @@ internal sealed class SqliteIndexPublishReceipts(IDbContextFactory<IndexDbContex
     // Older rows contain a bare receipt. Return it as-is, so a damaged receipt is still classified by the caller.
     private static string ReceiptText(string kept)
     {
-        if (!kept.StartsWith('['))
+        if (!kept.StartsWith('[', StringComparison.Ordinal))
         {
             return kept;
         }
