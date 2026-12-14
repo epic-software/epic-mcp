@@ -71,7 +71,7 @@ internal sealed class ConnectedIndex : IAsyncDisposable
 
     internal IIndexDossiers Dossiers => Operations.Dossiers;
 
-    private IndexOperations Operations => _services.GetRequiredKeyedService<IndexOperations>(IndexStorage.Connected);
+    internal IndexOperations Operations => _services.GetRequiredKeyedService<IndexOperations>(IndexStorage.Connected);
 
     /// <summary>
     /// Puts a test's transport and token source where production would create its own.

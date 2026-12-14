@@ -43,6 +43,7 @@ public sealed class RemoteIndexSignInChangedTests
             + "replaced it since. This request was not sent as the new sign-in. Send it again to use the new sign-in.");
         await Assert.That(((failure.InnerException as HostUnavailableException)?.Reason, host.Requests.Count))
             .IsEqualTo(((HostUnavailableReason?)HostUnavailableReason.SignInChanged, 1));
+        await Assert.That(failure.Reason).IsEqualTo(IndexStorageFailureReason.SignInChanged);
     }
 
     // A token source whose kept sign-in is another one by the time the host refuses the first token.

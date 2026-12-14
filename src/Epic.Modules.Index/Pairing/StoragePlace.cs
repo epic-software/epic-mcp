@@ -15,12 +15,12 @@ internal sealed class StoragePlace(IndexOperations storage) : IPairedPlace
     /// <inheritdoc/>
     /// <remarks>A storage that does not state what it offers, as the one on this PC, offers everything.</remarks>
     public Task RequireAsync(string operation, CancellationToken cancellationToken) =>
-        storage.Dossiers is IIndexOffer offer ? offer.RequireAsync(operation, cancellationToken) : Task.CompletedTask;
+        storage.Offer is { } offer ? offer.RequireAsync(operation, cancellationToken) : Task.CompletedTask;
 
     /// <inheritdoc/>
     /// <remarks>A storage that does not state what it offers, as the one on this PC, has room for every document.</remarks>
     public Task<bool> HasRoomForAsync(AdmitDocumentCommand document, long size, CancellationToken cancellationToken) =>
-        storage.Dossiers is IIndexOffer offer ? offer.HasRoomForAsync(document, size, cancellationToken) : Task.FromResult(true);
+        storage.Offer is { } offer ? offer.HasRoomForAsync(document, size, cancellationToken) : Task.FromResult(true);
 
     /// <inheritdoc/>
     public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => storage.Catalogs.CatalogAsync(cancellationToken);

@@ -7,4 +7,6 @@ namespace Epic.Index.Pairing;
 /// <param name="Local">What this PC lists of the index.</param>
 /// <param name="Host">What the host lists of the index.</param>
 /// <param name="LocalReader">Keeps source evidence only for this comparison and the plan derived from it.</param>
-internal sealed record PairedListings(IndexComparison Comparison, PlaceListing Local, PlaceListing Host, PlaceReader LocalReader);
+/// <param name="HostReader">Reuses pinned source digests when the fetch brings a document for the first time.</param>
+internal sealed record PairedListings(IndexComparison Comparison, PlaceListing Local, PlaceListing Host, PlaceReader LocalReader,
+    PlaceReader HostReader);

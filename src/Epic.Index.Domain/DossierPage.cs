@@ -18,6 +18,22 @@ public sealed class DossierPage
     public const int MaximumPlacedText = 512 * 1024;
 
     /// <summary>
+    /// Bounds statement expansion for both new pages and pages reused from older revisions.
+    /// </summary>
+    /// <param name="characters">Total UTF-16 length, counting each placement.</param>
+    /// <param name="member">The member naming the statements.</param>
+    /// <exception cref="IndexRuleException">The placements exceed the budget for one page.</exception>
+    public static void RequirePlacedText(long characters, string member)
+    {
+        if (characters > MaximumPlacedText)
+        {
+            throw new IndexRuleException(
+                $"The statements placed on one page may add at most {MaximumPlacedText} characters to it, and a statement counts each time it is placed.",
+                member);
+        }
+    }
+
+    /// <summary>
     /// Keeps the page identifiable across saved dossier compositions.
     /// </summary>
     public Guid Id { get; }

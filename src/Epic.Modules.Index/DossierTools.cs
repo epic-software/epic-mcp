@@ -175,13 +175,13 @@ internal sealed partial class IndexTools
     /// <param name="cancellationToken">Cancels the upload before it commits.</param>
     /// <returns>The dossier at its new revision, framed as text that other people wrote.</returns>
     [McpServerTool(Name = DossierUploadName, Title = "Upload a source to a dossier", ReadOnly = false, Destructive = false, Idempotent = true,
-        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierUploadResult))]
+        OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DossierWriteResult))]
     [Description("Uploads one Markdown file and attaches it to the current dossier as a new revision. Pass the Markdown as contentText; contentBase64 is for the original bytes of a file. Supply an executive summary when the dossier has none. Reuse the upload revision ID only for an identical retry. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         string fileName, Guid? folderId = null, string? contentText = null, string? contentBase64 = null, string? title = null,
         string? executiveSummary = null, [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null,
         CancellationToken cancellationToken = default) =>
-        WriteDossierAsync(storage, IndexContractOperations.UploadDossierSource, async dossiers => DossierUploadResult.From(
+        WriteDossierAsync(storage, IndexContractOperations.UploadDossierSource, async dossiers => DossierWriteResult.From(
             await dossiers.UploadDossierSourceAsync(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, fileName, contentBase64, contentText,
                 title, executiveSummary, cancellationToken)), cancellationToken);
 
@@ -223,13 +223,13 @@ internal sealed partial class IndexTools
     /// <param name="cancellationToken">Cancels the save before it commits.</param>
     /// <returns>The saved revision.</returns>
     [McpServerTool(Name = DossierSaveName, Title = "Save a dossier", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(DossierEntry))]
-    [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(DossierWriteResult))]
+    [Description("Saves a dossier's required executive summary, main page, ordered subpages with guidance, statements and selected source IDs as a new revision; earlier revisions stay readable. For an edit, start from index_dossier_draft_read. Use a new revision ID for a changed draft and reuse the ID for an identical retry. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> SaveDossier(Guid workspaceId, string shortKey,
         [KnownMembersOnly(DossierDraftResult.NoticeMember, StorageNamedResult.Member)] DossierDraft draft,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        WriteDossierAsync(storage, IndexContractOperations.SaveDossier,
-            dossiers => dossiers.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken), cancellationToken);
+        WriteDossierAsync(storage, IndexContractOperations.SaveDossier, async dossiers => DossierWriteResult.From(
+            await dossiers.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken)), cancellationToken);
 
     // A host may not offer dossiers. A write for one that does not is refused before it is let through, so it draws
     // nothing from the budget for writes to the host. The question what the host offers goes to the host itself, so a
@@ -238,14 +238,14 @@ internal sealed partial class IndexTools
         CancellationToken cancellationToken) =>
         IndexToolEnvelope.WriteByStorage.RunAsync(authorization, [IndexActions.Write], writes: true, async () =>
         {
-            IIndexDossiers dossiers = storages.For(storages.OfWrite(storage)).Dossiers;
-            if (dossiers is IIndexOffer offer && authorization.Allows(IndexActions.Share))
+            IndexOperations operations = storages.For(storages.OfWrite(storage));
+            if (operations.Offer is { } offer && authorization.Allows(IndexActions.Share))
             {
                 authorization.RequireBudget(IndexActions.Share);
                 await offer.RequireAsync(operation, cancellationToken);
             }
 
             IndexStorage written = Admit(storage);
-            return StorageNamedResult.Ok(await write(dossiers), written);
+            return StorageNamedResult.Ok(await write(operations.Dossiers), written);
         });
 }

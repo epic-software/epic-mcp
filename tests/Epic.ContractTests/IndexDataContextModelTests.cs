@@ -14,31 +14,44 @@ public sealed class IndexDataContextModelTests
 
     [Test]
     [EpicRequirement("index-module")]
-    public async Task Model_StorageWithOnlyTheCommonTables_HasTheElevenCommonEntityTypes()
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Model_OnlyConfiguredOptionalTablesAreDiscovered(bool payloads, bool summaries)
     {
         // Arrange
-        using var context = new CommonTablesContext();
+        using var context = new StorageContext(payloads, summaries);
 
         // Act
         IModel model = context.Model;
 
         // Assert
-        await Assert.That(model.GetEntityTypes().Count()).IsEqualTo(11);
-        await Assert.That(model.FindEntityType(Rows + "IndexDocumentPayloadRow")).IsNull();
-        await Assert.That(model.FindEntityType(Rows + "IndexSummaryRequestRow")).IsNull();
+        await Assert.That(model.GetEntityTypes().Count()).IsEqualTo(11 + (payloads ? 1 : 0) + (summaries ? 1 : 0));
+        await Assert.That(model.FindEntityType(Rows + "IndexDocumentPayloadRow") is not null).IsEqualTo(payloads);
+        await Assert.That(model.FindEntityType(Rows + "IndexSummaryRequestRow") is not null).IsEqualTo(summaries);
     }
 
     /// <summary>
-    /// A storage whose model has only the tables of <see cref="IndexStorageModel.Configure"/> and the functions a
-    /// storage must map.
+    /// Each option pair needs its own model instead of the model EF caches by context type.
     /// </summary>
-    private sealed class CommonTablesContext() : IndexDataContext(new DbContextOptionsBuilder<CommonTablesContext>()
-        .UseSqlite("Data Source=:memory:").Options)
+    private sealed class StorageContext(bool payloads, bool summaries) : IndexDataContext(new DbContextOptionsBuilder<StorageContext>()
+        .UseSqlite("Data Source=:memory:").EnableServiceProviderCaching(false).Options)
     {
         /// <inheritdoc/>
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             IndexStorageModel.Configure(modelBuilder);
+            if (payloads)
+            {
+                IndexStorageModel.ConfigureDocumentPayloads(modelBuilder);
+            }
+
+            if (summaries)
+            {
+                IndexStorageModel.ConfigureSummaryRequests(modelBuilder);
+            }
+
             modelBuilder.HasDbFunction(() => TimestampStorageClass(default)).HasName("typeof").IsBuiltIn();
             IndexStorageModel.CompareTextWithEquals(modelBuilder);
         }

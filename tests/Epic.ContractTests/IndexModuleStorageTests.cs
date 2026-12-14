@@ -1,10 +1,13 @@
 using Epic.Index;
 using Epic.Index.Data.Sql;
+using Epic.Index.Pairing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Mcp.Hosting;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Composition;
 using Epic.Modules.Index.Requests;
+using Epic.Modules.Workspace;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -125,6 +128,43 @@ public sealed class IndexModuleStorageTests
         // Assert
         await Assert.That(all.Except(actual, StringComparer.Ordinal)).IsEquivalentTo(expectedMissing);
         await Assert.That(actual.Except(all, StringComparer.Ordinal)).IsEmpty();
+    }
+
+    /// <summary>
+    /// The app can ask for summaries only when its storage offers the summary tools.
+    /// </summary>
+    /// <param name="ports">The ports offered by the storage.</param>
+    /// <param name="available">Whether this storage offers summaries.</param>
+    /// <param name="cancellationToken">Cancels the launch when the test run stops.</param>
+    [Test]
+    [EpicRequirement("index-module")]
+    [EpicRequirement("frontend-wire-payloads")]
+    [Arguments(IndexStoragePorts.None, false)]
+    [Arguments(IndexStoragePorts.Changes, false)]
+    [Arguments(IndexStoragePorts.Summaries, true)]
+    [Arguments(IndexStoragePorts.All, true)]
+    public async Task EpicOpen_StoragePorts_AdvertisesSummariesOnlyWhenServed(IndexStoragePorts ports, bool available,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        string database = Path.Combine(directory.Path, "epic.db");
+        await IndexRequestDoor.CreateWorldAsync(database, s_workspace, cancellationToken);
+        var workspace = new WorkspaceModule(database, ["index"], "index");
+        var index = new IndexModule(new RecordingStorage { Ports = ports });
+        var registry = new CapabilityRegistry([workspace, index]);
+        registry.MarkReady();
+
+        // Act
+        CallToolResult launch = await RegisteredTools.InvokeAsync(workspace, services =>
+        {
+            workspace.ConfigureServices(services);
+            services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
+            services.AddSingleton<ICapabilityAvailability>(registry);
+        }, "epic_open", new { module = "index" }, cancellationToken);
+
+        // Assert
+        await Assert.That(launch.StructuredContent!.Value.GetProperty("indexSummariesAvailable").GetBoolean()).IsEqualTo(available);
     }
 
     [Test]
@@ -254,8 +294,40 @@ public sealed class IndexModuleStorageTests
         await Assert.That(actual.Connected).IsTrue();
     }
 
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task Plan_SameListingsUnderAnotherProviderSignIn_RequiresANewConfirmation(CancellationToken cancellationToken)
+    {
+        // Arrange
+        using var directory = new TemporaryDirectory();
+        string database = Path.Combine(directory.Path, "local.db");
+        IndexTestApplication local = await IndexRequestDoor.CreateWorldAsync(database, s_workspace, cancellationToken);
+        await local.Catalogs.CreateIndexAsync(s_workspace, "arch", "Architecture decisions", "", cancellationToken);
+        IndexTestApplication remote = await IndexRequestDoor.CreateWorldAsync(Path.Combine(directory.Path, "host.db"), s_workspace, cancellationToken);
+        var host = new NamedHost(remote) { SignIn = "first" };
+        IndexModule module = OnlyThePortsOfTheIndexes(database, host);
+        var services = new ServiceCollection();
+        Compose(module, services, database);
+        module.ConfigureMcp(services.AddMcpServer());
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        IIndexPairing pairing = provider.GetRequiredService<IIndexPairing>();
+        async Task<PublishPlan> PlanAsync()
+        {
+            using IDisposable scope = host.BeginOperation();
+            return await pairing.PlanAsync(new(s_workspace, "arch"), null, false, cancellationToken);
+        }
+
+        // Act
+        PublishPlan before = await PlanAsync();
+        host.SignIn = "second";
+        PublishPlan after = await PlanAsync();
+
+        // Assert
+        await Assert.That(after.Digest).IsNotEqualTo(before.Digest);
+    }
+
     // A storage on the SQLite database that registers the ports of the indexes and nothing else, so no call can resolve another port.
-    private static IndexModule OnlyThePortsOfTheIndexes(string database) => new(new RecordingStorage
+    private static IndexModule OnlyThePortsOfTheIndexes(string database, IIndexHostProvider? host = null) => new(new RecordingStorage
     {
         Ports = IndexStoragePorts.None,
         Registers = services =>
@@ -265,7 +337,7 @@ public sealed class IndexModuleStorageTests
             services.RemoveAll<IIndexChangeStore>();
             services.RemoveAll<IIndexPublishReceipts>();
         }
-    });
+    }, host);
 
     private static void Compose(IndexModule module, IServiceCollection services, string database)
     {
@@ -280,13 +352,31 @@ public sealed class IndexModuleStorageTests
         || descriptor.ImplementationType?.Assembly == typeof(IndexSqlRegistration).Assembly
         || descriptor.ServiceType.GenericTypeArguments.Any(argument => argument.Assembly == typeof(IndexSqlRegistration).Assembly);
 
-    // The indexes of a host that registers nothing: the module is connected, and no test here calls the host.
-    private sealed class NamedHost : IIndexHostProvider
+    private sealed class NamedHost(IndexTestApplication? remote = null) : IIndexHostProvider
     {
         public string Address => "https://host.example.test/";
 
+        internal string? SignIn { get; set; }
+
+        public string? SignedInAs { get; private set; }
+
+        public IDisposable BeginOperation()
+        {
+            SignedInAs = SignIn;
+            return new Operation(this);
+        }
+
         public void ConfigureServices(IServiceCollection services)
         {
+            if (remote is not null)
+            {
+                services.AddKeyedSingleton(IndexStorage.Connected, new IndexOperations(remote.Catalogs, remote.Documents, remote.Dossiers, Offer: null));
+            }
+        }
+
+        private sealed class Operation(NamedHost host) : IDisposable
+        {
+            public void Dispose() => host.SignedInAs = null;
         }
     }
 

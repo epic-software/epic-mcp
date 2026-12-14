@@ -235,6 +235,11 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
             () => connection.ReadAsync(path, Markdown, held?.EntityTag, (int)MarkdownDocument.MaximumSize, cancellationToken)).ConfigureAwait(false);
         if (held is not null && answer.Status == NotModified)
         {
+            if (!string.Equals(answer.EntityTag, held.EntityTag, StringComparison.Ordinal))
+            {
+                throw Unusable(IndexApiCall.Read, "the strong entity tag of the held text");
+            }
+
             // The text was held against the tokens of the call that read it. This call can have sent a newer one.
             return sent.AreRepeatedIn(held.Text) ? throw Repeated(IndexApiCall.Read) : held.Text;
         }
@@ -319,7 +324,8 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
             throw new IndexStorageException(
                 "The sign-in kept on this PC could not be read or changed now, often because another program has its file open, so this request "
                 + "was not sent. Try again in a moment.",
-                unavailable);
+                unavailable)
+            { Reason = IndexStorageFailureReason.SignInUnavailable };
         }
         catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInUnavailable)
         {
@@ -328,20 +334,19 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
             throw new IndexStorageException(
                 $"The sign-in for {settings.Address} could not be renewed now, so this request was not sent. Try again in a moment. If this keeps "
                 + $"happening, sign in again: run this command in {settings.SignInShell ?? "a terminal"} on this PC: {settings.SignInCommand}",
-                unavailable);
+                unavailable)
+            { Reason = IndexStorageFailureReason.SignInUnavailable };
         }
         catch (HostUnavailableException unavailable) when (unavailable.Reason == HostUnavailableReason.SignInChanged)
         {
-            // The host works. The message says that the sign-in changed, that this one request was not sent and what to
-            // do. Earlier requests of the same operation may have been carried out, which its caller alone knows: it
-            // finds the reason on the inner exception.
-            throw new IndexStorageException(unavailable.Message, unavailable);
+            throw new IndexStorageException(unavailable.Message, unavailable) { Reason = IndexStorageFailureReason.SignInChanged };
         }
         catch (HostUnavailableException unavailable)
         {
             throw new IndexStorageException(
                 "The host could not be used, so nothing was read or stored. An index with a copy on this PC can still be read with storage: local.",
-                unavailable);
+                unavailable)
+            { Reason = IndexStorageFailureReason.HostUnreachable };
         }
     }
 

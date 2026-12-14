@@ -12,7 +12,7 @@ namespace Epic.Index.Pairing;
 internal sealed class PlaceReader(IPlaceReads place)
 {
     private readonly Dictionary<Guid, IReadOnlyList<string>> _sources = [];
-    private readonly Dictionary<(string Id, long Size), string> _digests = [];
+    private readonly Dictionary<string, (long Size, string? Digest)> _digests = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Lists what the place holds of an index.
@@ -115,7 +115,12 @@ internal sealed class PlaceReader(IPlaceReads place)
         {
             if (source.Digest.Length == SHA256.HashSizeInBytes * 2 && source.Digest.All(char.IsAsciiHexDigit))
             {
-                _digests.TryAdd((source.Id, source.Size), source.Digest.ToUpperInvariant());
+                (long Size, string Digest) evidence = (source.Size, source.Digest.ToUpperInvariant());
+                // Two pinned revisions cannot legitimately disagree about the same immutable document.
+                if (!_digests.TryAdd(source.Id, evidence) && _digests[source.Id] != evidence)
+                {
+                    _digests[source.Id] = (source.Size, null);
+                }
             }
         }
 
@@ -123,6 +128,13 @@ internal sealed class PlaceReader(IPlaceReads place)
         _sources.Add(dossier.Id, sources);
         return sources;
     }
+
+    /// <summary>
+    /// Checks the received bytes against any digest supplied by a pinned dossier before occupying the local ID.
+    /// </summary>
+    internal bool MatchesSources(string id, ReadOnlySpan<byte> bytes) =>
+        !_digests.TryGetValue(id, out (long Size, string? Digest) known)
+        || (known.Size == bytes.Length && string.Equals(known.Digest, IndexRequestFingerprint.Digest(bytes), StringComparison.Ordinal));
 
     /// <summary>
     /// Gets the digest of a document, and computes it from the original bytes when it was not found before.
@@ -136,9 +148,9 @@ internal sealed class PlaceReader(IPlaceReads place)
     /// </returns>
     internal async Task<string?> DigestOfAsync(IndexDestination index, IndexDocument document, CancellationToken cancellationToken)
     {
-        if (_digests.TryGetValue((document.Id, document.Size), out string? known))
+        if (_digests.TryGetValue(document.Id, out (long Size, string? Digest) known))
         {
-            return known;
+            return known.Size == document.Size ? known.Digest : null;
         }
 
         byte[] bytes = await place.ReadOriginalAsync(index.WorkspaceId, index.ShortKey, document.Id, cancellationToken);
@@ -148,7 +160,7 @@ internal sealed class PlaceReader(IPlaceReads place)
         }
 
         string digest = IndexRequestFingerprint.Digest(bytes);
-        _digests.Add((document.Id, document.Size), digest);
+        _digests.Add(document.Id, (document.Size, digest));
         return digest;
     }
 }

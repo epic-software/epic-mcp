@@ -45,4 +45,7 @@ public sealed class CapabilityRegistry(IReadOnlyList<IMcpModule> modules) : ICap
     /// <param name="action">Ordinal action identifier.</param>
     /// <returns>True when a ready selected module declares the action; this is not a permission check.</returns>
     public bool Exists(string action) => Ready && modules.Any(item => item.Capabilities.Any(capability => capability.Action == action));
+
+    /// <inheritdoc/>
+    public bool Offers(McpFeature feature) => Ready && DeclaredFeatures.Values.Any(features => features.Contains(feature));
 }

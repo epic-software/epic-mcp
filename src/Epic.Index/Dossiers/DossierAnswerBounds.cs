@@ -53,6 +53,8 @@ public static class DossierAnswerBounds
             DossierEmbedDraft[] embeds = page.Embeds ?? [];
             DossierStatementDraft[] statements = [.. embeds.Select(static embed => embed.StatementRevisionId)
                 .Distinct().Select(id => claims[id])];
+            // An attachment can reuse a retained page that predates the placement limit.
+            DossierPage.RequirePlacedText(embeds.Sum(embed => (long)claims[embed.StatementRevisionId].Markdown.Length), nameof(statements));
             return RenderPage(new(page.Id, Guid.Empty, page.Title, page.Markdown, embeds), statements);
         }
     }

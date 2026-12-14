@@ -130,7 +130,10 @@ internal static class TransferSamples
     [
         new(PairedKind.Index, ShortKey, "Architecture", onThisPc ? PairedState.Same : PairedState.OnlyOnHost),
         new(PairedKind.Document, OtherDocument, "adr-0043.md", onThisPc ? PairedState.Clash : PairedState.OnlyOnHost, Folder: "Decisions",
-            Note: onThisPc ? "The host holds another document with that filename in that folder." : null),
+            Note: onThisPc ? "The host holds another document with that filename in that folder." : null)
+        {
+            ClashKey = onThisPc ? OtherDocument : null
+        },
         new(PairedKind.Dossier, Dossier.ToString("D"), "Payment architecture", onThisPc ? PairedState.LocalAhead : PairedState.OnlyOnHost,
             onThisPc ? Newest : null, Earlier)
     ]);

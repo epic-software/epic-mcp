@@ -19,20 +19,20 @@ namespace Epic.Index.Pairing;
 /// </remarks>
 /// <param name="local">This PC, where a fetch writes.</param>
 /// <param name="host">The host, which a fetch reads.</param>
-/// <param name="comparison">The comparison of the index, or of one dossier with its sources.</param>
+/// <param name="places">The comparison and its pinned source evidence.</param>
 /// <param name="takeHost">
 /// For the one dossier of the comparison, when it changed in both places: whether the version of the host is saved as
 /// the next local revision.
 /// </param>
 /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
-internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComparison comparison, bool takeHost,
+internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, PairedListings places, bool takeHost,
     CancellationToken cancellationToken)
 {
     private readonly TransferRun _run = new(PairingTexts.IndexNotMadeOnThisPc, cancellationToken);
 
-    private Guid Workspace => comparison.Index.WorkspaceId;
+    private Guid Workspace => places.Comparison.Index.WorkspaceId;
 
-    private string Key => comparison.Index.ShortKey;
+    private string Key => places.Comparison.Index.ShortKey;
 
     /// <summary>
     /// Carries out the fetch.
@@ -46,7 +46,18 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
     /// <exception cref="OperationCanceledException">The run was cancelled.</exception>
     internal async Task<IndexTransfer> RunAsync()
     {
-        await NeededOperations.RequireAsync(host, NeededOperations.OfFetch(comparison, takeHost), cancellationToken);
+        IndexComparison comparison = places.Comparison;
+        bool documents = comparison.Things.Any(thing => thing is { Kind: PairedKind.Document, State: PairedState.OnlyOnHost });
+        PairedThing[] dossiers = [.. comparison.Things.Where(ShouldFetchDossier)];
+        await NeededOperations.RequireAsync(host, NeededOperations.OfFetch(documents, dossiers.Length > 0), cancellationToken);
+        if (documents)
+        {
+            foreach (PairedThing dossier in dossiers)
+            {
+                await places.HostReader.SourceIdsOfAsync(comparison.Index, places.Host.Dossier(Guid.Parse(dossier.Id)), cancellationToken);
+            }
+        }
+
         List<TransferStep> left = [];
         foreach (PairedThing thing in comparison.Things)
         {
@@ -66,7 +77,7 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
                 case { Kind: PairedKind.Dossier, State: PairedState.ChangedInBoth } when !takeHost:
                     left.Add(thing.ToStep(thing.LocalRevision).Left(PairingTexts.ChangedInBoth));
                     break;
-                case { Kind: PairedKind.Dossier, State: PairedState.OnlyOnHost or PairedState.HostAhead or PairedState.ChangedInBoth }:
+                case { Kind: PairedKind.Dossier } when ShouldFetchDossier(thing):
                     await _run.StepAsync(thing.ToStep(thing.LocalRevision, thing.HostRevision), null, () => BringDossierAsync(thing));
                     break;
                 case { Kind: PairedKind.Index, State: PairedState.OnlyOnHost }:
@@ -90,6 +101,9 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
             ComparisonPassed = _run.ComparisonPassed
         };
     }
+
+    private bool ShouldFetchDossier(PairedThing thing) => thing.Kind == PairedKind.Dossier
+        && (thing.State is PairedState.OnlyOnHost or PairedState.HostAhead || (takeHost && thing.State == PairedState.ChangedInBoth));
 
     private async Task<TransferStep> MakeIndexAsync(PairedThing thing)
     {
@@ -131,7 +145,12 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, IndexComp
             return _run.FallShort(thing.ToStep(), PairingTexts.NotArrivedWhole(listed, bytes.Length), comparisonPassed: true);
         }
 
-        AdmitDocumentResult admitted = await local.AdmitDocumentAsync(new(comparison.Index, thing.Id, thing.Folder ?? "",
+        if (!places.HostReader.MatchesSources(thing.Id, bytes))
+        {
+            return _run.FallShort(thing.ToStep(), PairingTexts.DifferentSource, comparisonPassed: true);
+        }
+
+        AdmitDocumentResult admitted = await local.AdmitDocumentAsync(new(places.Comparison.Index, thing.Id, thing.Folder ?? "",
             thing.Name, thing.Details?.Title, thing.Details?.Description, Convert.ToBase64String(bytes)), cancellationToken);
         return admitted.Created ? thing.ToStep() : thing.ToStep().AlreadyThere();
     }

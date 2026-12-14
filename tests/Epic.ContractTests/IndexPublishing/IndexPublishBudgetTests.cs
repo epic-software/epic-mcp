@@ -3,8 +3,9 @@ using System.Threading.RateLimiting;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Mcp;
-using Epic.Modules.Index.Pairing;
 using Epic.Mcp.Host;
+using Epic.Modules.Index.Pairing;
+using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests.IndexPublishing;
@@ -28,6 +29,7 @@ public sealed class IndexPublishBudgetTests
     [Test]
     [Arguments(ModelTool)]
     [Arguments(ViewTool)]
+    [EpicRequirement("REQ-C22")]
     public async Task Publish_BudgetOfHostWritesSpent_IsRefusedBeforeThePersonIsAsked(string tool, CancellationToken cancellationToken)
     {
         // Arrange
@@ -43,6 +45,7 @@ public sealed class IndexPublishBudgetTests
         // Assert
         await Assert.That((result.IsError, ConnectedIndexServer.FailureOf(result).Kind)).IsEqualTo((true, "Throttled"));
         await Assert.That(session.Questions).IsEmpty();
+        await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Planned);
         await Assert.That(pairing.Calls).DoesNotContain(ScriptedIndexPairing.Published);
         if (tool == ModelTool)
         {

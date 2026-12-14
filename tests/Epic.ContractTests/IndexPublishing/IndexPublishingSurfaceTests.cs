@@ -32,6 +32,7 @@ public sealed class IndexPublishingSurfaceTests
     /// <param name="connected">Whether the installation is connected to a host.</param>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C20")]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Tools_OfEitherMode_DeclareTheirCallersAndTheirHints(bool connected, CancellationToken cancellationToken)
@@ -132,6 +133,7 @@ public sealed class IndexPublishingSurfaceTests
     /// <param name="tool">The name of the tool.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C03")]
     [Arguments("index_fetch")]
     [Arguments("index_publish_preview")]
     [Arguments("index_publish")]

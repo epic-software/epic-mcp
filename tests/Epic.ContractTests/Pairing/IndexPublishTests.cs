@@ -54,6 +54,49 @@ public sealed class IndexPublishTests
     }
 
     /// <summary>
+    /// A restore can preserve the listed revision and title while changing the page the person approved.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C27")]
+    public async Task Publish_SameDossierRevisionWithDifferentContent_RequiresANewPlan(CancellationToken cancellationToken)
+    {
+        DossierDraft draft = PairedPlaces.Draft(s_dossier, s_one, null);
+        var original = new PairedPlaces();
+        original.ThisPc.HasRevision(s_index, draft);
+        PublishPlan plan = await original.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        var restored = new PairedPlaces();
+        restored.ThisPc.HasRevision(s_index, draft with { MainPage = draft.MainPage with { Markdown = "Replacement" } });
+        PublishPlan current = await restored.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        IndexTransfer transfer = await restored.Pairing.PublishAsync(plan, s_allowed, cancellationToken);
+
+        await Assert.That(current.Digest).IsNotEqualTo(plan.Digest);
+        await Assert.That(transfer.ComparisonPassed).IsTrue();
+        await Assert.That(restored.Host.Writes).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// Once the approved content changes, a later independent document also needs fresh approval.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C27")]
+    public async Task Publish_FirstDocumentChanged_StopsBeforeTheNextWrite(CancellationToken cancellationToken)
+    {
+        var places = new PairedPlaces();
+        places.Host.HasFolder(s_index, Reports);
+        places.ThisPc.HasDocument(s_index, First, Reports, "a.md", PairedPlaces.Bytes("A"));
+        places.ThisPc.HasDocument(s_index, Second, Reports, "b.md", PairedPlaces.Bytes("B"));
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.ThisPc.RestoresDocument(s_index, plan.WouldSend[0].Id, PairedPlaces.Bytes("C"));
+
+        IndexTransfer transfer = await places.Pairing.PublishAsync(plan, s_allowed, cancellationToken);
+
+        await Assert.That(transfer.Unattempted).IsEqualTo(1);
+        await Assert.That(places.Host.Writes).IsEqualTo(0);
+        await Assert.That(transfer.Steps[0].Reason).IsEqualTo(PairingTexts.ChangedSinceComparison);
+    }
+
+    /// <summary>
     /// A publish of an index that the host does not hold makes the index there and sends the folders, the documents
     /// under their IDs with their bytes, and one revision of the dossier, however many revisions were saved locally.
     /// </summary>
@@ -217,7 +260,7 @@ public sealed class IndexPublishTests
         [
             new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.Done),
             new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done) { Folder = Reports },
-            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Left, InMemoryPlace.Throttled) { Folder = Reports },
+            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Left, PairingTexts.StepFailed) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left, PairingTexts.RunStopped)
         ], CollectionOrdering.Matching);
         await Assert.That(rest.WouldSend.Select(step => step.Name)).IsEquivalentTo(["adr-0043.md", "Hosted MCP"], CollectionOrdering.Matching);

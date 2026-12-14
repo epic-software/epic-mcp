@@ -35,6 +35,11 @@ public sealed record PairedThing(PairedKind Kind, string Id, string Name, Paired
     internal PairedState? HeldOnly { get; init; }
 
     /// <summary>
+    /// Gets the local document ID shared by the two rows of a filename clash. Other rows have no clash key.
+    /// </summary>
+    public string? ClashKey { get; init; }
+
+    /// <summary>
     /// Gets whether a document that only this PC holds is larger than the host takes. Only a plan finds that out.
     /// </summary>
     internal bool IsTooLargeForTheHost { get; init; }
@@ -43,4 +48,9 @@ public sealed record PairedThing(PairedKind Kind, string Id, string Name, Paired
     /// Gets the digest of the bytes this PC would send, when a publish plan checked them.
     /// </summary>
     internal string? DocumentDigest { get; init; }
+
+    /// <summary>
+    /// Binds approval to the outgoing draft even if a restored database reuses a revision ID.
+    /// </summary>
+    internal string? DossierDigest { get; init; }
 }

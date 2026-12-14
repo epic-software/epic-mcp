@@ -79,7 +79,7 @@ function gatewayReturning(results: Record<string, unknown>, conversation = false
       if (!(request.name in results)) throw new Error("Unexpected tool " + request.name)
       return { content: [], structuredContent: results[request.name] as Record<string, unknown> }
     },
-  })
+  }, undefined, { summariesAvailable: true })
 }
 
 /** A copy of the valid result of one tool with one member replaced. The path uses dots, also for list positions. */

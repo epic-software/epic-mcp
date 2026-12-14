@@ -312,6 +312,30 @@ public sealed class LocalCopyWorkflowTests
     }
 
     /// <summary>
+    /// An older sign-in without an identifier can still fetch but cannot establish who will confirm a publish.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task PublishPreview_UnnamedSignIn_AllowsFetchButRefusesAPlan(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var person = new PersonOnThisPc { SignIn = () => null };
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken, person: person);
+        await SeedAsync(sut.OnTheHost, "evidence.md", cancellationToken);
+
+        // Act
+        CallToolResult fetch = await sut.Server.CallAsync("index_fetch", new { address = Index }, cancellationToken);
+        CallToolResult preview = await sut.Server.CallAsync("index_publish_preview", new { address = Index }, cancellationToken);
+        CallToolResult comparison = await CompareAsync(sut, cancellationToken);
+
+        // Assert
+        await Assert.That(fetch.IsError ?? false).IsFalse();
+        await Assert.That(ConnectedIndexServer.FailureOf(preview).Kind).IsEqualTo("Forbidden");
+        await Assert.That(ConnectedIndexServer.FailureOf(comparison).Kind).IsEqualTo("Forbidden");
+        await Assert.That(sut.Network.Writes).IsEqualTo(0);
+    }
+
+    /// <summary>
     /// What goes to the host along with a document is part of what the person sees: the preview, the question and the view
     /// all show its title and its description.
     /// </summary>

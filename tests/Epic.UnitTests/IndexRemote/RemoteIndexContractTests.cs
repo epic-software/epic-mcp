@@ -85,7 +85,7 @@ public sealed class RemoteIndexContractTests
         {
             ScriptedHost host = new ScriptedHost().Answer(200, DossierWire.Json(new IndexContract(1, IndexContractOperations.All, accepted)));
             await using var index = new ConnectedIndex(host);
-            return await ((IIndexOffer)index.Dossiers).HasRoomForAsync(command with { ContentBase64 = "" }, length, cancellationToken);
+            return await index.Operations.Offer!.HasRoomForAsync(command with { ContentBase64 = "" }, length, cancellationToken);
         }
 
         // Act
@@ -108,7 +108,7 @@ public sealed class RemoteIndexContractTests
         await using var index = new ConnectedIndex(host);
 
         // Act
-        Func<Task> act = () => ((IIndexOffer)index.Dossiers).HasRoomForAsync(DossierWire.Admit, 1, cancellationToken);
+        Func<Task> act = () => index.Operations.Offer!.HasRoomForAsync(DossierWire.Admit, 1, cancellationToken);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexStorageException>();

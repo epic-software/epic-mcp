@@ -98,7 +98,7 @@ public sealed class IndexModuleTests
         // Assert
         // The process that composes the module supplies the storage; the module itself knows no database.
         await Assert.That(actual.Where(name => name.StartsWith("Epic.", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
-            .IsEquivalentTo(new[] { "Epic.Index", "Epic.Index.Domain", "Epic.Infra.Hosted", "Epic.Mcp", "Epic.Requests" }, CollectionOrdering.Matching);
+            .IsEquivalentTo(new[] { "Epic.Index", "Epic.Index.Domain", "Epic.Mcp", "Epic.Requests" }, CollectionOrdering.Matching);
         await Assert.That(actual).DoesNotContain(name => name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal) || name == "Microsoft.Data.Sqlite");
     }
 

@@ -65,7 +65,7 @@ export interface PageContext {
   checkoutDetails?: (repositoryId: string, worktreeId: string) => string
   /** When browser history has already moved, the guard needs the page that still owns the draft. */
   leavePage: (apply: () => void, from?: string) => void
-  services: { bridge: EpicBridge }
+  services: { bridge: EpicBridge; indexSummariesAvailable: boolean }
   /**
    * Where a feature keeps what must outlive its components. `launch` holds what belongs to no workspace and lives until
    * the host launches Epic again. `workspace` holds what belongs to the selected workspace and ends when another one is committed.

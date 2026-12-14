@@ -139,6 +139,32 @@ public sealed class CheckoutOperationsTests : IDisposable
     }
 
     [Test]
+    public async Task Start_WhenTheMutationLockStaysBusy_RetainsFailureAndAllowsAnImmediateRetry(CancellationToken cancellationToken)
+    {
+        var gate = new Gate(_disk);
+        gate.Release();
+        _disk.MutationBusy = true;
+
+        _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject, gate.Work, cancellationToken);
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+
+        await Assert.That(_sut.Snapshot(_workspaceId, cancellationToken)).IsEquivalentTo(
+            [new CheckoutOperationState("billing", CheckoutOperationStatus.Failed, "The checkout is busy.")]);
+        CheckoutOperation failed = await Assert.That(_store.StoredOperations(_workspaceId)).HasSingleItem();
+        await Assert.That(failed.Folder).IsEqualTo(s_folder);
+        await Assert.That(_disk.StagedCloneRemovals).IsEmpty();
+        await Assert.That(gate.Runs).IsEqualTo(0);
+
+        _disk.MutationBusy = false;
+        _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject, gate.Work, cancellationToken);
+        await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+
+        await Assert.That(gate.Runs).IsEqualTo(1);
+        await Assert.That(gate.RemovalsAtEntry).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, failed.Id)]);
+        await Assert.That(_sut.Snapshot(_workspaceId, cancellationToken)).IsEmpty();
+    }
+
+    [Test]
     public async Task Start_WorkFailsWithAnyOtherException_RetainsTheGenericMessage(CancellationToken cancellationToken)
     {
         // Act

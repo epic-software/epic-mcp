@@ -176,7 +176,8 @@ function IndexPage({ context, route, hash }: { context: PageContext; route: Inde
   if (own && hash !== last.hash) setLast({ route, hash })
   const page = own ? { route, hash } : last
   const connected = useContext(ConnectedInstallation)
-  const gateway = useMemo(() => createIndexGateway(app, storage, connected), [app, storage, connected])
+  const summariesAvailable = context.services.indexSummariesAvailable
+  const gateway = useMemo(() => createIndexGateway(app, storage, { connected, summariesAvailable }), [app, storage, connected, summariesAvailable])
   const renderDiagram = useMemo(() => createMermaidRenderer(app), [app])
   if (!scope) throw new Error("Index requires a workspace scope.")
   return <IndexDiagramRenderer.Provider value={renderDiagram}>

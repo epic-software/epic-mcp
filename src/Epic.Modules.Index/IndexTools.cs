@@ -169,11 +169,12 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
     /// <returns>The new index.</returns>
     [McpServerTool(Name = CreateName, Title = "Create a knowledge index", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false,
-        UseStructuredContent = true, OutputSchemaType = typeof(IndexEntry))]
-    [Description("Creates a knowledge index in a registered Epic workspace. Fails when the workspace already has an index with that key.")]
+        UseStructuredContent = true, OutputSchemaType = typeof(IndexCreateResult))]
+    [Description("Creates a knowledge index in a registered Epic workspace. Fails when the workspace already has an index with that key. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> Create(Guid workspaceId, string shortKey, string title, string? description = null,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
-        WriteAsync(storage, () => storages.For(storage).Catalogs.CreateIndexAsync(workspaceId, shortKey, title, description ?? "", cancellationToken));
+        WriteAsync(storage, async () => IndexCreateResult.From(
+            await storages.For(storage).Catalogs.CreateIndexAsync(workspaceId, shortKey, title, description ?? "", cancellationToken)));
 
     /// <summary>
     /// Creates a flat upload destination within an index.

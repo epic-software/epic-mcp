@@ -67,7 +67,7 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
                 PairedKind.Index => SendIndexAsync(step, thing?.Details),
                 PairedKind.Folder => SendFolderAsync(step),
                 PairedKind.Document => SendDocumentAsync(step, folder ?? "", thing?.Details, thing?.DocumentDigest),
-                _ => SendDossierAsync(step, thing?.LocalRevision ?? step.Revision)
+                _ => SendDossierAsync(step, thing)
             });
         }
 
@@ -122,7 +122,7 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
         byte[] bytes = await local.ReadOriginalAsync(Workspace, Key, step.Id, cancellationToken);
         if (approvedDigest is null || !string.Equals(approvedDigest, IndexRequestFingerprint.Digest(bytes), StringComparison.Ordinal))
         {
-            return _run.FallShort(step, PairingTexts.ChangedSinceComparison, comparisonPassed: true);
+            return Changed(step);
         }
 
         if (!_run.MayWriteToHost(beforeHostWrite))
@@ -136,12 +136,20 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
         return admitted.Created ? step : step.AlreadyThere();
     }
 
-    private async Task<TransferStep> SendDossierAsync(TransferStep step, Guid? plannedLocalRevision)
+    private TransferStep Changed(TransferStep step)
+    {
+        _run.Stop(new IndexRuleException(PairingTexts.ChangedSinceComparison, PairingRefusals.Plan));
+        return _run.FallShort(step, PairingTexts.ChangedSinceComparison, comparisonPassed: true);
+    }
+
+    private async Task<TransferStep> SendDossierAsync(TransferStep step, PairedThing? thing)
     {
         DossierDraft draft = await local.EditDossierAsync(Workspace, Key, Guid.Parse(step.Id), cancellationToken);
-        if (step.Revision is not { } revision || draft.RevisionId != plannedLocalRevision)
+        if (thing?.DossierDigest is not { } approved || PublishPlanner.ForHost(thing, draft) is not { } sent
+            || sent.RevisionId != step.Revision || sent.ExpectedRevisionId != step.PreviousRevision
+            || !string.Equals(approved, IndexRequestFingerprint.OutgoingDraft(sent), StringComparison.Ordinal))
         {
-            return _run.FallShort(step, PairingTexts.ChangedSinceComparison, comparisonPassed: true);
+            return Changed(step);
         }
 
         if (_run.LeftAmong(draft.SourceIds) is { Count: > 0 } left)
@@ -154,9 +162,8 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
             return step.Left(PairingTexts.RunStopped);
         }
 
-        DossierDraft sent = draft with { RevisionId = revision, ExpectedRevisionId = step.PreviousRevision };
         await host.SaveDossierAsync(Workspace, Key, sent, cancellationToken);
-        if (revision != draft.RevisionId)
+        if (sent.RevisionId != draft.RevisionId)
         {
             await KeepMineAsync(sent with { ExpectedRevisionId = draft.RevisionId });
         }

@@ -12,7 +12,7 @@ internal sealed class PersonOnThisPc : IHostAccessTokens
     /// <summary>
     /// Gets or sets what gives the name of the sign-in that is current when a request is sent.
     /// </summary>
-    internal Func<string> SignIn { get; set; } = () => "first";
+    internal Func<string?> SignIn { get; set; } = () => "first";
 
     /// <inheritdoc/>
     public ValueTask<HostAccess?> CurrentAsync(CancellationToken cancellationToken) =>

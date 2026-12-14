@@ -123,8 +123,8 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
     private async Task<HostAnswer> SendAsync(Exchange exchange, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(exchange.MaximumAnswerBytes);
-        HostAccess access = await tokens.CurrentAsync(cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
-        SignInScope.Require(access);
+        using var scope = SignInScope.BeginIfNeeded();
+        HostAccess? access = null;
 
         // Each of the two repeats is allowed once for the whole request, whatever the order they come in. A renewed
         // token gives a read no second repeat for a transient failure, so a request is sent three times at most.
@@ -132,19 +132,22 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
         bool mayRenew = true;
         while (true)
         {
-            HostAnswer answer;
+            access ??= await tokens.CurrentAsync(cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
+            SignInScope.Require(access);
+            HostAnswer? answer;
             try
             {
                 answer = await SendOnceAsync(exchange, access.Token, cancellationToken).ConfigureAwait(false);
             }
             catch (HostUnavailableException failure) when (mayRepeat && failure.IsTransient)
             {
-                mayRepeat = false;
-                continue;
+                answer = null;
             }
 
-            if (mayRepeat && answer.Status is (502 or 503 or 504))
+            if (answer is null || (mayRepeat && answer.Status is (502 or 503 or 504)))
             {
+                // The person can sign out or switch accounts while the first attempt is in flight.
+                access = null;
                 mayRepeat = false;
                 continue;
             }
@@ -162,7 +165,6 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
             // The renewed access comes from the sign-in that sent the request, or there is none.
             mayRenew = false;
             access = await tokens.RenewAsync(access, cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
-            SignInScope.Require(access);
         }
     }
 

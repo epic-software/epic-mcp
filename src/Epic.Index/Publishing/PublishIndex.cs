@@ -69,7 +69,7 @@ public closed record class PublishOutcome
 }
 
 /// <summary>
-/// Associates a durable caller's receipt store with the canonical plan and host it tracks.
+/// Binds both entry points to the same receipt so either can invalidate a stale success.
 /// </summary>
 public sealed record PublishHistory(IIndexPublishReceipts Store, string Key);
 
@@ -82,7 +82,7 @@ public sealed record PublishHistory(IIndexPublishReceipts Store, string Key);
 public sealed class PublishIndex(IIndexPairing pairing, IIndexAccess access, ICapabilityAuthorization authorization)
 {
     /// <summary>
-    /// Executes one preview. Only durable callers supply a receipt store and a host-scoped key.
+    /// Executes one preview. Both callers supply the host-scoped history when storage supports receipts.
     /// </summary>
     public async Task<PublishOutcome> ExecuteAsync(PublishPlanReference reference, IPublishConfirmation confirmation,
         CancellationToken cancellationToken, PublishHistory? history = null,
@@ -99,6 +99,12 @@ public sealed class PublishIndex(IIndexPairing pairing, IIndexAccess access, ICa
 
         await access.RequireIndexAsync(reference.Index.WorkspaceId, reference.Index.ShortKey, cancellationToken).ConfigureAwait(false);
         IndexPublishReceipt? earlier = await ReceiptAsync().ConfigureAwait(false);
+        if (earlier is null)
+        {
+            // A retained receipt is the only reason to check for a completed run with no writes left.
+            authorization.RequireBudget(IndexActions.Share);
+        }
+
         PublishPlan? current = await CompareAsync().ConfigureAwait(false);
         if (current is null)
         {
@@ -116,6 +122,7 @@ public sealed class PublishIndex(IIndexPairing pairing, IIndexAccess access, ICa
             case PublishDecision.Declined:
                 return new PublishOutcome.Declined();
             case PublishDecision.Approved:
+                authorization.RequireBudget(IndexActions.Share);
                 current = await CompareAsync().ConfigureAwait(false);
                 if (current is null)
                 {

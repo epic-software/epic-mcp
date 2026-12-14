@@ -28,7 +28,7 @@ internal static class PublishPlanText
         string address = plan.DossierId is { } dossier
             ? IndexAddress.OfDossier(plan.Index.WorkspaceId, plan.Index.ShortKey, dossier)
             : IndexAddress.OfIndex(plan.Index.WorkspaceId, plan.Index.ShortKey);
-        return $"{Prefix}{(plan.PublishMine ? Mine : Plain)}.{plan.Digest}@{address}";
+        return $"{Prefix}{(plan.PublishMine ? Mine : Plain)}.{plan.Digest.ToUpperInvariant()}@{address}";
     }
 
     /// <summary>

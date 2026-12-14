@@ -7,10 +7,10 @@ using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Index.Lists;
-using Epic.Testing;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
@@ -721,6 +721,28 @@ public sealed class IndexStorageContractTests : IDisposable
         await Assert.That(((await dossiers.ListDossiersAsync(s_workspace, Index, CancellationToken.None)).Single()).RevisionId).IsEqualTo(winner.RevisionId);
         await Assert.That(await StoredAsync(path, "SELECT CAST(count(*) AS TEXT) AS Value FROM IndexDossierRevisions")).IsEqualTo("2");
         await Assert.That((await dossiers.SaveDossierAsync(s_workspace, Index, winner, CancellationToken.None)).RevisionId).IsEqualTo(winner.RevisionId);
+    }
+
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
+    public async Task UploadDossierSource_HistoricalHeadAboveThePlacementLimit_LeavesTheHeadAndPayloadsAlone(CancellationToken cancellationToken)
+    {
+        (string path, IndexTestStore store) = await PrepareAsync(_directory);
+        IndexDossiers dossiers = Dossiers(store);
+        DossierDraft draft = UncitedDraft();
+        Guid claim = draft.MainPage.Embeds!.Single().StatementRevisionId;
+        draft = draft with { MainPage = draft.MainPage with { Embeds = [new(claim, 0), new(claim, 4)] } };
+        DossierEntry initial = await dossiers.SaveDossierAsync(s_workspace, Index, draft, cancellationToken);
+        // Earlier versions admitted a short draft whose repeated statement expands beyond the page limit.
+        await ExecuteAsync(path, $"UPDATE IndexStatementRevisions SET Markdown = {new string('x', DossierPage.MaximumPlacedText / 2 + 1)}");
+
+        Task<DossierEntry> Attach() => dossiers.UploadDossierSourceAsync(s_workspace, Index, initial.Id, Guid.NewGuid(),
+            null, "Evidence.md", null, Evidence, null, null, cancellationToken);
+
+        IndexRuleException error = (await Assert.That(Attach).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(error.Member).IsEqualTo("statements");
+        await Assert.That(await dossiers.ListDossiersAsync(s_workspace, Index, cancellationToken)).IsEquivalentTo([initial]);
+        await Assert.That(await StoredAsync(path, "SELECT CAST(count(*) AS TEXT) AS Value FROM IndexDocumentPayloads")).IsEqualTo("0");
     }
 
     [Test]

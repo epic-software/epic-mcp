@@ -144,7 +144,8 @@ internal static class IndexComparer
             : new(PairedKind.Document, document.Id, document.OriginalFileName, PairedState.Clash, Folder: folder,
                 Note: note(document.OriginalFileName, folder, sameName.Id))
             {
-                HeldOnly = state
+                HeldOnly = state,
+                ClashKey = state == PairedState.OnlyLocal ? document.Id : sameName.Id
             };
 
     private static IEnumerable<PairedThing> Dossiers(PlaceListing local, PlaceListing host, IReadOnlyDictionary<Guid, HeldRevisions> held,

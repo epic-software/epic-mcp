@@ -552,6 +552,19 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         }
     }
 
+    private IDisposable? TryLockStage(CheckoutOperation operation, WorkspaceLayout layout)
+    {
+        try
+        {
+            return files.AcquireMutation(layout, operation.CheckoutName);
+        }
+        catch (WorkspaceWorktreeException)
+        {
+            // The next admission can clean the retained stage. Polling still needs the worker's failure now.
+            return null;
+        }
+    }
+
     // Ends the operation only while it is still this one: a name that another host took over is theirs.
     private void End(CheckoutOperation operation, string? failure)
     {
@@ -560,7 +573,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
             var layout = WorkspaceLayout.TryCreate(operation.Folder);
             bool needsCleanup = operation.Kind != CheckoutOperationKind.Change && layout is not null;
             using IDisposable? gate = needsCleanup && layout is not null && (operation.LayoutIdentity is null || MatchesLayout(layout, operation.LayoutIdentity))
-                ? files.AcquireMutation(layout, operation.CheckoutName) : null;
+                ? TryLockStage(operation, layout) : null;
             if (needsCleanup && !store.Read(reader => Retained(reader, operation) is not null, CancellationToken.None))
             {
                 return;

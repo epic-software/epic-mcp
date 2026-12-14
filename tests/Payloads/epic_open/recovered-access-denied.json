@@ -9,5 +9,6 @@
   "selectionSource": null,
   "reviewsAvailable": false,
   "canLinkWorkspaces": false,
-  "indexConnected": false
+  "indexConnected": false,
+  "indexSummariesAvailable": true
 }

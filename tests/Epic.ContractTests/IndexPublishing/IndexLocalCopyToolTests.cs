@@ -7,6 +7,7 @@ using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
+using Epic.Testing;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -83,16 +84,17 @@ public sealed class IndexLocalCopyToolTests
               "things": [
                 {
                   "kind": "index", "id": "arch", "name": "Architecture", "state": "same",
-                  "localRevision": null, "hostRevision": null, "folder": null, "note": null, "title": null, "description": null
+                  "localRevision": null, "hostRevision": null, "folder": null, "note": null, "clashKey": null, "title": null, "description": null
                 },
                 {
                   "kind": "document", "id": "e5f6a7b8", "name": "adr-0043.md", "state": "clash",
                   "localRevision": null, "hostRevision": null, "folder": "Decisions",
-                  "note": "The host holds another document with that filename in that folder.", "title": null, "description": null
+                  "note": "The host holds another document with that filename in that folder.", "clashKey": "e5f6a7b8",
+                  "title": null, "description": null
                 },
                 {
                   "kind": "dossier", "id": "{{TransferSamples.Dossier}}", "name": "Payment architecture", "state": "localAhead",
-                  "localRevision": "{{TransferSamples.Newest}}", "hostRevision": "{{TransferSamples.Earlier}}", "folder": null, "note": null,
+                  "localRevision": "{{TransferSamples.Newest}}", "hostRevision": "{{TransferSamples.Earlier}}", "folder": null, "note": null, "clashKey": null,
                   "title": null, "description": null
                 }
               ],
@@ -227,7 +229,7 @@ public sealed class IndexLocalCopyToolTests
 
         // Assert
         string stopped = stops
-            ? JsonSerializer.Serialize("This stopped before its end, at a step that failed. What was said about that step: " + Down)
+            ? JsonSerializer.Serialize("The transfer stopped before it finished. Check the completed steps before continuing.")
             : "null";
         await Assert.That(Json(result)).IsEqualTo(IndexPublishingSession.Compact($$"""
             {
@@ -334,6 +336,7 @@ public sealed class IndexLocalCopyToolTests
     /// <param name="answer">What the person answers the client with, or null for a client that cannot ask.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C27")]
     [Arguments(WorkspaceWire.Handshake, "accept")]
     [Arguments(WorkspaceWire.PerRequest, "accept")]
     [Arguments(WorkspaceWire.Handshake, null)]

@@ -61,6 +61,7 @@ public sealed class WirePayloadTests
         JsonElement launch = opened.StructuredContent!.Value;
         await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo("index");
         await Assert.That(launch.GetProperty("indexConnected").GetBoolean()).IsTrue();
+        await Assert.That(launch.GetProperty("indexSummariesAvailable").GetBoolean()).IsTrue();
     }
 
     [Test]

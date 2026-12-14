@@ -44,7 +44,13 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     private readonly Dictionary<Guid, CheckoutCloneProof> _stagedProofs = [];
     private bool _failNextRemove;
 
-    public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => new MemoryStream();
+    /// <summary>
+    /// Simulates another process keeping the filesystem lock across work and cleanup.
+    /// </summary>
+    internal bool MutationBusy { get; set; }
+
+    public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) =>
+        MutationBusy ? throw new WorkspaceWorktreeException("The checkout is busy.") : new MemoryStream();
 
     public string? WorktreeRemovalJournalPath(WorkspaceLayout layout, string checkoutName) => null;
 

@@ -42,6 +42,8 @@ export interface EpicLaunch {
   canLinkWorkspaces: boolean
   /** Whether the installation is connected to a host, so Index has the indexes on the host next to the ones on this PC. */
   indexConnected: boolean
+  /** Whether the storage on this PC offers document summaries. */
+  indexSummariesAvailable: boolean
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
@@ -77,10 +79,13 @@ function workspaceEntry(value: unknown): WorkspaceEntry {
  */
 export const launchParsers = { workspace_open: workspaceEntry }
 
-function launchCapabilities(data: Record<string, unknown> | undefined): Pick<EpicLaunch, "reviewsAvailable" | "canLinkWorkspaces" | "indexConnected"> | undefined {
+function launchCapabilities(data: Record<string, unknown> | undefined): Pick<EpicLaunch,
+  "reviewsAvailable" | "canLinkWorkspaces" | "indexConnected" | "indexSummariesAvailable"> | undefined {
   if (typeof data?.reviewsAvailable !== "boolean" || typeof data.canLinkWorkspaces !== "boolean") return
-  // A server from before connected mode sends no such member, and it has no host.
-  return { reviewsAvailable: data.reviewsAvailable, canLinkWorkspaces: data.canLinkWorkspaces, indexConnected: data.indexConnected === true }
+  return {
+    reviewsAvailable: data.reviewsAvailable, canLinkWorkspaces: data.canLinkWorkspaces,
+    indexConnected: data.indexConnected === true, indexSummariesAvailable: data.indexSummariesAvailable === true,
+  }
 }
 
 export function readEpicLaunch(value: unknown): EpicLaunch | undefined {

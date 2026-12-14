@@ -82,7 +82,7 @@ public sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected, s
             throw new IndexRuleException(PairingTexts.JoinTheWorkspaceFirst(index.WorkspaceId));
         }
 
-        return await new IndexFetch(thisPc, host, places.Comparison, takeHost, cancellationToken).RunAsync();
+        return await new IndexFetch(thisPc, host, places, takeHost, cancellationToken).RunAsync();
     }
 
     /// <inheritdoc/>
@@ -123,34 +123,36 @@ public sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected, s
         ? PairingTexts.NoIndexOnThisPc
         : dossierId is { } dossier && !places.Local.Holds(dossier) ? PairingTexts.NoDossierOnThisPc : null;
 
-    // A dossier that names a document that is left is left too, so the plan needs the sources of what it would send.
-    private static async Task<PublishPlan> PlanFromAsync(IPlaceReads host, PairedListings places, bool publishMine, CancellationToken cancellationToken)
-    {
-        IndexComparison comparison = await WithDocumentContentAsync(host, places, cancellationToken);
-        PlaceReader here = places.LocalReader;
-        Dictionary<Guid, IReadOnlyList<string>> sources = [];
-        foreach (Guid candidate in PublishPlanner.DossiersToCheck(comparison, publishMine))
-        {
-            sources[candidate] = await here.SourceIdsOfAsync(comparison.Index, places.Local.Dossier(candidate), cancellationToken);
-        }
-
-        return PublishPlanner.Plan(comparison, publishMine, sources);
-    }
-
-    // Bind approval to the bytes using the evidence gathered in this comparison. The transfer
-    // verifies the original bytes again immediately before dispatch.
-    private static async Task<IndexComparison> WithDocumentContentAsync(IPlaceReads host, PairedListings places, CancellationToken cancellationToken)
+    // Read each candidate draft once for both the source decision and approval. Keep only the digest in the plan.
+    private async Task<PublishPlan> PlanFromAsync(IPlaceReads host, PairedListings places, bool publishMine, CancellationToken cancellationToken)
     {
         IndexComparison comparison = places.Comparison;
+        if (signedInAs is not null && string.IsNullOrWhiteSpace(comparison.SignIn))
+        {
+            throw new IndexAccessDeniedException("Sign in again before publishing so Epic can verify that the same sign-in confirms the plan.");
+        }
+
+        Dictionary<Guid, IReadOnlyList<string>> sources = [];
         if (!comparison.WorkspaceOnTheHost)
         {
-            return comparison;
+            return PublishPlanner.Plan(comparison, publishMine, sources);
         }
 
         PlaceReader here = places.LocalReader;
         List<PairedThing> things = [];
         foreach (PairedThing thing in comparison.Things)
         {
+            if (PublishPlanner.IsSent(thing, publishMine))
+            {
+                var id = Guid.Parse(thing.Id);
+                DossierDraft draft = await thisPc.EditDossierAsync(comparison.Index.WorkspaceId, comparison.Index.ShortKey, id, cancellationToken);
+                DossierDraft outgoing = PublishPlanner.ForHost(thing, draft)
+                    ?? throw new IndexRuleException(PairingTexts.ChangedSinceComparison, PairingRefusals.Plan);
+                sources.Add(id, outgoing.SourceIds);
+                things.Add(thing with { DossierDigest = IndexRequestFingerprint.OutgoingDraft(outgoing) });
+                continue;
+            }
+
             if (thing is not { Kind: PairedKind.Document, State: PairedState.OnlyLocal, Details: { Size: { } size } details })
             {
                 things.Add(thing);
@@ -170,7 +172,7 @@ public sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected, s
                 : thing with { DocumentDigest = digest });
         }
 
-        return comparison with { Things = things };
+        return PublishPlanner.Plan(comparison with { Things = things }, publishMine, sources);
     }
 
     // These operations take no storage, so the refusal of a storage argument would name something the caller did not pass.
@@ -212,7 +214,7 @@ public sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected, s
             await new SourceContents(here, there, local, onHost).ClashesAsync(index, dossierId, cancellationToken);
         IndexComparison comparison = IndexComparer.Compare(index, dossierId, local, onHost, held, sources, clashes);
         // The name is asked for now: the host was read, so the call has a sign-in.
-        return new(comparison with { HostAddress = hostAddress, SignIn = signedInAs?.Invoke() }, local, onHost, here);
+        return new(comparison with { HostAddress = hostAddress, SignIn = signedInAs?.Invoke() }, local, onHost, here, there);
     }
 
     // Asks each place for the newest revision of the other. When neither holds it, the host is also asked for the

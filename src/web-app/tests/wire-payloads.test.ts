@@ -86,6 +86,7 @@ const launchReaders: Readers<EpicLaunch> = {
   reviewsAvailable: launch => launch.reviewsAvailable,
   canLinkWorkspaces: launch => launch.canLinkWorkspaces,
   indexConnected: launch => launch.indexConnected,
+  indexSummariesAvailable: launch => launch.indexSummariesAvailable,
 }
 
 // A workspace as the shell keeps it: identity and repositories, which launch identities leave out.
@@ -129,6 +130,7 @@ test("launch fixtures keep every value the shell reads", async t => {
     epic_open: (raw, name) => {
       assert.equal(typeof raw.reviewsAvailable, "boolean", name)
       assert.equal(typeof raw.canLinkWorkspaces, "boolean", name)
+      assert.equal(typeof raw.indexSummariesAvailable, "boolean", name)
       assertShellReads(raw, readEpicLaunch(raw), launchReaders, name)
     },
     workspace_open: assertStandaloneWorkspaceLaunch,
@@ -148,6 +150,13 @@ test("a launch says whether the installation is connected, and a server that doe
   assert.equal(readEpicLaunch({ ...launch, indexConnected: true })?.indexConnected, true)
   assert.equal(readEpicLaunch({ ...launch, indexConnected: false })?.indexConnected, false)
   assert.equal(readEpicLaunch(launch)?.indexConnected, false)
+})
+
+test("a launch enables local summaries only when the server offers them", () => {
+  const launch = { module: "index", enabledModules: ["index"], reviewsAvailable: false, canLinkWorkspaces: false }
+  assert.equal(readEpicLaunch({ ...launch, indexSummariesAvailable: true })?.indexSummariesAvailable, true)
+  assert.equal(readEpicLaunch({ ...launch, indexSummariesAvailable: false })?.indexSummariesAvailable, false)
+  assert.equal(readEpicLaunch(launch)?.indexSummariesAvailable, false)
 })
 
 test("launch parsing rejects unsupported view identifiers", () => {

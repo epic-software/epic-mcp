@@ -107,7 +107,7 @@ public sealed class IndexQueryTests : IDisposable
             host.HasRevision(index, PairedPlaces.Draft(head.Id, history[^1].RevisionId, null));
         }
 
-        var pairing = new IndexPairing(new StoragePlace(new(local.Catalogs, local.Documents, local.Dossiers)), host);
+        var pairing = new IndexPairing(new StoragePlace(new(local.Catalogs, local.Documents, local.Dossiers, Offer: null)), host);
         using var commands = new SqliteQueryPlan.Commands(path);
 
         // Act

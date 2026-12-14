@@ -140,5 +140,23 @@ public sealed class RemoteIndexConditionalReadTests
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
     }
 
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments(null)]
+    [Arguments("W/\"v1\"")]
+    [Arguments("\"v2\"")]
+    public async Task ReadMarkdownAsync_NotModifiedWithoutTheHeldStrongTag_IsUnavailable(string? tag, CancellationToken cancellationToken)
+    {
+        ScriptedHost host = new ScriptedHost().Answer(200, Tagged("\"v1\""), "# One", Markdown)
+            .Answer(304, tag is null ? [] : Tagged(tag));
+        await using var index = new ConnectedIndex(host);
+        await index.Documents.ReadMarkdownAsync(s_workspace, "research", "0123abcd", cancellationToken);
+
+        Func<Task> read = () => index.Documents.ReadMarkdownAsync(s_workspace, "research", "0123abcd", cancellationToken);
+
+        await Assert.That(read).ThrowsExactly<IndexStorageException>();
+        await Assert.That(host.Headers[1][IfNoneMatch]).IsEqualTo("\"v1\"");
+    }
+
     private static Dictionary<string, string> Tagged(string tag) => new() { ["ETag"] = tag };
 }

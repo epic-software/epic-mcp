@@ -313,10 +313,18 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
         public bool CanLinkWorkspaces { get; init; }
 
         public bool IndexConnected { get; init; }
+
+        public bool IndexSummariesAvailable { get; init; }
     }
 
     private CallToolResult LaunchResult(EpicLaunch launch, string summary) => ToolResults.Ok<object>(
-        launch with { ReviewsAvailable = ReviewsAvailable, CanLinkWorkspaces = CanLinkWorkspaces, IndexConnected = appModules?.IndexConnected == true },
+        launch with
+        {
+            ReviewsAvailable = ReviewsAvailable,
+            CanLinkWorkspaces = CanLinkWorkspaces,
+            IndexConnected = appModules?.IndexConnected == true,
+            IndexSummariesAvailable = capabilities?.Offers(new("tool", "index_document_summary_request")) == true
+        },
         summary);
 
     // No Epic view is enabled.

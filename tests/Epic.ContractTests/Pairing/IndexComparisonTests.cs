@@ -294,6 +294,7 @@ public sealed class IndexComparisonTests
     /// </summary>
     /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C27")]
     public async Task Compare_TwoDocumentsWithOneFolderAndFileName_ClashOnBothSides(CancellationToken cancellationToken)
     {
         // Arrange
@@ -308,9 +309,38 @@ public sealed class IndexComparisonTests
         await Assert.That(comparison.Things.Where(thing => thing.Kind == PairedKind.Document)).IsEquivalentTo(
         [
             new PairedThing(PairedKind.Document, First, "adr-0042.md", PairedState.Clash, Folder: Reports,
-                Note: "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2."),
+                Note: "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2.") { ClashKey = First },
             new PairedThing(PairedKind.Document, Second, "ADR-0042.md", PairedState.Clash, Folder: "REPORTS",
-                Note: "This PC has another document named ADR-0042.md in folder REPORTS, under the ID aaaaaaa1.")
+                Note: "This PC has another document named ADR-0042.md in folder REPORTS, under the ID aaaaaaa1.") { ClashKey = First }
+        ]);
+    }
+
+    /// <summary>
+    /// Only the storage's name comparison decides which documents share a clash key.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C27")]
+    public async Task Compare_UnicodeFilenames_AssignsOneKeyPerClash(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "K.md", PairedPlaces.Bytes("Local K"));
+        places.ThisPc.HasDocument(s_index, Second, Reports, "K.md", PairedPlaces.Bytes("Local Kelvin"));
+        places.ThisPc.HasDocument(s_index, "ccccccc3", Reports, "ς.md", PairedPlaces.Bytes("Local sigma"));
+        places.Host.HasDocument(s_index, "ddddddd4", Reports, "K.md", PairedPlaces.Bytes("Host K"));
+        places.Host.HasDocument(s_index, "eeeeeee5", Reports, "K.md", PairedPlaces.Bytes("Host Kelvin"));
+        places.Host.HasDocument(s_index, "fffffff6", Reports, "σ.md", PairedPlaces.Bytes("Host sigma"));
+
+        // Act
+        IndexComparison comparison = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+
+        // Assert
+        await Assert.That(comparison.Things.Where(thing => thing.State == PairedState.Clash)
+            .Select(thing => (thing.Id, thing.ClashKey))).IsEquivalentTo(
+        [
+            (First, (string?)First), ("ddddddd4", First), (Second, Second), ("eeeeeee5", Second),
+            ("ccccccc3", "ccccccc3"), ("fffffff6", "ccccccc3")
         ]);
     }
 

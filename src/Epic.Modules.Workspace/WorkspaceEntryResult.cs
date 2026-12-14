@@ -20,6 +20,7 @@ namespace Epic.Modules.Workspace;
 /// <param name="ReviewsAvailable">Whether the host can read Reviews.</param>
 /// <param name="CanLinkWorkspaces">Whether the caller may link a workspace.</param>
 /// <param name="IndexConnected">Whether Index offers the indexes on a host next to the local indexes.</param>
+/// <param name="IndexSummariesAvailable">Whether the local storage serves document summaries.</param>
 internal sealed record EpicOpenResult(
     [property: Description("Views this Epic host enables, from workspace, index and designer.")] IReadOnlyList<string> EnabledModules,
     [property: Description("The view that opens: workspace, index or designer; null when no view is enabled.")] string? Module,
@@ -32,7 +33,8 @@ internal sealed record EpicOpenResult(
     string? CatalogError = null,
     bool ReviewsAvailable = false,
     bool CanLinkWorkspaces = false,
-    [property: Description("True when this installation is connected to a host: Index then has connected indexes on the host and local indexes on this PC, and an Index tool picks one with its storage argument.")] bool IndexConnected = false);
+    [property: Description("True when this installation is connected to a host: Index then has connected indexes on the host and local indexes on this PC, and an Index tool picks one with its storage argument.")] bool IndexConnected = false,
+    [property: Description("True when this installation offers document summaries for its local indexes.")] bool IndexSummariesAvailable = false);
 
 /// <summary>
 /// Describes one registered workspace with its repositories.

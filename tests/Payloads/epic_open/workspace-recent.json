@@ -22,5 +22,6 @@
   "catalogError": null,
   "reviewsAvailable": true,
   "canLinkWorkspaces": true,
-  "indexConnected": false
+  "indexConnected": false,
+  "indexSummariesAvailable": true
 }

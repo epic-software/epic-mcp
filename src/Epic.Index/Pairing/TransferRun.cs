@@ -179,7 +179,7 @@ internal sealed class TransferRun(string indexLeft, CancellationToken cancellati
         catch (Exception failure) when (IsFailureOfTheStorage(failure))
         {
             Stopped = failure;
-            return step.Left(failure.Message);
+            return step.Left(PairingTexts.StepFailed);
         }
     }
 

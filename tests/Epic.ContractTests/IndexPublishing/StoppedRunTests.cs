@@ -1,6 +1,6 @@
 using Epic.Index;
+using Epic.Index.Domain;
 using Epic.Index.Pairing;
-using Epic.Infra.Hosted.Http;
 using Epic.Mcp;
 using Epic.Modules.Index.Publishing;
 using Epic.Requests;
@@ -27,32 +27,74 @@ public sealed class StoppedRunTests
     [Arguments("host gone", "The host could not be reached any more")]
     [Arguments("sign-in changed", "Somebody signed in again on this PC while this ran")]
     [Arguments("sign-in not renewed", "The sign-in for the host could not be used any more")]
-    [Arguments("kept sign-in unreadable", "The sign-in for the host could not be used any more")]
+    [Arguments("other storage", "The transfer stopped before it finished. Check the completed steps before continuing.")]
+    [Arguments("access denied", "The transfer stopped because access was refused.")]
     [Arguments("throttled", "The host is handling too many requests, so this stopped before its end. Wait a minute")]
     [Arguments("throttled with a time", "The host is handling too many requests, so this stopped before its end. Wait 7 seconds")]
     public async Task Of_ARunThatStoredAPartAndStopped_SaysWhyAndNotThatNothingWasStored(string cause, string expected)
     {
         // Arrange
-        static IndexStorageException Host(HostUnavailableReason reason) => new(AboutOneRequest, new HostUnavailableException(reason));
+        static IndexStorageException Host(IndexStorageFailureReason reason) => new(AboutOneRequest) { Reason = reason };
         Exception stopped = cause switch
         {
-            "host gone" => Host(HostUnavailableReason.NoConnection),
-            "sign-in changed" => Host(HostUnavailableReason.SignInChanged),
-            "sign-in not renewed" => Host(HostUnavailableReason.SignInUnavailable),
-            "kept sign-in unreadable" => Host(HostUnavailableReason.KeptSignInUnavailable),
+            "host gone" => Host(IndexStorageFailureReason.HostUnreachable),
+            "sign-in changed" => Host(IndexStorageFailureReason.SignInChanged),
+            "sign-in not renewed" => Host(IndexStorageFailureReason.SignInUnavailable),
+            "other storage" => new IndexStorageException(AboutOneRequest),
+            "access denied" => new IndexAccessDeniedException(AboutOneRequest),
             "throttled" => new IndexThrottledException(AboutOneRequest, null),
             _ => new IndexThrottledException(AboutOneRequest, TimeSpan.FromSeconds(7))
         };
-        IndexTransfer transfer = TransferSamples.Run([TransferSamples.OfDocument(), TransferSamples.OfLeftDossier()], stopped);
+        TransferStep document = TransferSamples.OfDocument();
+        TransferStep next = TransferSamples.OfDocument(id: "1234abcd");
+        var run = new TransferRun(PairingTexts.IndexNotMadeOnTheHost, CancellationToken.None);
 
         // Act
+        await run.StepAsync(document, document.Folder, () => Task.FromResult(document));
+        await run.StepAsync(next, next.Folder, () => throw stopped);
+        await run.StepAsync(TransferSamples.OfDossier(), null, () => throw new InvalidOperationException("The run should have stopped."));
+        IndexTransfer transfer = TransferSamples.Run(run.Steps, run.Stopped);
         RequestReceipt receipt = TransferReceipts.Of(TransferVocabulary.Publish, Guid.NewGuid(), transfer);
+        var view = LocalCopyTransferResult.From(transfer,
+            TransferReceipts.StopMessage(transfer, TransferReceipts.Stopped(transfer)!.Failure));
 
         // Assert
         await Assert.That((receipt.Outcome, receipt.Retry)).IsEqualTo((RequestOutcome.PartlyApplied, (RequestRetry?)RequestRetry.Refresh));
         await Assert.That(receipt.Message).StartsWith(expected);
         await Assert.That(receipt.Message).DoesNotContain("Nothing was");
         await Assert.That(receipt.Failure!.Message).IsEqualTo(receipt.Message);
+        await Assert.That(view.Stopped).IsEqualTo(receipt.Message);
+        await Assert.That(receipt.Effects[1].Reason).IsEqualTo("The transfer failed at this step.");
+        await Assert.That(view.Steps[1].Reason).IsEqualTo(receipt.Effects[1].Reason);
+        await Assert.That(view.Steps[2].Reason).IsEqualTo(PairingTexts.RunStopped);
+        await Assert.That(transfer.Unattempted).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A plan no longer describes the local copy even when the changed document was the very first step.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Of_LocalContentChangedSinceComparison_RequiresAnotherPreview(bool stored)
+    {
+        // Arrange
+        var changed = new IndexRuleException(PairingTexts.ChangedSinceComparison, PairingRefusals.Plan);
+        TransferStep left = TransferSamples.OfDocument(TransferFate.Left);
+        IndexTransfer transfer = TransferSamples.Run(stored ? [TransferSamples.OfFolder(), left] : [left], changed) with
+        {
+            ComparisonPassed = true,
+            FellShort = true
+        };
+
+        // Act
+        RequestReceipt receipt = TransferReceipts.Of(TransferVocabulary.Publish, Guid.NewGuid(), transfer);
+
+        // Assert
+        await Assert.That(receipt.Retry).IsEqualTo(RequestRetry.Refresh);
+        await Assert.That(receipt.Next).IsEqualTo(TransferVocabulary.Publish.AfterStop);
+        await Assert.That(receipt.Message).IsEqualTo(PairingTexts.ChangedSinceComparison);
+        await Assert.That(receipt.Outcome).IsEqualTo(stored ? RequestOutcome.PartlyApplied : RequestOutcome.Rejected);
     }
 
     /// <summary>

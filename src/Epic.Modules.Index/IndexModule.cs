@@ -2,7 +2,6 @@ using Epic.Index;
 using Epic.Index.Lists;
 using Epic.Index.Pairing;
 using Epic.Index.Requests;
-using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
@@ -165,8 +164,8 @@ public sealed class IndexModule : IMcpModule
         string? hostAddress = _host?.Address;
         server.Services.AddSingleton(provider => new IndexStorages(
             new(provider.GetRequiredService<IIndexCatalogs>(), provider.GetRequiredService<IIndexDocuments>(),
-                provider.GetRequiredService<IIndexDossiers>()),
-            provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress, static () => SignInScope.SentAs));
+                provider.GetRequiredService<IIndexDossiers>(), Offer: null),
+            provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress, () => _host?.SignedInAs));
         server.Services.AddTransient<IndexReads>();
         server.Services.TryAddSingleton<IIndexPairing>(static provider =>
         {
@@ -184,21 +183,21 @@ public sealed class IndexModule : IMcpModule
             server.Services.AddSingleton(provider => new IndexRequests(requests,
                 new(provider.GetRequiredService<IndexChanges>()), provider.GetRequiredService<IRequestRecorder>()));
         }
-        if (Connected)
+        if (_host is { } host)
         {
             // One call of a tool, and one read of a resource, is one operation of one person. A publish sends many requests and
             // can wait for the person in between, so without this its later requests could go out as somebody who signed in
             // meanwhile. When the client calls again with the answer, the digest of the plan holds the two calls together.
-            server.WithRequestFilters(static filters =>
+            server.WithRequestFilters(filters =>
             {
-                filters.AddCallToolFilter(static next => async (context, cancellationToken) =>
+                filters.AddCallToolFilter(next => async (context, cancellationToken) =>
                 {
-                    using var scope = SignInScope.Begin();
+                    using IDisposable scope = host.BeginOperation();
                     return await next(context, cancellationToken);
                 });
-                filters.AddReadResourceFilter(static next => async (context, cancellationToken) =>
+                filters.AddReadResourceFilter(next => async (context, cancellationToken) =>
                 {
-                    using var scope = SignInScope.Begin();
+                    using IDisposable scope = host.BeginOperation();
                     return await next(context, cancellationToken);
                 });
             });

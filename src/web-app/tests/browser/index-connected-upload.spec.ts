@@ -2,14 +2,13 @@ import { expect, type Page } from "@playwright/test"
 import { test } from "./fixtures/test"
 import { answerStorages } from "./fixtures/index-storages"
 
-// In a client that takes messages, Index asks for a summary of a document after its upload and offers one on its page.
-// The storage on the host has no summaries and refuses their tools. A page of that storage asks for none and offers
-// none, so the confirmation of the upload stays. The test host refuses as the real store does.
+// When the storage offers summaries, a client that takes messages can request them after upload and on the document page.
 
 /** Uploads Evidence.md to the Guide index in a client that takes messages, up to the confirmed write and the document read back. */
-async function uploadEvidence(page: Page, installation: "connected" | "standalone") {
+async function uploadEvidence(page: Page, installation: "connected" | "standalone" | "noSummaries") {
   const storages = await answerStorages(page)
-  await page.goto("/epic-app.html?guide&initial=research&messages&holdUploadRefresh" + (installation === "connected" ? "&connected" : ""))
+  const option = installation === "standalone" ? "" : `&${installation}`
+  await page.goto(`/epic-app.html?guide&initial=research&messages&holdUploadRefresh${option}`)
   const app = page.frameLocator("iframe[title=Epic]")
   await app.getByRole("button", { name: "Sources", exact: true }).click()
   await app.getByRole("button", { name: "Upload", exact: true }).click()
@@ -28,6 +27,14 @@ async function uploadEvidence(page: Page, installation: "connected" | "standalon
 
 test("an upload to the Connected indexes keeps its confirmation and asks for no summary", async ({ page }) => {
   const { app, summaryCalls } = await uploadEvidence(page, "connected")
+
+  await expect(app.getByText("Markdown uploaded.", { exact: true })).toBeVisible()
+  await expect(app.getByRole("button", { name: "Summarize", exact: true })).toHaveCount(0)
+  expect(await summaryCalls()).toEqual([])
+})
+
+test("a local upload keeps its confirmation and offers no summary when the storage omits summaries", async ({ page }) => {
+  const { app, summaryCalls } = await uploadEvidence(page, "noSummaries")
 
   await expect(app.getByText("Markdown uploaded.", { exact: true })).toBeVisible()
   await expect(app.getByRole("button", { name: "Summarize", exact: true })).toHaveCount(0)

@@ -42,6 +42,11 @@ public sealed class SignInScope : IDisposable
     }
 
     /// <summary>
+    /// Keeps retries of a single request together when no larger operation has bound the sign-in.
+    /// </summary>
+    internal static SignInScope? BeginIfNeeded() => s_current.Value is null ? Begin() : null;
+
+    /// <summary>
     /// Gets the name of the sign-in that the operation in progress sends its requests as, or <see langword="null"/> when
     /// it has sent none yet, when that sign-in has no name, and outside every scope.
     /// </summary>

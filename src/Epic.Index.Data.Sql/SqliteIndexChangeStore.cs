@@ -100,7 +100,7 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
             RequestWrite<IndexChangeRefusal>.Damaged damaged => throw new IndexKeptReceiptException(request.Entry.RequestId, damaged.Cause)
         };
 
-    private static RequestEffect Created(string address) => new(IndexReceipts.Created, address);
+    private static RequestEffect[] Created(string address) => [new(IndexReceipts.Created, address)];
 
     private static RequestStaging<IndexChangeRefusal>.Refused Refuse(IndexChangeRefusal reason) => new(reason);
 

@@ -232,6 +232,7 @@ public sealed class IndexFetchTests
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
     [Arguments(IndexContractOperations.ReadDocumentOriginal)]
+    [Arguments(IndexContractOperations.ReadDossier)]
     [Arguments(IndexContractOperations.ReadDossierDraft)]
     public async Task Fetch_FromAHostThatDoesNotOfferWhatItNeeds_IsRefusedAndStoresNothing(string missing, CancellationToken cancellationToken)
     {
@@ -400,6 +401,35 @@ public sealed class IndexFetchTests
     }
 
     /// <summary>
+    /// A same-size replacement must not occupy the source ID before the first local revision is saved.
+    /// </summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    [EpicRequirement("REQ-C26")]
+    public async Task Fetch_OriginalDiffersFromThePinnedSource_LeavesBothUntilRetry(bool scoped, CancellationToken cancellationToken)
+    {
+        var places = new PairedPlaces();
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+        places.Host.ServesOriginalAs(First, PairedPlaces.Bytes("# ADR 24"));
+        Guid? scope = scoped ? s_dossier : null;
+
+        IndexTransfer first = await places.Pairing.FetchAsync(s_index, scope, false, cancellationToken);
+
+        await Assert.That(first.FellShort).IsTrue();
+        await Assert.That(places.Host.DossierReads).IsEqualTo(1);
+        await Assert.That(places.Host.OriginalReads).IsEqualTo(1);
+        await Assert.That(places.ThisPc.RevisionsOf(s_index, s_dossier)).IsEmpty();
+        IndexSources local = await places.ThisPc.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
+        await Assert.That(local.Documents).IsEmpty();
+        places.Host.ServesOriginalAs(First, null);
+        IndexTransfer retry = await places.Pairing.FetchAsync(s_index, scope, false, cancellationToken);
+        await Assert.That(retry.FellShort).IsFalse();
+        await Assert.That(places.ThisPc.RevisionsOf(s_index, s_dossier)).IsEquivalentTo(new[] { s_one });
+    }
+
+    /// <summary>
     /// The document can be here from an earlier run that went wrong. A dossier that appears on the host later is still
     /// not brought to it.
     /// </summary>
@@ -543,7 +573,7 @@ public sealed class IndexFetchTests
         await Assert.That(stopped.Steps).IsEquivalentTo(
         [
             new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.Done),
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, InMemoryPlace.Throttled) { Folder = Reports },
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.StepFailed) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left, PairingTexts.RunStopped)
         ], CollectionOrdering.Matching);
         await Assert.That(again.Stopped).IsNull();

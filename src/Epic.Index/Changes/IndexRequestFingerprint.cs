@@ -35,6 +35,15 @@ public static class IndexRequestFingerprint
     }
 
     /// <summary>
+    /// Binds approval to the complete draft going to the host, including source order and authored text.
+    /// </summary>
+    internal static string OutgoingDraft(DossierDraft draft)
+    {
+        JsonElement outgoing = JsonSerializer.SerializeToElement(draft, JsonSerializerOptions.Web);
+        return Write(writer => WriteCanonical(writer, outgoing));
+    }
+
+    /// <summary>
     /// Matches a retained draft from before the canonical layout was introduced.
     /// </summary>
     public static bool MatchesUnversionedDossier(string retainedHash, DossierRevision revision) =>

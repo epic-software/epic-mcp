@@ -104,7 +104,21 @@ public sealed class RequestWriter<TContext>(SqliteUnitOfWork<TContext> work, Tim
         };
     }
 
-    private static bool Names(RequestMade kept, RequestEffect? made) =>
-        made is not null && kept.Effects is [var effect] && string.Equals(effect.Kind, made.Kind, StringComparison.Ordinal)
-        && string.Equals(effect.Address, made.Address, StringComparison.Ordinal);
+    private static bool Names(RequestMade kept, IReadOnlyList<RequestEffect>? made)
+    {
+        if (made is null || kept.Effects.Count != made.Count)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < made.Count; i++)
+        {
+            if (kept.Effects[i].Kind != made[i].Kind || kept.Effects[i].Address != made[i].Address)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 }

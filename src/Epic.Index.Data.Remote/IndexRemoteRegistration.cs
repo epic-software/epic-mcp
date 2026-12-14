@@ -42,7 +42,8 @@ public static class IndexRemoteRegistration
         services.AddKeyedSingleton(IndexStorage.Connected, static (provider, _) =>
         {
             IndexApi api = provider.GetRequiredService<IndexApi>();
-            return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api), new RemoteIndexDossiers(api));
+            return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api), new RemoteIndexDossiers(api),
+                new RemoteIndexOffer(api));
         });
     }
 }

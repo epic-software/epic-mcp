@@ -168,10 +168,36 @@ public sealed class RequestWriterTests : IDisposable
         Write(Request());
 
         // Act
-        RequestWrite<string> result = Write(Request(), trace: new(address is null ? null : new(kind, address)));
+        RequestWrite<string> result = Write(Request(), trace: new(address is null ? null : [new(kind, address)]));
 
         // Assert
         await Assert.That(result).IsEqualTo(new RequestWrite<string>.Damaged(null));
+    }
+
+    [Test]
+    public async Task Write_ARepeatChecksEveryEffectInOrderWithoutChargingAgain()
+    {
+        RequestEffect first = new("created", Address);
+        RequestEffect second = new("created", "epic://thing/two");
+        RequestMade made = new([first, second], "Two things made.");
+
+        RequestWrite<string> initial = _sut.Write<string>(Request(), RequestBudget.None, () => s_workspace,
+            static _ => new(null), db =>
+            {
+                db.Things.AddRange(new Thing { Name = "one" }, new Thing { Name = "two" });
+                return new RequestStaging<string>.Staged(made);
+            }, static (_, _) => null, default);
+
+        await Assert.That(initial).IsEqualTo(new RequestWrite<string>.Committed(made, Repeated: false));
+        RequestWrite<string> repeat = Write(Request(), trace: new([first, second]));
+        var committed = (RequestWrite<string>.Committed)repeat;
+        await Assert.That(committed.Repeated).IsTrue();
+        await Assert.That(committed.Made.ToJson()).IsEqualTo(made.ToJson());
+        await Assert.That(Write(Request(), trace: new([first, first]))).IsEqualTo(new RequestWrite<string>.Damaged(null));
+        await Assert.That(Write(Request(), trace: new([first]))).IsEqualTo(new RequestWrite<string>.Damaged(null));
+        await Assert.That(Write(Request(), trace: new([second, first]))).IsEqualTo(new RequestWrite<string>.Damaged(null));
+        await Assert.That(_steps.Contains("budget")).IsFalse();
+        await Assert.That(ThingsAndRows()).IsEqualTo((2, 1));
     }
 
     [Test]
@@ -202,7 +228,7 @@ public sealed class RequestWriterTests : IDisposable
         }), _ =>
         {
             _steps.Add("trace");
-            return trace ?? new(new("created", Address));
+            return trace ?? new([new("created", Address)]);
         }, db =>
         {
             _steps.Add("stage");

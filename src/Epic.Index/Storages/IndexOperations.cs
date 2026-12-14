@@ -10,4 +10,7 @@ namespace Epic.Index;
 /// <param name="Catalogs">Lists and creates indexes and folders.</param>
 /// <param name="Documents">Uploads and reads documents.</param>
 /// <param name="Dossiers">Reads and saves dossiers.</param>
-public sealed record IndexOperations(IIndexCatalogs Catalogs, IIndexDocuments Documents, IIndexDossiers Dossiers);
+/// <param name="Offer">
+/// The operations and limits of the whole storage. Without one the storage accepts every operation and document size.
+/// </param>
+public sealed record IndexOperations(IIndexCatalogs Catalogs, IIndexDocuments Documents, IIndexDossiers Dossiers, IIndexOffer? Offer);

@@ -251,6 +251,12 @@ public sealed class ConnectedIndexToolTests : IDisposable
             && schema.GetProperty("properties").TryGetProperty("storage", out JsonElement member)
             && member.GetProperty("enum").EnumerateArray().Select(name => name.GetString()).SequenceEqual([Connected, "local"])
             && schema.GetProperty("required").EnumerateArray().Any(name => name.GetString() == "storage");
+        string[] storageTools =
+        [
+            .. s_slice, SummaryRequest, "index_dossier_list", "index_dossier_read", "index_dossier_activity",
+            "index_dossier_page_read", "index_dossier_source_read", "index_dossier_draft_read", "index_dossier_save", "index_dossier_upload"
+        ];
+        string[] hostTools = [.. storageTools, "index_fetch", "index_publish_preview", "index_publish", .. ToolSurface.NeedAHost];
 
         // Act
         IReadOnlyList<Tool> standalone = await ToolSurface.ListAsync(LocalIndexModule.Create(NoDatabase.Path), cancellationToken: cancellationToken);
@@ -259,11 +265,11 @@ public sealed class ConnectedIndexToolTests : IDisposable
 
         // Assert
         await Assert.That(connected.Select(Contract)).IsEquivalentTo(standalone.Select(Contract));
-        await Assert.That(standalone.Count(TakesStorage)).IsEqualTo(15);
-        await Assert.That(standalone.Select(tool => (TakesStorage(tool), NamesStorage(tool), tool.Annotations?.OpenWorldHint)).Distinct())
-            .IsEquivalentTo([(true, true, (bool?)false), (false, false, (bool?)false)]);
-        await Assert.That(connected.Select(tool => (TakesStorage(tool), NamesStorage(tool), tool.Annotations?.OpenWorldHint)).Distinct())
-            .IsEquivalentTo([(true, true, (bool?)true), (false, false, (bool?)false), (false, false, (bool?)true)]);
+        await Assert.That(standalone.Where(TakesStorage).Select(tool => tool.Name)).IsEquivalentTo(storageTools);
+        await Assert.That(standalone.Where(NamesStorage).Select(tool => tool.Name)).IsEquivalentTo(storageTools);
+        await Assert.That(standalone.Where(tool => tool.Annotations?.OpenWorldHint != false)).IsEmpty();
+        await Assert.That(connected.Where(tool => tool.Annotations?.OpenWorldHint is null)).IsEmpty();
+        await Assert.That(connected.Where(tool => tool.Annotations?.OpenWorldHint == true).Select(tool => tool.Name)).IsEquivalentTo(hostTools);
     }
 
     /// <summary>

@@ -88,7 +88,8 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   const [leaving, setLeaving] = useState<{ view: ViewId; hash?: string; apply: () => void; labels: readonly string[] }>()
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
   const viewContext: Omit<PageContext, "active" | "leavePage" | "checkoutActions"> = {
-    ...entryContext, workspaceSelectionSource, services: { bridge }, scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
+    ...entryContext, workspaceSelectionSource, services: { bridge, indexSummariesAvailable: launch.indexSummariesAvailable },
+    scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
     selectWorkspace: selection.select, holdWorkspaceSelection: selection.hold, openWithoutLinking: selection.openWithoutLinking,
     joinWorkspace,
   }

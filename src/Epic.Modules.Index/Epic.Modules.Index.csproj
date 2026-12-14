@@ -7,7 +7,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Epic.ContractTests" />
     <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
-    <ProjectReference Include="../Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
     <ProjectReference Include="../Epic.Mcp/Epic.Mcp.csproj" />
     <PackageReference Include="ModelContextProtocol" />
     <PackageReference Include="ModelContextProtocol.Extensions.Apps" />

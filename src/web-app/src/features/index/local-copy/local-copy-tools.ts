@@ -25,7 +25,7 @@ const comparison = shape<IndexComparison>({
   workspaceOnTheHost: flag,
   things: list(shape<PairedThing>({
     kind, id: text, name: text, state: oneOf(...pairedStates), localRevision: nullable(text), hostRevision: nullable(text),
-    folder: nullable(text), note: nullable(text), title: nullable(text), description: nullable(text),
+    folder: nullable(text), note: nullable(text), clashKey: nullable(text), title: nullable(text), description: nullable(text),
   })),
   plan: nullable(text),
   wouldSend: list(step),

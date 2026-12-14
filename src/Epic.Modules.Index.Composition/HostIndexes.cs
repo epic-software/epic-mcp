@@ -2,6 +2,7 @@ using Epic.Index.Data.Remote;
 using Epic.Index.Data.Remote.Api;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Modules.Index.Composition;
@@ -20,6 +21,12 @@ internal sealed class HostIndexes(HostSettings settings) : IIndexHostProvider
 
     /// <inheritdoc/>
     public string Address { get; } = settings.Address.ToString();
+
+    /// <inheritdoc/>
+    public IDisposable BeginOperation() => SignInScope.Begin();
+
+    /// <inheritdoc/>
+    public string? SignedInAs => SignInScope.SentAs;
 
     /// <inheritdoc/>
     public void ConfigureServices(IServiceCollection services)

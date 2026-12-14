@@ -65,7 +65,8 @@ test("things are sorted by who has to act, and one clash is named once", () => {
   const things = [
     thing("document", "new", "onlyLocal"), thing("dossier", "ahead", "localAhead"), thing("dossier", "behind", "hostAhead"), thing("document", "theirs", "onlyOnHost"),
     thing("dossier", "both", "changedInBoth"),
-    thing("document", "mine", "clash", { name: "Notes.md", folder: "Evidence", note }), thing("document", "other", "clash", { name: "notes.md", folder: "Evidence", note }),
+    thing("document", "mine", "clash", { name: "Notes.md", folder: "Evidence", note, clashKey: "mine" }),
+    thing("document", "other", "clash", { name: "notes.md", folder: "Evidence", note, clashKey: "mine" }),
   ]
   const ids = (list: { id: string }[]) => list.map(item => item.id)
   assert.deepEqual(ids(notPublished(comparison({ things }))), ["new", "ahead"])
@@ -100,10 +101,19 @@ test("two documents with one filename are told apart by their folder", () => {
   assert.equal(namesAmong([things[0]])(sent), "README.md")
 })
 
+test("the server pairs filename clashes even when browser case folding would join or split them", () => {
+  const clash = (id: string, name: string, clashKey: string) => thing("document", id, "clash", { name, folder: "Evidence", clashKey })
+  const things = [
+    clash("one", "K.md", "one"), clash("two", "K.md", "two"), clash("three", "ς.md", "three"),
+    clash("four", "K.md", "one"), clash("five", "K.md", "two"), clash("six", "σ.md", "three"),
+  ]
+  assert.deepEqual(needsAttention(comparison({ things })).map(item => item.id), ["one", "two", "three"])
+})
+
 test("the two sides of a filename clash have a note each and are one thing to look at", () => {
   // What the server says of such a clash: each document names the other one.
-  const mine = thing("document", "7k3m9q2d", "clash", { name: "Notes.md", folder: "Evidence", note: "The host has another document named Notes.md in folder Evidence, under the ID 9q2d7k3m." })
-  const theirs = thing("document", "9q2d7k3m", "clash", { name: "notes.md", folder: "evidence", note: "This PC has another document named notes.md in folder evidence, under the ID 7k3m9q2d." })
+  const mine = thing("document", "7k3m9q2d", "clash", { name: "Notes.md", folder: "Evidence", clashKey: "7k3m9q2d", note: "The host has another document named Notes.md in folder Evidence, under the ID 9q2d7k3m." })
+  const theirs = thing("document", "9q2d7k3m", "clash", { name: "notes.md", folder: "evidence", clashKey: "7k3m9q2d", note: "This PC has another document named notes.md in folder evidence, under the ID 7k3m9q2d." })
   const elsewhere = thing("document", "3m9q2d7k", "clash", { name: "Notes.md", folder: "Drafts", note: "Two sizes." })
   assert.deepEqual(needsAttention(comparison({ things: [mine, theirs, elsewhere] })), [mine, elsewhere])
 })

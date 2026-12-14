@@ -44,8 +44,8 @@ public sealed class HostSizeLimitTests : IDisposable
             MaximumWriteBytes = 1000
         };
         await using var connected = new ConnectedIndex(host);
-        var sut = new IndexPairing(new StoragePlace(new(thisPc.Catalogs, thisPc.Documents, thisPc.Dossiers)),
-            new StoragePlace(new(connected.Catalogs, connected.Documents, connected.Dossiers)));
+        var sut = new IndexPairing(new StoragePlace(new(thisPc.Catalogs, thisPc.Documents, thisPc.Dossiers, Offer: null)),
+            new StoragePlace(connected.Operations with { Dossiers = new ForwardingDossiers(connected.Dossiers) }));
 
         // Act
         PublishPlan plan = await sut.PlanAsync(new(CatalogSeed.Workspace, Key), null, false, cancellationToken);
@@ -55,6 +55,37 @@ public sealed class HostSizeLimitTests : IDisposable
             .IsEquivalentTo(["plain.md"]);
         await Assert.That(plan.WouldLeave.Select(static step => $"{step.Name}: {step.Reason}"))
             .IsEquivalentTo(["described.md: It is larger than the host takes."]);
+    }
+
+    // A provider can wrap just the declared dossier operations without knowing the document size limit.
+    private sealed class ForwardingDossiers(IIndexDossiers inner) : IIndexDossiers
+    {
+        public Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+            inner.ListDossiersAsync(workspaceId, shortKey, cancellationToken);
+
+        public Task<DossierEntry> SaveDossierAsync(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken) =>
+            inner.SaveDossierAsync(workspaceId, shortKey, draft, cancellationToken);
+
+        public Task<DossierEntry> UploadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
+            Guid? folderId, string fileName, string? contentBase64, string? contentText, string? title, string? executiveSummary,
+            CancellationToken cancellationToken) =>
+            inner.UploadDossierSourceAsync(workspaceId, shortKey, dossierId, uploadRevisionId, folderId, fileName, contentBase64,
+                contentText, title, executiveSummary, cancellationToken);
+
+        public Task<DossierRead> ReadDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId,
+            CancellationToken cancellationToken) => inner.ReadDossierAsync(workspaceId, shortKey, dossierId, revisionId, cancellationToken);
+
+        public Task<DossierPageRead> ReadDossierPageAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, Guid pageId,
+            CancellationToken cancellationToken) => inner.ReadDossierPageAsync(workspaceId, shortKey, dossierId, revisionId, pageId, cancellationToken);
+
+        public Task<string> ReadDossierSourceAsync(Guid workspaceId, string shortKey, Guid dossierId, Guid revisionId, string documentId,
+            CancellationToken cancellationToken) => inner.ReadDossierSourceAsync(workspaceId, shortKey, dossierId, revisionId, documentId, cancellationToken);
+
+        public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
+            inner.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken);
+
+        public Task<DossierActivityResult> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence,
+            CancellationToken cancellationToken) => inner.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence, cancellationToken);
     }
 
     private async Task<IndexTestApplication> PlaceAsync(string name, CancellationToken cancellationToken)

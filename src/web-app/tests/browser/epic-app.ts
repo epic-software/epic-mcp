@@ -895,7 +895,7 @@ if (params.has("app")) {
       : recent ? { ...openZulu, workspace: recent, context: workspaceContext, selectionSource: "recent" } : undefined
     const base = { enabledModules: views, module: launchView, reviewsAvailable: workspaceRoute && !params.has("noReviews"), canLinkWorkspaces,
       // `connected` stands for an installation with a host: Index then has the indexes on the host and the local ones.
-      indexConnected: params.has("connected") }
+      indexConnected: params.has("connected"), indexSummariesAvailable: !params.has("noSummaries") }
     const workspacesForLaunch = params.has("noCatalog") ? null : params.has("empty") ? []
       : params.has("foreignIndex") ? workspaces.slice(0, params.has("projectContext") ? 1 : 0) : workspaces
     let launch: object

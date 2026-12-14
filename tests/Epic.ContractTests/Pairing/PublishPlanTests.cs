@@ -369,7 +369,7 @@ public sealed class PublishPlanTests
         PublishPlanReference? readMine = PublishPlanText.Read(mine.ToText());
 
         // Assert
-        await Assert.That(whole.Digest).IsEqualTo("D6C7C75A4C7BA20B7F4C36F611A10E2526282F93E637E6C45938A9F75E6D1DA2");
+        await Assert.That(whole.Digest).IsEqualTo("24959217EB9AEA1B81605AD51BD46FE870809BFCA72589302F919233875B0894");
         await Assert.That(readWhole).IsEqualTo(new PublishPlanReference(s_index, null, false, whole.Digest));
         await Assert.That(readMine).IsEqualTo(new PublishPlanReference(s_index, s_dossier, true, mine.Digest));
         await Assert.That(whole.ToText()).IsEqualTo($"publish-v1.plain.{whole.Digest}@epic://index/5f1c2c1e-8b0a-4f43-9f55-0f6b9d2f7a10/designs");

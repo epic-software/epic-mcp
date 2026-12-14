@@ -344,8 +344,6 @@ internal sealed class InMemoryPlace : IPairedPlace
     {
         var admitted = AdmittedCopy.Create(command);
         StoredIndex index = Require(command.Destination.WorkspaceId, command.Destination.ShortKey);
-        IndexFolder folder = index.Folders.FirstOrDefault(held => SameName(held.Name, admitted.Folder))
-            ?? throw new IndexNotFoundException("Choose a folder in this index.");
         string id = admitted.Document.Id.Value;
         if (index.Documents.FirstOrDefault(held => held.Document.Id == id) is { } sameId)
         {
@@ -354,6 +352,8 @@ internal sealed class InMemoryPlace : IPairedPlace
                 : throw new IndexConflictException("The document ID holds other content in this index.");
         }
 
+        IndexFolder folder = index.Folders.FirstOrDefault(held => SameName(held.Name, admitted.Folder))
+            ?? throw new IndexNotFoundException("Choose a folder in this index.");
         if (index.Documents.Any(held => held.Document.FolderId == folder.Id && SameName(held.Document.OriginalFileName, admitted.Document.OriginalFileName)))
         {
             throw new IndexConflictException("A document with that filename already exists in this folder.");

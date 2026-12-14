@@ -116,6 +116,28 @@ public sealed class IndexPublishToolTests
     }
 
     /// <summary>
+    /// The host has changed and the retained envelope cannot be decoded. A fresh preview can still show what remains.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C28")]
+    public async Task Publish_DamagedReceipt_RequestsAFreshPreviewWithoutSending(CancellationToken cancellationToken)
+    {
+        var receipts = new InMemoryPublishReceipts();
+        await receipts.KeepAsync(KeptPlan, """["epic-index-publish-receipt-v1","e872f5a21c5858459872d98194f26e23","\ud800"]""", cancellationToken);
+        var pairing = ScriptedIndexPairing.AfterThePublish();
+        await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(pairing, receipts, cancellationToken, "accept");
+
+        CallToolResult result = await session.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+
+        JsonObject receipt = IndexRequestDoor.ReceiptOf(result);
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That((Text(receipt, "code"), Text(receipt, "retry"))).IsEqualTo(("storage_unavailable", "refresh"));
+        await Assert.That(pairing.Calls).IsEquivalentTo(new[] { ScriptedIndexPairing.Planned });
+        await Assert.That(session.Questions).IsEmpty();
+    }
+
+    /// <summary>
     /// A receipt is kept and the plan still holds: the host does not have what was sent, as after its data was removed.
     /// The person is asked again and everything is sent again, and nobody is told that it is already there.
     /// </summary>
@@ -146,9 +168,13 @@ public sealed class IndexPublishToolTests
     /// The host lost what was sent, the same plan runs again and stops halfway. A repeat after that does not get the receipt
     /// of the first run, which says that everything was sent.
     /// </summary>
+    /// <param name="retryTool">The app or model tool that retries the lost publish.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
-    public async Task Publish_RunAgainAfterTheHostLostIt_DoesNotKeepTheReceiptOfTheFirstRun(CancellationToken cancellationToken)
+    [Arguments(Tool)]
+    [Arguments("index_local_copy_publish")]
+    [EpicRequirement("REQ-C28")]
+    public async Task Publish_RunAgainAfterTheHostLostIt_DoesNotKeepTheReceiptOfTheFirstRun(string retryTool, CancellationToken cancellationToken)
     {
         // Arrange
         var receipts = new InMemoryPublishReceipts();
@@ -161,9 +187,10 @@ public sealed class IndexPublishToolTests
         {
             Publish = (_, _) => TransferSamples.Run([TransferSamples.OfDocument(), TransferSamples.OfLeftDossier()], new IndexStorageException("The host is gone."))
         };
-        await using (IndexPublishingSession again = await IndexPublishingSession.StartAsync(halfway, receipts, cancellationToken, "accept"))
+        await using (IndexPublishingSession again = await IndexPublishingSession.StartAsync(halfway, receipts, cancellationToken, "accept", apps: true))
         {
-            await again.CallAsync(Tool, new { plan = Plan }, cancellationToken);
+            await again.CallAsync(retryTool, new { plan = Plan }, cancellationToken);
+            await Assert.That(receipts.Kept).IsEmpty();
         }
 
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(ScriptedIndexPairing.AfterThePublish(), receipts, cancellationToken, "accept");
@@ -297,6 +324,7 @@ public sealed class IndexPublishToolTests
     /// <param name="protocolVersion">The revision the client connects with.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C27")]
     [Arguments(WorkspaceWire.Handshake)]
     [Arguments(WorkspaceWire.PerRequest)]
     public async Task Publish_EitherPlaceChangesWhileTheQuestionIsOpen_SendsNothing(string protocolVersion, CancellationToken cancellationToken)
@@ -327,6 +355,7 @@ public sealed class IndexPublishToolTests
     /// <param name="protocolVersion">The revision the client connects with.</param>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C28")]
     [Arguments(WorkspaceWire.Handshake)]
     [Arguments(WorkspaceWire.PerRequest)]
     public async Task Publish_AnotherCallCompletesWhileTheQuestionIsOpen_AnswersItsReceipt(string protocolVersion, CancellationToken cancellationToken)

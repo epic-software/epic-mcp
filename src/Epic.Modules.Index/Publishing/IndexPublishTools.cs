@@ -177,7 +177,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     {
         // The plan. Two spellings of one plan are one plan, so the request ID and the kept receipt go by its one form.
         PublishPlanReference? reference = PublishPlanText.Read(plan);
-        string text = reference is null ? plan ?? "" : PublishPlanText.Write(reference with { Digest = reference.Digest.ToUpperInvariant() });
+        string text = reference is null ? plan ?? "" : PublishPlanText.Write(reference);
         Guid requestId = TransferReceipts.PublishRequestId(text);
         if (reference is null)
         {

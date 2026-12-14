@@ -18,6 +18,7 @@
       "hostRevision": null,
       "folder": null,
       "note": null,
+      "clashKey": null,
       "title": "Published",
       "description": "An index with a copy"
     },
@@ -30,6 +31,7 @@
       "hostRevision": null,
       "folder": null,
       "note": null,
+      "clashKey": null,
       "title": null,
       "description": null
     },
@@ -42,6 +44,7 @@
       "hostRevision": null,
       "folder": "Sources",
       "note": null,
+      "clashKey": null,
       "title": null,
       "description": "What was measured"
     },
@@ -54,6 +57,7 @@
       "hostRevision": null,
       "folder": null,
       "note": null,
+      "clashKey": null,
       "title": null,
       "description": null
     }

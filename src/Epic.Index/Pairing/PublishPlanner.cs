@@ -13,27 +13,20 @@ namespace Epic.Index.Pairing;
 /// address, the choice and every thing of the comparison, so a change in either place within the scope gives another
 /// digest, and the plan of a preview cannot be run on another host or another state than the one the person saw. It also
 /// covers the title and the description that would go with an index or a document and the digest of each document
-/// that would be sent. A restore can reuse a document's ID with different bytes.
+/// and dossier draft that would be sent. A restore can reuse an ID with different content.
 /// </remarks>
 internal static class PublishPlanner
 {
-    private const string Layout = "publish-v3";
+    private const string Layout = "publish-v4";
     private const string MineTag = "epic-index-publish-mine-v1";
 
     /// <summary>
-    /// Names the dossiers whose sources decide whether a publish sends them: those it would send, when the comparison
-    /// left a document that one of them may name.
+    /// Checks the selected head and applies the same host revision choices during planning and dispatch.
     /// </summary>
-    /// <param name="comparison">The comparison the plan is computed from.</param>
-    /// <param name="publishMine">Whether the local version of a dossier that changed in both places goes to the host.</param>
-    /// <returns>The IDs of the dossiers to read the sources of; empty when no source can be left.</returns>
-    internal static IReadOnlyList<Guid> DossiersToCheck(IndexComparison comparison, bool publishMine)
-    {
-        ArgumentNullException.ThrowIfNull(comparison);
-        return !comparison.WorkspaceOnTheHost || !comparison.Things.Any(IsLeftDocument)
-            ? []
-            : [.. comparison.Things.Where(thing => IsSent(thing, publishMine)).Select(thing => Guid.Parse(thing.Id))];
-    }
+    internal static DossierDraft? ForHost(PairedThing thing, DossierDraft draft) =>
+        draft.DossierId == Guid.Parse(thing.Id) && draft.RevisionId == thing.LocalRevision && RevisionToSend(thing) is { } revision
+            ? draft with { RevisionId = revision, ExpectedRevisionId = thing.HostRevision }
+            : null;
 
     /// <summary>
     /// Computes the plan of a publish.
@@ -44,7 +37,7 @@ internal static class PublishPlanner
     /// there.
     /// </param>
     /// <param name="sources">
-    /// For each dossier of <see cref="DossiersToCheck"/>, the IDs of the documents that its newest local revision
+    /// For each candidate dossier, the IDs of the documents that its newest local revision
     /// names as sources.
     /// </param>
     /// <returns>
@@ -172,6 +165,11 @@ internal static class PublishPlanner
                     writer.WriteString("documentDigest", digest);
                 }
 
+                if (thing.DossierDigest is { } draftDigest)
+                {
+                    writer.WriteString("dossierDigest", draftDigest);
+                }
+
                 if (thing.IsTooLargeForTheHost)
                 {
                     // Another limit of the host gives another plan, so the person sees what is left before it is left.
@@ -226,7 +224,10 @@ internal static class PublishPlanner
         _ => null
     };
 
-    private static bool IsSent(PairedThing thing, bool publishMine) => thing.Kind == PairedKind.Dossier
+    /// <summary>
+    /// Identifies the drafts that need approval unless a source is left behind.
+    /// </summary>
+    internal static bool IsSent(PairedThing thing, bool publishMine) => thing.Kind == PairedKind.Dossier
         && (thing.State is PairedState.OnlyLocal or PairedState.LocalAhead || (publishMine && thing.State == PairedState.ChangedInBoth));
 
     private static bool IsLeftDocument(PairedThing thing) =>

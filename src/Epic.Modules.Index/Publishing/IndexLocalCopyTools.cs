@@ -32,7 +32,10 @@ namespace Epic.Modules.Index.Publishing;
 /// <param name="pairing">Compares the two places and carries what differs.</param>
 /// <param name="indexAccess">Checks that the local index is available to this caller.</param>
 /// <param name="authorization">The permissions and the budget of the caller.</param>
-internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, IIndexAccess indexAccess, ICapabilityAuthorization authorization)
+/// <param name="storages">Identifies the host whose receipt may need invalidation.</param>
+/// <param name="receipts">The model's completed publishes, when retained by this installation.</param>
+internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, IIndexAccess indexAccess, ICapabilityAuthorization authorization,
+    IndexStorages storages, IIndexPublishReceipts? receipts = null)
 {
     /// <summary>
     /// Names the app tool that compares an index on this PC with the host.
@@ -124,7 +127,8 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, IIndexA
         {
             PublishPlanReference reference = PublishPlanText.Read(plan) ?? throw new IndexRuleException(NotAPlan, PairingRefusals.Plan);
             var publish = new PublishIndex(pairing, indexAccess, authorization);
-            PublishOutcome outcome = await publish.ExecuteAsync(reference, new PublishConfirmation(requestContext, confirmed), cancellationToken);
+            PublishHistory? history = receipts is null ? null : new(receipts, PublishPlanText.KeptUnder(PublishPlanText.Write(reference), storages.HostAddress));
+            PublishOutcome outcome = await publish.ExecuteAsync(reference, new PublishConfirmation(requestContext, confirmed), cancellationToken, history);
             return outcome switch
             {
                 PublishOutcome.Changed => throw new IndexRuleException(PlanChanged, PairingRefusals.Plan),

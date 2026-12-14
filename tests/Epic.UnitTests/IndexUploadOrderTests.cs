@@ -189,12 +189,14 @@ public sealed class IndexUploadOrderTests
     }
 
     [Test]
+    [Arguments(FileName)]
+    [Arguments("evidence.md")]
     [EpicRequirement("index-upload")]
-    public async Task UploadAsync_FileNameTakenBetweenTheReadAndTheWrite_IsAConflictThatStagesNoReceiptAndCommitsNothing()
+    public async Task UploadAsync_FileNameTakenBetweenTheReadAndTheWrite_IsAConflictThatStagesNoReceiptAndCommitsNothing(string competingName)
     {
         // Arrange
         WithIndexAndFolder();
-        var other = new IndexDocument(OtherDocumentIdText, FolderId, "Other evidence", "", ContentSize, FileName);
+        var other = new IndexDocument(OtherDocumentIdText, FolderId, "Other evidence", "", ContentSize, competingName);
         _storage.BeforeNextWrite = () => _storage.AddDocument(ShortKey, new RetainedDocument(other, OtherDigest));
 
         // Act

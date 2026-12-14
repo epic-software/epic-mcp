@@ -97,8 +97,9 @@ internal sealed class SqliteIndexPublishReceipts(IDbContextFactory<IndexDbContex
                 && root[1].ValueKind == JsonValueKind.String && Guid.TryParseExact(root[1].GetString(), "N", out _)
                 && root[2].ValueKind == JsonValueKind.String ? root[2].GetString()! : kept;
         }
-        catch (JsonException)
+        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
         {
+            // Escaped invalid text can parse successfully and fail only when GetString decodes it.
             return kept;
         }
     }

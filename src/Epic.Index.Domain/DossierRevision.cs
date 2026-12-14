@@ -120,12 +120,7 @@ public sealed class DossierRevision
                 placed += claim.Content.Length;
             }
 
-            if (placed > DossierPage.MaximumPlacedText)
-            {
-                throw new IndexRuleException(
-                    $"The statements placed on one page may add at most {DossierPage.MaximumPlacedText} characters to it, and a statement counts each time it is placed.",
-                    nameof(statements));
-            }
+            DossierPage.RequirePlacedText(placed, nameof(statements));
         }
 
         if (usedClaims.Count != claims.Count)

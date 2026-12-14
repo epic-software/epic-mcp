@@ -75,6 +75,29 @@ public sealed class SignInScopeTests
         await Assert.That(() => SignInScope.Require(original)).ThrowsExactly<HostUnavailableException>();
     }
 
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task Read_RetryAfterAnotherSignIn_StopsBeforeSecondAttempt(bool scoped, bool disconnected,
+        CancellationToken cancellationToken)
+    {
+        ScriptedHost host = disconnected
+            ? new ScriptedHost().Fail(new HttpRequestException("Connection reset."))
+            : new ScriptedHost().Answer(503);
+        host.Answer(200, "{}");
+        using var transport = new HostTransport(host, TimeSpan.FromSeconds(30));
+        var connection = new HostConnection(ConnectedIndex.Settings, transport, new ChangingSignIn("first", "second"));
+        using SignInScope? scope = scoped ? SignInScope.Begin() : null;
+
+        Func<Task> read = () => connection.ReadAsync("/api/index/one", "application/json", MaximumAnswerBytes, cancellationToken);
+
+        HostUnavailableException failure = (await Assert.That(read).ThrowsExactly<HostUnavailableException>())!;
+        await Assert.That((failure.Reason, host.Requests.Count)).IsEqualTo((HostUnavailableReason.SignInChanged, 1));
+    }
+
     // Gives the token of the next sign-in with every request, as when somebody signs in again after each.
     private sealed class ChangingSignIn(params string[] signIns) : IHostAccessTokens
     {

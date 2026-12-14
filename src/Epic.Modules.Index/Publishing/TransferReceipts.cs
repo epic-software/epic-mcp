@@ -3,8 +3,8 @@ using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using Epic.Index;
+using Epic.Index.Domain;
 using Epic.Index.Pairing;
-using Epic.Infra.Hosted.Http;
 using Epic.Mcp;
 using Epic.Requests;
 
@@ -215,11 +215,12 @@ internal static class TransferReceipts
             ShareBudgetExceededException budget => BudgetSpent(transfer, budget),
             IndexThrottledException { RetryAfter: { } wait } => $"{HostIsBusy} {Wait(wait)}, then go on with the rest.",
             IndexThrottledException => $"{HostIsBusy} Wait a minute, then go on with the rest.",
-            { InnerException: HostUnavailableException { Reason: HostUnavailableReason.SignInChanged } } => SignInChanged,
-            { InnerException: HostUnavailableException { Reason: HostUnavailableReason.SignInUnavailable or HostUnavailableReason.KeptSignInUnavailable } } =>
-                SignInUnavailable,
-            { InnerException: HostUnavailableException } => HostUnreachable,
-            _ => $"This stopped before its end, at a step that failed. What was said about that step: {failure.Message}"
+            IndexStorageException { Reason: IndexStorageFailureReason.SignInChanged } => SignInChanged,
+            IndexStorageException { Reason: IndexStorageFailureReason.SignInUnavailable } => SignInUnavailable,
+            IndexStorageException { Reason: IndexStorageFailureReason.HostUnreachable } => HostUnreachable,
+            IndexRuleException { Member: PairingRefusals.Plan } => failure.Message,
+            IndexAccessDeniedException => "The transfer stopped because access was refused. Check the completed steps before continuing.",
+            _ => "The transfer stopped before it finished. Check the completed steps before continuing."
         };
     }
 
@@ -251,9 +252,9 @@ internal static class TransferReceipts
     }
 
     // Whether a place can hold something else than when the request was made: the run stored something, found something
-    // that was not there before, or lost the answer to a write. A step that was left changed nothing.
+    // that was not there before, detected a change since comparison or lost the answer to a write.
     private static bool MayHaveChanged(IndexTransfer transfer, ToolFailure? stopped) =>
-        stopped?.WriteOutcome == WriteOutcome.Unknown || transfer.Steps.Any(step => step.Fate != TransferFate.Left);
+        transfer.ComparisonPassed || stopped?.WriteOutcome == WriteOutcome.Unknown || transfer.Steps.Any(step => step.Fate != TransferFate.Left);
 
     // The run reached its end, and a storage refused a step that the run set out to do, such as a document that is
     // larger than the host takes in one request. What was stored stays. A run in which every step was refused stored

@@ -209,6 +209,7 @@ public sealed class RemoteIndexFailureTests
             + $"Try again in a moment. If this keeps happening, sign in again: run this command in a terminal on this PC: {ConnectedIndex.SignInCommand}");
         await Assert.That(((failure.InnerException as HostUnavailableException)?.Reason, host.Requests.Count))
             .IsEqualTo(((HostUnavailableReason?)HostUnavailableReason.SignInUnavailable, 0));
+        await Assert.That(failure.Reason).IsEqualTo(IndexStorageFailureReason.SignInUnavailable);
     }
 
     [Test]
@@ -227,6 +228,7 @@ public sealed class RemoteIndexFailureTests
         // Assert
         IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
         await Assert.That(failure.InnerException).IsTypeOf<HostUnavailableException>();
+        await Assert.That(failure.Reason).IsEqualTo(IndexStorageFailureReason.HostUnreachable);
         await Assert.That(host.Requests.Count).IsEqualTo(2);
     }
 

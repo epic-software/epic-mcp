@@ -24,7 +24,7 @@ test("the Index gateway calls its own MCP tools and sends the summary request th
       assert.match(content.text, /\{"requestId":"request-42"\}$/)
       return {}
     },
-  })
+  }, undefined, { summariesAvailable: true })
 
   assert.deepEqual(await gateway.requestSummary(input), { requestId: "request-42", delivery: "accepted" })
 })
@@ -61,7 +61,7 @@ test("a gateway names its storage in every call but the one that is found by a r
   ] as const
   for (const { storage, connected, sends } of pages) {
     sent.length = 0
-    const gateway = createIndexGateway(bridge, storage, connected)
+    const gateway = createIndexGateway(bridge, storage, { connected })
     const named = sends ? { storage: sends } : {}
     assert.equal(gateway.storage, storage)
     assert.equal(gateway.named, sends)
@@ -91,7 +91,7 @@ test("an own page of a connected installation names the host in a write", async 
       sent.push(params)
       return { content: [], structuredContent: { id: "folder-1", workspaceId: "team", indexKey: "research", name: "Sources", storage: "connected" } }
     },
-  }, undefined, true)
+  }, undefined, { connected: true })
 
   await gateway.call("createFolder", { workspaceId: "team", shortKey: "research", name: "Sources" })
 
@@ -104,26 +104,32 @@ test("a host without conversation messages cannot reserve a summary request", as
     async openLink() { assert.fail("Opened a link without user navigation.") },
     async callServerTool() { assert.fail("Reserved a summary request without a conversation host.") },
     async sendMessage() { assert.fail("Sent a message without host support.") },
-  })
+  }, undefined, { summariesAvailable: true })
 
   assert.equal(gateway.canSummarize, false)
   await assert.rejects(gateway.requestSummary({ workspaceId: "workspace", shortKey: "KB", documentId: "document", suggestTitle: false }), /cannot send a summary request/)
 })
 
-test("only a page of the storage on the host offers no summary in a client that takes messages", () => {
+test("a client that takes messages can request summaries only for local storage that serves them", async () => {
   const bridge = {
     getHostCapabilities: () => ({ message: { text: {} } }),
     async openLink() { assert.fail("Opened a link while a page was opened.") },
     async callServerTool() { assert.fail("Called a tool while a page was opened.") },
     async sendMessage() { assert.fail("Sent a message while a page was opened.") },
   }
-  const offers = (...page: [storage?: "local", connected?: boolean]) => {
-    return createIndexGateway(bridge, ...page).canSummarize
-  }
+  const local = createIndexGateway(bridge, "local", { connected: true, summariesAvailable: true })
+  const standalone = createIndexGateway(bridge, undefined, { summariesAvailable: true })
+  assert.equal(local.canSummarize, true)
+  assert.equal(standalone.canSummarize, true)
 
-  assert.equal(offers(undefined, true), false)
-  assert.equal(offers("local", true), true)
-  assert.equal(offers(undefined, false), true)
+  for (const gateway of [
+    createIndexGateway(bridge, undefined, { connected: true, summariesAvailable: true }),
+    createIndexGateway(bridge, "local", { connected: true, summariesAvailable: false }),
+    createIndexGateway(bridge),
+  ]) {
+    assert.equal(gateway.canSummarize, false)
+    await assert.rejects(gateway.requestSummary({ workspaceId: "workspace", shortKey: "KB", documentId: "document", suggestTitle: false }), /cannot send a summary request/)
+  }
 })
 
 test("external links use the host and surface application errors and rejected requests", async () => {

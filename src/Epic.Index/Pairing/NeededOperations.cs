@@ -35,22 +35,24 @@ internal static class NeededOperations
     /// <summary>
     /// Names what a fetch needs.
     /// </summary>
-    /// <param name="comparison">The comparison the fetch carries out.</param>
-    /// <param name="takeHost">Whether the version of the host is taken of a dossier that changed in both places.</param>
-    /// <returns>The read of an original and the read of a draft, as far as the fetch would bring a document or a dossier.</returns>
-    internal static IReadOnlyList<string> OfFetch(IndexComparison comparison, bool takeHost)
+    /// <param name="documents">Whether the fetch needs any originals.</param>
+    /// <param name="dossiers">Whether the fetch needs any drafts.</param>
+    /// <returns>The necessary reads, including pinned source evidence for incoming documents.</returns>
+    internal static IReadOnlyList<string> OfFetch(bool documents, bool dossiers)
     {
-        ArgumentNullException.ThrowIfNull(comparison);
         List<string> needed = [];
-        if (comparison.Things.Any(thing => thing is { Kind: PairedKind.Document, State: PairedState.OnlyOnHost }))
+        if (documents)
         {
             needed.Add(IndexContractOperations.ReadDocumentOriginal);
         }
 
-        if (comparison.Things.Any(thing => thing.Kind == PairedKind.Dossier
-            && (thing.State is PairedState.OnlyOnHost or PairedState.HostAhead || (takeHost && thing.State == PairedState.ChangedInBoth))))
+        if (dossiers)
         {
             needed.Add(IndexContractOperations.ReadDossierDraft);
+            if (documents)
+            {
+                needed.Add(IndexContractOperations.ReadDossier);
+            }
         }
 
         return needed;

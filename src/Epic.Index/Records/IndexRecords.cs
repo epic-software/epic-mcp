@@ -153,6 +153,11 @@ public sealed record IndexSummaryUpdate(string Description, string? SuggestedTit
 public class IndexStorageException(string message, Exception? inner = null) : Exception(message, inner)
 {
     /// <summary>
+    /// Gets the cause when a caller can use it without repeating advice that applies only to one request.
+    /// </summary>
+    public IndexStorageFailureReason Reason { get; init; }
+
+    /// <summary>
     /// Gets what the keeper of the data stated about the write that failed, or <see langword="null"/> when it stated
     /// nothing or the operation was a read.
     /// </summary>

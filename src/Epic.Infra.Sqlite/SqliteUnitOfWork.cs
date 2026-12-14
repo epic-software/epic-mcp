@@ -302,12 +302,32 @@ public sealed class SqliteUnitOfWork<TContext>(
             _admitted = Stopwatch.GetTimestamp();
             cancellationToken.ThrowIfCancellationRequested();
 
-            connection.DefaultTimeout = beginTimeout;
-            SqliteWriterQueue.SetNativeTimeout(connection, beginTimeout);
+            // A provider timeout is a whole number of seconds. Zero means unlimited. Use its shortest finite
+            // wait for cancellable calls and retain the original deadline across attempts.
+            int attempt = cancellationToken.CanBeCanceled ? 1 : beginTimeout;
+            connection.DefaultTimeout = attempt;
+            SqliteWriterQueue.SetNativeTimeout(connection, attempt);
             try
             {
-                Transaction = Context.Database.BeginTransaction();
-                _acquired = Stopwatch.GetTimestamp();
+                while (true)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        Transaction = Context.Database.BeginTransaction();
+                        _acquired = Stopwatch.GetTimestamp();
+                        cancellationToken.ThrowIfCancellationRequested();
+                        break;
+                    }
+                    catch (SqliteException error) when (cancellationToken.CanBeCanceled && error.SqliteErrorCode is 5 or 6)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (beginTimeout != 0 && Stopwatch.GetElapsedTime(_admitted) >= TimeSpan.FromSeconds(beginTimeout))
+                        {
+                            throw;
+                        }
+                    }
+                }
             }
             finally
             {
@@ -348,7 +368,7 @@ public sealed class SqliteUnitOfWork<TContext>(
 
             // The turn ends after the transaction, so the next writer of this process finds the database free.
             Release(_turn);
-            if (_queued != 0 && SqliteWriteMetrics.Duration.Enabled)
+            if (_queued != 0)
             {
                 // Emit only after releasing the queue. A listener must never extend the writer lock.
                 string outcome = _committed ? "committed" : primary is OperationCanceledException ? "cancelled"
@@ -390,10 +410,20 @@ internal static class SqliteWriteMetrics
 {
     private static readonly Meter s_meter = new("Epic.Infra.Sqlite");
 
-    /// <summary>
-    /// Measures the three phases of each write in seconds.
-    /// </summary>
-    internal static Histogram<double> Duration { get; } = s_meter.CreateHistogram<double>("epic.sqlite.write.duration", "s");
+    private static readonly Histogram<double>? s_duration = CreateDuration();
+
+    private static Histogram<double>? CreateDuration()
+    {
+        try
+        {
+            return s_meter.CreateHistogram<double>("epic.sqlite.write.duration", "s");
+        }
+        catch (Exception)
+        {
+            // A listener can throw on publication. Do not poison the type initializer for every later write.
+            return null;
+        }
+    }
 
     /// <summary>
     /// Includes failed attempts only for the phases they reached.
@@ -402,6 +432,11 @@ internal static class SqliteWriteMetrics
     {
         try
         {
+            if (s_duration is not { Enabled: true } duration)
+            {
+                return;
+            }
+
             Measure("queue", queued, admitted == 0 ? released : admitted);
             if (admitted != 0)
             {
@@ -412,13 +447,13 @@ internal static class SqliteWriteMetrics
             {
                 Measure("hold", acquired, released);
             }
+
+            void Measure(string phase, long start, long end) =>
+                duration.Record(Stopwatch.GetElapsedTime(start, end).TotalSeconds, new("context", context), new("phase", phase), new("outcome", outcome));
         }
         catch (Exception)
         {
             // An observer cannot turn a committed write into an apparent failure.
         }
-
-        void Measure(string phase, long start, long end) =>
-            Duration.Record(Stopwatch.GetElapsedTime(start, end).TotalSeconds, new("context", context), new("phase", phase), new("outcome", outcome));
     }
 }

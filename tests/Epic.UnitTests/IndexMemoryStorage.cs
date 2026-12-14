@@ -78,7 +78,7 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
     internal void AddDocument(string shortKey, RetainedDocument retained)
     {
         _documents.Add((shortKey, retained.Document.Id), retained);
-        _takenFileNames.Add((retained.Document.FolderId, retained.Document.OriginalFileName));
+        _takenFileNames.Add((retained.Document.FolderId, IndexNameKey.Write(retained.Document.OriginalFileName)));
     }
 
     internal void AddReceipt(Guid uploadId, RetainedUpload retained) => _receipts.Add(uploadId, retained);
@@ -154,7 +154,7 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
         Task.FromResult(_documents.GetValueOrDefault((shortKey, documentId)));
 
     Task<bool> IIndexDocumentRepository.IsFileNameTakenAsync(Guid folderId, string fileName, CancellationToken cancellationToken) =>
-        Task.FromResult(_takenFileNames.Contains((folderId, fileName)));
+        Task.FromResult(_takenFileNames.Contains((folderId, IndexNameKey.Write(fileName))));
 
     Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path lists documents.");

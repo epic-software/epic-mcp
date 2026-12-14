@@ -221,7 +221,7 @@ public sealed class HostConnectionRefusalTests
         // Arrange
         ScriptedHost host = new ScriptedHost().Answer(401).Answer(503).Answer(200, "{}");
         using HostTransport transport = Transport(host);
-        HostConnection connection = Sut(transport, new FixedHostTokens(Token, Renewed));
+        HostConnection connection = Sut(transport, new FixedHostTokens(Token, Renewed, keepRenewal: true));
 
         // Act
         HostAnswer answer = await connection.ReadAsync(Path, Json, 1024, cancellationToken);

@@ -59,12 +59,12 @@ const requestKeyed: ReadonlySet<keyof IndexResults> = new Set(["summaryStatus"])
  * refuses a write that names no storage. In a standalone installation it names none, and the server answers from its
  * only storage, as it did before storages existed.
  */
-export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge, storage?: IndexStorage, connected = false) {
+export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge, storage?: IndexStorage,
+  { connected = false, summariesAvailable = false }: { connected?: boolean; summariesAvailable?: boolean } = {}) {
   const named: NamedStorage | undefined = storage ?? (connected ? "connected" : undefined)
   const canMessage = Boolean(app.getHostCapabilities()?.message?.text)
-  // The storage on the host has no summaries, so its pages ask for none after an upload and offer none for a document.
-  // Elsewhere a summary needs a client that takes a message, because the model in the conversation writes it.
-  const canSummarize = canMessage && named !== "connected"
+  // Only a local storage can offer summaries. The client must also accept messages for the model that writes them.
+  const canSummarize = summariesAvailable && named !== "connected" && canMessage
   const client = createToolClient(app)
 
   // The parser of the operation is the only way server data gets its type: a result of another shape fails
@@ -113,7 +113,7 @@ export function createIndexGateway(app: ToolBridge & MessageBridge & LinkBridge,
   }
 
   async function requestSummary(args: IndexRequests["requestSummary"]) {
-    if (!canMessage) throw new Error("This host cannot send a summary request to the conversation.")
+    if (!canSummarize) throw new Error("This page cannot send a summary request to the conversation.")
     const { requestId, suggestTitle } = await call("requestSummary", args)
 
     const text = [

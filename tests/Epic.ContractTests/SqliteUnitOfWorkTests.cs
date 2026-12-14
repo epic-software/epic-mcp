@@ -1,9 +1,12 @@
 using System.Data.Common;
 using System.Diagnostics.Metrics;
+using System.Reflection;
+using System.Runtime.Loader;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Epic.ContractTests;
 
@@ -51,6 +54,67 @@ public sealed class SqliteUnitOfWorkTests
             "context=OperationContext,phase=acquire,outcome=committed",
             "context=OperationContext,phase=hold,outcome=committed"
         ], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task Write_WhenAListenerThrowsOnPublication_StillAcknowledgesThisAndLaterCommits()
+    {
+        // A fresh copy isolates first publication from writes in other tests.
+        var isolated = new AssemblyLoadContext(null, isCollectible: true);
+        try
+        {
+            isolated.LoadFromAssemblyPath(typeof(SqliteUnitOfWork<>).Assembly.Location);
+            Assembly tests = isolated.LoadFromAssemblyPath(typeof(SqliteUnitOfWorkTests).Assembly.Location);
+            Func<string, Func<int>> bind = tests.GetType(typeof(SqliteUnitOfWorkTests).FullName!)!
+                .GetMethod(nameof(BindWrite), BindingFlags.Static | BindingFlags.NonPublic)!
+                .CreateDelegate<Func<string, Func<int>>>();
+
+            using var directory = new TemporaryDirectory();
+            Func<int> write = bind(directory.Path);
+            int publications = 0;
+            int first;
+            using (var listener = new MeterListener())
+            {
+                int thread = Environment.CurrentManagedThreadId;
+                bool armed = false;
+                listener.InstrumentPublished = (instrument, _) =>
+                {
+                    if (armed && thread == Environment.CurrentManagedThreadId && instrument.Name == "epic.sqlite.write.duration")
+                    {
+                        publications++;
+                        throw new InvalidOperationException("The listener failed during publication.");
+                    }
+                };
+                listener.Start();
+                armed = true;
+                first = write();
+            }
+
+            int second = write();
+            await Assert.That(publications).IsEqualTo(1);
+            await Assert.That((first, second)).IsEqualTo((1, 2));
+        }
+        finally
+        {
+            isolated.Unload();
+        }
+    }
+
+    private static Func<int> BindWrite(string path)
+    {
+        Factory factory = Prepare(path);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        return () =>
+        {
+            work.Write(db =>
+            {
+                db.Database.ExecuteSqlRaw("INSERT INTO Entries DEFAULT VALUES");
+                return new SqliteWrite<bool>(true, HasWrite: true);
+            }, static (_, _) => null, default);
+            using OperationContext reopened = factory.CreateDbContext();
+            return Count(reopened);
+        };
     }
 
     [Test]
@@ -185,6 +249,48 @@ public sealed class SqliteUnitOfWorkTests
 
         // Assert: the provider alone would hold the caller for the whole timeout of the connection.
         await Assert.That(async () => await waiting).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    [Arguments(1)]
+    [Arguments(30)]
+    public async Task WriteAsync_CancellationDuringAnIndependentWriterWait_StopsBeforeTheCallback(int timeout)
+    {
+        using var directory = new TemporaryDirectory();
+        using var request = new CancellationTokenSource();
+        var cancel = new CancellationAtTheWriteLock(request);
+        Factory factory = Prepare(directory.Path, cancel, timeoutInSeconds: timeout);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        using OperationContext holder = factory.CreateDbContext();
+        using var connection = new SqliteConnection(holder.Database.GetConnectionString());
+        connection.Open();
+        using SqliteTransaction transaction = connection.BeginTransaction();
+
+        Task<bool> waiting = Writing(() => work.WriteAsync<bool>(
+            static _ => throw new InvalidOperationException("A cancelled write entered the callback."),
+            static (_, _) => null, request.Token)).Unwrap();
+
+        await Assert.That(async () => await waiting.WaitAsync(TimeSpan.FromSeconds(5))).Throws<OperationCanceledException>();
+        await Assert.That(cancel.Asked.IsCompletedSuccessfully).IsTrue();
+    }
+
+    [Test]
+    public async Task WriteAsync_CancellableWaitRetainsTheFullTimeoutUntilTheIndependentWriterFinishes(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        Factory factory = Prepare(directory.Path, timeoutInSeconds: 7);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        using OperationContext holder = factory.CreateDbContext();
+        using IDbContextTransaction transaction = holder.Database.BeginTransaction();
+
+        Task<int> waiting = Writing(() => work.WriteAsync(static db => Task.FromResult(new SqliteWrite<int>(
+            db.Database.SqlQueryRaw<int>("SELECT timeout AS Value FROM pragma_busy_timeout").Single(), HasWrite: false)),
+            static (_, _) => null, cancellationToken)).Unwrap();
+        // Keep the other writer past one short attempt, but well within the original timeout.
+        await Task.Delay(TimeSpan.FromMilliseconds(1500), cancellationToken);
+        transaction.Commit();
+
+        await Assert.That(await waiting).IsEqualTo(7000);
     }
 
     [Test]

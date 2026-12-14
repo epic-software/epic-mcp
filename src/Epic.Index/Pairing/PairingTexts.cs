@@ -88,6 +88,11 @@ internal static class PairingTexts
     internal const string NoWorkspaceOnTheHost = "The host has no workspace with this ID, so nothing can be published there.";
 
     /// <summary>
+    /// The transfer reports the cause separately. Advice for one request could contradict earlier completed steps.
+    /// </summary>
+    internal const string StepFailed = "The transfer failed at this step.";
+
+    /// <summary>
     /// Why a step is left that a run did not reach, or did not get leave to send.
     /// </summary>
     internal const string RunStopped = "The run stopped before this step.";
@@ -108,6 +113,11 @@ internal static class PairingTexts
     /// Why a fetch leaves a dossier whose newest revision on the host is not the one that was compared.
     /// </summary>
     internal const string ChangedOnTheHostSinceComparison = "It changed on the host since the comparison, so fetch it again.";
+
+    /// <summary>
+    /// Why a fetch left an original that disagrees with a pinned dossier.
+    /// </summary>
+    internal const string DifferentSource = "The original differs from the source saved with the dossier. Fetch it again.";
 
     /// <summary>
     /// Why a document clashes that both places list with one size and whose original did not come with that size.

@@ -44,7 +44,9 @@ public sealed class DesignerScenarioCreationTests
             ScenarioStepInput[] steps = [.. Enumerable.Range(0, count).Select(i => new ScenarioStepInput($"s{i}", $"Step {i}", "Read a quote", i))];
             ScenarioCreationPlan plan = seed with
             {
-                Id = $"quote-{count}", RootFlow = new("root", "Quote request", steps), RequirementLinks = [],
+                Id = $"quote-{count}",
+                RootFlow = new("root", "Quote request", steps),
+                RequirementLinks = [],
                 Narrative = seed.Narrative with { Placement = null }
             };
 

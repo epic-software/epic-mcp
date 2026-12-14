@@ -1,8 +1,10 @@
+using System.Text.Json;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
+using Epic.Requests;
 using Epic.Testing;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
@@ -47,6 +49,26 @@ public sealed class IndexPublishReceiptTests : IDisposable
         // Assert
         await Assert.That(kept).IsEqualTo(Receipt);
         await Assert.That((await Sut.FindAsync(Plan, cancellationToken))?.Text).IsEqualTo(Receipt);
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C28")]
+    public async Task Find_AnUnreadableEnvelopeReturnsTheDamagedReceiptForClassification(CancellationToken cancellationToken)
+    {
+        const string Damaged = """["epic-index-publish-receipt-v1","e872f5a21c5858459872d98194f26e23","\ud800"]""";
+        await TestDatabase.CreateAsync(Database, cancellationToken);
+        await Sut.KeepAsync(Plan, Receipt, cancellationToken);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(Database))
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE IndexPublishReceipts SET ReceiptJson = {Damaged}", cancellationToken);
+        }
+
+        IndexPublishReceipt? kept = await Sut.FindAsync(Plan, cancellationToken);
+
+        await Assert.That(kept!.Text).IsEqualTo(Damaged);
+        await Assert.That(kept.Revision).IsEqualTo(Damaged);
+        await Assert.That(() => RequestMade.Read(kept.Text)).ThrowsExactly<JsonException>();
+        await Assert.That(await Sut.KeepAsync(Plan, LaterReceipt, cancellationToken)).IsEqualTo(Damaged);
     }
 
     [Test]

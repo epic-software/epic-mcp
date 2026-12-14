@@ -25,6 +25,7 @@ export type PairedThing = {
   hostRevision: string | null
   folder: string | null
   note: string | null
+  clashKey: string | null
   /** What a publish sends along with an index or a document that is only on this PC. Null for everything else. */
   title: string | null
   description: string | null
@@ -135,10 +136,9 @@ export function needsAttention(comparison: IndexComparison): PairedThing[] {
   const clashes = new Set<string>()
   return comparison.things.filter(thing => {
     if (thing.state !== "hostAhead" && thing.state !== "changedInBoth" && thing.state !== "clash") return false
-    if (thing.kind !== "document" || thing.state !== "clash") return true
-    const filename = JSON.stringify([thing.folder?.toLowerCase(), thing.name.toLowerCase()])
-    if (clashes.has(filename)) return false
-    clashes.add(filename)
+    if (thing.clashKey === null) return true
+    if (clashes.has(thing.clashKey)) return false
+    clashes.add(thing.clashKey)
     return true
   })
 }

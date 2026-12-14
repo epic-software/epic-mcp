@@ -83,6 +83,13 @@ public interface ICapabilityAvailability
     /// Reports whether a selected module is ready to serve the action.
     /// </summary>
     bool Exists(string action);
+
+    /// <summary>
+    /// Reports whether a ready module declares the feature, independently of the caller's permissions.
+    /// </summary>
+    /// <param name="feature">The kind and wire name of the feature.</param>
+    /// <returns>True when the selected modules are ready and include this feature.</returns>
+    bool Offers(McpFeature feature);
 }
 
 /// <summary>

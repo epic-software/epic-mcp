@@ -60,6 +60,24 @@ public sealed class IndexDossierSaveRuleTests
 
     [Test]
     [EpicRequirement("index-dossier-revisions")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RequireFits_AttachingToAHistoricalDraft_BoundsRepeatedStatementsBeforeRendering(bool onSubpage)
+    {
+        var statement = new DossierStatementDraft(StatementId, StatementRevisionId, new string('x', DossierPage.MaximumPlacedText / 2 + 1), []);
+        var page = new DossierPageDraft(PageId, "Page", "Body", [new(StatementRevisionId, 0), new(StatementRevisionId, 4)]);
+        var draft = new DossierDraft(DossierId, HeadRevisionId, OlderRevisionId, "Review", "", "Updated summary",
+            onSubpage ? new DossierPageDraft(Guid.NewGuid(), "Main", "Overview") : page,
+            onSubpage ? [new(page)] : [], ["evidence"], [statement]);
+
+        Action act = () => DossierAnswerBounds.RequireFits(draft, [new("evidence", "evidence.md", 8, "digest")], default);
+
+        IndexRuleException error = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(error.Member).IsEqualTo("statements");
+    }
+
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
     public async Task RequireHead_NewDossierWhoseIdentityIsFree_Passes()
     {
         // Arrange
