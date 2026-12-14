@@ -36,7 +36,7 @@ public sealed class IndexModule : IMcpModule
     /// </summary>
     public const string HostSignInPath = IndexApiPaths.Catalog;
 
-    private readonly string _databasePath;
+    private readonly IIndexStorageProvider _storage;
     private readonly HostSettings? _hosted;
 
     /// <summary>
@@ -54,8 +54,26 @@ public sealed class IndexModule : IMcpModule
     /// </param>
     /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
     public IndexModule(string databasePath, HostSettings? hosted = null)
+        : this(new SqliteIndexStorageProvider(EpicDatabase.RequirePath(databasePath)), hosted)
     {
-        _databasePath = EpicDatabase.RequirePath(databasePath);
+    }
+
+    /// <summary>
+    /// Creates the module on a storage that its host supplies, for the mode that the settings name.
+    /// </summary>
+    /// <param name="storage">
+    /// The storage of the indexes that the installation keeps itself. To the module it is the local storage, whatever
+    /// it is to the host: the module then opens no SQLite database.
+    /// </param>
+    /// <param name="hosted">
+    /// The validated settings of a host, as for the constructor that takes a database path, or
+    /// <see langword="null"/> for standalone mode.
+    /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="storage"/> is <see langword="null"/>.</exception>
+    public IndexModule(IIndexStorageProvider storage, HostSettings? hosted = null)
+    {
+        ArgumentNullException.ThrowIfNull(storage);
+        _storage = storage;
         _hosted = hosted;
     }
 
@@ -126,7 +144,7 @@ public sealed class IndexModule : IMcpModule
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddServerInstructions(_hosted is null ? Instructions : Instructions + ConnectedInstructions);
-        services.AddIndexDataSql(_databasePath);
+        _storage.ConfigureServices(services);
         services.AddSingleton<IndexCatalogs>();
         services.AddSingleton<IIndexCatalogs>(static provider => provider.GetRequiredService<IndexCatalogs>());
         services.AddSingleton<IIndexAccess>(static provider => provider.GetRequiredService<IndexCatalogs>());
@@ -186,7 +204,7 @@ public sealed class IndexModule : IMcpModule
     }
 
     /// <inheritdoc/>
-    /// <remarks>The local database is checked in every installation, because every installation offers the local indexes.</remarks>
+    /// <remarks>The local storage is checked in every installation, because every installation offers the local indexes.</remarks>
     public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-        IndexSqlRegistration.VerifySchemaAsync(_databasePath, cancellationToken, services.GetService<ILogger<IndexModule>>());
+        _storage.InitializeAsync(services, cancellationToken);
 }
