@@ -31,9 +31,10 @@ public sealed record IndexRequest(RequestEntry Entry, RequestBudget Budget);
 /// reports as an <see cref="IndexKeptReceiptException"/>.
 /// </para>
 /// <para>
-/// The port is separate from <see cref="IIndexCatalogStore"/> and <see cref="IIndexDocumentStore"/>, which the
-/// tools of today run on and which also have an implementation that forwards to a host. A typed request of this
-/// port always acts on the storage of the installation it reached.
+/// The port is separate from <see cref="IIndexUnitOfWork"/>, which the tools of today run on through
+/// <see cref="IIndexCatalogs"/>, <see cref="IIndexDocuments"/> and <see cref="IIndexDossiers"/>, and which also have an
+/// implementation that forwards to a host. A typed request of this port always acts on the storage of the installation
+/// it reached.
 /// </para>
 /// </remarks>
 public interface IIndexChangeStore

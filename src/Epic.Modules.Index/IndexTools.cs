@@ -45,8 +45,13 @@ namespace Epic.Modules.Index;
 /// model reads for the tool itself.
 /// </para>
 /// </remarks>
-internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuthorization authorization, IndexReads reads, IndexSummaries summaries)
+internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuthorization authorization, IndexReads reads,
+    IndexSummaries? summaries = null)
 {
+    // The summary tools are offered only on a storage that serves summaries, so no offered tool reaches this without them.
+    private IndexSummaries Summaries => summaries
+        ?? throw new InvalidOperationException("The storage of this installation serves no summaries of documents.");
+
     /// <summary>
     /// Names the catalog operation used when the Index route opens.
     /// </summary>
@@ -233,7 +238,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
         [Description(TextWindow.OffsetDescription)][Range(0, int.MaxValue)] int offset = 0,
         [Description(TextWindow.LimitDescription)][Range(1, TextWindow.MaxLimit)] int limit = Epic.Mcp.TextWindow.DefaultLimit,
         CancellationToken cancellationToken = default) =>
-        ReadAsync(async () => DocumentTextResult.Read(await summaries.ReadSummaryAsync(requestId, cancellationToken), offset, limit));
+        ReadAsync(async () => DocumentTextResult.Read(await Summaries.ReadSummaryAsync(requestId, cancellationToken), offset, limit));
 
     /// <summary>
     /// Prepares a document reference for handoff to the conversation.
@@ -251,7 +256,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
     public partial ValueTask<CallToolResult> RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
         [Description(IndexStorages.WriteArgumentDescription)] IndexStorage? storage = null, CancellationToken cancellationToken = default) =>
         WriteAsync([IndexActions.Write, IndexActions.Read], storage, localOnly: true, () =>
-            summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken));
+            Summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken));
 
     /// <summary>
     /// Reports whether an agent completed the requested summary.
@@ -263,7 +268,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(IndexSummaryStatus))]
     [Description("Checks whether a requested Index summary has been saved.")]
     public partial ValueTask<CallToolResult> SummaryStatus(Guid requestId, CancellationToken cancellationToken) =>
-        ReadAsync(() => summaries.SummaryStatusAsync(requestId, cancellationToken));
+        ReadAsync(() => Summaries.SummaryStatusAsync(requestId, cancellationToken));
 
     /// <summary>
     /// Saves the summary against a completed document in the selected index.
@@ -281,7 +286,7 @@ internal sealed partial class IndexTools(IndexStorages storages, ICapabilityAuth
         UseStructuredContent = true, OutputSchemaType = typeof(SavedSummaryResult))]
     [Description("Completes a pending Epic Index summary request with one to three short summary sentences, which replace the document description. Use the request ID from the Index conversation message. Supply a suggested title only when requested; it replaces the document title. " + ThirdPartyText.ToolDescription)]
     public partial CallToolResult SaveSummary(Guid requestId, string[] sentences, string? suggestedTitle = null) =>
-        RunWrite(() => SavedSummaryResult.From(summaries.SaveSummary(requestId, sentences, suggestedTitle)));
+        RunWrite(() => SavedSummaryResult.From(Summaries.SaveSummary(requestId, sentences, suggestedTitle)));
 
     // A tool that takes a request ID and no index names no storage, so its result names none either.
     private CallToolResult RunWrite<T>(Func<T> operation) =>

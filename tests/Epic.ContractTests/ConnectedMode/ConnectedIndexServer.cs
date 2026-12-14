@@ -8,6 +8,7 @@ using Epic.Infra.Hosted.SignIn.Cache;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Testing;
 using Epic.UnitTests;
 using Epic.Workspace.Data.Sql;
@@ -100,7 +101,7 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
     private static IHost Build(HostTransport transport, FailureLogCapture log, Pipe input, Pipe output, IHostAccessTokens? tokens,
         IHostTokenStore? store, string? localDatabase, ICapabilityAuthorization? authorization)
     {
-        var module = new IndexModule(NoDatabase.Path, ConnectedIndex.Settings);
+        IndexModule module = LocalIndexModule.Create(NoDatabase.Path, ConnectedIndex.Settings);
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Logging.ClearProviders().SetMinimumLevel(LogLevel.Trace).AddProvider(log);
         builder.Services.AddSingleton(authorization ?? new CapabilityAuthorization(null));

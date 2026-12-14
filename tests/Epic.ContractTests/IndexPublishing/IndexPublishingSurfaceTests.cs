@@ -3,10 +3,11 @@ using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Index.Requests;
+using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Modules.Index.Pairing;
-using Epic.Mcp;
 using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
@@ -224,7 +225,7 @@ public sealed class IndexPublishingSurfaceTests
     }
 
     private static Task<IReadOnlyList<Tool>> ListAsync(bool connected, CancellationToken cancellationToken) =>
-        ToolSurface.ListAsync(new IndexModule(NoDatabase.Path, connected ? ConnectedIndex.Settings : null), cancellationToken: cancellationToken);
+        ToolSurface.ListAsync(LocalIndexModule.Create(NoDatabase.Path, connected ? ConnectedIndex.Settings : null), cancellationToken: cancellationToken);
 
     private static string Callers(Tool tool) =>
         string.Join(' ', tool.Meta?["ui"]?["visibility"]?.AsArray().Select(caller => caller!.GetValue<string>()) ?? []);

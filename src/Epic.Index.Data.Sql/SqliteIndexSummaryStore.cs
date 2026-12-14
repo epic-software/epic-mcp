@@ -1,6 +1,7 @@
 using Epic.Index;
-using Epic.Index.Data.Sql.Projections;
-using Epic.Index.Data.Sql.Stores;
+using Epic.Index.Data.EntityFramework.Payloads;
+using Epic.Index.Data.EntityFramework.Repositories;
+using Epic.Index.Data.EntityFramework.Summaries;
 using Epic.Index.Domain;
 using Epic.Infra.Sqlite;
 using Epic.Workspace.Contracts;
@@ -22,9 +23,11 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
         _work.ReadAsync(async db =>
         {
             SummaryRequest request = Admit(await new SummaryRequestStore(db).FindAsync(requestId, cancellationToken).ConfigureAwait(false));
-            byte[] bytes = await new DocumentStore(db).ReadAsync(request.WorkspaceId, request.IndexKey, request.DocumentId, cancellationToken)
-                .ConfigureAwait(false);
-            return bytes;
+            RetainedDocument retained = await new DocumentRepository(db, request.WorkspaceId, actor: null)
+                .FindAsync(request.IndexKey, request.DocumentId, cancellationToken).ConfigureAwait(false)
+                ?? throw new IndexNotFoundException(DocumentAdmission.Unavailable);
+            return PayloadReference.Of(new(request.WorkspaceId), request.IndexKey, retained).Verify(await DocumentPayloadTable
+                .FindAsync(db, request.WorkspaceId, request.IndexKey, request.DocumentId, cancellationToken).ConfigureAwait(false));
         }, IndexStorageFailures.Translate, cancellationToken);
 
     /// <inheritdoc/>
@@ -57,7 +60,7 @@ internal sealed class SqliteIndexSummaryStore(IDbContextFactory<IndexDbContext> 
             {
                 title = update.TitleFor(request.SuggestTitle, request.Title);
                 description = update.Description;
-                new DocumentStore(db).ApplySummary(request.WorkspaceId, request.IndexKey, request.DocumentId, title, description);
+                requests.ApplyToDocument(request, title, description);
                 requests.Complete(requestId);
             }
 

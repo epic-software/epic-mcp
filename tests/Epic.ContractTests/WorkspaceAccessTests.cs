@@ -492,8 +492,8 @@ public sealed class WorkspaceAccessTests : IDisposable
         // Arrange
         Arrangement arranged = await ArrangeAsync(_directory);
         IndexTestApplication open = OpenIndex(arranged.Path, WorkspaceAccess.Unrestricted);
-        string permittedDocument = Upload(open, arranged.Permitted, "Permitted.md");
-        string hiddenDocument = Upload(open, arranged.Hidden, "Hidden.md");
+        string permittedDocument = await UploadAsync(open, arranged.Permitted, "Permitted.md");
+        string hiddenDocument = await UploadAsync(open, arranged.Hidden, "Hidden.md");
         IndexTestApplication subject = OpenIndex(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
         IndexCatalog catalog = await subject.Catalogs.CatalogAsync(CancellationToken.None);
@@ -510,7 +510,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(() => subject.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
         await Assert.That(await subject.Documents.ReadMarkdownAsync(arranged.Permitted, "research", permittedDocument, CancellationToken.None)).IsEqualTo("# Permitted.md\n");
         await Assert.That(() => subject.Documents.ReadMarkdownAsync(arranged.Hidden, "research", hiddenDocument, CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
-        await Assert.That(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
+        await Assert.That(() => subject.Catalogs.CreateIndexAsync(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
         await Assert.That(() => subject.Dossiers.ListDossiersAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
         await Assert.That(((await open.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).Documents.Single()).Id).IsEqualTo(hiddenDocument);
     }
@@ -524,8 +524,8 @@ public sealed class WorkspaceAccessTests : IDisposable
         // Arrange
         Arrangement arranged = await ArrangeAsync(_directory);
         IndexTestApplication open = OpenIndex(arranged.Path, WorkspaceAccess.Unrestricted);
-        Guid permitted = (await open.Summaries.RequestSummaryAsync(arranged.Permitted, "research", Upload(open, arranged.Permitted, "Permitted.md"), false, CancellationToken.None)).RequestId;
-        Guid hidden = (await open.Summaries.RequestSummaryAsync(arranged.Hidden, "research", Upload(open, arranged.Hidden, "Hidden.md"), false, CancellationToken.None)).RequestId;
+        Guid permitted = (await open.Summaries.RequestSummaryAsync(arranged.Permitted, "research", await UploadAsync(open, arranged.Permitted, "Permitted.md"), false, CancellationToken.None)).RequestId;
+        Guid hidden = (await open.Summaries.RequestSummaryAsync(arranged.Hidden, "research", await UploadAsync(open, arranged.Hidden, "Hidden.md"), false, CancellationToken.None)).RequestId;
         IndexTestApplication subject = OpenIndex(arranged.Path, WorkspaceAccess.Only(arranged.Permitted));
 
         // Act
@@ -722,13 +722,13 @@ public sealed class WorkspaceAccessTests : IDisposable
     private static IndexTestApplication OpenIndex(string path, WorkspaceAccess access) =>
         new(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path, access)));
 
-    private static string Upload(IndexTestApplication index, Guid workspace, string fileName)
+    private static async Task<string> UploadAsync(IndexTestApplication index, Guid workspace, string fileName)
     {
-        index.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
-        Guid folder = index.Catalogs.CreateFolder(workspace, "research", "Sources", CancellationToken.None).Id;
+        await index.Catalogs.CreateIndexAsync(workspace, "research", "Research", "", CancellationToken.None);
+        Guid folder = (await index.Catalogs.CreateFolderAsync(workspace, "research", "Sources", CancellationToken.None)).Id;
         string content = Convert.ToBase64String(Encoding.UTF8.GetBytes("# " + fileName + "\n"));
-        return index.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, fileName, content, null, null),
-            CancellationToken.None).Receipt.DocumentId;
+        return (await index.Documents.UploadAsync(new(Guid.NewGuid(), new(workspace, "research"), folder, fileName, content, null, null),
+            CancellationToken.None)).Receipt.DocumentId;
     }
 
     private static ServiceProvider Compose(string path, WorkspaceAccess access, IWorkspaceRepositoryAssignments? assignments = null)

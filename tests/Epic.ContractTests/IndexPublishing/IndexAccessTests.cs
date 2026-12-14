@@ -42,9 +42,10 @@ public sealed class IndexAccessTests
         }
 
         var unlimited = new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database));
-        new IndexCatalogs(unlimited).CreateIndex(workspaceId, Held, "Architecture", "", cancellationToken);
+        await new IndexCatalogs(unlimited, unlimited).CreateIndexAsync(workspaceId, Held, "Architecture", "", cancellationToken);
         var limit = WorkspaceAccess.Only(permitted ? workspaceId : Guid.NewGuid());
-        var sut = new IndexCatalogs(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database, limit)));
+        var limited = new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database, limit));
+        var sut = new IndexCatalogs(limited, limited);
 
         // Act
         string? required = await RefusalAsync(() => sut.RequireIndexAsync(workspaceId, shortKey, cancellationToken));

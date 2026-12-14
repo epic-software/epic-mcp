@@ -60,7 +60,7 @@ public sealed class DossierSaveDestinationTests : IDisposable
     {
         // Arrange
         await using DossierSaveWorld sut = await DossierSaveWorld.StartAsync(Database, cancellationToken);
-        sut.Application.Catalogs.CreateIndex(CatalogSeed.Workspace, OtherKey, "Other", "", cancellationToken);
+        await sut.Application.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, OtherKey, "Other", "", cancellationToken);
         JsonObject draft = sut.Draft();
         await sut.SaveAsync(draft, cancellationToken);
         string read = draft["revisionId"]!.GetValue<string>();

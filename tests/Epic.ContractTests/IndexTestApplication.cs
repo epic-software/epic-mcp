@@ -2,6 +2,7 @@ using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Mcp;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -10,10 +11,10 @@ namespace Epic.ContractTests;
 
 internal sealed class IndexTestApplication(IndexTestStore store)
 {
-    internal IndexCatalogs Catalogs { get; } = new(store);
-    internal IndexDocuments Documents { get; } = new(store);
-    internal IndexSummaries Summaries { get; } = new(store, store);
-    internal IndexDossiers Dossiers { get; } = new(store);
+    internal IndexCatalogs Catalogs { get; } = new(store, store);
+    internal IndexDocuments Documents { get; } = new(store, store);
+    internal IndexSummaries Summaries => new(store, Documents);
+    internal IndexDossiers Dossiers { get; } = new(store, store);
     internal IndexChanges Changes { get; } = new(store);
     internal IIndexPublishReceipts Receipts => store;
 
@@ -22,7 +23,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
     internal sealed record IndexToolCalls(IndexTestApplication Application, ICapabilityAuthorization Authorization)
     {
         internal CallToolResult Call(string name, object arguments, CancellationToken token = default) =>
-            RegisteredTools.InvokeAsync(new IndexModule(NoDatabase.Path), services =>
+            RegisteredTools.InvokeAsync(LocalIndexModule.Create(NoDatabase.Path), services =>
             {
                 services.AddSingleton<IIndexCatalogs>(Application.Catalogs);
                 services.AddSingleton<IIndexAccess>(Application.Catalogs);

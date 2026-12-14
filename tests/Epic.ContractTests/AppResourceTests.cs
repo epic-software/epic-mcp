@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Modules.Workspace;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -172,7 +173,7 @@ public sealed class AppResourceHost : IAsyncInitializer, IAsyncDisposable
         new WorkspaceModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
         if (includeIndex)
         {
-            new IndexModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
+            LocalIndexModule.Create(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
         }
 
         _host = builder.Build();

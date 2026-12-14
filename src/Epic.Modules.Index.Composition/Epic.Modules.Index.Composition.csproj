@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Composes the Index module of an installation on a PC: its SQLite storage, and the indexes of a host in connected mode.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Modules.Index/Epic.Modules.Index.csproj" />
+    <ProjectReference Include="../Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
+    <ProjectReference Include="../Epic.Index.Data.Remote/Epic.Index.Data.Remote.csproj" />
+    <ProjectReference Include="../Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
+    <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
+  </ItemGroup>
+</Project>

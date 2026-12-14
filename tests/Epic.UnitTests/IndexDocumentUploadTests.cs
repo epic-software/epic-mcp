@@ -7,8 +7,8 @@ namespace Epic.UnitTests;
 [Property("Requirement", "index-upload-replay")]
 public sealed class IndexDocumentUploadTests
 {
-    private readonly Documents _store = new();
-    private IndexDocuments Sut => new(_store);
+    private readonly Storage _store = new();
+    private IndexDocuments Sut => new(_store, _store);
 
     [Test]
     public async Task Upload_CandidateCollisionChangesOnlyTheDocumentIdentity()
@@ -16,17 +16,18 @@ public sealed class IndexDocumentUploadTests
         // Arrange
         _store.Collisions = 1;
         UploadCommand command = Command();
+        string requestHash = AdmittedUpload.Create(command, DocumentId.New()).RequestHash;
 
         // Act
-        UploadResult result = Sut.Upload(command, CancellationToken.None);
+        UploadResult result = await Sut.UploadAsync(command, CancellationToken.None);
 
         // Assert
         await Assert.That(result.Created).IsTrue();
-        await Assert.That(_store.Attempts.Count).IsEqualTo(2);
-        await Assert.That(_store.Attempts[1].Document.Id).IsNotEqualTo(_store.Attempts[0].Document.Id);
-        await Assert.That(_store.Attempts[1].RequestHash).IsEqualTo(_store.Attempts[0].RequestHash);
+        await Assert.That(_store.Candidates.Count).IsEqualTo(2);
+        await Assert.That(_store.Candidates[1]).IsNotEqualTo(_store.Candidates[0]);
+        await Assert.That(_store.Receipts).IsEquivalentTo(new[] { (result.Receipt, requestHash) });
         await Assert.That(result.Receipt.UploadId).IsEqualTo(command.UploadId);
-        await Assert.That(result.Receipt.DocumentId).IsEqualTo(_store.Attempts[1].Document.Id.Value);
+        await Assert.That(result.Receipt.DocumentId).IsEqualTo(_store.Candidates[1]);
     }
 
     [Test]
@@ -36,13 +37,13 @@ public sealed class IndexDocumentUploadTests
         _store.Collisions = 8;
 
         // Act
-        Func<UploadResult> act = () => Sut.Upload(Command(), CancellationToken.None);
+        Func<Task> act = () => Sut.UploadAsync(Command(), CancellationToken.None);
 
         // Assert
         await Assert.That(act).ThrowsExactly<UploadConflictException>();
 
-        await Assert.That(_store.Attempts.Count).IsEqualTo(8);
-        await Assert.That(_store.Attempts.Select(upload => upload.RequestHash).Distinct()).HasSingleItem();
+        await Assert.That(_store.Candidates.Distinct().Count()).IsEqualTo(8);
+        await Assert.That(_store.Receipts).IsEmpty();
     }
 
     [Test]
@@ -54,12 +55,12 @@ public sealed class IndexDocumentUploadTests
         _store.Cancellation = cancellation;
 
         // Act
-        Func<UploadResult> act = () => Sut.Upload(Command(), cancellation.Token);
+        Func<Task> act = () => Sut.UploadAsync(Command(), cancellation.Token);
 
         // Assert
         await Assert.That(act).Throws<OperationCanceledException>();
 
-        await Assert.That(_store.Attempts).HasSingleItem();
+        await Assert.That(_store.Candidates).HasSingleItem();
     }
 
     [Test]
@@ -164,27 +165,72 @@ public sealed class IndexDocumentUploadTests
     private static UploadCommand Command() => new(Guid.NewGuid(), new(Guid.NewGuid(), "research"), Guid.NewGuid(),
         "Evidence.md", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("Exact\r\nbytes.\n")), null, null);
 
-    private sealed class Documents : IIndexDocumentStore
+    // Holds one index with every folder that is asked for. The first candidates are identities that other content holds.
+    private sealed class Storage : IIndexUnitOfWork, IIndexSession, IIndexRepository, IIndexFolderRepository, IIndexDocumentRepository,
+        IDocumentPayloads
     {
         internal int Collisions { get; set; }
         internal CancellationTokenSource? Cancellation { get; set; }
-        internal List<AdmittedUpload> Attempts { get; } = [];
+        internal List<string> Candidates { get; } = [];
+        internal List<(UploadReceipt Receipt, string RequestHash)> Receipts { get; } = [];
 
-        public UploadStoreResult<UploadResult> Upload(AdmittedUpload upload, CancellationToken cancellationToken)
+        public IIndexRepository Indexes => this;
+        public IIndexFolderRepository Folders => this;
+        public IIndexDocumentRepository Documents => this;
+        public IDossierRepository Dossiers => throw new InvalidOperationException("An upload must not read dossiers.");
+
+        public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken) => read(this);
+
+        public async Task<T> WriteAsync<T>(IndexScope scope, string unconfirmed, Func<IIndexSession, Task<IndexWrite<T>>> write,
+            CancellationToken cancellationToken) => (await write(this)).Value;
+
+        Task<IndexEntry?> IIndexRepository.FindAsync(string shortKey, CancellationToken cancellationToken) =>
+            Task.FromResult<IndexEntry?>(new(Guid.Empty, shortKey, "Research", ""));
+
+        void IIndexRepository.Add(KnowledgeIndex index) => throw new InvalidOperationException("An upload must not create an index.");
+
+        public Task<bool> ExistsAsync(string shortKey, Guid folderId, CancellationToken cancellationToken) => Task.FromResult(true);
+
+        Task<Guid?> IIndexFolderRepository.FindAsync(string shortKey, string name, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An upload names its folder by ID.");
+
+        Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An upload must not list folders.");
+
+        void IIndexFolderRepository.Add(string shortKey, Folder folder) => throw new InvalidOperationException("An upload must not make a folder.");
+
+        Task<RetainedDocument?> IIndexDocumentRepository.FindAsync(string shortKey, string documentId, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            Attempts.Add(upload);
+            // An upload that passes asks for its identity again inside the write.
+            if (Candidates.LastOrDefault() != documentId)
+            {
+                Candidates.Add(documentId);
+            }
+
             Cancellation?.Cancel();
-            return Attempts.Count <= Collisions
-                ? new UploadStoreResult<UploadResult>.Refused(new UploadRejection.IdentityCollision())
-                : new UploadStoreResult<UploadResult>.Committed(new(new(upload.UploadId, upload.Destination, upload.Document.Id.Value,
-                    upload.FolderId, upload.Document.OriginalFileName, upload.Bytes.Length), Created: true));
+            return Task.FromResult(Candidates.Count <= Collisions
+                ? new RetainedDocument(new(documentId, Guid.Empty, "Other", "", 1, "Other.md"), "The digest of other content")
+                : null);
         }
 
-        public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Upload admission must not read document content.");
+        public Task<bool> IsFileNameTakenAsync(Guid folderId, string fileName, CancellationToken cancellationToken) => Task.FromResult(false);
 
-        public AdmitDocumentResult AdmitDocument(AdmittedCopy admitted, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("An upload must not admit a document under a given ID.");
+        Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An upload must not list documents.");
+
+        public Task<DossierSource[]> ForDossierAsync(string shortKey, IReadOnlyCollection<string> documentIds, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An upload must not read dossier sources.");
+
+        public IndexDocument Add(string shortKey, Guid folderId, MarkdownDocument document, string digest, ReadOnlyMemory<byte> bytes) =>
+            new(document.Id.Value, folderId, document.Title, document.Description, document.Size, document.OriginalFileName);
+
+        public Task<RetainedUpload?> FindReceiptAsync(Guid uploadId, CancellationToken cancellationToken) => Task.FromResult<RetainedUpload?>(null);
+
+        public void AddReceipt(UploadReceipt receipt, string requestHash) => Receipts.Add((receipt, requestHash));
+
+        public Task KeepAsync(PayloadReference reference, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        Task<byte[]?> IDocumentPayloads.FindAsync(PayloadReference reference, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Upload admission must not read document content.");
     }
 }

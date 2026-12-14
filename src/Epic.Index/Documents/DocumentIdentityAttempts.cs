@@ -37,4 +37,27 @@ internal static class DocumentIdentityAttempts
             }
         }
     }
+
+    /// <summary>
+    /// Runs an awaited write under one generated identity after another, until the store takes one or the limit is reached.
+    /// </summary>
+    /// <typeparam name="TAnswer">What the store answers.</typeparam>
+    /// <param name="write">Writes the document under the identity it is given, as one commit.</param>
+    /// <param name="collided">Tells whether an answer says that the identity is taken. Every other answer is final.</param>
+    /// <param name="cancellationToken">Stops before the next attempt.</param>
+    /// <returns>The first answer that is no collision, or the collision of the last attempt.</returns>
+    /// <exception cref="OperationCanceledException">Cancellation is requested before an attempt.</exception>
+    internal static async Task<TAnswer> RunAsync<TAnswer>(Func<DocumentId, Task<TAnswer>> write, Func<TAnswer, bool> collided,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TAnswer answer = await write(DocumentId.New()).ConfigureAwait(false);
+            if (attempt == Limit || !collided(answer))
+            {
+                return answer;
+            }
+        }
+    }
 }

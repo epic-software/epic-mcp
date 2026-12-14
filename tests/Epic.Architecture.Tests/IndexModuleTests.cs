@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Epic.Index;
 using Epic.Mcp;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Testing;
 using ModelContextProtocol.Server;
 
@@ -37,7 +38,7 @@ public sealed class IndexModuleTests
         // Arrange
 
         // Act
-        var actual = typeof(IIndexDocumentStore).IsPublic;
+        var actual = typeof(IIndexUnitOfWork).IsPublic;
 
         // Assert
         await Assert.That(actual).IsTrue();
@@ -74,8 +75,39 @@ public sealed class IndexModuleTests
         await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_catalog");
         await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_upload");
         await Assert.That(methods).Contains(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name == "index_dossier_save");
-        await Assert.That(methods.Select(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name!).Order(StringComparer.Ordinal)).IsEquivalentTo(new IndexModule(NoDatabase.Path).Features.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
+        await Assert.That(methods.Select(method => method.GetCustomAttribute<McpServerToolAttribute>()!.Name!).Order(StringComparer.Ordinal)).IsEquivalentTo(LocalIndexModule.Create(NoDatabase.Path).Features.Where(feature => feature.Kind == "tool").Select(feature => feature.Name).Order(StringComparer.Ordinal), CollectionOrdering.Matching);
         await Assert.That(ToolMethods(System.Reflection.Assembly.Load("Epic.Index"))).IsEmpty();
+    }
+
+    [Test]
+    public async Task ModuleAssembly_ReferencesNoStorageImplementation()
+    {
+        // Arrange
+        Assembly module = Sut;
+
+        // Act
+        string[] actual = [.. module.GetReferencedAssemblies().Select(reference => reference.Name!)];
+
+        // Assert
+        // The process that composes the module supplies the storage; the module itself knows no database.
+        await Assert.That(actual.Where(name => name.StartsWith("Epic.", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+            .IsEquivalentTo(new[] { "Epic.Index", "Epic.Index.Domain", "Epic.Infra.Hosted", "Epic.Mcp", "Epic.Requests" }, CollectionOrdering.Matching);
+        await Assert.That(actual).DoesNotContain(name => name.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal) || name == "Microsoft.Data.Sqlite");
+    }
+
+    [Test]
+    public async Task CompositionAssembly_ExportsOnlyTheFactoryAndHoldsNoModule()
+    {
+        // Arrange
+        Assembly composition = typeof(LocalIndexModule).Assembly;
+
+        // Act
+        string[] actual = [.. composition.GetExportedTypes().Select(type => type.FullName!)];
+
+        // Assert
+        // It composes the Index module for an installation on a PC; it is not a module of its own.
+        await Assert.That(actual).IsEquivalentTo(new[] { "Epic.Modules.Index.Composition.LocalIndexModule" }, CollectionOrdering.Matching);
+        await Assert.That(composition.GetTypes()).DoesNotContain(type => typeof(IMcpModule).IsAssignableFrom(type));
     }
 
     [Test]

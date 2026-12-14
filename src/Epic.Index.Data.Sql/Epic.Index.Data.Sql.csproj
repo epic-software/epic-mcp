@@ -2,6 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="../Epic.Infra.Sqlite/Epic.Infra.Sqlite.csproj" />
     <ProjectReference Include="../Epic.Index/Epic.Index.csproj" />
+    <ProjectReference Include="../Epic.Index.Data.EntityFramework/Epic.Index.Data.EntityFramework.csproj" />
     <ProjectReference Include="../Epic.Index.Domain/Epic.Index.Domain.csproj" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />

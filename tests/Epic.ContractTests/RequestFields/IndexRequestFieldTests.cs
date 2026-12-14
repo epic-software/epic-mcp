@@ -64,7 +64,7 @@ public sealed class IndexRequestFieldTests : IDisposable
         IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
         if (type == Add)
         {
-            application.Catalogs.CreateIndex(s_exampleWorkspace, "arch", "Architecture decisions", "", cancellationToken);
+            await application.Catalogs.CreateIndexAsync(s_exampleWorkspace, "arch", "Architecture decisions", "", cancellationToken);
         }
 
         await using IndexRequestDoor door = await OpenAsync(cancellationToken);

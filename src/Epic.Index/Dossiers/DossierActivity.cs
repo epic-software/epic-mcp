@@ -87,7 +87,7 @@ public sealed partial class IndexDossiers
             throw new IndexRuleException("Choose a positive revision number.", nameof(beforeSequence));
         }
 
-        DossierActivitySnapshot[] snapshots = await store.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence,
+        DossierActivitySnapshot[] snapshots = await ReadActivityAsync(workspaceId, shortKey, dossierId, beforeSequence,
             DossierActivityResult.MaximumRevisions + 1, cancellationToken).ConfigureAwait(false);
         var revisions = new List<DossierActivityEntry>();
         long text = 0;

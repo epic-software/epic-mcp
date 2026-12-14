@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 namespace Epic.Index.Data.Sql;
 
 /// <summary>
-/// Lets the Index module select SQL storage without changing Index operations.
+/// Registers the SQLite storage of the indexes, without changing Index operations.
 /// </summary>
 public static class IndexSqlRegistration
 {
@@ -19,7 +19,7 @@ public static class IndexSqlRegistration
     /// <param name="services">The composition service collection.</param>
     /// <param name="databasePath">The shared SQLite database file path.</param>
     /// <remarks>
-    /// Registers one singleton adapter per port. Each operation owns its context and any transaction it needs.
+    /// Registers one singleton adapter per port. Each unit of work owns its context and its transaction.
     /// The composition must also register <see cref="IWorkspaceCatalogQueryService"/>.
     /// Registration does not create or migrate the database.
     /// Deployment must provision the schema before module initialization.
@@ -28,12 +28,11 @@ public static class IndexSqlRegistration
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddDbContextFactory<IndexDbContext>(options => EpicDatabase.Configure(options, databasePath));
-        services.AddSingleton<IIndexCatalogStore, SqliteIndexCatalogStore>();
-        services.AddSingleton<IIndexDocumentStore, SqliteIndexDocumentStore>();
-        services.AddSingleton<IIndexDocumentReader>(static provider => provider.GetRequiredService<IIndexDocumentStore>());
+        services.AddSingleton<IIndexUnitOfWork, SqliteIndexUnitOfWork>();
+        services.AddSingleton<IIndexCatalogReader, SqliteIndexCatalogReader>();
+        services.AddSingleton<IDocumentPayloads, SqliteDocumentPayloads>();
         services.AddSingleton<IIndexChangeStore, SqliteIndexChangeStore>();
         services.AddSingleton<IIndexSummaryStore, SqliteIndexSummaryStore>();
-        services.AddSingleton<IDossierStore, SqliteDossierStore>();
         services.AddSingleton<IIndexPublishReceipts, SqliteIndexPublishReceipts>();
     }
 

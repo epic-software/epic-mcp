@@ -110,6 +110,44 @@ public sealed class SqliteUnitOfWork<TContext>(
         }, translate, cancellationToken);
 
     /// <summary>
+    /// Takes the writer lock before an awaited decision that depends on retained state.
+    /// </summary>
+    /// <typeparam name="T">The type of the answer.</typeparam>
+    /// <param name="write">Reads, decides and stages changes on the context of the operation.</param>
+    /// <param name="translate">Gives the exception a caller gets for a failure in the given phase, or null to pass it on.</param>
+    /// <param name="cancellationToken">Ends the write before its commit, also while it waits for the writer lock.</param>
+    /// <returns>The answer of <paramref name="write"/>.</returns>
+    /// <remarks>
+    /// The provider runs its commands synchronously, so the wait for the lock and the commit hold the calling thread
+    /// as they do in <see cref="Write"/>. The turn among the writers belongs to no thread, so a continuation of
+    /// <paramref name="write"/> on another thread still gives it back.
+    /// </remarks>
+    public async Task<T> WriteAsync<T>(Func<TContext, Task<SqliteWrite<T>>> write,
+        Func<Exception, SqliteOperationPhase, Exception?> translate, CancellationToken cancellationToken)
+    {
+        WriteLease? lease = null;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            lease = new WriteLease(factory.CreateDbContext());
+            lease.BeginWrite(cancellationToken);
+            T result = Finish(lease, await write(lease.Context).ConfigureAwait(false), cancellationToken);
+            lease.Close();
+            return result;
+        }
+        catch (Exception error)
+        {
+            lease?.Close(error);
+            if (translate(error, lease?.Phase ?? SqliteOperationPhase.BeforeCommit) is { } translated)
+            {
+                throw translated;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Makes a version-protected decision before taking the writer lock for its save.
     /// </summary>
     public T SaveOptimistic<T>(Func<TContext, SqliteWrite<T>> change, Func<Exception, SqliteOperationPhase, Exception?> translate,

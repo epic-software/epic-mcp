@@ -41,8 +41,8 @@ internal static class IndexToolSurface
     [
         Describe(nameof(IndexTools.Catalog), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Sources), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
-        Describe(nameof(IndexTools.ReadSummary)),
-        Describe(nameof(IndexTools.SaveSummary)),
+        Describe(nameof(IndexTools.ReadSummary), needs: IndexStoragePorts.Summaries),
+        Describe(nameof(IndexTools.SaveSummary), needs: IndexStoragePorts.Summaries),
         Describe(nameof(IndexTools.ListDossiers), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.ReadDossier), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.ReadDossierPage), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
@@ -55,10 +55,10 @@ internal static class IndexToolSurface
         Describe(nameof(IndexTools.Create), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.CreateFolder), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
         Describe(nameof(IndexTools.Upload), [McpUiToolVisibility.Model, McpUiToolVisibility.App]),
-        AppOnly(nameof(IndexTools.RequestSummary)),
-        AppOnly(nameof(IndexTools.SummaryStatus)),
-        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Read), [McpUiToolVisibility.Model]),
-        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Change), [McpUiToolVisibility.Model]),
+        Describe(nameof(IndexTools.RequestSummary), [McpUiToolVisibility.App], IndexStoragePorts.Summaries),
+        Describe(nameof(IndexTools.SummaryStatus), [McpUiToolVisibility.App], IndexStoragePorts.Summaries),
+        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Read), [McpUiToolVisibility.Model], IndexStoragePorts.Changes),
+        Describe(typeof(IndexRequestTools), nameof(IndexRequestTools.Change), [McpUiToolVisibility.Model], IndexStoragePorts.Changes),
         Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Fetch), [McpUiToolVisibility.Model]),
         Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Preview), [McpUiToolVisibility.Model]),
         Describe(typeof(IndexPublishTools), nameof(IndexPublishTools.Publish), [McpUiToolVisibility.Model]),
@@ -70,7 +70,8 @@ internal static class IndexToolSurface
     /// <summary>
     /// Describes the same tools that will be registered for this composition.
     /// </summary>
-    internal static IEnumerable<McpFeature> Features => Tools.Select(tool => new McpFeature("tool", tool.Name));
+    /// <param name="ports">What the storage of the installation serves.</param>
+    internal static IEnumerable<McpFeature> Features(IndexStoragePorts ports) => Served(ports).Select(tool => new McpFeature("tool", tool.Name));
 
     /// <summary>
     /// Registers the Index tools with their declared app and model visibility.
@@ -78,21 +79,26 @@ internal static class IndexToolSurface
     /// <param name="server">The server builder to add the tools to.</param>
     /// <param name="connected">Whether the installation offers the indexes on a host next to its local ones.</param>
     /// <param name="requests">The request types that the installation offers.</param>
-    internal static void Register(IMcpServerBuilder server, bool connected, RequestRegistry<IndexRequestOperations> requests) =>
-        server.WithTools(Tools.Select(tool => Create(tool, connected, requests)));
+    /// <param name="ports">What the storage of the installation serves. A tool that needs another port is left out.</param>
+    internal static void Register(IMcpServerBuilder server, bool connected, RequestRegistry<IndexRequestOperations> requests,
+        IndexStoragePorts ports) => server.WithTools(Served(ports).Select(tool => Create(tool, connected, requests)));
+
+    // A tool that needs a port the storage does not serve is left out, so no call can ask for that port.
+    private static IEnumerable<ToolMethod> Served(IndexStoragePorts ports) => Tools.Where(tool => ports.HasFlag(tool.Needs));
 
     private static ToolMethod AppOnly(string methodName) => Describe(methodName, [McpUiToolVisibility.App]);
 
-    private static ToolMethod Describe(string methodName, string[]? visibility = null) => Describe(typeof(IndexTools), methodName, visibility);
+    private static ToolMethod Describe(string methodName, string[]? visibility = null, IndexStoragePorts needs = IndexStoragePorts.None) =>
+        Describe(typeof(IndexTools), methodName, visibility, needs);
 
-    private static ToolMethod Describe(Type tools, string methodName, string[]? visibility = null)
+    private static ToolMethod Describe(Type tools, string methodName, string[]? visibility = null, IndexStoragePorts needs = IndexStoragePorts.None)
     {
         MethodInfo method = tools.GetMethod(methodName)
             ?? throw new InvalidOperationException($"Missing Index tool method '{methodName}'.");
         var name = method.GetCustomAttribute<McpServerToolAttribute>()?.Name
             ?? throw new InvalidOperationException($"Index tool '{methodName}' must declare its wire name.");
         return new(method, name, visibility, method.GetParameters().Any(parameter => parameter.ParameterType == typeof(IndexStorage?)),
-            tools == typeof(IndexPublishTools) || tools == typeof(IndexLocalCopyTools));
+            tools == typeof(IndexPublishTools) || tools == typeof(IndexLocalCopyTools), needs);
     }
 
     private static McpServerTool Create(ToolMethod registration, bool connected, RequestRegistry<IndexRequestOperations> requests)
@@ -132,5 +138,6 @@ internal static class IndexToolSurface
         return tool;
     }
 
-    private sealed record ToolMethod(MethodInfo Method, string Name, string[]? Visibility, bool TakesStorage, bool PairsWithHost);
+    private sealed record ToolMethod(MethodInfo Method, string Name, string[]? Visibility, bool TakesStorage, bool PairsWithHost,
+        IndexStoragePorts Needs);
 }

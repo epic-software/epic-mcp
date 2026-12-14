@@ -14,6 +14,7 @@ namespace Epic.ContractTests;
 [Property("Requirement", "module-data-sql")]
 public sealed class IndexQueryTests : IDisposable
 {
+    private static readonly DateTimeOffset s_savedAt = new(2026, 3, 1, 9, 0, 0, TimeSpan.Zero);
     private readonly TemporaryDirectory _directory = new();
     private IndexTestStore Sut => new IndexTestStore(Path.Combine(_directory.Path, "epic.db"), new SqliteWorkspaceCatalogQueryService(Path.Combine(_directory.Path, "epic.db")));
 
@@ -33,12 +34,12 @@ public sealed class IndexQueryTests : IDisposable
             db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "queries", "Queries");
         }
         IndexTestStore store = Sut;
-        store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
+        await store.CreateIndexAsync(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
         DossierStatementDraft[] statements = Enumerable.Range(0, count).Select(number => new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim " + number, [])).ToArray();
         DossierLinkDraft[] links = statements.Select((statement, number) => new DossierLinkDraft(new(Guid.NewGuid(), "Page " + number, "", [new(statement.RevisionId, 0)]))).ToArray();
         var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "Description", "Summary",
             new(Guid.NewGuid(), "Main", "Main body"), links, [], statements);
-        new IndexDossiers(store).SaveDossier(workspace, "research", draft, CancellationToken.None);
+        await new IndexDossiers(store, store).SaveDossierAsync(workspace, "research", draft, CancellationToken.None);
 
         using var commands = new SqliteQueryPlan.Commands(path);
 
@@ -56,56 +57,52 @@ public sealed class IndexQueryTests : IDisposable
         await Assert.That(plan).Contains(step => step.Contains("SEARCH", StringComparison.Ordinal) && step.Contains("IndexStatementRevisions", StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// The storage keeps the sources of each revision in filename order and finds them through the revision.
+    /// </summary>
     [Test]
-    [Arguments(null, 26, new[] { 3, 2, 1 })]
-    [Arguments(null, 1, new[] { 3 })]
-    [Arguments(3, 1, new[] { 2 })]
-    [Arguments(2, 26, new[] { 1 })]
-    [Arguments(1, 26, new int[0])]
-    public async Task ReadDossierActivity_ListsTheSourcesOfEachRevisionAndSearchesThemByRevision(int? beforeSequence, int limit, int[] expectedSequences)
+    [Arguments(null, 26, new[] { "3 [First.md, Second.md]", "2 [Second.md]", "1 []" }, 1)]
+    [Arguments(null, 1, new[] { "3 [First.md, Second.md]" }, 1)]
+    [Arguments(3, 1, new[] { "2 [Second.md]" }, 1)]
+    [Arguments(2, 26, new[] { "1 []" }, 1)]
+    [Arguments(1, 26, new string[0], 0)]
+    public async Task ReadDossierActivity_ListsTheSourcesOfEachRevisionAndSearchesThemByRevision(int? beforeSequence, int limit, string[] expected, int sourceReads)
     {
         // Arrange
-        var path = Path.Combine(_directory.Path, "epic.db");
-        await Epic.Testing.TestDatabase.CreateAsync(path);
-        var workspace = Guid.NewGuid();
-        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
-        {
-            db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "activity", "Activity");
-        }
-        IndexTestStore store = Sut;
-        store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
-        var dossiers = new IndexDossiers(store);
-        DossierDraft subject = WithoutSources();
-        DossierDraft other = WithoutSources();
-        dossiers.SaveDossier(workspace, "research", subject, CancellationToken.None);
-        dossiers.SaveDossier(workspace, "research", other, CancellationToken.None);
-        // The identities sort the other way round than the filenames, so the order below is the filename order.
-        Attach(store, workspace, subject.DossierId, "bcdefghj", "Second.md");
-        Attach(store, workspace, subject.DossierId, "cdefghjk", "First.md");
-        Attach(store, workspace, other.DossierId, "defghjkm", "Other.md");
-
+        (string path, IndexTestStore store, Guid workspace, Guid subject) = await ArrangeActivityAsync();
         using var commands = new SqliteQueryPlan.Commands(path);
 
         // Act
-        DossierActivitySnapshot[] activity = await store.ReadDossierActivityAsync(workspace, "research", subject.DossierId, beforeSequence, limit, CancellationToken.None);
+        DossierActivitySnapshot[] activity = await store.ReadDossierActivityAsync(workspace, "research", subject, beforeSequence, limit, CancellationToken.None);
 
         // Assert
-        await Assert.That(activity.Select(revision => revision.Sequence)).IsEquivalentTo(expectedSequences, CollectionOrdering.Matching);
-        string[][] expectedSources = [[], ["Second.md"], ["First.md", "Second.md"]];
-        foreach (DossierActivitySnapshot revision in activity)
-        {
-            await Assert.That(revision.Sources.Select(source => source.FileName)).IsEquivalentTo(expectedSources[revision.Sequence - 1], CollectionOrdering.Matching);
-        }
-        if (expectedSequences.Length == 0)
-        {
-            await Assert.That(commands.Executed.Count).IsEqualTo(2);
-            return;
-        }
-        // One round trip each for the workspace, the newest revision, the window, the page links and the sources.
-        await Assert.That(commands.Executed.Count).IsEqualTo(5);
-        SqliteQueryPlan.CapturedCommand sourceRead = await Assert.That(commands.Executed.Where(command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal))).HasSingleItem();
+        await Assert.That(activity.Select(revision => $"{revision.Sequence} [{string.Join(", ", revision.Sources.Select(source => source.FileName))}]"))
+            .IsEquivalentTo(expected, CollectionOrdering.Matching);
         // Entering through the revision keeps the cost with the revisions shown, not with every source of the index.
-        await Assert.That(SqliteQueryPlan.Plan(path, sourceRead)).Contains(step => step.Contains("IndexDossierSources", StringComparison.Ordinal) && step.Contains("RevisionId=?", StringComparison.Ordinal));
+        await Assert.That(commands.Executed.Where(command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal))
+            .Select(command => SqliteQueryPlan.Plan(path, command).Any(step => step.Contains("IndexDossierSources", StringComparison.Ordinal) && step.Contains("RevisionId=?", StringComparison.Ordinal))))
+            .IsEquivalentTo(Enumerable.Repeat(true, sourceReads), CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(null, new[] { 3, 2, 1 }, 5)]
+    [Arguments(3, new[] { 2, 1 }, 5)]
+    [Arguments(1, new int[0], 2)]
+    public async Task ReadDossierActivity_ThroughTheUseCase_TakesOneRoundTripForEachPartOfTheRead(int? beforeSequence, int[] expectedSequences, int expectedCommands)
+    {
+        // Arrange
+        (string path, IndexTestStore store, Guid workspace, Guid subject) = await ArrangeActivityAsync();
+        var dossiers = new IndexDossiers(store, store);
+        using var commands = new SqliteQueryPlan.Commands(path);
+
+        // Act
+        DossierActivityResult activity = await dossiers.ReadDossierActivityAsync(workspace, "research", subject, beforeSequence, CancellationToken.None);
+
+        // Assert
+        await Assert.That(activity.Revisions.Select(revision => revision.Sequence)).IsEquivalentTo(expectedSequences, CollectionOrdering.Matching);
+        // One round trip each for the workspace, the newest revision, the window, the page links and the sources; an
+        // empty window needs only the first two.
+        await Assert.That(commands.Executed.Count).IsEqualTo(expectedCommands);
     }
 
     [Test]
@@ -120,7 +117,7 @@ public sealed class IndexQueryTests : IDisposable
             db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "outline", "Outline");
         }
         IndexTestStore store = Sut;
-        store.CreateIndex(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
+        await store.CreateIndexAsync(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
         var claim = new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim", []);
         DossierLinkDraft[] links =
         [
@@ -131,14 +128,14 @@ public sealed class IndexQueryTests : IDisposable
         ];
         var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "Description", "Summary",
             new(Guid.NewGuid(), "Main", "Main body"), links, [], [claim]);
-        new IndexDossiers(store).SaveDossier(workspace, "research", draft, CancellationToken.None);
+        await new IndexDossiers(store, store).SaveDossierAsync(workspace, "research", draft, CancellationToken.None);
 
         // Act
-        DossierOutline outline = await store.ReadDossierAsync(workspace, "research", draft.DossierId, null, CancellationToken.None);
+        DossierRead read = await new IndexDossiers(store, store).ReadDossierAsync(workspace, "research", draft.DossierId, null, CancellationToken.None);
 
         // Assert
-        await Assert.That(outline.Subpages.Select(link => link.Title)).IsEquivalentTo(new[] { "Written", "Empty", "Blank", "Claim only" }, CollectionOrdering.Matching);
-        await Assert.That(outline.Subpages.Select(link => link.HasContent)).IsEquivalentTo(new[] { true, false, false, true }, CollectionOrdering.Matching);
+        await Assert.That(read.Subpages.Select(link => link.Title)).IsEquivalentTo(new[] { "Written", "Empty", "Blank", "Claim only" }, CollectionOrdering.Matching);
+        await Assert.That(read.Subpages.Select(link => link.HasContent)).IsEquivalentTo(new[] { true, false, false, true }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -169,14 +166,44 @@ public sealed class IndexQueryTests : IDisposable
     private static DossierDraft WithoutSources() => new(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "Description", "Summary",
         new(Guid.NewGuid(), "Main", "Main body"), [], [], []);
 
-    private static void Attach(IndexTestStore store, Guid workspace, Guid dossierId, string documentId, string fileName)
+    // A dossier with three revisions, whose sources sort one way by identity and the other way by filename, beside another dossier with a source.
+    private async Task<(string Path, IndexTestStore Store, Guid Workspace, Guid Subject)> ArrangeActivityAsync()
+    {
+        var path = Path.Combine(_directory.Path, "epic.db");
+        await Epic.Testing.TestDatabase.CreateAsync(path);
+        var workspace = Guid.NewGuid();
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "activity", "Activity");
+        }
+        IndexTestStore store = Sut;
+        await store.CreateIndexAsync(new KnowledgeIndex(workspace, "research", "Research", ""), CancellationToken.None);
+        Guid folder = (await store.CreateFolderAsync(workspace, "research", "Sources", CancellationToken.None)).Id;
+        var dossiers = new IndexDossiers(store, store);
+        DossierDraft subject = WithoutSources();
+        DossierDraft other = WithoutSources();
+        await dossiers.SaveDossierAsync(workspace, "research", subject, CancellationToken.None);
+        await dossiers.SaveDossierAsync(workspace, "research", other, CancellationToken.None);
+        // The identities sort the other way round than the filenames, so the order below is the filename order.
+        await AttachAsync(store, workspace, folder, subject.DossierId, "bcdefghj", "Second.md");
+        await AttachAsync(store, workspace, folder, subject.DossierId, "cdefghjk", "First.md");
+        await AttachAsync(store, workspace, folder, other.DossierId, "defghjkm", "Other.md");
+        return (path, store, workspace, subject.DossierId);
+    }
+
+    // Attaches a source under a chosen identity, as a source upload does. An upload through the use case gets a new identity every time.
+    private static Task<bool> AttachAsync(IndexTestStore store, Guid workspace, Guid folder, Guid dossierId, string documentId, string fileName)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(fileName);
-        var document = MarkdownDocument.Create(new DocumentId(documentId), fileName, bytes.Length, null, null);
-        if (store.UploadDossierSource(workspace, "research", dossierId, Guid.NewGuid(), null, document, bytes, null, CancellationToken.None)
-            is not UploadStoreResult<DossierEntry>.Committed)
+        var document = MarkdownDocument.Create(new DocumentId(documentId), fileName, bytes.Length);
+        return store.WriteAsync(new(workspace), "The source of the fixture could not be confirmed.", async session =>
         {
-            throw new InvalidOperationException("The query fixture could not attach its draft source.");
-        }
+            ISavedDossier head = await session.Dossiers.FindAsync("research", dossierId, null, CancellationToken.None)
+                ?? throw new InvalidOperationException("The query fixture has no dossier to attach its source to.");
+            session.Documents.Add("research", folder, document, IndexRequestFingerprint.Digest(bytes), bytes);
+            await session.Dossiers.AddSuccessorAsync("research", head, new(Guid.NewGuid(), head.ExecutiveSummary, "fixture-" + documentId,
+                s_savedAt, documentId), CancellationToken.None);
+            return new IndexWrite<bool>(true, HasWrite: true);
+        }, CancellationToken.None);
     }
 }

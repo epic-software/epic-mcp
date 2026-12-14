@@ -1,3 +1,4 @@
+using Epic.Index.Data.EntityFramework;
 using Epic.Index.Data.Sql.Configurations;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -13,22 +14,17 @@ public static class IndexDataModel
     /// Applies only this owner's tables and relationships.
     /// </summary>
     /// <param name="model">The model builder used by this module or the deployment migration model.</param>
+    /// <remarks>
+    /// The tables every storage of the indexes has come from <see cref="IndexStorageModel"/>. Next to them this SQLite model adds the table
+    /// of document bytes and the table of summary reservations, and a table of its own for the receipts of publishes.
+    /// </remarks>
     public static void Configure(ModelBuilder model)
     {
-        model.ApplyConfiguration(new IndexConfiguration());
-        model.ApplyConfiguration(new IndexFolderConfiguration());
-        model.ApplyConfiguration(new IndexDocumentConfiguration());
-        model.ApplyConfiguration(new IndexDocumentPayloadConfiguration());
-        model.ApplyConfiguration(new IndexSummaryRequestConfiguration());
-        model.ApplyConfiguration(new IndexUploadReceiptConfiguration());
+        IndexStorageModel.Configure(model);
+        IndexStorageModel.ConfigureDocumentPayloads(model);
+        IndexStorageModel.ConfigureSummaryRequests(model);
         model.ApplyConfiguration(new IndexPublishReceiptConfiguration());
-        model.ApplyConfiguration(new DossierConfiguration());
-        model.ApplyConfiguration(new DossierRecordingConfiguration());
-        model.ApplyConfiguration(new DossierRecordingRevisionConfiguration());
-        model.ApplyConfiguration(new DossierStatementRevisionConfiguration());
-        model.ApplyConfiguration(new DossierRevisionConfiguration());
-        model.ApplyConfiguration(new DossierPageLinkConfiguration());
-        model.ApplyConfiguration(new DossierSourceConfiguration());
+        SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(IndexStorageModel).Assembly);
         SqliteGuidConverter.KeepSuppliedIdentities(model, typeof(IndexDataModel).Assembly);
     }
 }

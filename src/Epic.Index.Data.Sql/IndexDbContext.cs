@@ -1,3 +1,5 @@
+using Epic.Index.Data.EntityFramework;
+using Epic.Index.Data.EntityFramework.Payloads;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
@@ -9,80 +11,15 @@ namespace Epic.Index.Data.Sql;
 /// Keeps this module's tracking and mapping independent of other modules' models.
 /// </summary>
 /// <remarks>
-/// The typed query roots are internal because the rows are. Every table is named by its configuration,
-/// so the name of a root does not name a table.
+/// The tables of the indexes, their documents and their dossiers come from <see cref="IndexDataContext"/>. This context
+/// adds the receipts of publishes, which only an installation on a PC keeps, and stages the bytes of a document with its row. Every table is named by its configuration, so the name of a root does not name a table.
 /// </remarks>
-internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) : DbContext(options)
+internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) : IndexDataContext(options)
 {
-    /// <summary>
-    /// The indexes, one per workspace and key.
-    /// </summary>
-    internal DbSet<IndexRow> Indexes => Set<IndexRow>();
-
-    /// <summary>
-    /// The folders of every index.
-    /// </summary>
-    internal DbSet<IndexFolderRow> IndexFolders => Set<IndexFolderRow>();
-
-    /// <summary>
-    /// The documents of every index, without their bytes.
-    /// </summary>
-    internal DbSet<IndexDocumentRow> IndexDocuments => Set<IndexDocumentRow>();
-
-    /// <summary>
-    /// The original bytes of every document.
-    /// </summary>
-    internal DbSet<IndexDocumentPayloadRow> IndexDocumentPayloads => Set<IndexDocumentPayloadRow>();
-
-    /// <summary>
-    /// The summary reservations, at most one per document.
-    /// </summary>
-    internal DbSet<IndexSummaryRequestRow> IndexSummaryRequests => Set<IndexSummaryRequestRow>();
-
-    /// <summary>
-    /// The receipts of committed uploads, by upload identity.
-    /// </summary>
-    internal DbSet<IndexUploadReceiptRow> IndexUploadReceipts => Set<IndexUploadReceiptRow>();
-
     /// <summary>
     /// The receipts of completed publishes, by plan.
     /// </summary>
     internal DbSet<IndexPublishReceiptRow> IndexPublishReceipts => Set<IndexPublishReceiptRow>();
-
-    /// <summary>
-    /// The dossier identities and the index each belongs to.
-    /// </summary>
-    internal DbSet<DossierRow> Dossiers => Set<DossierRow>();
-
-    /// <summary>
-    /// The page identities and the dossier each belongs to.
-    /// </summary>
-    internal DbSet<DossierRecordingRow> DossierRecordings => Set<DossierRecordingRow>();
-
-    /// <summary>
-    /// The immutable revisions of dossier pages.
-    /// </summary>
-    internal DbSet<DossierRecordingRevisionRow> DossierRecordingRevisions => Set<DossierRecordingRevisionRow>();
-
-    /// <summary>
-    /// The immutable revisions of dossier statements.
-    /// </summary>
-    internal DbSet<DossierStatementRevisionRow> DossierStatementRevisions => Set<DossierStatementRevisionRow>();
-
-    /// <summary>
-    /// The saved compositions of every dossier, in sequence.
-    /// </summary>
-    internal DbSet<DossierRevisionRow> DossierRevisions => Set<DossierRevisionRow>();
-
-    /// <summary>
-    /// The subpages each saved composition pins, in order.
-    /// </summary>
-    internal DbSet<DossierPageLinkRow> DossierPageLinks => Set<DossierPageLinkRow>();
-
-    /// <summary>
-    /// The documents each saved composition attaches.
-    /// </summary>
-    internal DbSet<DossierSourceRow> DossierSources => Set<DossierSourceRow>();
 
     /// <inheritdoc/>
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) => SqliteStorageConventions.Configure(configurationBuilder);
@@ -98,25 +35,14 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
         IndexDataModel.Configure(model);
         // Typed requests of Index add their row to the record of requests inside the write that applies them.
         RequestLedger.Configure(model);
+        // SQLite names the storage class of a value before the provider can coerce a damaged timestamp to an integer.
         model.HasDbFunction(() => TimestampStorageClass(default)).HasName("typeof").IsBuiltIn();
     }
 
-    /// <summary>
-    /// Reads the SQLite storage class before the provider can coerce a damaged timestamp to an integer.
-    /// </summary>
-    internal static string TimestampStorageClass(DateTimeOffset? timestamp) =>
-        throw new InvalidOperationException("The SQLite storage class is only available in a database query.");
-
-    /// <summary>
-    /// Rejects retained timestamps whose storage class cannot represent UTC ticks.
-    /// </summary>
-    internal static void RequireTimestampStorage(string storageClass, bool nullable = false)
-    {
-        if (storageClass != "integer" && !(nullable && storageClass == "null"))
-        {
-            throw new InvalidDataException("A SQLite timestamp is not stored as integer UTC ticks.");
-        }
-    }
+    /// <inheritdoc/>
+    /// <remarks>The bytes are kept in a table of their own, in the write that commits the document.</remarks>
+    protected override void StagePayload(Guid workspaceId, string shortKey, string documentId, ReadOnlyMemory<byte> bytes) =>
+        DocumentPayloadTable.Stage(this, workspaceId, shortKey, documentId, bytes);
 
     /// <summary>
     /// Creates an operation-owned context for the selected database file and access mode.

@@ -2,6 +2,7 @@ using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Designer;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
 using Epic.Testing;
@@ -72,7 +73,7 @@ public sealed class ModuleDatabaseTests : IDisposable
         Action[] constructors =
         [
             () => _ = new WorkspaceModule(path),
-            () => _ = new IndexModule(path),
+            () => _ = LocalIndexModule.Create(path),
             () => _ = new ReviewsModule(path),
             () => _ = new DesignerModule(path)
         ];
@@ -86,7 +87,7 @@ public sealed class ModuleDatabaseTests : IDisposable
 
     private static IMcpModule Create(string moduleId, string path) => moduleId switch
     {
-        IndexModule.ModuleId => new IndexModule(path),
+        IndexModule.ModuleId => LocalIndexModule.Create(path),
         DesignerModule.ModuleId => new DesignerModule(path),
         _ => throw new ArgumentOutOfRangeException(nameof(moduleId), moduleId, "No module with storage has this ID.")
     };

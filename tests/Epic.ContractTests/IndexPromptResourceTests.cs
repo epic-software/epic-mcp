@@ -6,6 +6,7 @@ using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
@@ -183,7 +184,7 @@ public sealed class IndexPromptResourceTests : IDisposable
         }
 
         var store = new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database));
-        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
+        await store.CreateIndexAsync(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
         return new IndexTestApplication(store);
     }
 
@@ -206,7 +207,7 @@ public sealed class IndexPromptResourceTests : IDisposable
             builder.Services.AddSingleton<IIndexCatalogs>(app.Catalogs).AddSingleton<IIndexAccess>(app.Catalogs)
                 .AddSingleton<IIndexDocuments>(app.Documents).AddSingleton(app.Summaries).AddSingleton<IIndexDossiers>(app.Dossiers)
                 .AddSingleton(authorization);
-            new IndexModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
+            LocalIndexModule.Create(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
             IHost host = builder.Build();
             await host.StartAsync(cancellationToken);
             McpClient client = await McpClient.CreateAsync(new StreamClientTransport(input.Writer.AsStream(), output.Reader.AsStream()),

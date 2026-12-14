@@ -30,6 +30,11 @@ public static class IndexFailures
     public const string ShareDenied = "This installation may not write to the host. Nothing was stored.";
 
     /// <summary>
+    /// What a caller is told when a workspace has no index under the key it gave.
+    /// </summary>
+    public const string IndexUnavailable = "Choose an index in this workspace.";
+
+    /// <summary>
     /// Classifies a failure of an Index operation.
     /// </summary>
     /// <param name="error">The failure.</param>

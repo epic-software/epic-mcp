@@ -31,12 +31,12 @@ public sealed class HostSizeLimitTests : IDisposable
         // Arrange
         IndexTestApplication thisPc = await PlaceAsync("pc.db", cancellationToken);
         IndexTestApplication onTheHost = await PlaceAsync("host.db", cancellationToken);
-        thisPc.Catalogs.CreateIndex(CatalogSeed.Workspace, Key, "Technical designs", "", cancellationToken);
-        Guid folder = thisPc.Catalogs.CreateFolder(CatalogSeed.Workspace, Key, "Reports", cancellationToken).Id;
-        void Upload(string fileName, string description) => thisPc.Documents.Upload(
+        await thisPc.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Technical designs", "", cancellationToken);
+        Guid folder = (await thisPc.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Reports", cancellationToken)).Id;
+        Task<UploadResult> UploadAsync(string fileName, string description) => thisPc.Documents.UploadAsync(
             new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), folder, fileName, null, "Title", description, "# Text"), cancellationToken);
-        Upload("plain.md", "");
-        Upload("described.md", new string('d', 1500));
+        await UploadAsync("plain.md", "");
+        await UploadAsync("described.md", new string('d', 1500));
         var host = new ReferenceIndexHost(onTheHost.Catalogs, onTheHost.Documents, ConnectedIndex.Token, onTheHost.Dossiers)
         {
             Offered = IndexContractOperations.All,

@@ -3,6 +3,7 @@ using Epic.Mcp;
 using Epic.Mcp.Hosting;
 using Epic.Modules.Designer;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
 using Epic.Modules.WorkspaceCatalog;
@@ -27,7 +28,7 @@ public static class ModuleCatalog
     internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule, string databasePath, HostSettings? hosted = null) => Array.AsReadOnly<ModuleRegistration>(
     [
         new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(databasePath, enabled, defaultModule, indexConnected: hosted is not null)),
-        new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => new IndexModule(databasePath, hosted)),
+        new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => LocalIndexModule.Create(databasePath, hosted)),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
         new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule(databasePath)),
         new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule(databasePath))

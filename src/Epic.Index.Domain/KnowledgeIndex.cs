@@ -19,6 +19,11 @@ public sealed class KnowledgeIndex
     /// </summary>
     public const int MaximumDescriptionLength = 2000;
 
+    /// <summary>
+    /// What a caller is told when an index already has a folder under a name, compared without case.
+    /// </summary>
+    public const string FolderNameInUse = "The folder name is already in use in this index.";
+
     private readonly Dictionary<Guid, Folder> _folders = new();
 
     /// <summary>
@@ -116,7 +121,7 @@ public sealed class KnowledgeIndex
         var folder = new Folder(name);
         if (_folders.Values.Any(existing => IndexNameKey.Write(existing.Name) == IndexNameKey.Write(folder.Name)))
         {
-            throw new IndexConflictException("The folder name is already in use in this index.");
+            throw new IndexConflictException(FolderNameInUse);
         }
 
         _folders.Add(folder.Id, folder);

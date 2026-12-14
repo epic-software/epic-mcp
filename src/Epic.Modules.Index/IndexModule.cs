@@ -1,12 +1,6 @@
 using Epic.Index;
-using Epic.Index.Data.Remote;
-using Epic.Index.Data.Remote.Api;
-using Epic.Index.Data.Sql;
 using Epic.Index.Requests;
-using Epic.Infra.Hosted.Addressing;
-using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
-using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
@@ -21,7 +15,7 @@ using ModelContextProtocol.Server;
 namespace Epic.Modules.Index;
 
 /// <summary>
-/// Owns the Index module's metadata and lifecycle and selects its storage implementation.
+/// Owns the Index module's metadata and lifecycle, on the storage that the composing process supplies.
 /// </summary>
 public sealed class IndexModule : IMcpModule
 {
@@ -30,66 +24,43 @@ public sealed class IndexModule : IMcpModule
     /// </summary>
     public const string ModuleId = "index";
 
-    /// <summary>
-    /// A path of the Index API on a host. A host answers a request for it without a token by naming how to sign in, so
-    /// the sign-in for connected mode starts there.
-    /// </summary>
-    public const string HostSignInPath = IndexApiPaths.Catalog;
-
     private readonly IIndexStorageProvider _storage;
-    private readonly HostSettings? _hosted;
+    private readonly IIndexHostProvider? _host;
 
     /// <summary>
-    /// Creates the module on the local database it is given, for the mode that the settings name.
-    /// </summary>
-    /// <param name="databasePath">
-    /// The absolute path of the local database. The host that composes the module supplies it: the module reads
-    /// nothing from the process and has no default.
-    /// </param>
-    /// <param name="hosted">
-    /// The validated settings of a host: the module then offers the indexes on that host next to the indexes in the
-    /// local database. A read of a tool that names no storage goes to the host, and a resource is read on this PC
-    /// when this PC holds what its address names. <see langword="null"/> for standalone mode, where the local
-    /// database is the only storage.
-    /// </param>
-    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
-    public IndexModule(string databasePath, HostSettings? hosted = null)
-        : this(new SqliteIndexStorageProvider(EpicDatabase.RequirePath(databasePath)), hosted)
-    {
-    }
-
-    /// <summary>
-    /// Creates the module on a storage that its host supplies, for the mode that the settings name.
+    /// Creates the module on the storage that the process that composes it supplies.
     /// </summary>
     /// <param name="storage">
     /// The storage of the indexes that the installation keeps itself. To the module it is the local storage, whatever
-    /// it is to the host: the module then opens no SQLite database.
+    /// database keeps it. The module offers the tools that this storage serves, see <see cref="IIndexStorageProvider.Ports"/>.
     /// </param>
-    /// <param name="hosted">
-    /// The validated settings of a host, as for the constructor that takes a database path, or
-    /// <see langword="null"/> for standalone mode.
+    /// <param name="host">
+    /// The indexes of a host: the module then offers them next to the local ones. A read of a tool that names no
+    /// storage goes to the host, and a resource is read on this PC when this PC holds what its address names.
+    /// <see langword="null"/> for standalone mode, where the local storage is the only one.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="storage"/> is <see langword="null"/>.</exception>
-    public IndexModule(IIndexStorageProvider storage, HostSettings? hosted = null)
+    public IndexModule(IIndexStorageProvider storage, IIndexHostProvider? host = null)
     {
         ArgumentNullException.ThrowIfNull(storage);
         _storage = storage;
-        _hosted = hosted;
+        _host = host;
     }
 
     /// <summary>
     /// Gets whether the module offers the indexes on a host next to the indexes in the local database.
     /// </summary>
-    /// <value><see langword="true"/> when the module is created with the settings of a host.</value>
-    public bool Connected => _hosted is not null;
+    /// <value><see langword="true"/> when the module is created with the indexes of a host.</value>
+    public bool Connected => _host is not null;
 
     /// <inheritdoc/>
     public string Id => ModuleId;
 
     /// <inheritdoc/>
+    /// <remarks>A tool that needs a port the storage does not serve is not a feature of the module.</remarks>
     public IReadOnlyCollection<McpFeature> Features =>
     [
-        .. IndexToolSurface.Features,
+        .. IndexToolSurface.Features(_storage.Ports),
         new("resource", IndexResources.DocumentName),
         new("resource", IndexResources.DossierName),
         new("prompt", IndexPrompts.SummarizeDocumentName),
@@ -128,35 +99,56 @@ public sealed class IndexModule : IMcpModule
     /// so a model does not leave the storage out to keep a call from writing.
     /// </para>
     /// </remarks>
-    private const string ConnectedInstructions =
+    private const string ConnectedStorages =
         " This installation is connected to a host. Everyone who signs in there shares the connected indexes; local indexes are on this PC " +
         "only. A tool that takes storage reads the connected ones unless it passes local. A write with such a tool must pass storage: pass " +
-        "connected only for what the person wants shared. " + IndexRequestTools.ChangeName + " and " + IndexTools.SaveSummaryName +
-        " take no storage and write on this PC. " + IndexPublishTools.FetchName + " copies a host index to this PC: change that copy. " +
+        "connected only for what the person wants shared. ";
+
+    private const string ConnectedCopies =
+        IndexPublishTools.FetchName + " copies a host index to this PC: change that copy. " +
         "Publishing is the person's decision: run " + IndexPublishTools.PreviewName + ", show them what it would send, and call " +
         IndexPublishTools.PublishName + " only when they ask.";
 
+    // Names the tools that write on this PC without taking a storage. A tool whose port the storage does not serve is not
+    // listed, so it is not named either.
+    private static string LocalWrites(IndexStoragePorts ports) => (ports & IndexStoragePorts.All) switch
+    {
+        IndexStoragePorts.All => IndexRequestTools.ChangeName + " and " + IndexTools.SaveSummaryName + " take no storage and write on this PC. ",
+        IndexStoragePorts.Changes => IndexRequestTools.ChangeName + " takes no storage and writes on this PC. ",
+        IndexStoragePorts.Summaries => IndexTools.SaveSummaryName + " takes no storage and writes on this PC. ",
+        _ => string.Empty
+    };
+
     /// <inheritdoc/>
     /// <remarks>
-    /// The application interfaces themselves resolve to the local database in every installation. The operations of a
+    /// The application interfaces themselves resolve to the local storage in every installation. The operations of a
     /// host are registered under a key, and the tools reach either through <see cref="IndexStorages"/>.
     /// </remarks>
     public void ConfigureServices(IServiceCollection services)
     {
-        services.AddServerInstructions(_hosted is null ? Instructions : Instructions + ConnectedInstructions);
+        services.AddServerInstructions(_host is null
+            ? Instructions
+            : Instructions + ConnectedStorages + LocalWrites(_storage.Ports) + ConnectedCopies);
         _storage.ConfigureServices(services);
         services.AddSingleton<IndexCatalogs>();
         services.AddSingleton<IIndexCatalogs>(static provider => provider.GetRequiredService<IndexCatalogs>());
         services.AddSingleton<IIndexAccess>(static provider => provider.GetRequiredService<IndexCatalogs>());
-        services.AddSingleton<IIndexDocuments, IndexDocuments>();
-        services.AddSingleton<IndexSummaries>();
+        services.AddSingleton<IndexDocuments>();
+        services.AddSingleton<IIndexDocuments>(static provider => provider.GetRequiredService<IndexDocuments>());
+        services.AddSingleton<IIndexDocumentReader>(static provider => provider.GetRequiredService<IndexDocuments>());
         services.AddSingleton<IIndexDossiers, IndexDossiers>();
-        services.AddSingleton<IndexChanges>();
-        if (_hosted is not null)
+        // What works on a port is registered only when the storage serves the port, so nothing asks for a port that is not there.
+        if (_storage.Ports.HasFlag(IndexStoragePorts.Summaries))
         {
-            services.AddHostConnection(_hosted);
-            services.AddIndexDataRemote();
+            services.AddSingleton<IndexSummaries>();
         }
+
+        if (_storage.Ports.HasFlag(IndexStoragePorts.Changes))
+        {
+            services.AddSingleton<IndexChanges>();
+        }
+
+        _host?.ConfigureServices(services);
     }
 
     /// <inheritdoc/>
@@ -166,7 +158,7 @@ public sealed class IndexModule : IMcpModule
     /// </remarks>
     public void ConfigureMcp(IMcpServerBuilder server)
     {
-        string? hostAddress = _hosted?.Address.ToString();
+        string? hostAddress = _host?.Address;
         server.Services.AddSingleton(provider => new IndexStorages(
             new(provider.GetRequiredService<IIndexCatalogs>(), provider.GetRequiredService<IIndexDocuments>(),
                 provider.GetRequiredService<IIndexDossiers>()),
@@ -177,8 +169,11 @@ public sealed class IndexModule : IMcpModule
         RequestRegistry<IndexRequestOperations> requests = IndexRequestCatalog.Create(
             Connected ? InstallationKind.Connected : InstallationKind.Standalone);
         server.Services.AddRequestLog();
-        server.Services.AddSingleton(provider => new IndexRequests(requests,
-            new(provider.GetRequiredService<IndexChanges>()), provider.GetRequiredService<IRequestRecorder>()));
+        if (_storage.Ports.HasFlag(IndexStoragePorts.Changes))
+        {
+            server.Services.AddSingleton(provider => new IndexRequests(requests,
+                new(provider.GetRequiredService<IndexChanges>()), provider.GetRequiredService<IRequestRecorder>()));
+        }
         if (Connected)
         {
             // One call of a tool, and one read of a resource, is one operation of one person. A publish sends many requests and
@@ -199,7 +194,7 @@ public sealed class IndexModule : IMcpModule
             });
         }
 
-        IndexToolSurface.Register(server, Connected, requests);
+        IndexToolSurface.Register(server, Connected, requests, _storage.Ports);
         server.WithResources<IndexResources>().WithPrompts([typeof(IndexPrompts)]).WithMcpApps();
     }
 

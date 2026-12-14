@@ -164,7 +164,7 @@ public sealed class IndexRequestVersionTests : IDisposable
             server.Services.AddRequestLog();
             server.Services.AddSingleton(provider => new IndexRequests(requests, new(provider.GetRequiredService<IndexChanges>()),
                 provider.GetRequiredService<IRequestRecorder>()));
-            IndexToolSurface.Register(server, connected: false, requests);
+            IndexToolSurface.Register(server, connected: false, requests, IndexStoragePorts.All);
         }
 
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) => ValueTask.CompletedTask;

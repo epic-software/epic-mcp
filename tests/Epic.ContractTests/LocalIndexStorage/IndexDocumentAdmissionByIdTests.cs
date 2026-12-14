@@ -42,7 +42,7 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         byte[] bytes = WithByteOrderMark(text);
 
         // Act
-        AdmitDocumentResult actual = app.Documents.AdmitDocument(Command(bytes), cancellationToken);
+        AdmitDocumentResult actual = await app.Documents.AdmitDocumentAsync(Command(bytes), cancellationToken);
 
         // Assert
         await Assert.That(actual.Created).IsTrue();
@@ -62,10 +62,10 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
         byte[] bytes = WithByteOrderMark(Passage);
-        AdmitDocumentResult first = app.Documents.AdmitDocument(Command(bytes), cancellationToken);
+        AdmitDocumentResult first = await app.Documents.AdmitDocumentAsync(Command(bytes), cancellationToken);
 
         // Act
-        AdmitDocumentResult actual = app.Documents.AdmitDocument(Command(bytes), cancellationToken);
+        AdmitDocumentResult actual = await app.Documents.AdmitDocumentAsync(Command(bytes), cancellationToken);
 
         // Assert
         await Assert.That(first.Created).IsTrue();
@@ -89,10 +89,10 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
         byte[] bytes = Encoding.UTF8.GetBytes(Passage);
-        AdmitDocumentResult first = app.Documents.AdmitDocument(Command(bytes), cancellationToken);
+        AdmitDocumentResult first = await app.Documents.AdmitDocumentAsync(Command(bytes), cancellationToken);
 
         // Act
-        AdmitDocumentResult actual = app.Documents.AdmitDocument(
+        AdmitDocumentResult actual = await app.Documents.AdmitDocumentAsync(
             Command(bytes) with { Folder = destination, FileName = "Renamed.md", Title = "Another title", Description = "Another description" },
             cancellationToken);
 
@@ -112,10 +112,10 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
         byte[] bytes = Encoding.UTF8.GetBytes(Passage);
-        app.Documents.AdmitDocument(Command(bytes), cancellationToken);
+        await app.Documents.AdmitDocumentAsync(Command(bytes), cancellationToken);
 
         // Act
-        Func<AdmitDocumentResult> act = () => app.Documents.AdmitDocument(
+        Func<Task> act = () => app.Documents.AdmitDocumentAsync(
             Command(Encoding.UTF8.GetBytes("Other content.")) with { Folder = destination }, cancellationToken);
 
         // Assert
@@ -131,10 +131,10 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
     {
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
-        app.Documents.AdmitDocument(Command(Encoding.UTF8.GetBytes(Passage)), cancellationToken);
+        await app.Documents.AdmitDocumentAsync(Command(Encoding.UTF8.GetBytes(Passage)), cancellationToken);
 
         // Act: another document, whose filename differs in case only.
-        Func<AdmitDocumentResult> act = () => app.Documents.AdmitDocument(
+        Func<Task> act = () => app.Documents.AdmitDocumentAsync(
             Command(Encoding.UTF8.GetBytes("Other content.")) with { DocumentId = OtherDocument, FileName = "EVIDENCE.md" }, cancellationToken);
 
         // Assert
@@ -150,11 +150,11 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
     {
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
-        Guid archive = app.Catalogs.CreateFolder(s_workspace, Index, "Archive", cancellationToken).Id;
-        app.Documents.AdmitDocument(Command(Encoding.UTF8.GetBytes(Passage)), cancellationToken);
+        Guid archive = (await app.Catalogs.CreateFolderAsync(s_workspace, Index, "Archive", cancellationToken)).Id;
+        await app.Documents.AdmitDocumentAsync(Command(Encoding.UTF8.GetBytes(Passage)), cancellationToken);
 
         // Act
-        AdmitDocumentResult actual = app.Documents.AdmitDocument(
+        AdmitDocumentResult actual = await app.Documents.AdmitDocumentAsync(
             Command(Encoding.UTF8.GetBytes("Other content.")) with { DocumentId = OtherDocument, Folder = "Archive" }, cancellationToken);
 
         // Assert
@@ -174,7 +174,7 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         (IndexTestApplication app, Guid folder) = await PrepareAsync(cancellationToken);
 
         // Act
-        AdmitDocumentResult actual = app.Documents.AdmitDocument(
+        AdmitDocumentResult actual = await app.Documents.AdmitDocumentAsync(
             Command(Encoding.UTF8.GetBytes(Passage)) with { Folder = " sOURCES " }, cancellationToken);
 
         // Assert
@@ -189,7 +189,7 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
 
         // Act
-        Func<AdmitDocumentResult> act = () => app.Documents.AdmitDocument(
+        Func<Task> act = () => app.Documents.AdmitDocumentAsync(
             Command(Encoding.UTF8.GetBytes(Passage)) with { Folder = "Elsewhere" }, cancellationToken);
 
         // Assert
@@ -207,7 +207,7 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
 
         // Act
-        Func<AdmitDocumentResult> act = () => app.Documents.AdmitDocument(
+        Func<Task> act = () => app.Documents.AdmitDocumentAsync(
             Command(Encoding.UTF8.GetBytes(Passage)) with { Destination = new(s_workspace, "absent") }, cancellationToken);
 
         // Assert
@@ -229,7 +229,7 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
 
         // Act
-        Func<AdmitDocumentResult> act = () => app.Documents.AdmitDocument(
+        Func<Task> act = () => app.Documents.AdmitDocumentAsync(
             Command(Encoding.UTF8.GetBytes(Passage)) with { DocumentId = documentId }, cancellationToken);
 
         // Assert
@@ -257,8 +257,8 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         AdmitDocumentCommand command = Command(Encoding.UTF8.GetBytes(Passage));
 
         // Act
-        Func<AdmitDocumentResult> outside = () => limited.Documents.AdmitDocument(command, cancellationToken);
-        Func<AdmitDocumentResult> unknown = () => limited.Documents.AdmitDocument(
+        Func<Task> outside = () => limited.Documents.AdmitDocumentAsync(command, cancellationToken);
+        Func<Task> unknown = () => limited.Documents.AdmitDocumentAsync(
             command with { Destination = new(Guid.NewGuid(), Index) }, cancellationToken);
 
         // Assert
@@ -274,10 +274,10 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
         const string text = "Before. " + Passage + " After.";
-        app.Documents.AdmitDocument(Command(WithByteOrderMark(text)), cancellationToken);
+        await app.Documents.AdmitDocumentAsync(Command(WithByteOrderMark(text)), cancellationToken);
 
         // Act
-        DossierEntry saved = app.Dossiers.SaveDossier(s_workspace, Index, DraftThatCites(Passage), cancellationToken);
+        DossierEntry saved = await app.Dossiers.SaveDossierAsync(s_workspace, Index, DraftThatCites(Passage), cancellationToken);
 
         // Assert
         DossierRead read = await app.Dossiers.ReadDossierAsync(s_workspace, Index, saved.Id, null, cancellationToken);
@@ -286,7 +286,7 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         await Assert.That(await app.Dossiers.ReadDossierSourceAsync(s_workspace, Index, saved.Id, saved.RevisionId, Document, cancellationToken))
             .IsEqualTo(text);
         // The citation is checked against the admitted text: a passage that is not in it is refused.
-        await Assert.That(() => app.Dossiers.SaveDossier(s_workspace, Index, DraftThatCites("A passage the document does not hold."), cancellationToken))
+        await Assert.That(() => app.Dossiers.SaveDossierAsync(s_workspace, Index, DraftThatCites("A passage the document does not hold."), cancellationToken))
             .ThrowsExactly<IndexRuleException>();
     }
 
@@ -304,7 +304,7 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         Task<AdmitDocumentResult>[] admissions = [.. Enumerable.Range(0, 2).Select(_ => Task.Run(async () =>
         {
             await start.Task;
-            return app.Documents.AdmitDocument(command, cancellationToken);
+            return await app.Documents.AdmitDocumentAsync(command, cancellationToken);
         }, cancellationToken))];
 
         // Act
@@ -333,12 +333,12 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         acknowledgement.Arm();
 
         // Act
-        Func<AdmitDocumentResult> act = () => interrupted.Documents.AdmitDocument(command, cancellationToken);
+        Func<Task> act = () => interrupted.Documents.AdmitDocumentAsync(command, cancellationToken);
 
         // Assert
         IndexCommitUnknownException unknown = (await Assert.That(act).ThrowsExactly<IndexCommitUnknownException>())!;
         await Assert.That(unknown.Message).Contains(Document, StringComparison.Ordinal);
-        AdmitDocumentResult repeat = app.Documents.AdmitDocument(command, cancellationToken);
+        AdmitDocumentResult repeat = await app.Documents.AdmitDocumentAsync(command, cancellationToken);
         await Assert.That(repeat.Created).IsFalse();
         await Assert.That(await CountAsync("IndexDocuments", cancellationToken)).IsEqualTo(1);
     }
@@ -364,8 +364,8 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         await TestDatabase.CreateAsync(Database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(Database, cancellationToken: cancellationToken);
         var application = new IndexTestApplication(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
-        application.Catalogs.CreateIndex(s_workspace, Index, "Research", "", cancellationToken);
-        return (application, application.Catalogs.CreateFolder(s_workspace, Index, Folder, cancellationToken).Id);
+        await application.Catalogs.CreateIndexAsync(s_workspace, Index, "Research", "", cancellationToken);
+        return (application, (await application.Catalogs.CreateFolderAsync(s_workspace, Index, Folder, cancellationToken)).Id);
     }
 
     private async Task<int> CountAsync(string table, CancellationToken cancellationToken)

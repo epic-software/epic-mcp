@@ -53,8 +53,8 @@ public sealed class ConnectedIndexByteOrderMarkTests : IDisposable
         var host = new ReferenceIndexHost(local.Catalogs, local.Documents, ConnectedIndex.Token);
         await using ConnectedIndexServer server = await ConnectedIndexServer.StartAsync(host, cancellationToken);
         Guid workspaceId = CatalogSeed.Workspace;
-        local.Catalogs.CreateIndex(workspaceId, Key, "Wire contracts", "", cancellationToken);
-        Guid folderId = local.Catalogs.CreateFolder(workspaceId, Key, "Sources", cancellationToken).Id;
+        await local.Catalogs.CreateIndexAsync(workspaceId, Key, "Wire contracts", "", cancellationToken);
+        Guid folderId = (await local.Catalogs.CreateFolderAsync(workspaceId, Key, "Sources", cancellationToken)).Id;
         CallToolResult uploaded = await server.CallAsync("index_upload", new
         {
             uploadId = new Guid("10000000-0000-0000-0000-000000000021"),

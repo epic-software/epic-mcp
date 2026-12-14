@@ -6,8 +6,8 @@ namespace Epic.Index;
 /// Reads the original content of stored documents.
 /// </summary>
 /// <remarks>
-/// It is the part of <see cref="IIndexDocumentStore"/> that a caller needs who never stores a document, such as
-/// <see cref="IndexSummaries"/>. A storage that takes its uploads another way implements this port alone.
+/// It is the part of <see cref="IndexDocuments"/> that a caller needs who never stores a document, such as
+/// <see cref="IndexSummaries"/>.
 /// </remarks>
 public interface IIndexDocumentReader
 {

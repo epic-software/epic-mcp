@@ -5,6 +5,7 @@ using Epic.Index.Data.Sql;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Requests;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -76,7 +77,7 @@ public sealed class IndexRequestTypeTests : IDisposable
     {
         // Arrange
         IndexTestApplication application = await WorldAsync(withIndex: true, cancellationToken);
-        IndexFolder folder = application.Catalogs.CreateFolder(s_workspace, Index, "Decisions", cancellationToken);
+        IndexFolder folder = await application.Catalogs.CreateFolderAsync(s_workspace, Index, "Decisions", cancellationToken);
         await using IndexRequestDoor door = await OpenAsync(cancellationToken);
 
         // Act
@@ -142,16 +143,16 @@ public sealed class IndexRequestTypeTests : IDisposable
     {
         // Arrange
         IndexTestApplication application = await WorldAsync(withIndex: true, cancellationToken);
-        IndexFolder folder = application.Catalogs.CreateFolder(s_workspace, Index, "Uploads", cancellationToken);
+        IndexFolder folder = await application.Catalogs.CreateFolderAsync(s_workspace, Index, "Uploads", cancellationToken);
         var uploaded = Guid.NewGuid();
         var requested = Guid.NewGuid();
-        application.Documents.Upload(Upload(uploaded, folder.Id, "first.md"), cancellationToken);
+        await application.Documents.UploadAsync(Upload(uploaded, folder.Id, "first.md"), cancellationToken);
         await using IndexRequestDoor door = await OpenAsync(cancellationToken);
 
         // Act
         CallToolResult reused = await door.ChangeAsync(AddDocument(uploaded), cancellationToken);
         CallToolResult applied = await door.ChangeAsync(AddDocument(requested), cancellationToken);
-        Action upload = () => application.Documents.Upload(Upload(requested, folder.Id, "second.md"), cancellationToken);
+        Func<Task> upload = () => application.Documents.UploadAsync(Upload(requested, folder.Id, "second.md"), cancellationToken);
 
         // Assert
         JsonObject receipt = IndexRequestDoor.ReceiptOf(reused);
@@ -242,7 +243,7 @@ public sealed class IndexRequestTypeTests : IDisposable
     {
         // Arrange
         IndexTestApplication application = await WorldAsync(withIndex: false, cancellationToken);
-        var module = new IndexModule(Database);
+        IndexModule module = LocalIndexModule.Create(Database);
         using var authorization = new RateLimitedAuthorization(new CapabilityAuthorization(null));
         await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module, services =>
         {
@@ -271,7 +272,7 @@ public sealed class IndexRequestTypeTests : IDisposable
         IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_workspace, cancellationToken);
         if (withIndex)
         {
-            application.Catalogs.CreateIndex(s_workspace, Index, "Architecture decisions", "", cancellationToken);
+            await application.Catalogs.CreateIndexAsync(s_workspace, Index, "Architecture decisions", "", cancellationToken);
         }
 
         return application;

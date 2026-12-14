@@ -50,9 +50,9 @@ public sealed class IndexRequestConformanceTests : IDisposable
     // What the example of each version of a request type needs to exist, and a change that makes its content another request.
     private static readonly Dictionary<(string Type, int Version), TypeCase> s_cases = new()
     {
-        [(CreateIndexRequest.TypeName, 1)] = new(static _ => { }, static input => input["title"] = "Another title"),
+        [(CreateIndexRequest.TypeName, 1)] = new(static _ => Task.CompletedTask, static input => input["title"] = "Another title"),
         [(AddDocumentRequest.TypeName, 1)] = new(
-            static application => application.Catalogs.CreateIndex(s_exampleWorkspace, "arch", "Architecture decisions", "", CancellationToken.None),
+            static application => application.Catalogs.CreateIndexAsync(s_exampleWorkspace, "arch", "Architecture decisions", "", CancellationToken.None),
             static input => input["content"] = "# Other content")
     };
 
@@ -656,7 +656,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
         IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(path, s_exampleWorkspace, cancellationToken);
         if (type is { } prepared)
         {
-            s_cases[prepared].Prepare(application);
+            await s_cases[prepared].Prepare(application);
         }
 
         return path;
@@ -734,7 +734,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
 
     private static string? FailureKindOf(CallToolResult result) => ConnectedIndexServer.FailureOf(result).Kind;
 
-    private sealed record TypeCase(Action<IndexTestApplication> Prepare, Action<JsonObject> ChangeContent);
+    private sealed record TypeCase(Func<IndexTestApplication, Task> Prepare, Action<JsonObject> ChangeContent);
 
     private sealed record KeptRequest(Guid RequestId, string Type, long Version, string Fingerprint, string Target, Guid? WorkspaceId, string Outcome,
         string Door, string? Asker, long Confirmed, string ReceiptJson, long CommittedAt);

@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261213170038_KeepPublishReceipts";
+    public override string LastMigrationId => "20261214184841_RecordWhoWrote";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -669,7 +669,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("DesignerWorkItemReferences");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierPageLinkRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierPageLinkRow", b =>
             {
                 b.Property<string>("RevisionRowId")
                     .HasColumnType("TEXT")
@@ -708,7 +708,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexDossierPageLinks");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRevisionRow", b =>
             {
                 b.Property<string>("DossierRowId")
                     .HasColumnType("TEXT")
@@ -743,7 +743,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexRecordingRevisions");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRecordingRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRow", b =>
             {
                 b.Property<string>("DossierRowId")
                     .HasColumnType("TEXT")
@@ -759,7 +759,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexRecordings");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRevisionRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRevisionRow", b =>
             {
                 b.Property<string>("RevisionRowId")
                     .HasColumnType("TEXT")
@@ -767,6 +767,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<long?>("CreatedAtUtc")
                     .HasColumnType("INTEGER");
+
+                b.Property<string>("CreatedBy")
+                    .HasColumnType("TEXT");
 
                 b.Property<string>("Description")
                     .IsRequired()
@@ -820,7 +823,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexDossierRevisions");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRow", b =>
             {
                 b.Property<string>("DossierRowId")
                     .HasColumnType("TEXT")
@@ -849,7 +852,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexDossiers");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierSourceRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierSourceRow", b =>
             {
                 b.Property<string>("RevisionRowId")
                     .HasColumnType("TEXT")
@@ -871,7 +874,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexDossierSources");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierStatementRevisionRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierStatementRevisionRow", b =>
             {
                 b.Property<string>("DossierRowId")
                     .HasColumnType("TEXT")
@@ -900,7 +903,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexStatementRevisions");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexDocumentPayloadRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexDocumentPayloadRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -920,7 +923,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexDocumentPayloads");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexDocumentRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexDocumentRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -929,6 +932,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT");
 
                 b.Property<string>("DocumentId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreatedBy")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Description")
@@ -971,7 +977,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexFolderRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexFolderRow", b =>
             {
                 b.Property<string>("FolderId")
                     .HasColumnType("TEXT");
@@ -1000,24 +1006,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexFolders");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexPublishReceiptRow", b =>
-            {
-                b.Property<string>("Plan")
-                    .HasColumnType("TEXT");
-
-                b.Property<long>("KeptAtUtc")
-                    .HasColumnType("INTEGER");
-
-                b.Property<string>("ReceiptJson")
-                    .IsRequired()
-                    .HasColumnType("TEXT");
-
-                b.HasKey("Plan");
-
-                b.ToTable("IndexPublishReceipts");
-            });
-
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -1038,7 +1027,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Indexes");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexSummaryRequestRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexSummaryRequestRow", b =>
             {
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
@@ -1069,9 +1058,12 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IndexSummaryRequests");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexUploadReceiptRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexUploadReceiptRow", b =>
             {
                 b.Property<string>("UploadId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CreatedBy")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("DocumentId")
@@ -1106,6 +1098,23 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("WorkspaceId", "IndexKey", "DocumentId");
 
                 b.ToTable("IndexUploadReceipts");
+            });
+
+        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexPublishReceiptRow", b =>
+            {
+                b.Property<string>("Plan")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("KeptAtUtc")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("ReceiptJson")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("Plan");
+
+                b.ToTable("IndexPublishReceipts");
             });
 
         modelBuilder.Entity("Epic.Infra.Sqlite.ConfigurationSpecRow", b =>
@@ -2323,20 +2332,20 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierPageLinkRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierPageLinkRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRow", null)
                     .WithMany()
                     .HasForeignKey("DossierRowId", "ParentPageId")
                     .OnDelete(DeleteBehavior.Restrict);
 
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", "Page")
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRevisionRow", "Page")
                     .WithMany()
                     .HasForeignKey("DossierRowId", "RecordingRevisionId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRevisionRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRevisionRow", null)
                     .WithMany()
                     .HasForeignKey("DossierRowId", "RevisionRowId")
                     .HasPrincipalKey("DossierRowId", "RevisionRowId")
@@ -2346,33 +2355,33 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Page");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRevisionRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRow", null)
                     .WithMany()
                     .HasForeignKey("DossierRowId", "RecordingId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRecordingRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRow", null)
                     .WithMany()
                     .HasForeignKey("DossierRowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRevisionRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRevisionRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRecordingRevisionRow", "MainPage")
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRecordingRevisionRow", "MainPage")
                     .WithMany()
                     .HasForeignKey("DossierRowId", "MainRecordingRevisionId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRow", "Dossier")
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRow", "Dossier")
                     .WithMany()
                     .HasForeignKey("DossierRowId", "WorkspaceId")
                     .HasPrincipalKey("DossierRowId", "WorkspaceId")
@@ -2384,24 +2393,24 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("MainPage");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.IndexRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.IndexRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "IndexKey")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierSourceRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierSourceRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRevisionRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRevisionRow", null)
                     .WithMany()
                     .HasForeignKey("RevisionRowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
-                b.HasOne("Epic.Index.Data.Sql.Rows.IndexDocumentRow", "Document")
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.IndexDocumentRow", "Document")
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "IndexKey", "DocumentId")
                     .OnDelete(DeleteBehavior.Restrict)
@@ -2410,29 +2419,29 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Document");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.DossierStatementRevisionRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.DossierStatementRevisionRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.DossierRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.DossierRow", null)
                     .WithMany()
                     .HasForeignKey("DossierRowId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexDocumentPayloadRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexDocumentPayloadRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.IndexDocumentRow", "Document")
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.IndexDocumentRow", "Document")
                     .WithOne()
-                    .HasForeignKey("Epic.Index.Data.Sql.Rows.IndexDocumentPayloadRow", "WorkspaceId", "IndexKey", "DocumentId")
+                    .HasForeignKey("Epic.Index.Data.EntityFramework.Rows.IndexDocumentPayloadRow", "WorkspaceId", "IndexKey", "DocumentId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
 
                 b.Navigation("Document");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexDocumentRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexDocumentRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.IndexFolderRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.IndexFolderRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "IndexKey", "FolderId")
                     .HasPrincipalKey("WorkspaceId", "IndexKey", "FolderId")
@@ -2440,29 +2449,29 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexFolderRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexFolderRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.IndexRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.IndexRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "IndexKey")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexSummaryRequestRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexSummaryRequestRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.IndexDocumentRow", "Document")
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.IndexDocumentRow", "Document")
                     .WithOne()
-                    .HasForeignKey("Epic.Index.Data.Sql.Rows.IndexSummaryRequestRow", "WorkspaceId", "IndexKey", "DocumentId")
+                    .HasForeignKey("Epic.Index.Data.EntityFramework.Rows.IndexSummaryRequestRow", "WorkspaceId", "IndexKey", "DocumentId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 
                 b.Navigation("Document");
             });
 
-        modelBuilder.Entity("Epic.Index.Data.Sql.Rows.IndexUploadReceiptRow", b =>
+        modelBuilder.Entity("Epic.Index.Data.EntityFramework.Rows.IndexUploadReceiptRow", b =>
             {
-                b.HasOne("Epic.Index.Data.Sql.Rows.IndexDocumentRow", null)
+                b.HasOne("Epic.Index.Data.EntityFramework.Rows.IndexDocumentRow", null)
                     .WithMany()
                     .HasForeignKey("WorkspaceId", "IndexKey", "DocumentId")
                     .OnDelete(DeleteBehavior.Restrict)

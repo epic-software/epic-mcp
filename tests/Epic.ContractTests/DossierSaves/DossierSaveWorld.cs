@@ -57,9 +57,9 @@ internal sealed class DossierSaveWorld : IAsyncDisposable
         await TestDatabase.CreateAsync(database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(database, cancellationToken: cancellationToken);
         var application = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database)));
-        application.Catalogs.CreateIndex(CatalogSeed.Workspace, Key, "Wire contracts", "", cancellationToken);
-        IndexFolder folder = application.Catalogs.CreateFolder(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
-        UploadResult uploaded = application.Documents.Upload(new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), folder.Id, "evidence.md", null,
+        await application.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Wire contracts", "", cancellationToken);
+        IndexFolder folder = await application.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
+        UploadResult uploaded = await application.Documents.UploadAsync(new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), folder.Id, "evidence.md", null,
             "Evidence", null, "# Evidence\n\n" + Passage), cancellationToken);
         IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, database, new CapabilityAuthorization(null), cancellationToken);
         return new(door, application, uploaded.Receipt.DocumentId);

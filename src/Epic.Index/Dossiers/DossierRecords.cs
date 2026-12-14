@@ -114,12 +114,6 @@ public sealed record DossierSource(string Id, string OriginalFileName, long Size
 public sealed record DossierPageSnapshot(Guid Id, Guid RevisionId, string Title, string Markdown, DossierEmbedDraft[] Embeds);
 
 /// <summary>
-/// Reads one composition with its main page, ordered navigation, sources and pinned claims.
-/// </summary>
-public sealed record DossierOutline(DossierEntry Dossier, string ExecutiveSummary, DossierPageSnapshot MainPage, DossierLink[] Subpages, DossierSource[] Sources,
-    DossierStatementDraft[] Statements);
-
-/// <summary>
 /// Returns page Markdown with claims expanded while retaining their captured evidence.
 /// </summary>
 public sealed record DossierPageRead(Guid Id, Guid RevisionId, string Title, string Markdown, DossierStatementDraft[] Statements);

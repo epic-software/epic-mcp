@@ -9,6 +9,7 @@ using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Modules.Workspace;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -75,7 +76,7 @@ public sealed class WorkItemIndexTests : IDisposable
         McpClientTool catalogTool = await Assert.That(tools.Where(tool => tool.Name == "index_catalog")).HasSingleItem();
         await Assert.That(catalogTool.ProtocolTool.Meta?["ui"]?["resourceUri"]).IsNull();
         await Assert.That(new WorkspaceModule(Epic.Testing.NoDatabase.Path).Features).Contains(feature => feature.Name == "workspace_work_item_read");
-        await Assert.That(new IndexModule(Epic.Testing.NoDatabase.Path).Features).Contains(feature => feature.Name == "index_upload");
+        await Assert.That(LocalIndexModule.Create(Epic.Testing.NoDatabase.Path).Features).Contains(feature => feature.Name == "index_upload");
 
         CallToolResult evidence = await fixture.Client.CallToolAsync("workspace_work_item_read", new Dictionary<string, object?> { ["workItemId"] = 42 });
         await Assert.That(evidence.IsError).IsNotEqualTo(true);
@@ -295,8 +296,8 @@ public sealed class WorkItemIndexTests : IDisposable
             ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'team', 'Team');
             """);
         var documents = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database)));
-        documents.Catalogs.CreateIndex(s_workspaceId, "research", "Research", "", CancellationToken.None);
-        return (database, documents.Catalogs.CreateFolder(s_workspaceId, "research", "Work items", CancellationToken.None).Id);
+        await documents.Catalogs.CreateIndexAsync(s_workspaceId, "research", "Research", "", CancellationToken.None);
+        return (database, (await documents.Catalogs.CreateFolderAsync(s_workspaceId, "research", "Work items", CancellationToken.None)).Id);
     }
 
     private static async Task SqlAsync(string database, string sql)
@@ -359,7 +360,9 @@ public sealed class WorkItemIndexTests : IDisposable
             services.AddSingleton<IIndexAccess>(static provider => provider.GetRequiredService<IndexCatalogs>());
             services.AddSingleton<IndexSummaries>();
             services.AddSingleton<IIndexDossiers, IndexDossiers>();
-            services.AddSingleton<IIndexDocuments, IndexDocuments>();
+            services.AddSingleton<IndexDocuments>();
+            services.AddSingleton<IIndexDocuments>(static provider => provider.GetRequiredService<IndexDocuments>());
+            services.AddSingleton<IIndexDocumentReader>(static provider => provider.GetRequiredService<IndexDocuments>());
             services.AddSingleton(new WorkItemReports(source));
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }
@@ -368,7 +371,7 @@ public sealed class WorkItemIndexTests : IDisposable
             new WorkspaceModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(server);
             if (includeIndex)
             {
-                new IndexModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(server);
+                LocalIndexModule.Create(Epic.Testing.NoDatabase.Path).ConfigureMcp(server);
             }
         }
         public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>

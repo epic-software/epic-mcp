@@ -5,6 +5,7 @@ using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Mcp;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Requests;
 using Epic.Testing;
 using Epic.UnitTests;
@@ -104,7 +105,7 @@ internal sealed class IndexRequestDoor : IAsyncDisposable
 
         var log = new FailureLogCapture();
         var local = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database), acknowledgement));
-        InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module ?? new IndexModule(NoDatabase.Path), services =>
+        InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(module ?? LocalIndexModule.Create(NoDatabase.Path), services =>
         {
             services.AddSingleton<ILoggerProvider>(log);
             services.AddSingleton<IIndexCatalogs>(local.Catalogs);

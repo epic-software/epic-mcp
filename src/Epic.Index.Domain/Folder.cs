@@ -36,4 +36,16 @@ public sealed class Folder
         Id = Guid.NewGuid();
         Name = name;
     }
+
+    /// <summary>
+    /// Admits a folder for an index whose folders are known to a storage and not to an instance in memory.
+    /// </summary>
+    /// <param name="name">A nonblank Windows-safe name without surrounding whitespace or a trailing period.</param>
+    /// <returns>The new folder, with an identity of its own.</returns>
+    /// <exception cref="IndexRuleException">The name breaks a naming rule or is longer than <see cref="MaximumNameLength"/>.</exception>
+    /// <remarks>
+    /// The caller asks the storage whether the name is in use, compared as <see cref="IndexNameKey"/> writes it, and
+    /// refuses a name that is with <see cref="KnowledgeIndex.FolderNameInUse"/>.
+    /// </remarks>
+    public static Folder Admit(string name) => new(name);
 }

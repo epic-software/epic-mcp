@@ -56,7 +56,9 @@ public sealed class IndexStorageContractTests : IDisposable
 
     private readonly TemporaryDirectory _directory = new();
     private string Database => Path.Combine(_directory.Path, "epic.db");
-    private IndexDossiers Sut => new(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
+    private IndexDossiers Sut => Dossiers(new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database)));
+
+    private static IndexDossiers Dossiers(IndexTestStore store, TimeProvider? clock = null) => new(store, store, clock);
 
     private const string Index = "research";
     private const string Document = "abcdefgh";
@@ -66,8 +68,8 @@ public sealed class IndexStorageContractTests : IDisposable
     private const string GoldenReceipt = """{"uploadId":"50000000-0000-0000-0000-0000000000dd","destination":{"workspaceId":"40000000-0000-0000-0000-0000000000aa","shortKey":"research"},"documentId":"abcdefgh","folderId":"FOLDER","originalFileName":"Evidence.md","size":17}""";
 
     private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000aa");
-    private static readonly Guid s_statementRevision = new("30000000-0000-0000-0000-0000000000cc");
     private static readonly Guid s_upload = new("50000000-0000-0000-0000-0000000000dd");
+    private static readonly Guid s_statementRevision = new("30000000-0000-0000-0000-0000000000cc");
 
     public void Dispose() => _directory.Dispose();
 
@@ -81,8 +83,8 @@ public sealed class IndexStorageContractTests : IDisposable
         await UploadEvidence(store);
         DossierDraft draft = GoldenDraft();
         var instant = new DateTimeOffset(2026, 8, 1, 10, 0, 0, TimeSpan.Zero);
-        var original = new IndexDossiers(store, new FixedClock(instant));
-        DossierEntry saved = original.SaveDossier(s_workspace, Index, draft, cancellationToken);
+        IndexDossiers original = Dossiers(store, new FixedClock(instant));
+        DossierEntry saved = await original.SaveDossierAsync(s_workspace, Index, draft, cancellationToken);
 
         string canonicalHash = await StoredAsync(path, "SELECT RequestHash AS Value FROM IndexDossierRevisions");
         await Assert.That(canonicalHash).IsEqualTo("index-dossier-v1/B386AA940D0623077166C977C9D3E82515BBCB1B1F3081FB62F5E10BD8C3D010");
@@ -90,10 +92,10 @@ public sealed class IndexStorageContractTests : IDisposable
         // The pre-versioned layout used the normalized draft in the web serializer's property order.
         const string unversionedHash = "F56E4649A5CE026FB6C69D0D00A5E2C8D1F9207181E4393787552791C286AA39";
         await ExecuteAsync(path, $"UPDATE IndexDossierRevisions SET RequestHash = {unversionedHash}");
-        var retry = new IndexDossiers(store, new FixedClock(instant.AddDays(1)));
+        IndexDossiers retry = Dossiers(store, new FixedClock(instant.AddDays(1)));
 
-        await Assert.That(retry.SaveDossier(s_workspace, Index, draft, cancellationToken)).IsEqualTo(saved);
-        await Assert.That(() => retry.SaveDossier(s_workspace, Index, draft with { Title = "Different title" }, cancellationToken))
+        await Assert.That(await retry.SaveDossierAsync(s_workspace, Index, draft, cancellationToken)).IsEqualTo(saved);
+        await Assert.That(() => retry.SaveDossierAsync(s_workspace, Index, draft with { Title = "Different title" }, cancellationToken))
             .ThrowsExactly<IndexConflictException>();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         long retainedTicks = await db.Database.SqlQueryRaw<long>("SELECT CreatedAtUtc AS Value FROM IndexDossierRevisions")
@@ -124,7 +126,7 @@ public sealed class IndexStorageContractTests : IDisposable
         await Assert.That(document.Id).IsEqualTo(Document);
         await Assert.That(() => store.ReadDocumentAsync(s_workspace, Index, new DocumentId(Document), cancellationToken))
             .ThrowsExactly<IndexStorageException>();
-        await Assert.That(() => Sut.SaveDossier(s_workspace, Index, GoldenDraft(), cancellationToken)).ThrowsExactly<IndexStorageException>();
+        await Assert.That(() => Sut.SaveDossierAsync(s_workspace, Index, GoldenDraft(), cancellationToken)).ThrowsExactly<IndexStorageException>();
         await Assert.That(await StoredAsync(path, "SELECT CAST(COUNT(*) AS TEXT) AS Value FROM IndexDossierRevisions")).IsEqualTo("0");
     }
 
@@ -135,7 +137,7 @@ public sealed class IndexStorageContractTests : IDisposable
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         await UploadEvidence(store);
 
-        Sut.SaveDossier(s_workspace, Index, GoldenDraft(), CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, GoldenDraft(), CancellationToken.None);
 
         // Act
         var actual = await StoredAsync(path, "SELECT Embeds AS Value FROM IndexRecordingRevisions");
@@ -151,7 +153,7 @@ public sealed class IndexStorageContractTests : IDisposable
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         await UploadEvidence(store);
 
-        Sut.SaveDossier(s_workspace, Index, GoldenDraft(), CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, GoldenDraft(), CancellationToken.None);
 
         // Act
         var actual = await StoredAsync(path, "SELECT Sources AS Value FROM IndexStatementRevisions");
@@ -181,7 +183,7 @@ public sealed class IndexStorageContractTests : IDisposable
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
 
-        Folder folder = store.CreateFolder(s_workspace, Index, "Sources", CancellationToken.None);
+        IndexFolder folder = await store.CreateFolderAsync(s_workspace, Index, "Sources", CancellationToken.None);
 
         // Act
         // Lowercase and hyphenated. Retained rows hold this form, and queries compare it as text.
@@ -207,7 +209,7 @@ public sealed class IndexStorageContractTests : IDisposable
         services.AddIndexDataSql(path);
         LostSqliteCommitAcknowledgement.AttachTo(services, atTheLock);
         await using ServiceProvider provider = services.BuildServiceProvider();
-        IIndexCatalogs catalogs = new IndexCatalogs(provider.GetRequiredService<IIndexCatalogStore>());
+        IIndexCatalogs catalogs = new IndexCatalogs(provider.GetRequiredService<IIndexUnitOfWork>(), provider.GetRequiredService<IIndexCatalogReader>());
         await using EpicDbContext holder = EpicDbContextFactory.Create(path);
         await holder.Database.OpenConnectionAsync(cancellationToken);
         using SqliteTransaction held = ((SqliteConnection)holder.Database.GetDbConnection()).BeginTransaction(deferred: false);
@@ -234,7 +236,7 @@ public sealed class IndexStorageContractTests : IDisposable
 
         // Act
         IProperty[] identities = db.Model.GetEntityTypes()
-            .Where(entity => entity.ClrType.Assembly.GetName().Name == "Epic.Index.Data.Sql")
+            .Where(entity => entity.ClrType.Assembly.GetName().Name is "Epic.Index.Data.EntityFramework" or "Epic.Index.Data.Sql")
             .SelectMany(entity => entity.GetProperties())
             .Where(property => property.ClrType == typeof(Guid) || property.ClrType == typeof(Guid?))
             .ToArray();
@@ -254,8 +256,8 @@ public sealed class IndexStorageContractTests : IDisposable
         (string _, IndexTestStore store) = await PrepareAsync(_directory);
 
         // Act
-        Action act = () =>
-            store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Again", ""), CancellationToken.None);
+        Func<Task> act = () =>
+            store.CreateIndexAsync(new KnowledgeIndex(s_workspace, Index, "Again", ""), CancellationToken.None);
 
         // Assert
         IndexConflictException conflict = (await Assert.That(act).ThrowsExactly<IndexConflictException>())!;
@@ -273,7 +275,7 @@ public sealed class IndexStorageContractTests : IDisposable
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         IndexDossiers dossiers = Sut;
         DossierDraft draft = UncitedDraft();
-        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         // The stored form a row has when it was written before the optional member existed.
         string retained = await StoredAsync(path, "SELECT Sources AS Value FROM IndexStatementRevisions");
 
@@ -288,7 +290,7 @@ public sealed class IndexStorageContractTests : IDisposable
         var next = Guid.NewGuid();
         DossierDraft unchanged = (await store.EditDossierAsync(s_workspace, Index, draft.DossierId, CancellationToken.None)) with { RevisionId = next };
 
-        DossierEntry saved = dossiers.SaveDossier(s_workspace, Index, unchanged, CancellationToken.None);
+        DossierEntry saved = await dossiers.SaveDossierAsync(s_workspace, Index, unchanged, CancellationToken.None);
 
         await Assert.That(saved.RevisionId).IsEqualTo(next);
         await Assert.That(await StoredAsync(path, "SELECT Sources AS Value FROM IndexStatementRevisions")).IsEqualTo(earlier);
@@ -301,7 +303,7 @@ public sealed class IndexStorageContractTests : IDisposable
         (string _, IndexTestStore store) = await PrepareAsync(_directory);
         IndexDossiers dossiers = Sut;
         DossierDraft draft = UncitedDraft();
-        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
 
         // Act
         DossierDraft retained = await store.EditDossierAsync(s_workspace, Index, draft.DossierId, CancellationToken.None);
@@ -315,7 +317,7 @@ public sealed class IndexStorageContractTests : IDisposable
             Statements = [statement with { Sources = [source with { ExactPassage = "Another passage." }] }]
         };
 
-        await Assert.That(() => dossiers.SaveDossier(s_workspace, Index, changed, CancellationToken.None)).ThrowsExactly<IndexConflictException>();
+        await Assert.That(() => dossiers.SaveDossierAsync(s_workspace, Index, changed, CancellationToken.None)).ThrowsExactly<IndexConflictException>();
     }
 
     [Test]
@@ -590,7 +592,7 @@ public sealed class IndexStorageContractTests : IDisposable
         // The database stops at a historical migration, which the Workspace adapter cannot read.
         var store = new IndexTestStore(path, new PreUpgradeWorkspaceCatalog(path));
         db.InsertWorkspace(workspace, organization, "migration", "Migration");
-        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), cancellationToken);
+        await store.CreateIndexAsync(new KnowledgeIndex(s_workspace, Index, "Research", ""), cancellationToken);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO IndexDossiers (DossierId, WorkspaceId, IndexKey) VALUES ({dossier.ToString("D")}, {workspace}, {Index});
             INSERT INTO IndexRecordings (RecordingId, DossierId) VALUES ({main.ToString("D")}, {dossier.ToString("D")}), ({subpage.ToString("D")}, {dossier.ToString("D")});
@@ -617,13 +619,13 @@ public sealed class IndexStorageContractTests : IDisposable
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(otherWorkspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
         var limitedStore = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path, WorkspaceAccess.Only(otherWorkspace)));
-        limitedStore.CreateIndex(new KnowledgeIndex(otherWorkspace, Index, "Other index", ""), CancellationToken.None);
-        var other = new IndexDossiers(limitedStore);
+        await limitedStore.CreateIndexAsync(new KnowledgeIndex(otherWorkspace, Index, "Other index", ""), CancellationToken.None);
+        IndexDossiers other = Dossiers(limitedStore);
         DossierDraft draft = UncitedDraft();
-        DossierEntry original = Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        DossierEntry original = await Sut.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
 
         // Act
-        DossierEntry independent = other.SaveDossier(otherWorkspace, Index, draft with { Title = "Other dossier" }, CancellationToken.None);
+        DossierEntry independent = await other.SaveDossierAsync(otherWorkspace, Index, draft with { Title = "Other dossier" }, CancellationToken.None);
 
         // Assert
         await Assert.That(independent.Id).IsEqualTo(original.Id);
@@ -633,16 +635,16 @@ public sealed class IndexStorageContractTests : IDisposable
         await Assert.That((await other.ReadDossierAsync(otherWorkspace, Index, independent.Id, independent.RevisionId, CancellationToken.None)).Dossier).IsEqualTo(independent);
 
         var upload = Guid.NewGuid();
-        DossierEntry firstUpload = Attach(Sut, s_workspace, "Original source.");
-        DossierEntry secondUpload = Attach(other, otherWorkspace, "Other source.");
+        DossierEntry firstUpload = await Attach(Sut, s_workspace, "Original source.");
+        DossierEntry secondUpload = await Attach(other, otherWorkspace, "Other source.");
         await Assert.That(firstUpload.RevisionId).IsEqualTo(secondUpload.RevisionId);
-        await Assert.That(Attach(other, otherWorkspace, "Other source.")).IsEqualTo(secondUpload);
+        await Assert.That(await Attach(other, otherWorkspace, "Other source.")).IsEqualTo(secondUpload);
         await Assert.That((await store.ReadDossierActivityAsync(s_workspace, Index, original.Id, null, 2, CancellationToken.None)).Select(item => item.RevisionId))
             .IsEquivalentTo([upload, original.RevisionId], CollectionOrdering.Matching);
         await Assert.That(((await other.ReadDossierAsync(otherWorkspace, Index, independent.Id, upload, CancellationToken.None)).Sources).Length).IsEqualTo(1);
 
-        DossierEntry Attach(IndexDossiers dossiers, Guid workspace, string markdown) =>
-            dossiers.UploadDossierSource(workspace, Index, draft.DossierId, upload, null, "Evidence.md",
+        Task<DossierEntry> Attach(IndexDossiers dossiers, Guid workspace, string markdown) =>
+            dossiers.UploadDossierSourceAsync(workspace, Index, draft.DossierId, upload, null, "Evidence.md",
                 Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown)), null, null, null, CancellationToken.None);
     }
 
@@ -654,8 +656,8 @@ public sealed class IndexStorageContractTests : IDisposable
     {
         // Arrange
         (string path, _) = await PrepareAsync(_directory);
-        string firstRevisionId = Sut.SaveDossier(s_workspace, Index, UncitedDraft(), cancellationToken).RevisionId.ToString("D");
-        string secondRevisionId = Sut.SaveDossier(s_workspace, Index, UncitedDraft(), cancellationToken).RevisionId.ToString("D");
+        string firstRevisionId = (await Sut.SaveDossierAsync(s_workspace, Index, UncitedDraft(), cancellationToken)).RevisionId.ToString("D");
+        string secondRevisionId = (await Sut.SaveDossierAsync(s_workspace, Index, UncitedDraft(), cancellationToken)).RevisionId.ToString("D");
         string workspace = s_workspace.ToString("D");
         string otherWorkspace = Guid.NewGuid().ToString("D");
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
@@ -682,7 +684,7 @@ public sealed class IndexStorageContractTests : IDisposable
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         IndexDossiers dossiers = Sut;
-        DossierEntry initial = dossiers.SaveDossier(s_workspace, Index, UncitedDraft(), CancellationToken.None);
+        DossierEntry initial = await dossiers.SaveDossierAsync(s_workspace, Index, UncitedDraft(), CancellationToken.None);
         DossierDraft retained = await dossiers.EditDossierAsync(s_workspace, Index, initial.Id, CancellationToken.None);
         DossierDraft[] drafts =
         [
@@ -695,7 +697,7 @@ public sealed class IndexStorageContractTests : IDisposable
             await start.Task;
             try
             {
-                dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+                await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
                 return null;
             }
             catch (IndexConflictException conflict)
@@ -716,7 +718,7 @@ public sealed class IndexStorageContractTests : IDisposable
         DossierDraft winner = drafts[Array.IndexOf(outcomes, null)];
         await Assert.That(((await dossiers.ListDossiersAsync(s_workspace, Index, CancellationToken.None)).Single()).RevisionId).IsEqualTo(winner.RevisionId);
         await Assert.That(await StoredAsync(path, "SELECT CAST(count(*) AS TEXT) AS Value FROM IndexDossierRevisions")).IsEqualTo("2");
-        await Assert.That(dossiers.SaveDossier(s_workspace, Index, winner, CancellationToken.None).RevisionId).IsEqualTo(winner.RevisionId);
+        await Assert.That((await dossiers.SaveDossierAsync(s_workspace, Index, winner, CancellationToken.None)).RevisionId).IsEqualTo(winner.RevisionId);
     }
 
     [Test]
@@ -725,10 +727,10 @@ public sealed class IndexStorageContractTests : IDisposable
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         IndexDossiers dossiers = Sut;
-        DossierEntry initial = dossiers.SaveDossier(s_workspace, Index, UncitedDraft(), CancellationToken.None);
+        DossierEntry initial = await dossiers.SaveDossierAsync(s_workspace, Index, UncitedDraft(), CancellationToken.None);
         var uploadRevisionId = Guid.NewGuid();
         var content = Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence));
-        DossierEntry Upload() => dossiers.UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId,
+        Task<DossierEntry> Upload() => dossiers.UploadDossierSourceAsync(s_workspace, Index, initial.Id, uploadRevisionId,
             null, "Evidence.md", content, null, null, null, CancellationToken.None);
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await db.Database.ExecuteSqlRawAsync("""
@@ -738,7 +740,7 @@ public sealed class IndexStorageContractTests : IDisposable
             """);
 
         // Act
-        Func<DossierEntry> act = () => Upload();
+        Func<Task> act = () => Upload();
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
@@ -756,9 +758,9 @@ public sealed class IndexStorageContractTests : IDisposable
         await Assert.That(retained.Sources).IsEmpty();
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_attachment");
 
-        DossierEntry committed = Upload();
+        DossierEntry committed = await Upload();
         await Assert.That(committed.RevisionId).IsEqualTo(uploadRevisionId);
-        await Assert.That(Upload()).IsEqualTo(committed);
+        await Assert.That(await Upload()).IsEqualTo(committed);
         CallToolResult acknowledged = tools.UploadDossierSource(s_workspace, Index, initial.Id, uploadRevisionId, "Evidence.md", content);
         await Assert.That(acknowledged.IsError).IsNotEqualTo(true);
         await Assert.That(acknowledged.StructuredContent!.Value.GetProperty("revisionId").GetGuid()).IsEqualTo(uploadRevisionId);
@@ -806,7 +808,7 @@ public sealed class IndexStorageContractTests : IDisposable
         (_, IndexTestStore store) = await PrepareAsync(_directory);
         await UploadEvidence(store);
         DossierDraft draft = UncitedDraft();
-        Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         var app = new IndexTestApplication(store);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
@@ -827,7 +829,7 @@ public sealed class IndexStorageContractTests : IDisposable
     public async Task UploadDossierSource_UnconfirmedCommitReplaysTheSameRevisionAfterReopening()
     {
         (string path, _) = await PrepareAsync(_directory);
-        DossierEntry initial = Sut.SaveDossier(s_workspace, Index, UncitedDraft(), CancellationToken.None);
+        DossierEntry initial = await Sut.SaveDossierAsync(s_workspace, Index, UncitedDraft(), CancellationToken.None);
         var revision = Guid.NewGuid();
         var content = Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence));
         var authorization = new CapabilityAuthorization(null);
@@ -856,7 +858,7 @@ public sealed class IndexStorageContractTests : IDisposable
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         IndexDossiers dossiers = Sut;
         DossierDraft draft = UncitedDraft();
-        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         Guid pinned = (await store.ReadDossierAsync(s_workspace, Index, draft.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
         // The same JSON value, written with other spacing.
         string retained = await StoredAsync(path, "SELECT Embeds AS Value FROM IndexRecordingRevisions");
@@ -869,7 +871,7 @@ public sealed class IndexStorageContractTests : IDisposable
         await ExecuteAsync(path, $"UPDATE IndexRecordingRevisions SET Embeds = {spaced}");
         DossierDraft unchanged = (await store.EditDossierAsync(s_workspace, Index, draft.DossierId, CancellationToken.None)) with { RevisionId = Guid.NewGuid() };
 
-        dossiers.SaveDossier(s_workspace, Index, unchanged, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, unchanged, CancellationToken.None);
 
         await Assert.That((await store.ReadDossierAsync(s_workspace, Index, draft.DossierId, null, CancellationToken.None)).MainPage.RevisionId).IsEqualTo(pinned);
     }
@@ -892,7 +894,7 @@ public sealed class IndexStorageContractTests : IDisposable
             };
         }
 
-        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         Guid historical = await PinnedPageAsync();
 
         // Act
@@ -904,7 +906,7 @@ public sealed class IndexStorageContractTests : IDisposable
         current = subpage
             ? current with { Subpages = [new(withoutEmbeds)] }
             : current with { MainPage = withoutEmbeds };
-        dossiers.SaveDossier(s_workspace, Index, current with { RevisionId = Guid.NewGuid(), Statements = [] },
+        await dossiers.SaveDossierAsync(s_workspace, Index, current with { RevisionId = Guid.NewGuid(), Statements = [] },
             CancellationToken.None);
         Guid expected = await PinnedPageAsync();
         await Assert.That(expected).IsNotEqualTo(historical);
@@ -919,7 +921,7 @@ public sealed class IndexStorageContractTests : IDisposable
             Description = "Description only"
         };
 
-        DossierEntry saved = dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+        DossierEntry saved = await dossiers.SaveDossierAsync(s_workspace, Index, edit, CancellationToken.None);
 
         await Assert.That(saved.Description).IsEqualTo("Description only");
         await Assert.That(await PinnedPageAsync()).IsEqualTo(expected);
@@ -942,11 +944,11 @@ public sealed class IndexStorageContractTests : IDisposable
         DossierDraft draft = UncitedDraft();
         DossierEmbedDraft placement = await Assert.That(draft.MainPage.Embeds!).HasSingleItem();
         draft = draft with { MainPage = draft.MainPage with { Embeds = [placement with { Offset = 1 }] } };
-        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         Guid historical = (await store.ReadDossierAsync(s_workspace, Index, draft.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
 
         DossierDraft current = await store.EditDossierAsync(s_workspace, Index, draft.DossierId, CancellationToken.None);
-        dossiers.SaveDossier(s_workspace, Index, current with
+        await dossiers.SaveDossierAsync(s_workspace, Index, current with
         {
             RevisionId = Guid.NewGuid(),
             MainPage = current.MainPage with { Embeds = [placement with { Offset = 0 }] }
@@ -964,7 +966,7 @@ public sealed class IndexStorageContractTests : IDisposable
         };
 
         // Act
-        dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, edit, CancellationToken.None);
 
         // Assert
         DossierDraft saved = await store.EditDossierAsync(s_workspace, Index, draft.DossierId, CancellationToken.None);
@@ -980,17 +982,17 @@ public sealed class IndexStorageContractTests : IDisposable
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         IndexDossiers dossiers = Sut;
         DossierDraft draft = UncitedDraft();
-        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         Guid historical = (await store.ReadDossierAsync(s_workspace, Index, draft.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
 
         Guid? equivalent = null;
         if (hasEquivalentHistory)
         {
-            dossiers.SaveDossier(s_workspace, Index, await WithOffsetAsync(1), CancellationToken.None);
+            await dossiers.SaveDossierAsync(s_workspace, Index, await WithOffsetAsync(1), CancellationToken.None);
             equivalent = (await store.ReadDossierAsync(s_workspace, Index, draft.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
         }
 
-        dossiers.SaveDossier(s_workspace, Index, await WithOffsetAsync(0), CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, await WithOffsetAsync(0), CancellationToken.None);
         await ExecuteAsync(path, $"""
             UPDATE IndexRecordingRevisions SET CreatedAtUtc = {"not a timestamp"}
             WHERE RecordingRevisionId = {historical.ToString("D")}
@@ -998,7 +1000,7 @@ public sealed class IndexStorageContractTests : IDisposable
         DossierDraft edit = await WithOffsetAsync(1);
 
         // Act
-        dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, edit, CancellationToken.None);
 
         // Assert
         var reopened = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
@@ -1034,9 +1036,9 @@ public sealed class IndexStorageContractTests : IDisposable
     {
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         DossierDraft original = UncitedDraft();
-        Sut.SaveDossier(s_workspace, Index, original, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, original, CancellationToken.None);
         DossierDraft current = await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None);
-        Sut.SaveDossier(s_workspace, Index, current with { RevisionId = Guid.NewGuid() }, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, current with { RevisionId = Guid.NewGuid() }, CancellationToken.None);
         await ExecuteAsync(path, $"UPDATE IndexDossierRevisions SET CreatedAtUtc = {value} WHERE Sequence = 1");
         await Assert.That(await StoredAsync(path, "SELECT typeof(CreatedAtUtc) AS Value FROM IndexDossierRevisions WHERE Sequence = 1"))
             .IsEqualTo(storageClass);
@@ -1055,11 +1057,11 @@ public sealed class IndexStorageContractTests : IDisposable
     {
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         DossierDraft original = UncitedDraft();
-        Sut.SaveDossier(s_workspace, Index, original, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, original, CancellationToken.None);
         Guid first = (await store.ReadDossierAsync(s_workspace, Index, original.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
         DossierDraft current = await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None);
         DossierDraft changed = current with { RevisionId = Guid.NewGuid(), MainPage = current.MainPage with { Markdown = "Changed" } };
-        Sut.SaveDossier(s_workspace, Index, changed, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, changed, CancellationToken.None);
         await ExecuteAsync(path, $"UPDATE IndexRecordingRevisions SET CreatedAtUtc = {value} WHERE RecordingRevisionId = {first.ToString("D")}");
         DossierDraft restore = (await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None)) with
         {
@@ -1068,7 +1070,7 @@ public sealed class IndexStorageContractTests : IDisposable
         };
 
         IndexStorageException error = (await Assert.That(() =>
-            Sut.SaveDossier(s_workspace, Index, restore, CancellationToken.None)).ThrowsExactly<IndexStorageException>())!;
+            Sut.SaveDossierAsync(s_workspace, Index, restore, CancellationToken.None)).ThrowsExactly<IndexStorageException>())!;
         await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
         await Assert.That((await store.ReadDossierActivityAsync(s_workspace, Index, original.DossierId, null, 3, CancellationToken.None)).Select(item => item.RevisionId))
             .IsEquivalentTo(new[] { changed.RevisionId, original.RevisionId }, CollectionOrdering.Matching);
@@ -1083,10 +1085,10 @@ public sealed class IndexStorageContractTests : IDisposable
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         IndexDossiers dossiers = Sut;
         DossierDraft original = UncitedDraft();
-        dossiers.SaveDossier(s_workspace, Index, original, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, original, CancellationToken.None);
         Guid first = (await store.ReadDossierAsync(s_workspace, Index, original.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
         DossierDraft current = await store.EditDossierAsync(s_workspace, Index, original.DossierId, CancellationToken.None);
-        dossiers.SaveDossier(s_workspace, Index, current with
+        await dossiers.SaveDossierAsync(s_workspace, Index, current with
         {
             RevisionId = Guid.NewGuid(),
             MainPage = current.MainPage with { Markdown = "Changed" }
@@ -1112,7 +1114,7 @@ public sealed class IndexStorageContractTests : IDisposable
             RevisionId = Guid.NewGuid(),
             MainPage = original.MainPage
         };
-        dossiers.SaveDossier(s_workspace, Index, restored, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, restored, CancellationToken.None);
 
         Guid actual = (await store.ReadDossierAsync(s_workspace, Index, original.DossierId, null, CancellationToken.None)).MainPage.RevisionId;
         await Assert.That(actual).IsEqualTo(candidates.OrderByDescending(row => row.Ticks).ThenBy(row => row.Id).First().Id);
@@ -1126,7 +1128,7 @@ public sealed class IndexStorageContractTests : IDisposable
         IndexDossiers dossiers = Sut;
         var folder = new DossierPageDraft(Guid.NewGuid(), "Folder", "");
         DossierDraft draft = UncitedDraft() with { Subpages = [new(folder)] };
-        dossiers.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await dossiers.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
 
         // Act
         DossierLink[] actual = (await store.ReadDossierAsync(s_workspace, Index, draft.DossierId, null, CancellationToken.None)).Subpages;
@@ -1139,7 +1141,7 @@ public sealed class IndexStorageContractTests : IDisposable
             """);
         DossierDraft edit = (await store.EditDossierAsync(s_workspace, Index, draft.DossierId, CancellationToken.None)) with { RevisionId = Guid.NewGuid() };
 
-        DossierEntry saved = dossiers.SaveDossier(s_workspace, Index, edit, CancellationToken.None);
+        DossierEntry saved = await dossiers.SaveDossierAsync(s_workspace, Index, edit, CancellationToken.None);
 
         DossierLink folderLink = await Assert.That((await store.ReadDossierAsync(s_workspace, Index, saved.Id, saved.RevisionId, CancellationToken.None)).Subpages).HasSingleItem();
         await Assert.That(folderLink.RevisionId).IsEqualTo(pinned);
@@ -1153,7 +1155,7 @@ public sealed class IndexStorageContractTests : IDisposable
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         var subpage = new DossierPageDraft(Guid.NewGuid(), "Related", "");
         DossierDraft draft = UncitedDraft() with { Subpages = [new(subpage)] };
-        Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
 
         // Act
         DossierLink[] actual = (await store.ReadDossierAsync(s_workspace, Index, draft.DossierId, null, CancellationToken.None)).Subpages;
@@ -1176,8 +1178,8 @@ public sealed class IndexStorageContractTests : IDisposable
         await ExecuteAsync(path, $"ALTER TABLE Workspaces RENAME TO UnavailableWorkspaces");
 
         // Act
-        Action act = () =>
-            store.CreateIndex(new KnowledgeIndex(s_workspace, "new-index", "New index", ""), CancellationToken.None);
+        Func<Task> act = () =>
+            store.CreateIndexAsync(new KnowledgeIndex(s_workspace, "new-index", "New index", ""), CancellationToken.None);
 
         // Assert
         IndexStorageException failure = (await Assert.That(act).ThrowsExactly<IndexStorageException>())!;
@@ -1190,9 +1192,9 @@ public sealed class IndexStorageContractTests : IDisposable
     {
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
-        store.CreateFolder(s_workspace, Index, "Sources", CancellationToken.None);
-        store.CreateIndex(new KnowledgeIndex(s_workspace, "other", "Other", ""), CancellationToken.None);
-        Folder other = store.CreateFolder(s_workspace, "other", "Other sources", CancellationToken.None);
+        await store.CreateFolderAsync(s_workspace, Index, "Sources", CancellationToken.None);
+        await store.CreateIndexAsync(new KnowledgeIndex(s_workspace, "other", "Other", ""), CancellationToken.None);
+        IndexFolder other = await store.CreateFolderAsync(s_workspace, "other", "Other sources", CancellationToken.None);
         await ExecuteAsync(path, $"UPDATE IndexFolders SET FolderId = {"not-a-guid"} WHERE IndexKey = {Index}");
 
         // Act
@@ -1214,7 +1216,7 @@ public sealed class IndexStorageContractTests : IDisposable
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         DossierDraft draft = UncitedDraft();
-        Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         await ExecuteAsync(path, $"UPDATE IndexRecordingRevisions SET Embeds = {embeds}");
 
         // Act
@@ -1234,7 +1236,7 @@ public sealed class IndexStorageContractTests : IDisposable
         // Arrange
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         DossierDraft draft = UncitedDraft();
-        Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         await ExecuteAsync(path, $"UPDATE IndexStatementRevisions SET Sources = {sources}");
 
         // Act
@@ -1262,7 +1264,7 @@ public sealed class IndexStorageContractTests : IDisposable
     {
         (string path, IndexTestStore store) = await PrepareAsync(_directory);
         DossierDraft draft = UncitedDraft();
-        Sut.SaveDossier(s_workspace, Index, draft, CancellationToken.None);
+        await Sut.SaveDossierAsync(s_workspace, Index, draft, CancellationToken.None);
         Guid statementRevisionId = draft.MainPage.Embeds!.Single().StatementRevisionId;
         string embeds = $"[{{\"statementRevisionId\":\"{statementRevisionId:D}\",\"offset\":999999}}]";
         await ExecuteAsync(path, $"UPDATE IndexRecordingRevisions SET Embeds = {embeds}");
@@ -1281,11 +1283,19 @@ public sealed class IndexStorageContractTests : IDisposable
 
     private static async Task<Guid> UploadEvidence(IndexTestStore store)
     {
-        Folder folder = store.CreateFolder(s_workspace, Index, "Sources", CancellationToken.None);
+        IndexFolder folder = await store.CreateFolderAsync(s_workspace, Index, "Sources", CancellationToken.None);
         var command = new UploadCommand(s_upload, new(s_workspace, Index), folder.Id, "Evidence.md",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(Evidence)), null, null);
         var admitted = AdmittedUpload.Create(command, new DocumentId(Document));
-        await Assert.That(store.Upload(admitted, CancellationToken.None)).IsTypeOf<UploadStoreResult<UploadResult>.Committed>();
+
+        // The storage keeps the upload under a chosen identity. An upload through the use case gets a new one every time.
+        await store.WriteAsync(new(s_workspace), "The upload of the fixture could not be confirmed.", session =>
+        {
+            session.Documents.Add(Index, folder.Id, admitted.Document, admitted.Digest, admitted.Bytes);
+            session.Documents.AddReceipt(new(admitted.UploadId, admitted.Destination, Document, folder.Id, admitted.Document.OriginalFileName,
+                admitted.Bytes.Length), admitted.RequestHash);
+            return Task.FromResult(new IndexWrite<bool>(true, HasWrite: true));
+        }, CancellationToken.None);
         return folder.Id;
     }
 
@@ -1299,7 +1309,7 @@ public sealed class IndexStorageContractTests : IDisposable
         }
 
         var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
-        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
+        await store.CreateIndexAsync(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
         return (path, store);
     }
 

@@ -661,9 +661,9 @@ public sealed class IndexPublishToolTests
 
         var unlimited = new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database));
         var limited = new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database, WorkspaceAccess.Only(permitted)));
-        new IndexCatalogs(unlimited).CreateIndex(TransferSamples.Workspace, TransferSamples.ShortKey, "Architecture", "", cancellationToken);
+        await new IndexCatalogs(unlimited, unlimited).CreateIndexAsync(TransferSamples.Workspace, TransferSamples.ShortKey, "Architecture", "", cancellationToken);
         await using (IndexPublishingSession publisher = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), unlimited, cancellationToken,
-            "accept", indexAccess: new IndexCatalogs(unlimited)))
+            "accept", indexAccess: new IndexCatalogs(unlimited, unlimited)))
         {
             await publisher.CallAsync(Tool, new { plan = Plan }, cancellationToken);
         }
@@ -671,9 +671,9 @@ public sealed class IndexPublishToolTests
         // Epic does not start in connected mode while the limit is set, so the limited installation is a standalone one.
         var pairing = ScriptedIndexPairing.AfterThePublish();
         await using IndexPublishingSession outside = await IndexPublishingSession.StartAsync(pairing, limited, cancellationToken, "accept",
-            connected: false, indexAccess: new IndexCatalogs(limited));
+            connected: false, indexAccess: new IndexCatalogs(limited, limited));
         await using IndexPublishingSession inside = await IndexPublishingSession.StartAsync(pairing, unlimited, cancellationToken, "accept",
-            indexAccess: new IndexCatalogs(unlimited));
+            indexAccess: new IndexCatalogs(unlimited, unlimited));
 
         // Act
         CallToolResult refused = await outside.CallAsync(Tool, new { plan = Plan }, cancellationToken);

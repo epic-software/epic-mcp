@@ -6,6 +6,7 @@ using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Modules.Index.Pairing;
 using Epic.Requests;
 using Epic.Testing;
@@ -106,7 +107,7 @@ internal sealed class IndexPublishingSession : IAsyncDisposable
             builder.Services.AddSingleton(recorder);
         }
 
-        new IndexModule(NoDatabase.Path, connected ? connectedTo ?? ConnectedIndex.Settings : null).ConfigureMcp(mcp);
+        LocalIndexModule.Create(NoDatabase.Path, connected ? connectedTo ?? ConnectedIndex.Settings : null).ConfigureMcp(mcp);
         IHost host = builder.Build();
         try
         {

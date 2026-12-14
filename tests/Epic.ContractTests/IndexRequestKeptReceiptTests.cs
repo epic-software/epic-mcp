@@ -94,7 +94,7 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
         IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
         if (type == AddDocumentRequest.TypeName)
         {
-            application.Catalogs.CreateIndex(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
+            await application.Catalogs.CreateIndexAsync(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
         }
 
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, Database, new CapabilityAuthorization(null),
@@ -130,7 +130,7 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
     {
         // Arrange
         IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
-        application.Catalogs.CreateIndex(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
+        await application.Catalogs.CreateIndexAsync(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
         IIndexCatalogs catalogs = application.Catalogs;
         IIndexDocuments documents = application.Documents;
         IndexFolder folder = await catalogs.CreateFolderAsync(s_exampleWorkspace, Index, "Other", cancellationToken);
@@ -175,7 +175,7 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
         IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
         if (type == AddDocumentRequest.TypeName)
         {
-            application.Catalogs.CreateIndex(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
+            await application.Catalogs.CreateIndexAsync(s_exampleWorkspace, Index, "Architecture decisions", "", cancellationToken);
         }
 
         await using IndexRequestDoor door = await IndexRequestDoor.OpenAsync(InstallationKind.Standalone, Database, new CapabilityAuthorization(null),

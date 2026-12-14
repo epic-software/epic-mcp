@@ -112,7 +112,7 @@ public sealed class ConnectedDossierToolTests : IDisposable
         await EvidenceAsync(onTheHost, cancellationToken);
         foreach (Guid dossier in new[] { s_dossier, s_revision })
         {
-            onTheHost.Dossiers.SaveDossier(CatalogSeed.Workspace, Key, new(dossier, Guid.NewGuid(), null, "Dossier", "", "Summary",
+            await onTheHost.Dossiers.SaveDossierAsync(CatalogSeed.Workspace, Key, new(dossier, Guid.NewGuid(), null, "Dossier", "", "Summary",
                 new(Guid.NewGuid(), "Overview", "Sample text"), [], []), cancellationToken);
         }
 

@@ -4,6 +4,7 @@ using Epic.Index;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Testing;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,7 +81,7 @@ public sealed partial class IndexPromptStorageTests
     {
         // Arrange
         var local = new IndexTestApplication(new IndexTestStore(NoDatabase.Path, new SqliteWorkspaceCatalogQueryService(NoDatabase.Path)));
-        await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(new IndexModule(NoDatabase.Path), services =>
+        await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(LocalIndexModule.Create(NoDatabase.Path), services =>
         {
             services.AddSingleton<IIndexCatalogs>(local.Catalogs);
             services.AddSingleton<IIndexAccess>(local.Catalogs);

@@ -18,9 +18,11 @@
   <Folder Name="/src/modules/index/">
     <Project Path="src/Epic.Index/Epic.Index.csproj" />
     <Project Path="src/Epic.Index.Domain/Epic.Index.Domain.csproj" />
+    <Project Path="src/Epic.Index.Data.EntityFramework/Epic.Index.Data.EntityFramework.csproj" />
     <Project Path="src/Epic.Index.Data.Sql/Epic.Index.Data.Sql.csproj" />
     <Project Path="src/Epic.Index.Data.Remote/Epic.Index.Data.Remote.csproj" />
     <Project Path="src/Epic.Modules.Index/Epic.Modules.Index.csproj" />
+    <Project Path="src/Epic.Modules.Index.Composition/Epic.Modules.Index.Composition.csproj" />
   </Folder>
   <Folder Name="/src/modules/designer/">
     <Project Path="src/Epic.Designer/Epic.Designer.csproj" />

@@ -1,4 +1,5 @@
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 
 namespace Epic.ContractTests;
 
@@ -17,7 +18,7 @@ public sealed class IndexToolSurfaceTests
     public async Task ProblemsAsync_IndexModule_ReportsNothing(CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new IndexModule(Epic.Testing.NoDatabase.Path);
+        IndexModule module = LocalIndexModule.Create(Epic.Testing.NoDatabase.Path);
 
         // Act
         IReadOnlyList<string> actual = await ToolSurface.ProblemsAsync(module, cancellationToken: cancellationToken);

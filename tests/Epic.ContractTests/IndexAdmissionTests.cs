@@ -66,17 +66,17 @@ public sealed class IndexAdmissionTests : IDisposable
     {
         // Arrange
         (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
-        IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports", CancellationToken.None);
-        documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Passage"), null, null), CancellationToken.None);
+        IndexFolder folder = await documents.Catalogs.CreateFolderAsync(workspace, "research", "Reports", CancellationToken.None);
+        await documents.Documents.UploadAsync(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Passage"), null, null), CancellationToken.None);
         IndexTestApplication restarted = Sut;
 
         // Act
-        Func<IndexFolder> act = () => restarted.Catalogs.CreateFolder(workspace, "research", "REPORTS", CancellationToken.None);
+        Func<Task> act = () => restarted.Catalogs.CreateFolderAsync(workspace, "research", "REPORTS", CancellationToken.None);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexConflictException>();
-        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
-        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadDestinationNotFoundException>();
+        await Assert.That(() => restarted.Documents.UploadAsync(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
+        await Assert.That(() => restarted.Documents.UploadAsync(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadDestinationNotFoundException>();
         await Assert.That((await restarted.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Folders).HasSingleItem();
         await Assert.That((await restarted.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents).HasSingleItem();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
@@ -88,14 +88,14 @@ public sealed class IndexAdmissionTests : IDisposable
     {
         // Arrange
         (string path, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
-        IndexFolder folder = documents.Catalogs.CreateFolder(workspace, "research", "Reports", CancellationToken.None);
-        UploadReceipt upload = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Exact passage."), null, null), CancellationToken.None).Receipt;
+        IndexFolder folder = await documents.Catalogs.CreateFolderAsync(workspace, "research", "Reports", CancellationToken.None);
+        UploadReceipt upload = (await documents.Documents.UploadAsync(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "Report.md", Encode("Exact passage."), null, null), CancellationToken.None)).Receipt;
         var statement = new DossierStatementDraft(Guid.NewGuid(), Guid.NewGuid(), "Claim",
             [new("Report", "report.md", "Exact passage.", DateTimeOffset.UtcNow, DocumentId: upload.DocumentId)]);
         var page = new DossierPageDraft(Guid.NewGuid(), " Main ", "Context\r\n", [new(statement.RevisionId, 0)]);
         var draft = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, " Dossier ", null, " Summary ",
             page, [], [upload.DocumentId], [statement]);
-        DossierEntry saved = documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None);
+        DossierEntry saved = await documents.Dossiers.SaveDossierAsync(workspace, "research", draft, CancellationToken.None);
         IndexTestApplication restarted = Sut;
 
         // Act
@@ -106,7 +106,7 @@ public sealed class IndexAdmissionTests : IDisposable
         await Assert.That(edited.MainPage.Title).IsEqualTo("Main");
         await Assert.That(edited.MainPage.Markdown).IsEqualTo("Context\r\n");
         await Assert.That(((edited.Statements!.Single()).Sources.Single()).DocumentId).IsEqualTo(upload.DocumentId);
-        await Assert.That(restarted.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None)).IsEqualTo(saved);
+        await Assert.That(await restarted.Dossiers.SaveDossierAsync(workspace, "research", draft, CancellationToken.None)).IsEqualTo(saved);
     }
 
     /// <summary>
@@ -131,7 +131,7 @@ public sealed class IndexAdmissionTests : IDisposable
             defect is "unusedStatement" or "unattachedSource" ? [statement] : []);
 
         // Act
-        Func<DossierEntry> act = () => documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None);
+        Func<Task> act = () => documents.Dossiers.SaveDossierAsync(workspace, "research", draft, CancellationToken.None);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexRuleException>();
@@ -158,7 +158,7 @@ public sealed class IndexAdmissionTests : IDisposable
         for (int save = 0; save < Saves; save++)
         {
             var revision = Guid.NewGuid();
-            documents.Dossiers.SaveDossier(workspace, "research",
+            await documents.Dossiers.SaveDossierAsync(workspace, "research",
                 new(dossier, revision, head, new string((char)('a' + save), 400_000), "", "Summary", page, [], []), cancellationToken);
             head = revision;
         }
@@ -217,8 +217,8 @@ public sealed class IndexAdmissionTests : IDisposable
                 [new("Report", "report.md", "Passage", DateTimeOffset.UtcNow, DocumentId: "abcdefgh")])]);
 
         // Act
-        Func<DossierEntry> missingIndex = () => documents.Dossiers.SaveDossier(workspace, "absent", plain, CancellationToken.None);
-        Func<DossierEntry> missingCitation = () => documents.Dossiers.SaveDossier(workspace, "research", citing, CancellationToken.None);
+        Func<Task> missingIndex = () => documents.Dossiers.SaveDossierAsync(workspace, "absent", plain, CancellationToken.None);
+        Func<Task> missingCitation = () => documents.Dossiers.SaveDossierAsync(workspace, "research", citing, CancellationToken.None);
 
         // Assert
         await Assert.That(missingIndex).ThrowsExactly<IndexNotFoundException>();
@@ -240,7 +240,7 @@ public sealed class IndexAdmissionTests : IDisposable
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "admission", "Admission");
         var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
-        documents.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
+        await documents.Catalogs.CreateIndexAsync(workspace, "research", "Research", "", CancellationToken.None);
         return (path, workspace, documents);
     }
 }

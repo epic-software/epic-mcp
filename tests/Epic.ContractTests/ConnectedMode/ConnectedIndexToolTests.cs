@@ -8,6 +8,7 @@ using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Testing;
 using Epic.UnitTests;
 using Epic.Workspace.Data.Sql;
@@ -252,8 +253,8 @@ public sealed class ConnectedIndexToolTests : IDisposable
             && schema.GetProperty("required").EnumerateArray().Any(name => name.GetString() == "storage");
 
         // Act
-        IReadOnlyList<Tool> standalone = await ToolSurface.ListAsync(new IndexModule(NoDatabase.Path), cancellationToken: cancellationToken);
-        IReadOnlyList<Tool> connected = await ToolSurface.ListAsync(new IndexModule(NoDatabase.Path, ConnectedIndex.Settings),
+        IReadOnlyList<Tool> standalone = await ToolSurface.ListAsync(LocalIndexModule.Create(NoDatabase.Path), cancellationToken: cancellationToken);
+        IReadOnlyList<Tool> connected = await ToolSurface.ListAsync(LocalIndexModule.Create(NoDatabase.Path, ConnectedIndex.Settings),
             cancellationToken: cancellationToken);
 
         // Assert
@@ -543,7 +544,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
         if (signedIn)
         {
             await server.Services.GetRequiredService<HostSignIn>()
-                .SignInAsync(IndexModule.HostSignInPath, network.Browser(), TimeSpan.FromSeconds(20), cancellationToken);
+                .SignInAsync(LocalIndexModule.HostSignInPath, network.Browser(), TimeSpan.FromSeconds(20), cancellationToken);
         }
 
         network.Requests.Clear();
@@ -657,7 +658,7 @@ public sealed class ConnectedIndexToolTests : IDisposable
     {
         // Arrange
         var services = new ServiceCollection();
-        var module = new IndexModule(NoDatabase.Path, connected ? ConnectedIndex.Settings : null);
+        IndexModule module = LocalIndexModule.Create(NoDatabase.Path, connected ? ConnectedIndex.Settings : null);
 
         // Act
         module.ConfigureServices(services);

@@ -128,8 +128,8 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         var pull = new PullRequest(new("github", "example", "native-repository"), 42, null, null, "feature", "main",
             "Retained pull request", "open", false, "Author", null, null, null, DateTimeOffset.UtcNow);
         await reviews.SelectForReviewAsync(workspace, repository, pull, CancellationToken.None);
-        IIndexCatalogStore index = provider.GetRequiredService<IIndexCatalogStore>();
-        index.CreateIndex(new KnowledgeIndex(workspace, "retained", "Retained index", ""), CancellationToken.None);
+        var index = new IndexCatalogs(provider.GetRequiredService<IIndexUnitOfWork>(), provider.GetRequiredService<IIndexCatalogReader>());
+        await index.CreateIndexAsync(workspace, "retained", "Retained index", "", CancellationToken.None);
 
         await using EpicDbContext legacy = Sut;
         string originalRepositoryKey = await legacy.Database.SqlQueryRaw<string>("SELECT RepositoryId AS Value FROM Findings").SingleAsync();
@@ -163,7 +163,6 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         await Assert.That(catalog.FindRepository(unregistered)).IsNull();
         await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Repositories").SingleAsync()).IsEqualTo(1);
         await Assert.That(await current.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM Findings").SingleAsync()).IsEqualTo(1);
-        await Assert.That(() => index.CreateIndex(
-            new KnowledgeIndex(Guid.NewGuid(), "invalid", "Invalid", ""), CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
+        await Assert.That(() => index.CreateIndexAsync(Guid.NewGuid(), "invalid", "Invalid", "", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
     }
 }

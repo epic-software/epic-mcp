@@ -9,16 +9,17 @@ public sealed class ConnectedSummaryPortTests
     private static Assembly Sut => System.Reflection.Assembly.Load("Epic.Index.Data.Remote");
 
     [Test]
-    public async Task ConnectedStorage_ImplementsNoUploadOfTheLocalDocumentStore()
+    public async Task ConnectedStorage_ImplementsNoStoragePortOfTheLocalDocuments()
     {
         // Arrange
         Assembly remote = Sut;
 
         // Act
-        string[] actual = [.. remote.GetTypes().Where(type => typeof(IIndexDocumentStore).IsAssignableFrom(type)).Select(type => type.Name)];
+        string[] actual = [.. remote.GetTypes().Where(type => typeof(IIndexUnitOfWork).IsAssignableFrom(type) || typeof(IDocumentPayloads).IsAssignableFrom(type))
+            .Select(type => type.Name)];
 
         // Assert
-        // An upload to a host goes through its own service. A stub of the local upload would follow every change of that signature.
+        // An upload to a host goes through its own service. A stub of the local storage would follow every change of its ports.
         await Assert.That(actual).IsEmpty();
     }
 
@@ -29,7 +30,7 @@ public sealed class ConnectedSummaryPortTests
         ParameterInfo[] ports = typeof(IndexSummaries).GetConstructors().Single().GetParameters();
 
         // Act
-        string[] actual = [.. ports.Where(port => Members(port.ParameterType).Any(member => member.Name == nameof(IIndexDocumentStore.Upload)))
+        string[] actual = [.. ports.Where(port => Members(port.ParameterType).Any(member => member.Name == nameof(IIndexDocuments.UploadAsync)))
             .Select(port => port.ParameterType.Name)];
 
         // Assert

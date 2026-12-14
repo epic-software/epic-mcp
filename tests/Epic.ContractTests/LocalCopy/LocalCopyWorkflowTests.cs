@@ -42,8 +42,8 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        Seed(sut.OnTheHost, "host.md", cancellationToken);
-        Seed(sut.OnThisPc, "pc.md", cancellationToken);
+        await SeedAsync(sut.OnTheHost, "host.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "pc.md", cancellationToken);
         string pc = await sut.ContentAsync(onTheHost: false, cancellationToken);
         string host = await sut.ContentAsync(onTheHost: true, cancellationToken);
 
@@ -73,7 +73,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(answer, cancellationToken);
-        Seed(sut.OnThisPc, "pc.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "pc.md", cancellationToken);
         string host = await sut.ContentAsync(onTheHost: true, cancellationToken);
 
         // Act
@@ -94,7 +94,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        string document = Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        string document = await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         JsonElement preview = await sut.AskAsync("index_publish_preview", new { address = Index }, cancellationToken);
         string plan = preview.GetProperty("plan").GetString()!;
 
@@ -131,7 +131,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        string document = Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        string document = await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         JsonElement preview = await sut.AskAsync("index_publish_preview", new { address = Index }, cancellationToken);
         // The index, its folder, the document and the dossier are four writes. The host stops answering after the chosen number.
         sut.Network.WritesBeforeStop = writes;
@@ -162,7 +162,7 @@ public sealed class LocalCopyWorkflowTests
         // Arrange
         await using PairedInstallation sut =
             await PairedInstallation.StartAsync(Accept, cancellationToken, offered: IndexContractOperations.FirstSlice);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         string host = await sut.ContentAsync(onTheHost: true, cancellationToken);
 
         // Act
@@ -185,7 +185,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         await AddLargeDocumentAsync(sut.OnThisPc, cancellationToken);
         sut.Network.LargestBodyBytes = 4096;
 
@@ -213,7 +213,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         sut.Network.WritesBeforeThrottle = 2;
 
         // Act
@@ -243,7 +243,7 @@ public sealed class LocalCopyWorkflowTests
         // Arrange
         var person = new PersonOnThisPc();
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken, person: person);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         person.SignIn = () => sut.Network.Writes < 2 ? "first" : "second";
 
         // Act
@@ -271,7 +271,7 @@ public sealed class LocalCopyWorkflowTests
         // Arrange
         var person = new PersonOnThisPc();
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken, person: person);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         person.SignIn = () => sut.Server.Asked.Count == 0 ? "first" : "second";
 
         // Act
@@ -295,7 +295,7 @@ public sealed class LocalCopyWorkflowTests
         // Arrange
         var person = new PersonOnThisPc();
         await using PairedInstallation sut = await PairedInstallation.StartAsync(answer: null, cancellationToken, person: person);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         CallToolResult compared = await CompareAsync(sut, cancellationToken);
         string plan = compared.StructuredContent!.Value.GetProperty("plan").GetString()!;
         CallToolResult asked = await sut.Server.CallAsync("index_local_copy_publish", new { plan }, cancellationToken);
@@ -320,8 +320,8 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
-        sut.OnThisPc.Documents.AdmitDocument(new(new(CatalogSeed.Workspace, Key), "0a1b2c3d", "Sources", "adr-0099.md", "Gateway timeouts",
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
+        await sut.OnThisPc.Documents.AdmitDocumentAsync(new(new(CatalogSeed.Workspace, Key), "0a1b2c3d", "Sources", "adr-0099.md", "Gateway timeouts",
             "Why the gateway gives up after 45 seconds.", Convert.ToBase64String(Encoding.UTF8.GetBytes("# ADR 99"))), cancellationToken);
 
         // Act
@@ -348,7 +348,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        string document = Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        string document = await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         object scope = new { workspaceId = CatalogSeed.Workspace, shortKey = Key };
 
         // Act
@@ -380,7 +380,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(answer: null, cancellationToken);
-        string document = Seed(sut.OnTheHost, "evidence.md", cancellationToken);
+        string document = await SeedAsync(sut.OnTheHost, "evidence.md", cancellationToken);
 
         // Act
         JsonElement receipt = await sut.AskAsync("index_fetch", new { address = Index }, cancellationToken);
@@ -417,7 +417,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        Seed(sut.OnTheHost, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnTheHost, "evidence.md", cancellationToken);
         await sut.AskAsync("index_fetch", new { address = Dossier }, cancellationToken);
         await ReviseAsync(sut.OnThisPc, s_onThisPc, "Changed on this PC", cancellationToken);
 
@@ -444,7 +444,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        Seed(sut.OnTheHost, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnTheHost, "evidence.md", cancellationToken);
         await sut.AskAsync("index_fetch", new { address = Index }, cancellationToken);
         await ReviseAsync(sut.OnThisPc, s_onThisPc, "Mine", cancellationToken);
         await ReviseAsync(sut.OnTheHost, s_onTheHost, "Theirs", cancellationToken);
@@ -484,10 +484,10 @@ public sealed class LocalCopyWorkflowTests
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
         IndexTestApplication from = publish ? sut.OnThisPc : sut.OnTheHost;
         IndexTestApplication to = publish ? sut.OnTheHost : sut.OnThisPc;
-        string document = Seed(from, "evidence.md", cancellationToken);
-        to.Catalogs.CreateIndex(CatalogSeed.Workspace, Key, "Published", "An index with a copy", cancellationToken);
-        to.Catalogs.CreateFolder(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
-        to.Documents.AdmitDocument(new(new(CatalogSeed.Workspace, Key), document, "Sources", "evidence.md", null, null,
+        string document = await SeedAsync(from, "evidence.md", cancellationToken);
+        await to.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Published", "An index with a copy", cancellationToken);
+        await to.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
+        await to.Documents.AdmitDocumentAsync(new(new(CatalogSeed.Workspace, Key), document, "Sources", "evidence.md", null, null,
             Convert.ToBase64String(s_otherEvidence)), cancellationToken);
 
         // Act
@@ -515,7 +515,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         JsonElement preview = await sut.AskAsync("index_publish_preview", new { address = Index }, cancellationToken);
         await ReviseAsync(sut.OnThisPc, s_onThisPc, "Changed after the preview", cancellationToken);
 
@@ -538,7 +538,7 @@ public sealed class LocalCopyWorkflowTests
     {
         // Arrange
         await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
-        string document = Seed(sut.OnThisPc, "evidence.md", cancellationToken);
+        string document = await SeedAsync(sut.OnThisPc, "evidence.md", cancellationToken);
         JsonElement preview = await sut.AskAsync("index_publish_preview", new { address = Index }, cancellationToken);
         IndexSummaryReservation reserved =
             await sut.OnThisPc.Summaries.RequestSummaryAsync(CatalogSeed.Workspace, Key, document, suggestTitle: true, cancellationToken);
@@ -559,16 +559,16 @@ public sealed class LocalCopyWorkflowTests
     }
 
     // An index with one folder, one document under an ID of this place and one dossier that names it as its source.
-    private static string Seed(IndexTestApplication place, string fileName, CancellationToken cancellationToken)
+    private static async Task<string> SeedAsync(IndexTestApplication place, string fileName, CancellationToken cancellationToken)
     {
-        place.Catalogs.CreateIndex(CatalogSeed.Workspace, Key, "Published", "An index with a copy", cancellationToken);
-        IndexFolder folder = place.Catalogs.CreateFolder(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
-        UploadResult uploaded = place.Documents.Upload(new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), folder.Id, fileName,
+        await place.Catalogs.CreateIndexAsync(CatalogSeed.Workspace, Key, "Published", "An index with a copy", cancellationToken);
+        IndexFolder folder = await place.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Sources", cancellationToken);
+        UploadResult uploaded = await place.Documents.UploadAsync(new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), folder.Id, fileName,
             Convert.ToBase64String(s_evidence), Path.GetFileNameWithoutExtension(fileName), "What was measured"), cancellationToken);
         string document = uploaded.Receipt.DocumentId;
         // The second place of a comparison gets a dossier of its own, since a dossier ID names one dossier.
         Guid dossier = fileName == "pc.md" ? Guid.NewGuid() : s_dossier;
-        place.Dossiers.SaveDossier(CatalogSeed.Workspace, Key, new DossierDraft(dossier, s_first, null, "Measurements", "", "As measured",
+        await place.Dossiers.SaveDossierAsync(CatalogSeed.Workspace, Key, new DossierDraft(dossier, s_first, null, "Measurements", "", "As measured",
             new DossierPageDraft(s_page, "Main", "# Measurements\n\nSee the source."), [], [document]), cancellationToken);
         return document;
     }
@@ -577,14 +577,14 @@ public sealed class LocalCopyWorkflowTests
     private static async Task AddLargeDocumentAsync(IndexTestApplication place, CancellationToken cancellationToken)
     {
         IndexSources sources = await place.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken);
-        place.Documents.Upload(new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), sources.Folders.Single().Id, "large.md",
+        await place.Documents.UploadAsync(new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), sources.Folders.Single().Id, "large.md",
             Convert.ToBase64String(Encoding.UTF8.GetBytes("# Large\n\n" + new string('x', 8192))), "Large", "More than one request holds"), cancellationToken);
     }
 
     private static async Task ReviseAsync(IndexTestApplication place, Guid revision, string summary, CancellationToken cancellationToken)
     {
         DossierDraft draft = await place.Dossiers.EditDossierAsync(CatalogSeed.Workspace, Key, s_dossier, cancellationToken);
-        place.Dossiers.SaveDossier(CatalogSeed.Workspace, Key, draft with { RevisionId = revision, ExecutiveSummary = summary }, cancellationToken);
+        await place.Dossiers.SaveDossierAsync(CatalogSeed.Workspace, Key, draft with { RevisionId = revision, ExecutiveSummary = summary }, cancellationToken);
     }
 
     private static async Task<string> SummaryAsync(IndexTestApplication place, CancellationToken cancellationToken) =>

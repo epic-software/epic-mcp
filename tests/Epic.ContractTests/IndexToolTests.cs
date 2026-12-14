@@ -6,6 +6,7 @@ using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
@@ -55,7 +56,7 @@ public sealed class IndexToolTests : IDisposable
     {
         // Arrange
         IndexTestApplication.IndexToolCalls tools = await ArrangeAsync();
-        var declared = (await ToolSurface.ListAsync(new IndexModule(Epic.Testing.NoDatabase.Path), cancellationToken: cancellationToken))
+        var declared = (await ToolSurface.ListAsync(LocalIndexModule.Create(Epic.Testing.NoDatabase.Path), cancellationToken: cancellationToken))
             .ToDictionary(tool => tool.Name);
         var results = new List<(string Name, CallToolResult Result)>();
         CallToolResult Call(string name, object arguments)
@@ -373,7 +374,7 @@ public sealed class IndexToolTests : IDisposable
         CancellationToken cancellationToken)
     {
         // Arrange
-        var module = new IndexModule(Epic.Testing.NoDatabase.Path);
+        IndexModule module = LocalIndexModule.Create(Epic.Testing.NoDatabase.Path);
 
         // Act
         IReadOnlyList<Tool> listed = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
@@ -420,7 +421,7 @@ public sealed class IndexToolTests : IDisposable
         }
 
         var store = new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database));
-        store.CreateIndex(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
+        await store.CreateIndexAsync(new KnowledgeIndex(s_workspace, Index, "Research", ""), CancellationToken.None);
         return new IndexTestApplication(store).Tools(new CapabilityAuthorization(null));
     }
 

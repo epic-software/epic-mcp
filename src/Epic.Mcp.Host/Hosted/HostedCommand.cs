@@ -2,7 +2,7 @@ using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp.Hosting;
-using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.Mcp.Host.Hosted;
@@ -81,7 +81,7 @@ internal static class HostedCommand
                 }
 
                 await output.WriteLineAsync($"Signing in to {settings.Address}.").ConfigureAwait(false);
-                await signIn.SignInAsync(IndexModule.HostSignInPath, page =>
+                await signIn.SignInAsync(LocalIndexModule.HostSignInPath, page =>
                 {
                     // The person must be able to open the page, so its whole address is printed. It holds the state and
                     // the hash of the proof key of this sign-in. The code and the proof key itself are never in it.

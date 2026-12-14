@@ -36,7 +36,7 @@ public sealed class IndexUploadTests : IDisposable
         var operation = Guid.NewGuid();
 
         // Act
-        UploadResult result = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
+        UploadResult result = await documents.Documents.UploadAsync(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
 
         // Assert
         await Assert.That(result.Created).IsTrue();
@@ -46,7 +46,7 @@ public sealed class IndexUploadTests : IDisposable
 
         IndexTestApplication restarted = Sut;
         UploadResult[] retries = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
-            restarted.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None))));
+            restarted.Documents.UploadAsync(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None))));
         foreach (UploadResult retry in retries)
         {
             await Assert.That(retry.Receipt).IsEqualTo(saved);
@@ -71,12 +71,12 @@ public sealed class IndexUploadTests : IDisposable
         // Arrange
         (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
         var operation = Guid.NewGuid();
-        UploadReceipt saved = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
+        UploadReceipt saved = (await documents.Documents.UploadAsync(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None)).Receipt;
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
 
         // Act
-        Func<UploadResult> act = () =>
-            documents.Documents.Upload(new(operation, new(workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None);
+        Func<Task> act = () =>
+            documents.Documents.UploadAsync(new(operation, new(workspace, field == "index" ? "other" : "research"), field == "folder" ? Guid.NewGuid() : folder, field == "filename" ? "Other.md" : "Evidence.md", Encode(field == "bytes" ? "Changed" : Markdown), field == "title" ? "Other" : null, field == "description" ? "Other" : null), CancellationToken.None);
 
         // Assert
         UploadConflictException failure = (await Assert.That(act).ThrowsExactly<UploadConflictException>())!;
@@ -95,21 +95,21 @@ public sealed class IndexUploadTests : IDisposable
         db.InsertWorkspace(otherWorkspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "other", "Other");
         var other = new IndexTestApplication(new IndexTestStore(path,
             new SqliteWorkspaceCatalogQueryService(path, WorkspaceAccess.Only(otherWorkspace))));
-        other.Catalogs.CreateIndex(otherWorkspace, "research", "Research", "", CancellationToken.None);
-        Guid otherFolder = other.Catalogs.CreateFolder(otherWorkspace, "research", "Sources", CancellationToken.None).Id;
+        await other.Catalogs.CreateIndexAsync(otherWorkspace, "research", "Research", "", CancellationToken.None);
+        Guid otherFolder = (await other.Catalogs.CreateFolderAsync(otherWorkspace, "research", "Sources", CancellationToken.None)).Id;
         var operation = Guid.NewGuid();
         var original = new UploadCommand(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null);
         var independent = new UploadCommand(operation, new(otherWorkspace, "research"), otherFolder, "Evidence.md", Encode("Other"), null, null);
-        UploadReceipt saved = documents.Documents.Upload(original, CancellationToken.None).Receipt;
+        UploadReceipt saved = (await documents.Documents.UploadAsync(original, CancellationToken.None)).Receipt;
 
         // Act
-        UploadResult actual = other.Documents.Upload(independent, CancellationToken.None);
+        UploadResult actual = await other.Documents.UploadAsync(independent, CancellationToken.None);
 
         // Assert
         await Assert.That(actual.Created).IsTrue();
         await Assert.That(actual.Receipt.Destination.WorkspaceId).IsEqualTo(otherWorkspace);
-        await Assert.That(other.Documents.Upload(independent, CancellationToken.None).Receipt).IsEqualTo(actual.Receipt);
-        await Assert.That(documents.Documents.Upload(original, CancellationToken.None).Receipt).IsEqualTo(saved);
+        await Assert.That((await other.Documents.UploadAsync(independent, CancellationToken.None)).Receipt).IsEqualTo(actual.Receipt);
+        await Assert.That((await documents.Documents.UploadAsync(original, CancellationToken.None)).Receipt).IsEqualTo(saved);
     }
 
     [Test]
@@ -135,8 +135,8 @@ public sealed class IndexUploadTests : IDisposable
         {
             previous.InsertWorkspace(workspaceKey, WorkspaceCatalogScope.OrganizationId.ToString("D"), "uploads", "Uploads");
             // The index is created before the upgrade, where the Workspace adapter cannot read the catalog yet.
-            new IndexTestApplication(new IndexTestStore(path, new PreUpgradeWorkspaceCatalog(path)))
-                .Catalogs.CreateIndex(workspace, "research", "Research", "", cancellationToken);
+            await new IndexTestApplication(new IndexTestStore(path, new PreUpgradeWorkspaceCatalog(path)))
+                .Catalogs.CreateIndexAsync(workspace, "research", "Research", "", cancellationToken);
             await previous.Database.ExecuteSqlAsync($"""
                 INSERT INTO IndexFolders (WorkspaceId, IndexKey, FolderId, Name, NameKey)
                     VALUES ({workspaceKey}, 'research', {folderKey}, 'Sources', 'SOURCES');
@@ -153,7 +153,7 @@ public sealed class IndexUploadTests : IDisposable
 
         // Act
         await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
-        UploadResult actual = documents.Documents.Upload(command, cancellationToken);
+        UploadResult actual = await documents.Documents.UploadAsync(command, cancellationToken);
 
         // Assert
         await Assert.That(actual.Receipt).IsEqualTo(expected);
@@ -175,8 +175,8 @@ public sealed class IndexUploadTests : IDisposable
             """);
 
         // Act
-        Func<UploadResult> act = () =>
-            documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
+        Func<Task> act = () =>
+            documents.Documents.UploadAsync(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexStorageException>();
@@ -184,7 +184,7 @@ public sealed class IndexUploadTests : IDisposable
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDocumentPayloads").SingleAsync()).IsEqualTo(0);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexUploadReceipts").SingleAsync()).IsEqualTo(0);
         await db.Database.ExecuteSqlRawAsync("DROP TRIGGER fail_receipt");
-        UploadReceipt saved = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
+        UploadReceipt saved = (await documents.Documents.UploadAsync(new(operation, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None)).Receipt;
         await Assert.That(((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents.Single()).Id).IsEqualTo(saved.DocumentId);
     }
 
@@ -253,24 +253,32 @@ public sealed class IndexUploadTests : IDisposable
     public async Task Upload_DocumentIdentityCollisionDoesNotReserveTheOperation(bool sameBytes)
     {
         // Arrange
-        (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
-        UploadReceipt saved = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
-        var operation = Guid.NewGuid();
-        var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
-        string text = sameBytes ? Markdown : "Other";
-        var bytes = Encoding.UTF8.GetBytes(text);
-        var candidate = MarkdownDocument.Create(new DocumentId(saved.DocumentId), "Other.md", bytes.Length);
-        var admitted = AdmittedUpload.Create(new(operation, new(workspace, "research"), folder,
-            candidate.OriginalFileName, Convert.ToBase64String(bytes), null, null), candidate.Id);
+        (string path, Guid workspace, Guid folder, IndexTestApplication documents) = await PrepareAsync(_directory);
+        var operation = new Guid("5d0c8e7a-3b41-4f62-9a1e-7c2b6d4f8e03");
+        var destination = new IndexDestination(workspace, "research");
+        // The use case reads first and writes later. Between the two, another document takes the ID of the upload.
+        var storage = new CollidingStorage(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)), "Sources", "Collided.md",
+            Encode(sameBytes ? Markdown : "# Collided"));
+        var sut = new IndexDocuments(storage, storage);
 
         // Act
-        UploadStoreResult<UploadResult> actual = store.Upload(admitted, CancellationToken.None);
+        UploadResult result = await sut.UploadAsync(new(operation, destination, folder, "Other.md", Encode(Markdown), null, null), CancellationToken.None);
 
         // Assert
-        await Assert.That(actual).IsEqualTo(new UploadStoreResult<UploadResult>.Refused(new UploadRejection.IdentityCollision()));
-        UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode(text), null, null), CancellationToken.None).Receipt;
-        await Assert.That(retried.DocumentId).IsNotEqualTo(saved.DocumentId);
-        await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents.Count).IsEqualTo(2);
+        await Assert.That(storage.Kept).Count().IsEqualTo(2);
+        string collided = storage.Kept[0].DocumentId;
+        string stored = storage.Kept[1].DocumentId;
+        var receipt = new UploadReceipt(operation, destination, stored, folder, "Other.md", Encoding.UTF8.GetByteCount(Markdown));
+        // The first write answers the collision and keeps nothing, so the second finds no receipt and stores the upload.
+        await Assert.That(storage.Answers).IsEquivalentTo(new object[]
+        {
+            new UploadStoreResult<UploadResult>.Refused(new UploadRejection.IdentityCollision()),
+            new UploadStoreResult<UploadResult>.Committed(new UploadResult(receipt, Created: true))
+        }, CollectionOrdering.Matching);
+        await Assert.That(result).IsEqualTo(new UploadResult(receipt, Created: true));
+        await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents
+            .Select(document => $"{document.Id} {document.OriginalFileName}"))
+            .IsEquivalentTo([$"{collided} Collided.md", $"{stored} Other.md"]);
     }
 
     /// <summary>
@@ -281,11 +289,11 @@ public sealed class IndexUploadTests : IDisposable
     {
         // Arrange
         (string _, Guid workspace, Guid _, IndexTestApplication documents) = await PrepareAsync(_directory);
-        documents.Catalogs.CreateIndex(workspace, "other", "Other", "", CancellationToken.None);
-        Guid elsewhere = documents.Catalogs.CreateFolder(workspace, "other", "Sources", CancellationToken.None).Id;
+        await documents.Catalogs.CreateIndexAsync(workspace, "other", "Other", "", CancellationToken.None);
+        Guid elsewhere = (await documents.Catalogs.CreateFolderAsync(workspace, "other", "Sources", CancellationToken.None)).Id;
 
         // Act
-        Func<UploadResult> act = () => documents.Documents.Upload(
+        Func<Task> act = () => documents.Documents.UploadAsync(
             new(Guid.NewGuid(), new(workspace, "research"), elsewhere, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
 
         // Assert
@@ -301,17 +309,17 @@ public sealed class IndexUploadTests : IDisposable
     {
         // Arrange
         (string _, Guid workspace, Guid folder, IndexTestApplication documents) = await PrepareAsync(_directory);
-        Guid other = documents.Catalogs.CreateFolder(workspace, "research", "Other", CancellationToken.None).Id;
+        Guid other = (await documents.Catalogs.CreateFolderAsync(workspace, "research", "Other", CancellationToken.None)).Id;
         UploadCommand UploadInto(Guid destination, string fileName) =>
             new(Guid.NewGuid(), new(workspace, "research"), destination, fileName, Encode(Markdown), null, null);
-        documents.Documents.Upload(UploadInto(folder, "Sales.md"), CancellationToken.None);
+        await documents.Documents.UploadAsync(UploadInto(folder, "Sales.md"), CancellationToken.None);
 
         // Act
-        Func<UploadResult> act = () => documents.Documents.Upload(UploadInto(folder, "\u017fales.md"), CancellationToken.None);
+        Func<Task> act = () => documents.Documents.UploadAsync(UploadInto(folder, "\u017fales.md"), CancellationToken.None);
 
         // Assert
         await Assert.That(act).ThrowsExactly<UploadConflictException>();
-        await Assert.That(documents.Documents.Upload(UploadInto(other, "\u017fales.md"), CancellationToken.None).Created).IsTrue();
+        await Assert.That((await documents.Documents.UploadAsync(UploadInto(other, "\u017fales.md"), CancellationToken.None)).Created).IsTrue();
     }
 
     /// <summary>
@@ -331,7 +339,7 @@ public sealed class IndexUploadTests : IDisposable
         }
 
         // Act
-        UploadResult actual = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null),
+        UploadResult actual = await documents.Documents.UploadAsync(new(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null),
             CancellationToken.None);
 
         // Assert
@@ -351,8 +359,8 @@ public sealed class IndexUploadTests : IDisposable
         (string _, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
 
         // Act
-        Func<UploadResult> act = () =>
-            documents.Documents.Upload(new(Guid.Empty, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
+        Func<Task> act = () =>
+            documents.Documents.UploadAsync(new(Guid.Empty, new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexRuleException>();
@@ -360,6 +368,44 @@ public sealed class IndexUploadTests : IDisposable
     }
 
     private static string Encode(string markdown) => Convert.ToBase64String(Encoding.UTF8.GetBytes(markdown));
+
+    /// <summary>
+    /// Admits another document under the ID of the first bytes it keeps, so that the ID is taken between the read of an
+    /// upload and its write, and keeps the answer of every write.
+    /// </summary>
+    private sealed class CollidingStorage(IndexTestStore store, string folder, string fileName, string contentBase64)
+        : IIndexUnitOfWork, IDocumentPayloads
+    {
+        internal List<PayloadReference> Kept { get; } = [];
+
+        internal List<object> Answers { get; } = [];
+
+        public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken) =>
+            store.ReadAsync(scope, read, cancellationToken);
+
+        public async Task<T> WriteAsync<T>(IndexScope scope, string unconfirmed, Func<IIndexSession, Task<IndexWrite<T>>> write,
+            CancellationToken cancellationToken)
+        {
+            T answer = await store.WriteAsync(scope, unconfirmed, write, cancellationToken);
+            Answers.Add(answer!);
+            return answer;
+        }
+
+        public async Task KeepAsync(PayloadReference reference, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken)
+        {
+            if (Kept.Count == 0)
+            {
+                await new IndexDocuments(store, store).AdmitDocumentAsync(new(new(reference.WorkspaceId, reference.ShortKey),
+                    reference.DocumentId, folder, fileName, null, null, contentBase64), cancellationToken);
+            }
+
+            Kept.Add(reference);
+            await store.KeepAsync(reference, bytes, cancellationToken);
+        }
+
+        public Task<byte[]?> FindAsync(PayloadReference reference, CancellationToken cancellationToken) =>
+            store.FindAsync(reference, cancellationToken);
+    }
 
     private static async Task<(string Path, Guid Workspace, Guid Folder, IndexTestApplication Documents)> PrepareAsync(TemporaryDirectory directory)
     {
@@ -370,7 +416,7 @@ public sealed class IndexUploadTests : IDisposable
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         db.InsertWorkspace(workspace.ToString("D"), WorkspaceCatalogScope.OrganizationId.ToString("D"), "uploads", "Uploads");
         var documents = new IndexTestApplication(new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path)));
-        documents.Catalogs.CreateIndex(workspace, "research", "Research", "", CancellationToken.None);
-        return (path, workspace, documents.Catalogs.CreateFolder(workspace, "research", "Sources", CancellationToken.None).Id, documents);
+        await documents.Catalogs.CreateIndexAsync(workspace, "research", "Research", "", CancellationToken.None);
+        return (path, workspace, (await documents.Catalogs.CreateFolderAsync(workspace, "research", "Sources", CancellationToken.None)).Id, documents);
     }
 }

@@ -8,20 +8,25 @@ namespace Epic.Modules.Index;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The module keeps these indexes in a SQLite database unless the host that composes it supplies another storage. A
-/// host that keeps them somewhere else, such as a database server, implements this interface and hands it to
-/// <see cref="IndexModule"/>.
+/// The module opens no database itself. The process that composes it implements this interface for the database that
+/// keeps the indexes, and hands it to <see cref="IndexModule"/>.
 /// </para>
 /// <para>
-/// An implementation registers every storage port of the module: <see cref="IIndexCatalogStore"/>,
-/// <see cref="IIndexDocumentStore"/>, <see cref="IIndexDocumentReader"/>, <see cref="IIndexChangeStore"/>,
-/// <see cref="IIndexSummaryStore"/>, <see cref="IDossierStore"/> and <see cref="IIndexPublishReceipts"/>. The module
-/// resolves all of them, also for the tools a host does not offer, so a port whose operations a storage does not
-/// have is registered with an implementation that refuses.
+/// An implementation always registers the ports of the indexes themselves: <see cref="IIndexUnitOfWork"/>,
+/// <see cref="IIndexCatalogReader"/> and <see cref="IDocumentPayloads"/>. The rules of the indexes are not its
+/// concern: the module applies them on what the storage answers, so every storage decides alike. It states in
+/// <see cref="Ports"/> which of the other ports it registers, and the module offers a tool only when its port is
+/// served. <see cref="IIndexPublishReceipts"/> is optional: without it a publish works and keeps no receipt.
 /// </para>
 /// </remarks>
 public interface IIndexStorageProvider
 {
+    /// <summary>
+    /// Gets what the storage serves next to the indexes themselves.
+    /// </summary>
+    /// <value>The ports that <see cref="ConfigureServices"/> registers. It does not change after the storage is created.</value>
+    IndexStoragePorts Ports { get; }
+
     /// <summary>
     /// Registers the storage ports of the Index module.
     /// </summary>

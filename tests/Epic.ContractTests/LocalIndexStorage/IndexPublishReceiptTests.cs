@@ -232,7 +232,7 @@ public sealed class IndexPublishReceiptTests : IDisposable
         // Arrange: an index is stored, and the database goes back to the migration before the table.
         await TestDatabase.CreateAsync(Database, cancellationToken);
         await CatalogSeed.EnsureRepositoryAsync(Database, cancellationToken: cancellationToken);
-        Sut.CreateIndex(new KnowledgeIndex(CatalogSeed.Workspace, "research", "Research", ""), cancellationToken);
+        await Sut.CreateIndexAsync(new KnowledgeIndex(CatalogSeed.Workspace, "research", "Research", ""), cancellationToken);
         await using (EpicDbContext db = EpicDbContextFactory.Create(Database))
         {
             string[] migrations = [.. db.Database.GetMigrations()];

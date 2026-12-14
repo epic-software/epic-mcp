@@ -2,6 +2,7 @@ using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Mcp.Hosting;
 using Epic.Modules.Index;
+using Epic.Modules.Index.Composition;
 using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -39,7 +40,7 @@ public sealed class IndexInstructionsTests
         IReadOnlyList<ModuleRegistration> release = ModuleCatalog.Registrations(NoDatabase.Path);
         foreach (IMcpModule module in ModuleComposition.Create([.. release.Select(registration => registration.Id)], release))
         {
-            IMcpModule composed = module.Id == IndexModule.ModuleId ? new IndexModule(NoDatabase.Path, ConnectedIndex.Settings) : module;
+            IMcpModule composed = module.Id == IndexModule.ModuleId ? LocalIndexModule.Create(NoDatabase.Path, ConnectedIndex.Settings) : module;
             composed.ConfigureServices(services);
         }
 
