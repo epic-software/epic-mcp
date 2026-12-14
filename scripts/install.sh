@@ -71,7 +71,13 @@ PYTHON
 version=
 beta=0
 client=
-database=${EPIC_DATABASE:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
+base=${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp
+current=$base/current
+database=${EPIC_DATABASE:-}
+if [ -z "$database" ] && [ -f "$current/DATABASE" ]; then
+  database=$(tr -d '\r\n' < "$current/DATABASE")
+fi
+database=${database:-${XDG_DATA_HOME:-$HOME/.local/share}/Epic/epic.db}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --version) [ "$#" -ge 2 ] || { echo '--version needs a tag.' >&2; exit 2; }; version=$2; shift 2 ;;
@@ -102,9 +108,7 @@ if [ -n "$version" ]; then
 fi
 repo=https://github.com/epic-software/epic-mcp
 api=https://api.github.com/repos/epic-software/epic-mcp/releases
-base=${XDG_DATA_HOME:-$HOME/.local/share}/epic-mcp
 case "$database" in "$base"|"$base"/*) echo 'Keep EPIC_DATABASE outside the epic-mcp installation directory so updates can replace binaries safely.' >&2; exit 1 ;; esac
-current=$base/current
 lock=$base/.install-lock
 mkdir -p "$base"
 # An installation directory from an earlier installer may still be open to other users.
@@ -333,7 +337,7 @@ for profile in profiles:
 
 existing = shutil.which("epic")
 if existing and Path(existing).resolve() != command.resolve():
-    print(f"An existing epic command already takes precedence. Use {command} dashboard.")
+    print(f"An existing epic command already takes precedence. Use {shlex.quote(str(command))} dashboard.")
 else:
     print(f"Open a new terminal and run epic dashboard. Installed command: {command}")
 PYTHON

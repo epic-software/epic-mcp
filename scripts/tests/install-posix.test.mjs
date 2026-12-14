@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
-import { spawnSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
@@ -309,6 +309,11 @@ try {
     run({}, undefined, ["--client", "skip"])
     assert.equal(readFileSync(profile, "utf8"), original)
 
+    const collision = join(root, "epic")
+    writeFileSync(collision, "#!/bin/sh\nexit 1\n", { mode: 0o700 })
+    const message = run({ PATH: root + ":" + env.PATH }, undefined, ["--client", "skip"])
+    assert(message.includes(`Use ${quote(binCommand)} dashboard.`))
+
     const launcher = readFileSync(binCommand)
     writeFileSync(binCommand, "# unrelated command\n")
     assert.match(run({}, undefined, ["--client", "skip"]), /An existing command is already at/)
@@ -321,6 +326,8 @@ try {
   writeText(alternate, "not a database\n")
   run({ EPIC_DATABASE: posix(alternate) }, /not a database/)
   writeText(join(current, "marker"), "previous\n")
+  const dashboard = join(import.meta.dirname, "installed-dashboard.mjs")
+  execFileSync(process.execPath, [dashboard, "seed", database])
   const previousHash = hash(database)
   state.version = "v0.0.2"
   if (/^manifest_policy=rollout$/m.test(rolloutInstaller)) {
@@ -389,12 +396,16 @@ try {
     chmodSync(base, 0o755)
     chmodSync(database, 0o644)
   }
-  run()
+  run({ EPIC_DATABASE: undefined })
+  assert.equal(readFileSync(join(current, "DATABASE"), "utf8").trim(), posix(database))
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), state.version)
   const backups = readdirSync(dirname(database)).filter(file => file.startsWith("epic.db.previous-"))
   assert.equal(backups.length, 1)
   assert.equal(hash(join(dirname(database), backups[0])), previousHash)
   privateToUser(base, current, database, join(dirname(database), backups[0]))
+  if (process.platform !== "win32") {
+    execFileSync(process.execPath, [dashboard, "launch", database, join(base, "bin")], { env, stdio: "inherit" })
+  }
   run({}, undefined, ["--beta"])
   assert.equal(readFileSync(join(current, "VERSION"), "utf8").trim(), "v0.0.3-beta.101")
   let finalVersion = "v0.0.3-beta.101"

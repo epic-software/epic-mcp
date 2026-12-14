@@ -7,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Epic.Infra.Sqlite;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using ModelContextProtocol;
 using ModelContextProtocol.Client;
@@ -61,6 +62,7 @@ internal sealed class Dashboard : IAsyncDisposable
         _view = app.Contents.OfType<TextResourceContents>().Single(content => content.Uri == appUri && content.MimeType == AppMimeType).Text;
 
         var url = $"{Origin(_hostListener)}/#key={_token}";
+        Console.WriteLine($"Database: {EpicDatabase.ResolvePath()}");
         Console.WriteLine($"Epic dashboard: {url}");
         try
         {

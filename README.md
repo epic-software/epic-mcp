@@ -22,11 +22,33 @@ installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/
 
 The installer asks where to register Epic: **Codex**, **Claude Code**, or **JetBrains Junie**. It uses an existing supported CLI when detected, or shows manual setup. Choose **Skip** (or press Enter) to install only Epic MCP; the installer never installs an agent. After registering, restart your client and ask it to **Open Epic**.
 
-To use Epic directly, open a new terminal and run `epic dashboard`. Epic opens its local dashboard in your browser and uses the database selected during installation. The dashboard restores the last workspace selected for this installation when available. Keep the terminal open while you use Epic, and press Ctrl+C to stop it. Keep the printed dashboard link private.
+`epic dashboard` requires a package containing `dashboard-host.js`. It ships on the [beta channel](#install-the-dashboard-beta) first and reaches stable when a dashboard build is promoted. Look for the installer’s “Installed command” message.
 
 These commands run the installer from this repository. [Manual setup](docs/client-setup.md#prepare-a-fresh-database) is also available.
 
 To check a download before you run it, use a tagged release asset and follow the [provenance verification steps](docs/release-maintenance.md#verify-build-provenance-manually).
+
+## Install the dashboard beta
+
+After the first beta containing `dashboard-host.js` ships, use the following commands to opt in. Stop running Epic hosts before updating.
+
+**Windows x64 (PowerShell)**
+
+```powershell
+& ([scriptblock]::Create((irm 'https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.ps1'))) -Beta
+```
+
+**Linux x64 or Apple Silicon (Bash)**
+
+```sh
+installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh) && bash -c "$installer" -- --beta
+```
+
+Open a new terminal and run `epic dashboard` to open Epic in your browser. Check the printed database path. A nonempty `EPIC_DATABASE` overrides the recorded installation path. Unset it to return to the installed database. Updates reuse the recorded path unless you set that variable or pass `--database` (PowerShell `-Database`), which takes priority over both. A fresh install defaults to the local Epic database.
+
+The dashboard restores the last workspace selected for this installation when available. Keep the link private and press Ctrl+C in the terminal to stop the dashboard.
+
+For [management](docs/security-configuration.md), launch the installed `current/Epic.Mcp.Host` (`Epic.Mcp.Host.exe` on Windows) without the `dashboard` argument. Set `EPIC_DATABASE` to the same absolute path, `MCP_MODULES=reviews,index,workspace-catalog`, `MCP_UI_URL=http://127.0.0.1:5050` and `MCP_UI_TOKEN` to a private random token of at least 32 characters in that host’s environment. Open that URL and enter the token. Workspace deletion, in builds that include it, uses this separate listener. The dashboard ignores `MCP_UI_URL`.
 
 ## Explore
 

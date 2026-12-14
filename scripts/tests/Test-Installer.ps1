@@ -277,6 +277,15 @@ try {
   if (-not $signingTargets.Count -or (($fixtureState.Verified | Sort-Object) -join "`n") -cne (($signingTargets | Sort-Object) -join "`n")) {
     throw 'The installer did not check the signature of exactly the files the release pipeline signs.'
   }
+  $previousPath = $env:PATH
+  try {
+    Set-Content -LiteralPath (Join-Path $root 'epic.cmd') -Value '@exit /b 1' -Encoding ascii
+    $env:PATH = "$root;$previousPath"
+    $message = (& $installer -Client skip 6>&1 | ForEach-Object ToString) -join "`n"
+    $escaped = (Join-Path $bin 'epic.cmd').Replace("'", "''")
+    if (-not $message.Contains("Use & '$escaped' dashboard.")) { throw 'The fallback command did not escape the launcher path.' }
+  }
+  finally { $env:PATH = $previousPath }
   $beforeNoOp = $fixtureState.Downloads
   Assert-ClientSetup
   if ($fixtureState.UserPath -cne $expectedPath) { throw 'Repeat installation changed the user PATH.' }
@@ -286,6 +295,9 @@ try {
   Set-Content -LiteralPath $alternate -Value 'not a database'
   Assert-Failure 'Database copy failed' { & $installer -Database $alternate }
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
+  $dashboard = Join-Path $PSScriptRoot 'installed-dashboard.mjs'
+  & node $dashboard seed $env:EPIC_DATABASE
+  if ($LASTEXITCODE) { throw 'Could not seed the installed workspace selection.' }
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
   if ([IO.File]::ReadAllText($rolloutInstaller) -cmatch '(?m)^\$manifestPolicy = ''rollout''') {
@@ -378,7 +390,12 @@ try {
   Assert-Failure 'Database preparation failed' { & $installer -Database $future }
   if ((Get-FileHash -LiteralPath $future -Algorithm SHA256).Hash -ne $futureHash) { throw 'Failed migration changed the original database.' }
   Assert-Preserved $databaseHash
+  $customDatabase = $env:EPIC_DATABASE
+  $env:EPIC_DATABASE = $null
   & $installer
+  & node $dashboard launch $customDatabase $bin
+  if ($LASTEXITCODE) { throw 'Installed dashboard failed.' }
+  $env:EPIC_DATABASE = $customDatabase
   if ((Get-Content -LiteralPath (Join-Path $installed 'VERSION') -Raw).Trim() -ne 'v0.0.2') { throw 'Update did not activate.' }
   $backups = @(Get-ChildItem -LiteralPath (Split-Path $env:EPIC_DATABASE -Parent) -Filter 'epic.db.previous-*')
   if ($backups.Count -ne 1 -or (Get-FileHash -LiteralPath $backups[0].FullName -Algorithm SHA256).Hash -ne $databaseHash) { throw 'Update did not retain the previous database.' }

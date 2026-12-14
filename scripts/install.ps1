@@ -18,14 +18,18 @@ $releaseKeys = @(
 if (-not [System.Runtime.InteropServices.RuntimeInformation]::IsOSPlatform([System.Runtime.InteropServices.OSPlatform]::Windows)) { throw 'Use scripts/install.sh on Linux.' }
 $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
 if ($arch -ne 'X64') { throw "Unsupported Windows architecture: $arch" }
+$base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'EpicMcp'))
+$current = Join-Path $base 'current'
+$databaseFile = Join-Path $current 'DATABASE'
+if (-not $Database -and (Test-Path -LiteralPath $databaseFile -PathType Leaf)) {
+  $Database = [IO.File]::ReadAllText($databaseFile).TrimEnd("`r", "`n")
+}
 if (-not $Database) { $Database = Join-Path $env:LOCALAPPDATA 'Epic/epic.db' }
 if ($Database -notmatch '^(?:[A-Za-z]:[\\/]|\\\\[^\\/]+[\\/][^\\/]+[\\/])') { throw 'EPIC_DATABASE must be an absolute path.' }
 $Database = [IO.Path]::GetFullPath($Database)
-$base = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'EpicMcp'))
 if ($Database.StartsWith($base + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase) -or $Database -eq $base) {
   throw 'Keep EPIC_DATABASE outside the EpicMcp installation directory so updates can replace binaries safely.'
 }
-$current = Join-Path $base 'current'
 $lock = Join-Path $base '.install-lock'
 $stage = Join-Path $base ('.install-' + [Guid]::NewGuid().ToString('N'))
 $backup = Join-Path $base ('.previous-' + [Guid]::NewGuid().ToString('N'))
@@ -165,7 +169,8 @@ public static extern System.IntPtr SendMessageTimeout(System.IntPtr window, uint
 
   $resolved = Get-Command epic -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($resolved -and $resolved.Source -ne $command) {
-    Write-Host "An existing epic command already takes precedence. Use & '$command' dashboard."
+    $quotedCommand = $command -replace "['\u2018\u2019]", '$0$0'
+    Write-Host "An existing epic command already takes precedence. Use & '$quotedCommand' dashboard."
   }
   else {
     Write-Host "Open a new terminal and run epic dashboard. Installed command: $command"
@@ -308,7 +313,6 @@ try {
     if (-not $Version) { throw 'No beta release is available.' }
   }
   $versionFile = Join-Path $current 'VERSION'
-  $databaseFile = Join-Path $current 'DATABASE'
   $upToDate = (Test-Path -LiteralPath $versionFile) -and (Get-Content -LiteralPath $versionFile -Raw).Trim() -eq $Version -and
     (Test-Path -LiteralPath $databaseFile) -and (Get-Content -LiteralPath $databaseFile -Raw).Trim() -eq $Database -and
     (Test-Path -LiteralPath $Database -PathType Leaf)
