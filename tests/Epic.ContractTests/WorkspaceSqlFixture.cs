@@ -16,7 +16,23 @@ internal static class WorkspaceSqlFixture
     /// <summary>
     /// Supplies repository identity independently of checkout membership.
     /// </summary>
-    internal static void InsertRepository(this DbContext db, string id, string organization, string origin, string? shortName = null) =>
+    internal static void InsertRepository(this DbContext db, string id, string organization, string ownerWorkspaceId, string origin, string? shortName = null) =>
+        db.Database.ExecuteSql($"INSERT INTO Repositories (RepositoryId, OrganizationId, OwnerWorkspaceId, Origin, ShortName) VALUES ({id}, {organization}, {ownerWorkspaceId}, {origin}, {shortName})");
+
+    /// <summary>
+    /// Seeds an owned repository that has no active checkout.
+    /// </summary>
+    internal static void InsertReleasedRepository(this DbContext db, string id, string organization, string origin, string? shortName = null)
+    {
+        string owner = Guid.NewGuid().ToString("D");
+        db.InsertWorkspace(owner, organization, owner[..20], "Retained workspace");
+        db.InsertRepository(id, organization, owner, origin, shortName);
+    }
+
+    /// <summary>
+    /// Seeds schemas that precede durable workspace ownership.
+    /// </summary>
+    internal static void InsertLegacyRepository(this DbContext db, string id, string organization, string origin, string? shortName = null) =>
         db.Database.ExecuteSql($"INSERT INTO Repositories (RepositoryId, OrganizationId, Origin, ShortName) VALUES ({id}, {organization}, {origin}, {shortName})");
 
     /// <summary>
@@ -37,6 +53,13 @@ internal static class WorkspaceSqlFixture
     /// </summary>
     internal static void InsertProvider(this DbContext db, string id, string organization, string provider, string url) =>
         db.Database.ExecuteSql($"INSERT INTO ProviderConnections (ConnectionId, OrganizationId, Provider, ServiceUrl) VALUES ({id}, {organization}, {provider}, {url})");
+
+    /// <summary>
+    /// Arranges a checkout operation row the adapter itself would not write, such as a damaged one.
+    /// </summary>
+    internal static void InsertCheckoutOperation(this DbContext db, string id, string workspace, string organization, string name,
+        string nameKey, string kind, string? subject, string host, long heartbeatTicks, string? failure) =>
+        db.Database.ExecuteSql($"INSERT INTO WorkspaceCheckoutOperations (OperationId, WorkspaceId, OrganizationId, CheckoutName, CheckoutNameKey, Kind, Subject, HostId, HeartbeatUtc, Failure) VALUES ({id}, {workspace}, {organization}, {name}, {nameKey}, {kind}, {subject}, {host}, {heartbeatTicks}, {failure})");
 
     /// <summary>
     /// Allows resolved and unresolved provider observations to be arranged independently.

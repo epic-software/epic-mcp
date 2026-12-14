@@ -3,24 +3,28 @@
 Before updating or removing Epic:
 
 1. In each client's MCP settings, record the Epic command and the absolute path in `EPIC_DATABASE`. If the client inherits that setting, check the environment that starts it. Installer-managed copies also record the tag and database path in `current/VERSION` and `current/DATABASE` under the install folder. For a manual copy, record the release tag you downloaded.
-2. Close all clients running Epic. If you can't confirm which database an entry uses, stop here rather than guessing or creating a new one.
+2. Close all clients running Epic. Confirm the recorded database exists. For older manual setups such as `epic-macos-check`, it may be inside the program folder. If you can't confirm which database an entry uses, stop here rather than guessing or creating a new one.
 
 ## Update an installer-managed copy
 
-Run the [installer for the same release channel](../../ONBOARDING.md#use-the-public-installer) and pass the recorded database path (`-Database` in PowerShell, `--database` in Bash). Both installers also accept `EPIC_DATABASE` in the session that runs them. If clients sharing the same executable use different databases, don't replace that executable in place. Use separate [manual archive updates](#update-a-manual-archive) so each client switches only after its database is ready.
+If clients sharing the same executable use different databases, don't replace that executable in place. Use separate [manual archive updates](#update-a-manual-archive) so each client switches only after its database is ready.
+
+Run the [installer for the same release channel](../../ONBOARDING.md#use-the-public-installer) and pass the recorded database path (`-Database` in PowerShell, `--database` in Bash). For example, use `& $installer -Beta -Database 'D:\Epic\work.db' -Client skip` inside the PowerShell recipe or `bash -c "$installer" -- --beta --database "$HOME/data/work.db" --client skip` after downloading the Bash script. Substitute your actual path. For stable, omit only `-Beta` or `--beta`. Keep your existing client settings.
 
 Keep the backup path printed by the installer and the old release tag. Restart your client and ask it to list Epic workspaces. Confirm a workspace you recognize is still there.
 
 ## Update a manual archive
 
-Download and [verify](verify.md) the new archive and extract it into a **new folder**. Open a terminal in that folder. Replace the example source path below with the active database path you recorded. Pick a fresh destination every time, outside both the old and new program folders.
+Download and [verify](verify.md) the new archive and extract it into a **new folder**. Open a terminal in that folder. Replace the example source path below with the active database path you recorded. Choose an existing data directory outside both program folders. Each run creates a fresh destination there. For subsequent updates, use the path now in the client entry as the source.
 
 **Windows · PowerShell**
 
 ```powershell
 & {
     $database = 'C:\path\to\the\active\epic.db'
-    $updatedDatabase = 'C:\path\to\your\data\epic-next.db'
+    $ErrorActionPreference = 'Stop'
+    $dataDirectory = 'C:\path\to\your\data'
+    $updatedDatabase = Join-Path $dataDirectory "epic-$([Guid]::NewGuid()).db"
     & .\Epic.Database.Migrations.exe copy $database $updatedDatabase
     if ($LASTEXITCODE -ne 0) { throw 'Copy failed. Keep using the original database.' }
     & .\Epic.Database.Migrations.exe prepare $updatedDatabase
@@ -34,7 +38,9 @@ Download and [verify](verify.md) the new archive and extract it into a **new fol
 (
   set -e
   database='/absolute/path/to/the/active/epic.db'
-  updated_database='/absolute/path/to/your/data/epic-next.db'
+  data_directory='/absolute/path/to/your/data'
+  destination=$(mktemp -d "$data_directory/epic.XXXXXXXX")
+  updated_database="$destination/epic.db"
   ./Epic.Database.Migrations copy "$database" "$updated_database"
   ./Epic.Database.Migrations prepare "$updated_database"
 )
@@ -44,7 +50,10 @@ Only after both commands succeed, point the client at the new executable and set
 
 ## Roll back
 
-Close Epic clients. Point them to the previous verified release and the matching pre-upgrade database. If the installer removed the old executable, download that exact tag again and verify the archive before extracting it into a separate folder. Don't open the upgraded database with the older executable.
+1. Close all Epic clients. Keep the upgraded database separate. A rollback restores only the data present before the upgrade.
+2. Use the original verified program folder. If the installer removed it, download the recorded tag from [Releases](https://github.com/epic-software/epic-mcp/releases), [verify the archive](verify.md), and extract it into a separate folder.
+3. In each affected client, set the command to that folder's host and `EPIC_DATABASE` to the original manual database or a fresh copy of the matching **Previous database** backup printed by the installer. Never open the upgraded database with the older host.
+4. Restart the client and list workspaces to confirm your data is back.
 
 ## Uninstall
 

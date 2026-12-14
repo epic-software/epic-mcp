@@ -4,6 +4,7 @@
   <ItemGroup>
     <Compile Include="../Fixtures/FixedProviderCredentials.cs" Link="Fixtures/FixedProviderCredentials.cs" />
     <PackageReference Include="TUnit.Mocks" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <Compile Include="../Fixtures/WebPayload.cs" Link="Fixtures/WebPayload.cs" />
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/RegisteredTools.cs" Link="Fixtures/RegisteredTools.cs" />

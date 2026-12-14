@@ -87,8 +87,9 @@ while [ "$#" -gt 0 ]; do
 done
 case "$database" in /*) ;; *) echo 'EPIC_DATABASE must be an absolute path.' >&2; exit 1 ;; esac
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) rid=linux-x64 ;;
-  *) echo 'Supported release platform: Linux x64. Windows uses install.ps1.' >&2; exit 1 ;;
+  Linux-x86_64) rid=linux-x64; native_library=libe_sqlite3.so ;;
+  Darwin-arm64) rid=osx-arm64; native_library=libe_sqlite3.dylib ;;
+  *) echo 'Supported release platforms: Linux x64 and macOS Apple Silicon. Windows uses install.ps1.' >&2; exit 1 ;;
 esac
 tools='curl tar python3'
 if [ "$manifest_policy" = required ]; then tools="$tools openssl"; fi
@@ -110,6 +111,49 @@ mkdir -p "$base"
 chmod go-rwx "$base"
 mkdir "$lock" 2>/dev/null || { echo "Another installation is active. If interrupted, stop Epic and remove $lock before retrying." >&2; exit 1; }
 stage=
+interactive=0
+if [ -z "${CI:-}" ] && [ -t 0 ] && [ -t 1 ]; then interactive=1; fi
+show_progress=0
+if [ "$interactive" -eq 1 ] && [ -t 2 ]; then show_progress=1; fi
+activity_pid=
+activity_width=0
+
+stop_activity() {
+  if [ -n "$activity_pid" ]; then
+    kill "$activity_pid" 2>/dev/null || :
+    wait "$activity_pid" 2>/dev/null || :
+    activity_pid=
+    printf '\r%*s\r' "$activity_width" '' >&2 || :
+  fi
+}
+
+run_with_activity() {
+  activity=$1
+  shift
+  if [ "$show_progress" -eq 0 ]; then
+    "$@"
+    return
+  fi
+
+  activity_width=$((${#activity} + 4))
+  (
+    while :; do
+      for frame in '|' '/' '-' '\'; do
+        printf '\r  %s %s' "$frame" "$activity" >&2
+        sleep 0.15
+      done
+    done
+  ) &
+  activity_pid=$!
+  # Replay diagnostics after the activity stops so the animation cannot overwrite them.
+  activity_result=0
+  "$@" > "$stage/activity.out" 2> "$stage/activity.err" || activity_result=$?
+  stop_activity
+  cat "$stage/activity.out"
+  cat "$stage/activity.err" >&2
+  return "$activity_result"
+}
+
 database_stage=
 backup=
 database_backup=
@@ -120,6 +164,7 @@ activated=0
 cleanup() {
   result=$?
   trap - EXIT
+  stop_activity
   if [ "$activated" -eq 0 ]; then
     if [ "$new_database_moved" -eq 1 ]; then rm -f "$database" || result=1; fi
     if [ "$database_moved" -eq 1 ]; then mv "$database_backup" "$database" || { echo "Restore database from $database_backup" >&2; result=1; }; fi
@@ -164,7 +209,11 @@ else
   if [ "$manifest_policy" = required ]; then
     expected=$(release_manifest_hash)
   fi
-  curl -fsSL "$repo/releases/download/$version/$asset" -o "$stage/$asset"
+  if [ "$show_progress" -eq 1 ]; then
+    curl -fL --progress-bar "$repo/releases/download/$version/$asset" -o "$stage/$asset"
+  else
+    curl -fsSL "$repo/releases/download/$version/$asset" -o "$stage/$asset"
+  fi
   if [ "$manifest_policy" = required ]; then
     actual=$(openssl dgst -sha256 -r "$stage/$asset")
     if [ "${actual%% *}" != "$expected" ]; then
@@ -181,7 +230,7 @@ else
   tar -xzf "$stage/$asset" -C "$contents"
   # Run as root, tar gives the directory the mode stored in the archive and ignores the umask.
   chmod go-rwx "$contents"
-  for file in Epic.Mcp.Host Epic.Database.Migrations Epic.Workspace.Contracts.dll Epic.Reviews.Contracts.dll libe_sqlite3.so; do
+  for file in Epic.Mcp.Host Epic.Database.Migrations Epic.Workspace.Contracts.dll Epic.Reviews.Contracts.dll "$native_library"; do
     [ -f "$contents/$file" ] || { echo "Invalid release bundle: missing $file." >&2; exit 1; }
   done
   for module in Workspace Index WorkspaceCatalog Reviews; do
@@ -195,8 +244,10 @@ else
   database_stage=$(mktemp -d "$(dirname "$database")/.epic-install.XXXXXXXX")
   candidate=$database_stage/epic.db
   maintenance=$contents/Epic.Database.Migrations
-  if [ -f "$database" ]; then "$maintenance" copy "$database" "$candidate"; fi
-  "$maintenance" prepare "$candidate"
+  if [ -f "$database" ]; then
+    run_with_activity 'Copying your database...' "$maintenance" copy "$database" "$candidate"
+  fi
+  run_with_activity 'Preparing your database...' "$maintenance" prepare "$candidate"
   if [ -e "$database-wal" ] || [ -e "$database-shm" ]; then
     echo 'Stop all Epic clients before updating. The active database still has SQLite sidecar files.' >&2; exit 1
   fi
@@ -222,9 +273,10 @@ umask "$user_umask"
 printf 'Database: %s\n' "$database"
 modules=reviews,index,workspace-catalog
 host=$current/Epic.Mcp.Host
-if [ -z "$client" ]; then
-  client=codex
-  if [ -z "${CI:-}" ] && [ -t 0 ] && [ -t 1 ]; then
+clients=$client
+if [ -z "$clients" ]; then
+  clients=codex
+  if [ "$interactive" -eq 1 ]; then
     codex_cli=$(command -v codex || :)
     claude_cli=$(command -v claude || :)
     junie_cli=$(command -v junie || :)
@@ -235,18 +287,24 @@ if [ -z "$client" ]; then
     [ -z "$claude_cli" ] || claude_status='CLI detected, register Epic'
     [ -z "$junie_cli" ] || junie_status='CLI detected, set up user config and show IDE setup'
 
-    printf '\nChoose an Epic MCP client\n'
+    printf '\nChoose Epic MCP clients\n'
     printf '  1) Codex (%s)\n  2) Claude Code (%s)\n  3) JetBrains Junie (%s)\n  4) Skip client setup\n' \
       "$codex_status" "$claude_status" "$junie_status"
     while :; do
-      printf 'Select [1-4, Enter skips]: '
+      printf 'Select numbers separated by commas (e.g. 1,3; Enter skips): '
       IFS= read -r choice || choice=
+      choice=$(printf '%s' "$choice" | tr -d '[:blank:]')
       case "$choice" in
-        1) client=codex; break ;;
-        2) client=claude; break ;;
-        3) client=junie; break ;;
-        4|'') client=skip; break ;;
-        *) echo 'Enter 1, 2, 3, or 4.' ;;
+        4|'') clients=skip; break ;;
+        *[!123,]*|*[123][123]*|,*|*,|*,,*) echo 'Enter 1, 2, or 3 separated by commas, or 4 to skip.' ;;
+        *)
+          clients=
+          # Use menu order and process each selected client once.
+          case ",$choice," in *,1,*) clients=codex ;; esac
+          case ",$choice," in *,2,*) clients="$clients claude" ;; esac
+          case ",$choice," in *,3,*) clients="$clients junie" ;; esac
+          break
+          ;;
       esac
     done
   fi
@@ -256,41 +314,42 @@ print_command() {
   python3 -c 'import shlex,sys; print(" ".join(map(shlex.quote, sys.argv[1:])))' "$@"
 }
 
-case "$client" in
-  codex)
-    set -- mcp add epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
-    show_command=1
-    if [ -n "${codex_cli:-}" ]; then
-      # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
-      if result=$("$codex_cli" mcp get epic --json </dev/null 2>&1); then
-        echo 'Codex already has an epic entry. Review it with: codex mcp get epic --json'
-        show_command=0
-      elif printf '%s\n' "$result" | grep -Fxq "Error: No MCP server named 'epic' found."; then
-        if "$codex_cli" "$@" </dev/null; then
+for client in $clients; do
+  case "$client" in
+    codex)
+      set -- mcp add epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+      show_command=1
+      if [ -n "${codex_cli:-}" ]; then
+        # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
+        if result=$("$codex_cli" mcp get epic --json </dev/null 2>&1); then
+          echo 'Codex already has an epic entry. Review it with: codex mcp get epic --json'
           show_command=0
+        elif printf '%s\n' "$result" | grep -Fxq "Error: No MCP server named 'epic' found."; then
+          if "$codex_cli" "$@" </dev/null; then
+            show_command=0
+          fi
         fi
       fi
-    fi
-    if [ "$show_command" -eq 1 ]; then
-      echo 'Register with Codex. Check for an existing entry first with: codex mcp get epic --json'
-      print_command codex "$@"
-    fi
-    ;;
-  claude)
-    set -- mcp add --scope user --transport stdio epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
-    # Claude Code rejects duplicate names in the requested scope.
-    if [ -z "${claude_cli:-}" ] || ! "$claude_cli" "$@" </dev/null; then
-      echo 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
-      print_command claude "$@"
-    fi
-    ;;
-  junie)
-    if [ -n "${junie_cli:-}" ]; then
-      setup_junie=yes
-    else
-      setup_junie=no
-    fi
-    python3 - "$database" "$modules" "$host" "$setup_junie" <<'PYTHON'
+      if [ "$show_command" -eq 1 ]; then
+        echo 'Register with Codex. Check for an existing entry first with: codex mcp get epic --json'
+        print_command codex "$@"
+      fi
+      ;;
+    claude)
+      set -- mcp add --scope user --transport stdio epic --env "EPIC_DATABASE=$database" --env "MCP_MODULES=$modules" -- "$host"
+      # Claude Code rejects duplicate names in the requested scope.
+      if [ -z "${claude_cli:-}" ] || ! "$claude_cli" "$@" </dev/null; then
+        echo 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
+        print_command claude "$@"
+      fi
+      ;;
+    junie)
+      if [ -n "${junie_cli:-}" ]; then
+        setup_junie=yes
+      else
+        setup_junie=no
+      fi
+      python3 - "$database" "$modules" "$host" "$setup_junie" <<'PYTHON'
 import json
 import os
 from pathlib import Path
@@ -373,7 +432,8 @@ print("Manual AI Assistant setup: add a STDIO server under Model Context Protoco
 print("In an existing file, merge only the epic entry into mcpServers and review any existing epic entry first.")
 print(json.dumps({"mcpServers": {"epic": server}}, indent=2))
 PYTHON
-    ;;
-  skip) echo 'Client setup skipped.' ;;
-esac
+      ;;
+    skip) echo 'Client setup skipped.' ;;
+  esac
+done
 echo 'Run this installer again to update Epic or choose another client.'

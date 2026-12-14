@@ -5,14 +5,14 @@ import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
 import { Drafts, DraftInteractionLocked, followPage, PageHome, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceNavigation } from "@epic/web-ui/components/app-breadcrumbs"
 import { WorkspaceUnavailable } from "../lib/workspace-unavailable"
-import { Page, PageHeaderControls } from "@epic/web-ui/chrome/page"
+import { Page, PageHeaderControls, PageSidebarProvider } from "@epic/web-ui/chrome/page"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { epicModuleContext } from "../model-context"
 import { ModuleErrorBoundary } from "@epic/web-ui/components/module-error-boundary"
 
 import type { EpicLaunch } from "./launch"
 import { enabledViews } from "./registry"
-import { resolvePage, useEpicRoutes, type EpicView, type Resolution, type ViewFeature } from "./routes"
+import { pageNavigation, pageSection, resolvePage, useEpicRoutes, type EpicView, type Resolution, type ViewFeature } from "./routes"
 import type { ShellScopes } from "./scopes"
 import { RegisterViewPicker, type ViewPicker } from "../lib/view-picker"
 import { AppSelector, WorkspaceControls, WorkspaceDialogs } from "./workspace-controls"
@@ -69,27 +69,29 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   })
   const { transition } = selection
   const { workspace, workspaces: available } = entryContext
+  const displayedWorkspace = viewPicker?.navigation?.current ?? workspace
+  const workspaceSelectionSource = selection.source ?? undefined
   useModelContext("module", epicModuleContext({
-    module: routes.active.id, workspace: viewPicker?.navigation?.current ?? workspace,
+    module: routes.active.id, workspace: displayedWorkspace,
+    selectionSource: displayedWorkspace?.id === workspace?.id ? workspaceSelectionSource : undefined,
     setup: routes.active.usesWorkspaceEntry && entryContext.workspaceEntry?.mode === "setup",
   }))
   const [leaving, setLeaving] = useState<{ view: ViewId; hash?: string; apply: () => void; labels: readonly string[] }>()
   const [discarded, setDiscarded] = useState<Partial<Record<ViewId, number>>>({})
-  const viewContext: Omit<PageContext, "active" | "leavePage"> = {
-    ...entryContext, services: { bridge }, scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
+  const viewContext: Omit<PageContext, "active" | "leavePage" | "checkoutActions"> = {
+    ...entryContext, workspaceSelectionSource, services: { bridge }, scopes: { launch: scopes.launch, workspace: scopes.workspace }, setWorkspaceDestination,
     selectWorkspace: selection.select, holdWorkspaceSelection: selection.hold, openWithoutLinking: selection.openWithoutLinking,
   }
   const linking = transition.phase === "linking"
-  const switching = linking && transition.intent.kind !== "set-default"
+  const switching = linking && (transition.intent.kind === "open" || transition.intent.kind === "use-default")
   const blocked = linking || transition.phase === "confirming" || transition.phase === "guarding" || selection.holding
   const showWorkspaceLinks = viewPicker?.usesSharedWorkspace ?? true
   // Workspace setup has no pages to visit yet, and leaving it would drop the setup draft.
-  const navigationContext: PageContext = { ...viewContext, active: true, leavePage: apply => apply() }
+  const navigationContext: PageContext = { ...viewContext, active: true, checkoutActions: [], leavePage: apply => apply() }
   const showNavigation = routes.active.showsNavigation?.(navigationContext) ?? true
   const settings = workspaceView && (workspaceView.showsNavigation?.(navigationContext) ?? true)
     ? { href: settingsHref, active: routes.pageHash === settingsHref } : undefined
-  const navigation = !showNavigation ? [] : routes.active.features.flatMap(feature => !feature.enabled ? []
-    : feature.pages.flatMap(({ nav }) => nav ? [{ ...nav, active: routes.pageHash === nav.href || routes.pageHash.startsWith(nav.href + "/") }] : []))
+  const navigation = showNavigation ? pageNavigation(routes.active, routes.pageHash) : []
   const leaveViewPage = (view: ViewId, apply: () => void) => {
     const hash = view === routes.active.id ? routes.pageHash : routes.routes[view]
     const labels = scopes.pageDrafts(view, hash)
@@ -132,7 +134,12 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
         const hash = active ? routes.pageHash : routes.routes[view.id]
         if (hash === undefined) return null
         const resolution = resolvePage(view, hash)
-        const context: PageContext = { ...viewContext, active, leavePage: apply => leaveViewPage(view.id, apply) }
+        const context: PageContext = {
+          ...viewContext, active, leavePage: apply => leaveViewPage(view.id, apply),
+          section: pageSection(view, resolution?.page),
+          checkoutActions: view.features.flatMap(feature => feature.enabled ? feature.checkoutActions ?? [] : []),
+          checkoutDetails: view.features.find(feature => feature.enabled && feature.checkoutDetails)?.checkoutDetails,
+        }
         return <Activity key={view.id} mode={active ? "visible" : "hidden"}>
           <Drafts.Provider value={scopes.view(view.id)}><DraftInteractionLocked.Provider value={switching}>
             <div className="flex min-w-0 flex-1 flex-col" inert={switching} data-epic-module={view.id}
@@ -143,9 +150,11 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
                 if (href && routeView(href)) followPage(leavePage, href)(event)
               }}>
               <ModuleErrorBoundary key={workspaceRevision} name={view.title}>
-                <FeatureScopes features={view.features} context={context} hash={hash} resolution={resolution}>
-                  <RenderView key={discarded[view.id] ?? 0} view={view} resolution={resolution} context={context} />
-                </FeatureScopes>
+                <PageSidebarProvider>
+                  <FeatureScopes features={view.features} context={context} hash={hash} resolution={resolution}>
+                    <RenderView key={discarded[view.id] ?? 0} view={view} resolution={resolution} context={context} />
+                  </FeatureScopes>
+                </PageSidebarProvider>
               </ModuleErrorBoundary>
             </div>
           </DraftInteractionLocked.Provider></Drafts.Provider>

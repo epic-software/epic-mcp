@@ -2,6 +2,8 @@
 
 Download the archive and its matching `.sha256` file from the **same** [GitHub release](https://github.com/epic-software/epic-mcp/releases). Open a terminal in the download folder before running the command. Do not extract or run a file if its checksum does not match.
 
+For Apple Silicon installs, updates and rollbacks, check the release assets first. The checksum procedure below covers releases distributed with a `.sha256` file alone or with GitHub attestations. If a release includes `epic-release.json` and its signature, follow that release's signed-manifest verification instructions before extracting. If you can't verify the signature with a trusted Epic key, stop.
+
 **Windows x64 · PowerShell**
 
 ```powershell

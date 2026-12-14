@@ -34,7 +34,7 @@ internal sealed class PullRequestReviewResources(IPullRequestReviewService revie
         "Replace {workspaceId} with a workspace ID from workspace_catalog.")]
     public async ValueTask<string> RetainedAsync(Guid workspaceId, CancellationToken cancellationToken)
     {
-        RetainedPullRequestReviewsResponse retained = await ReviewsToolPolicy.ExecuteAsync(authorization, ReviewsActions.Query, async () =>
+        RetainedPullRequestReviewsResponse retained = await ReviewsToolPolicy.ReadResourceAsync(authorization, ReviewsActions.Query, async () =>
             new RetainedPullRequestReviewsResponse(await reviews.ListAsync(workspaceId, cancellationToken)));
         return JsonSerializer.Serialize(retained, ModuleContract.Json);
     }

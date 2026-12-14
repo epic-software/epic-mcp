@@ -16,9 +16,14 @@ internal sealed class ConceptRow
     public required string DomainId { get; init; }
 
     /// <summary>
-    /// The name of the concept. Unique per domain without regard to case.
+    /// The name of the concept as it was authored.
     /// </summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The key of the name, written by <see cref="Epic.Designer.Domain.DesignerNameKey"/>. Unique per domain.
+    /// </summary>
+    public required string NameKey { get; init; }
 
     /// <summary>
     /// The authored definition of the concept.

@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Base;
 using Epic.Reviews.Domain.Flag;
 using Epic.Workspace.Contracts;
@@ -119,10 +120,10 @@ public sealed class FlagRegistrationService(IFlagRegistrationStorageService stor
         {
             return flag.Revise(revision);
         }
-        catch (Exception error) when (error is InvalidOperationException or ArgumentException)
+        catch (Exception error) when (error is InvalidOperationException or ReviewRuleException)
         {
             // The aggregate refuses an edit after a verdict and a rewrite of a revision identity.
-            throw new ReviewConflictException(ReviewAdmission.Describe(error), error);
+            throw new ReviewConflictException(error.Message, error);
         }
     }
 

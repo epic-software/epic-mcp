@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -46,7 +47,7 @@ internal sealed partial class DesignerTraceTools(IDesignerTraces service, ICapab
     [Description("Reads a scenario with its flows, active steps, the requirements linked to those steps, the latest assessment per Git source and branch, and linked work items. Start here to record implementation evidence. " + ThirdPartyText.ToolDescription)]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ReadScenarioTraceAsync(Guid workspaceId, string domainId, string scenarioId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], async () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
             ScenarioTraceResult.From(await service.ReadScenarioTraceAsync(workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
@@ -60,6 +61,6 @@ internal sealed partial class DesignerTraceTools(IDesignerTraces service, ICapab
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(RequirementTraceResult))]
     [Description("Reads a requirement, the steps that adopt it and their latest authorized implementation assessments. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> ReadRequirementAsync(Guid workspaceId, string requirementId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], async () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
             RequirementTraceResult.From(await service.ReadRequirementAsync(workspaceId, requirementId, cancellationToken).ConfigureAwait(false)));
 }

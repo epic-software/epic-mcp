@@ -171,6 +171,25 @@ public sealed class WirePayloadTests
             ["pageId"] = "workspace.context",
             ["values"] = new { askBeforeLinking = true }
         });
+
+        // A workspace page reads and saves the values of the workspace it is asked for.
+        Dictionary<string, object?> folderPage = new() { ["pageId"] = "workspace.folder", ["workspaceId"] = workspaceId };
+        await Capture("settings_page_get", "workspace-folder", folderPage);
+        DirectoryInfo parent = Directory.CreateTempSubdirectory("epic-wire-");
+        try
+        {
+            await WebPayload.CaptureAsync(host.Client, "settings_page_save", "workspace-folder",
+                new(folderPage) { ["values"] = new { folder = Path.Combine(parent.FullName, "second") } }, cancellationToken, value =>
+                {
+                    generated.Add(value.GetProperty("folder").GetString()!, @"C:\Epic\second");
+                    return WebPayload.Normalize(value, generated);
+                });
+        }
+        finally
+        {
+            parent.Delete(recursive: true);
+        }
+
         Dictionary<string, object?> link = new() { ["context"] = context, ["workspaceId"] = workspaceId, ["scope"] = "thread" };
         await Capture("workspace_context_link_app", "confirmation", link);
         await Capture("workspace_context_link_app", "confirmed", new(link) { ["confirmed"] = true });
@@ -179,5 +198,10 @@ public sealed class WirePayloadTests
         await Assert.That(launched.GetProperty("workspaceId").GetGuid()).IsEqualTo(workspaceId);
         await Capture("workspace_context_unlink", "seeded", new() { ["context"] = context, ["scope"] = "thread" });
         await Capture("reviews_findings_list", "empty", new() { ["workspaceId"] = workspaceId });
+        await Capture("workspace_remember", "seeded", new() { ["workspaceId"] = workspaceId });
+
+        // The view reads this launch with the same parser, so the fallback source cannot change on one side only.
+        JsonElement restored = await Capture("epic_open", "workspace-recent", new() { ["module"] = "index" });
+        await Assert.That(restored.GetProperty("selectionSource").GetString()).IsEqualTo("recent");
     }
 }

@@ -10,5 +10,6 @@ public interface IConfigurationOwner
     /// <summary>Returns only values that the page allows a caller to see.</summary>
     ValueTask<JsonElement> GetValuesAsync(CancellationToken cancellationToken);
     /// <summary>Delegates validation and saving to the settings owner.</summary>
+    /// <exception cref="ConfigurationRequestException">The submitted values violate an owner rule.</exception>
     ValueTask<JsonElement> SaveValuesAsync(JsonElement values, CancellationToken cancellationToken);
 }

@@ -34,7 +34,7 @@ if (process.argv[2] === "--curl") {
     }
     if (asset === "epic-release.json") {
       const manifest = JSON.stringify({ schema: state.manifestSchema ?? 1, version: state.manifestVersion ?? tag,
-        commit: "a".repeat(40), assets: { "epic-linux-x64.tar.gz": state.manifestHash ?? state.hash } })
+        commit: "a".repeat(40), assets: { "epic-linux-x64.tar.gz": state.manifestHash ?? state.hash, "epic-osx-arm64.tar.gz": state.manifestHash ?? state.hash } })
       writeText(output, manifest)
       const signature = sign("sha256", Buffer.from(manifest), state.signingKey)
       writeFileSync(join(process.env.EPIC_FIXTURE_ROOT, "signature"), state.truncateSignature ? signature.subarray(0, 100) : signature)
@@ -65,7 +65,8 @@ const [oldKey, releaseKey, foreignKey] = [generateKey(), generateKey(), generate
 const fixtureKey = key => key.privateKey.export({ type: "pkcs8", format: "pem" })
 const state = { version: "v0.0.1", bundle, hash: "", signingKey: fixtureKey(releaseKey) }
 const env = { ...process.env, EPIC_FIXTURE_ROOT: root, HOME: posix(root), XDG_DATA_HOME: posix(localData), EPIC_DATABASE: posix(database),
-  CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root) }
+  CODEX_HOME: posix(join(root, ".codex")), JUNIE_HOME: posix(join(root, ".junie")), CLAUDE_CONFIG_DIR: posix(root),
+  OS_NAME: process.platform === "darwin" ? "Darwin" : "Linux", OS_ARCH: process.arch === "arm64" ? "arm64" : "x86_64" }
 const rolloutInstaller = readFileSync(join(repository, "scripts/install.sh"), "utf8").replaceAll("\r", "")
 const pins = [oldKey, releaseKey].map(key => key.publicKey.export({ type: "spki", format: "pem" })).join("")
 const installer = rolloutInstaller.replace(/^manifest_policy=(rollout|required)$/m, "manifest_policy=required")
@@ -78,7 +79,7 @@ function run(extra = {}, expected, args = [], source = installer) {
   const command = `
     ${process.env.EPIC_TEST_PYTHON ? `python3() { ${quote(posix(process.env.EPIC_TEST_PYTHON))} "$@"; }` : ""}
     curl() { ${quote(posix(process.execPath))} ${quote(posix(import.meta.filename))} --curl "$@"; }
-    uname() { if [ "$1" = -s ]; then echo Linux; else echo x86_64; fi; }
+    uname() { if [ "$1" = -s ]; then echo "\${OS_NAME:-Linux}"; else echo "\${OS_ARCH:-x86_64}"; fi; }
     codex() { echo 'Unexpected Codex invocation' >&2; exit 1; }
     claude() { echo 'Unexpected Claude Code invocation' >&2; exit 1; }
     junie() { echo 'Unexpected Junie invocation' >&2; exit 1; }
@@ -139,7 +140,8 @@ function checkClientMenu() {
   const bin = join(root, "bin")
   mkdirSync(bin)
   const installerPath = join(root, "install.sh")
-  writeFileSync(installerPath, installer)
+  const mockCurl = `curl() { ${quote(process.execPath)} ${quote(import.meta.filename)} --curl "$@"; }\n`
+  writeFileSync(installerPath, mockCurl + installer)
   const codexArgs = join(root, "codex-args")
   const claudeArgs = join(root, "claude-args")
   const junieConfig = join(root, ".junie", "mcp", "mcp.json")
@@ -176,25 +178,28 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
     return result.stdout.replaceAll("\r", "")
   }
 
-  const menu = terminal("9\n\n")
+  const menu = terminal("9\n4,1\n12\n\n")
   assert.match(menu, /1\) Codex \(CLI detected/)
   assert.match(menu, /2\) Claude Code \(CLI detected/)
   assert.match(menu, /3\) JetBrains Junie \(CLI unavailable/)
-  assert.match(menu, /Enter 1, 2, 3, or 4[\s\S]*Client setup skipped/)
+  assert.equal((menu.match(/Enter 1, 2, or 3 separated by commas/g) ?? []).length, 3)
+  assert.match(menu, /Client setup skipped/)
   assert.match(terminal("3\n"), /Manual standalone IDE setup/)
-  assert.doesNotMatch(terminal("1\n", "", { CI: "true" }), /Choose an Epic MCP client/)
+  assert.doesNotMatch(terminal("1\n", "", { CI: "true" }), /Choose Epic MCP clients/)
   assert.match(terminal("1\n", "--client skip"), /Client setup skipped/)
   assert.match(terminal("1\n", "--client claude"), /^claude mcp add /m)
   const piped = spawnSync(shell, ["-s", "--", "--version", state.version], { ...options, input: installer })
   assert.equal(piped.status, 0, piped.error?.message ?? piped.stderr)
   assert.match(piped.stdout, /^codex mcp add /m)
-  assert.doesNotMatch(piped.stdout, /Choose an Epic MCP client/)
+  assert.doesNotMatch(piped.stdout, /Choose Epic MCP clients/)
   assert.equal(existsSync(codexArgs), false)
   assert.equal(existsSync(claudeArgs), false)
 
   assert.match(terminal("1\n", "", { EPIC_GET_FAIL: "1" }), /^codex mcp add /m)
   assert.equal(existsSync(codexArgs), false)
-  terminal("1\n")
+  const multiple = terminal("2, 1,1,3\n")
+  assert.match(multiple, /Manual standalone IDE setup/)
+  assert.doesNotMatch(multiple, /already has an epic entry|already exists in user config/)
   const host = join(current, "Epic.Mcp.Host")
   const epicArgs = ["--env", `EPIC_DATABASE=${database}`, "--env", "MCP_MODULES=reviews,index,workspace-catalog", "--", host].join("\n") + "\n"
   assert.equal(readFileSync(codexArgs, "utf8"), `mcp\nadd\nepic\n${epicArgs}`)
@@ -202,7 +207,6 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
   assert.match(terminal("1\n"), /Codex already has an epic entry/)
   assert.equal(readFileSync(codexArgs, "utf8"), "existing Codex registration")
 
-  terminal("2\n")
   const registeredClaude = readFileSync(claudeArgs, "utf8")
   assert.equal(registeredClaude, `mcp\nadd\n--scope\nuser\n--transport\nstdio\nepic\n${epicArgs}`)
   assert.match(terminal("2\n"), /already exists in user config/)
@@ -247,6 +251,11 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
     assert.equal(readFileSync(junieSettings, "utf8"), settings)
     assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
   }
+  const progress = terminal("4\n", "", {
+    XDG_DATA_HOME: join(root, "interactive data"), EPIC_DATABASE: join(root, "interactive database", "epic.db"),
+  })
+  assert.match(progress, /[|/-] Preparing your database[.]{3}/)
+  assert.match(progress, /Installed/)
   console.log("Passed POSIX terminal client menu, detection, manual fallback, skip, registration and no-clobber checks.")
 }
 // Windows file systems do not carry POSIX modes, so the mode checks run on POSIX hosts only.
@@ -282,6 +291,7 @@ try {
   // Start from a permissive umask so the private modes below come from the installer.
   if (checksModes) process.umask(0o022)
   run({ EPIC_DATABASE: posix(join(current, "epic.db")) }, /outside the epic-mcp installation directory/)
+  run({ OS_NAME: "Darwin", OS_ARCH: "x86_64" }, /Supported release platforms/)
   state.manifestVersion = "v0.0.1-beta.3"
   assert.match(run(), /Verified release manifest: v0\.0\.1/)
   delete state.manifestVersion
@@ -330,7 +340,7 @@ try {
   cpSync(bundle, state.bundle)
   appendFileSync(state.bundle, Buffer.from([0]))
   state.hash = hash(state.bundle)
-  manifestRefusal(/differs from the signed manifest/, previousHash, state.version, [...pair, "epic-linux-x64.tar.gz"])
+  manifestRefusal(/differs from the signed manifest/, previousHash, state.version, [...pair, `epic-${process.platform === "darwin" ? "osx-arm64" : "linux-x64"}.tar.gz`])
   delete state.manifestHash
   state.bundle = bundle
   const module = join(fixture, "Epic.Modules.Reviews.dll")

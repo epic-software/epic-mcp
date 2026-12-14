@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { RefreshCw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@epic/web-ui/components/select"
@@ -26,7 +26,6 @@ type DesignerViewProps = {
   contextId?: string
   scenarioId?: string
 }
-type DesignerControls = Pick<ComponentProps<typeof Page>, "actions" | "sidebarControl">
 type ScenarioDraft = { id: string; scenario?: Scenario; placement?: ScenarioPlacement }
 
 export function DesignerView(props: DesignerViewProps) {
@@ -39,7 +38,6 @@ export function DesignerView(props: DesignerViewProps) {
 }
 
 function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }: DesignerViewProps & { onRefresh: () => void }) {
-  const [sidebarExpanded, setSidebarExpanded] = useState(true)
   const [editingContextId, setEditingContextId] = useState<string>()
   const [result, , refreshError] = useDesignerData(app, "designer_domain_list", { workspaceId: workspace.id }, { retainOnUnavailable: true })
   const contexts = result?.data?.domains ?? []
@@ -51,12 +49,9 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
   const activeId = active?.id
   const onEditing = useCallback((open: boolean) => setEditingContextId(open ? activeId : undefined), [activeId])
   usePageHome(editing ? () => setEditingContextId(undefined) : undefined)
-  const layout: DesignerControls = {
-    sidebarControl: { expanded: sidebarExpanded, onToggle: () => setSidebarExpanded(expanded => !expanded) },
-    actions: <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh Designer" title="Refresh Designer" onClick={onRefresh}>
-      <RefreshCw aria-hidden />
-    </Button>,
-  }
+  const actions = <Button type="button" variant="ghost" size="icon-sm" aria-label="Refresh Designer" title="Refresh Designer" onClick={onRefresh}>
+    <RefreshCw aria-hidden />
+  </Button>
   const selector = (editing = false) => <aside aria-label="Context definitions" className="min-w-0 p-3">
     <Select value={active?.id ?? ""} onValueChange={contextId => navigate(designerContext, { contextId })} disabled={editing || contexts.length === 0}>
       <SelectTrigger aria-label="Context definition" className="w-full min-w-0 bg-background">
@@ -69,11 +64,11 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
   </aside>
 
   if (active) return <><DraftGuard label="Designer" dirty={editing} /><DesignerContext key={active.id} app={app} context={active} scenarioId={editing ? shown.scenarioId : scenarioId}
-    scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} layout={layout} refreshError={refreshError}
+    scope={{ workspaceId: workspace.id, domainId: active.id }} selector={selector} actions={actions} refreshError={refreshError}
     onEditing={onEditing} /></>
 
   const error = result?.error
-  return <Page {...layout} title="Designer" sidebar={selector()}>
+  return <Page actions={actions} title="Designer" sidebar={selector()}>
     <section aria-labelledby="designer-heading" className="p-5 sm:p-6">
       <h1 id="designer-heading" className="text-2xl font-semibold tracking-tight">Designer</h1>
       {refreshError && <p role="alert" className="mt-3 text-sm text-destructive">{refreshError}</p>}
@@ -88,12 +83,12 @@ function DesignerWorkspace({ app, workspace, contextId, scenarioId, onRefresh }:
   </Page>
 }
 
-function DesignerContext({ app, context, scope, selector, layout, refreshError, scenarioId, onEditing }: {
+function DesignerContext({ app, context, scope, selector, actions, refreshError, scenarioId, onEditing }: {
   app: App
   context: ContextDefinition
   scope: ScenarioScope
   selector: (editing?: boolean) => ReactNode
-  layout: DesignerControls
+  actions: ReactNode
   scenarioId?: string
   refreshError?: string
   onEditing: (editing: boolean) => void
@@ -181,7 +176,7 @@ function DesignerContext({ app, context, scope, selector, layout, refreshError, 
   }
 
   // The editor stays non-modal for the shell's module and workspace controls. The Designer page behind it is inert.
-  return <Page {...layout} pageControlsInert={editing} title={scenario?.title ?? context.name} sidebar={<div inert={editing}>{selector(editing)}
+  return <Page actions={actions} pageControlsInert={editing} title={scenario?.title ?? context.name} sidebar={<div inert={editing}>{selector(editing)}
       {result?.data && <ScenarioNavigation sections={sections} selected={scenario?.id}
         onSelect={selectScenario} onCreate={create} onOrder={(section, ordered) => void reorder(section, ordered)}
         editing={editing} savingOrder={orderStatus?.kind === "saving"} savedOrder={orderStatus?.kind === "saved"}

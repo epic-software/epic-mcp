@@ -10,6 +10,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Exercises Index admission against a temporary SQLite database to detect writes from rejected requests.
+/// </summary>
 [Property("Requirement", "index-domain")]
 [Property("Requirement", "knowledge-index")]
 public sealed class IndexAdmissionTests : IDisposable
@@ -20,6 +23,9 @@ public sealed class IndexAdmissionTests : IDisposable
 
     public void Dispose() => _directory.Dispose();
 
+    /// <summary>
+    /// Identifies the document field when a citation contains an invalid document identity.
+    /// </summary>
     [Test]
     [Arguments("invalid")]
     [Arguments("ABCDEFGH")]
@@ -31,7 +37,7 @@ public sealed class IndexAdmissionTests : IDisposable
         var source = new SourceReferenceDraft("Report", "report.md", "Passage", DateTimeOffset.UtcNow, DocumentId: documentId);
 
         // Assert
-        await Assert.That(((await Assert.That(() => source.ToDomain()).ThrowsExactly<ArgumentException>())!).ParamName).IsEqualTo("documentId");
+        await Assert.That(((await Assert.That(() => source.ToDomain()).ThrowsExactly<IndexRuleException>())!).Member).IsEqualTo("documentId");
     }
 
     [Test]
@@ -70,7 +76,7 @@ public sealed class IndexAdmissionTests : IDisposable
         // Assert
         await Assert.That(act).ThrowsExactly<IndexConflictException>();
         await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder.Id, "REPORT.MD", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
-        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadConflictException>();
+        await Assert.That(() => restarted.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), Guid.NewGuid(), "Other.md", Encode("Other"), null, null), CancellationToken.None)).ThrowsExactly<UploadDestinationNotFoundException>();
         await Assert.That((await restarted.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Folders).HasSingleItem();
         await Assert.That((await restarted.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents).HasSingleItem();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
@@ -103,6 +109,9 @@ public sealed class IndexAdmissionTests : IDisposable
         await Assert.That(restarted.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None)).IsEqualTo(saved);
     }
 
+    /// <summary>
+    /// Rejects invalid dossier compositions before the SQLite adapter retains revision or statement rows.
+    /// </summary>
     [Test]
     [Arguments("cycle")]
     [Arguments("duplicatePage")]
@@ -125,11 +134,41 @@ public sealed class IndexAdmissionTests : IDisposable
         Func<DossierEntry> act = () => documents.Dossiers.SaveDossier(workspace, "research", draft, CancellationToken.None);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
         await Assert.That(await documents.Dossiers.ListDossiersAsync(workspace, "research", CancellationToken.None)).IsEmpty();
         await using EpicDbContext db = EpicDbContextFactory.Create(path);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexDossierRevisions").SingleAsync()).IsEqualTo(0);
         await Assert.That(await db.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM IndexStatementRevisions").SingleAsync()).IsEqualTo(0);
+    }
+
+    /// <summary>
+    /// Separates a dossier request that addresses an index or a dossier the workspace does not hold from a draft
+    /// that cites a document the index does not hold: the first is not found, the second breaks a rule of the draft.
+    /// </summary>
+    [Test]
+    public async Task Dossier_MissingScopeIsNotFoundAndMissingCitedDocumentBreaksARule()
+    {
+        // Arrange
+        (string _, Guid workspace, IndexTestApplication documents) = await PrepareAsync(_directory);
+        var plain = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "", "Summary",
+            new DossierPageDraft(Guid.NewGuid(), "Main", ""), [], [], []);
+        var statementRevision = Guid.NewGuid();
+        var citing = new DossierDraft(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "", "Summary",
+            new DossierPageDraft(Guid.NewGuid(), "Main", "Body", [new DossierEmbedDraft(statementRevision, 4)]), [], ["abcdefgh"],
+            [new DossierStatementDraft(Guid.NewGuid(), statementRevision, "Claim",
+                [new("Report", "report.md", "Passage", DateTimeOffset.UtcNow, DocumentId: "abcdefgh")])]);
+
+        // Act
+        Func<DossierEntry> missingIndex = () => documents.Dossiers.SaveDossier(workspace, "absent", plain, CancellationToken.None);
+        Func<DossierEntry> missingCitation = () => documents.Dossiers.SaveDossier(workspace, "research", citing, CancellationToken.None);
+
+        // Assert
+        await Assert.That(missingIndex).ThrowsExactly<IndexNotFoundException>();
+        IndexRuleException rule = (await Assert.That(missingCitation).ThrowsExactly<IndexRuleException>())!;
+        await Assert.That(rule.Message).IsEqualTo("The document is unavailable in this index.");
+        await Assert.That(() => documents.Dossiers.ReadDossierAsync(workspace, "research", plain.DossierId, null, CancellationToken.None))
+            .ThrowsExactly<IndexNotFoundException>();
+        await Assert.That(await documents.Dossiers.ListDossiersAsync(workspace, "research", CancellationToken.None)).IsEmpty();
     }
 
     private static string Encode(string value) => Convert.ToBase64String(Encoding.UTF8.GetBytes(value));

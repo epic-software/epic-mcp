@@ -10,6 +10,9 @@ using ModelContextProtocol.Protocol;
 
 namespace Epic.UnitTests;
 
+/// <summary>
+/// Checks finding issue target and publication forwarding with controlled services.
+/// </summary>
 [Property("Requirement", "finding-issue-publication")]
 public sealed class FindingIssueToolTests
 {
@@ -146,12 +149,12 @@ public sealed class FindingIssueToolTests
             services.AddSingleton<IFindingCommentService>(probe);
             services.AddSingleton<IReviewQueryService>(probe);
             services.AddSingleton<IFlagDecisionService>(probe);
-            services.AddSingleton<IDecisionActor>(new Actor());
+            services.AddSingleton<IHostActor>(new Actor());
             services.AddSingleton<ICapabilityAuthorization>(authorization);
         }, tool, arguments, token);
     }
 
-    private sealed class Actor : IDecisionActor
+    private sealed class Actor : IHostActor
     {
         public string Name => "Test reviewer";
     }

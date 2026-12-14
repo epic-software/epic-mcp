@@ -42,23 +42,6 @@ internal static class GitHubDiagnostics
     /// <param name="cause">The exception, of which only the type is reported.</param>
     /// <param name="transportCause">What stopped the request, when it never got a usable answer.</param>
     internal static void RecordFailure(Activity? activity, PullRequestFailureKind kind, Exception? cause = null,
-        ProviderFailureCause? transportCause = null)
-    {
-        if (activity is null)
-        {
-            return;
-        }
-
-        activity.SetStatus(ActivityStatusCode.Error);
-        activity.SetTag(OperationFailure.Kind, kind.ToString());
-        if (cause is not null)
-        {
-            OperationFailure.Describe(activity, cause);
-        }
-
-        if (transportCause is { } stopped)
-        {
-            activity.SetTag("epic.failure.cause", stopped.ToString());
-        }
-    }
+        ProviderFailureCause? transportCause = null) =>
+        OperationFailure.RecordProviderFailure(activity, kind.ToString(), cause, status: null, transportCause?.ToString());
 }

@@ -41,7 +41,7 @@ public sealed class ReviewEvidenceProjectionTests
         await using (EpicDbContext context = EpicDbContextFactory.Create(database))
         {
             context.InsertWorkspace(workspaceId.ToString("D"), organizationId, "workspace", "Workspace");
-            context.InsertRepository(repositoryId.ToString("D"), organizationId, "Local");
+            context.InsertRepository(repositoryId.ToString("D"), organizationId, workspaceId.ToString("D"), "Local");
             context.InsertCheckout(repositoryId.ToString("D"), workspaceId.ToString("D"), organizationId, "Repo", "REPO", null);
         }
 

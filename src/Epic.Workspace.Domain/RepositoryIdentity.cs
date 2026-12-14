@@ -6,22 +6,22 @@ namespace Epic.Workspace.Domain;
 /// <param name="Provider">The nonblank provider name.</param>
 /// <param name="Organization">The nonblank provider organization scope.</param>
 /// <param name="NativeRepositoryId">The nonblank native repository identity.</param>
-/// <exception cref="ArgumentException">A required component is null or blank.</exception>
+/// <exception cref="WorkspaceRuleException">A required component is null or blank.</exception>
 /// <remarks>Values are retained verbatim and compared ordinally. Provider-specific canonicalization belongs to the caller.</remarks>
 public sealed record RepositoryIdentity(string Provider, string Organization, string NativeRepositoryId)
 {
     /// <summary>
     /// Preserves the provider that owns the native identity.
     /// </summary>
-    public string Provider { get; } = RequiredText(Provider, nameof(Provider));
+    public string Provider { get; } = WorkspaceGuard.Text(Provider, "A repository identity needs its provider.", nameof(Provider));
     /// <summary>
     /// Retains the organization scope of the native identity.
     /// </summary>
-    public string Organization { get; } = RequiredText(Organization, nameof(Organization));
+    public string Organization { get; } = WorkspaceGuard.Text(Organization, "A repository identity needs its provider organization.", nameof(Organization));
     /// <summary>
     /// Retains the exact provider repository identifier.
     /// </summary>
-    public string NativeRepositoryId { get; } = RequiredText(NativeRepositoryId, nameof(NativeRepositoryId));
+    public string NativeRepositoryId { get; } = WorkspaceGuard.Text(NativeRepositoryId, "A repository identity needs its native repository ID.", nameof(NativeRepositoryId));
     /// <summary>
     /// Compares the stable identity within a provider connection, where owner names may change.
     /// </summary>
@@ -33,10 +33,4 @@ public sealed record RepositoryIdentity(string Provider, string Organization, st
     /// </summary>
     public bool HasSameNativeId(string provider, string nativeRepositoryId) =>
         Provider == provider && NativeRepositoryId == nativeRepositoryId;
-
-    private static string RequiredText(string value, string parameter)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, parameter);
-        return value;
-    }
 }

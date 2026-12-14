@@ -11,6 +11,42 @@ namespace Epic.Workspace.Data.Providers;
 /// </summary>
 internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHostedGitProvider
 {
+    private const int RepositoryPageSize = 100;
+    private const int MaximumRepositoryPages = 100;
+
+    /// <summary>
+    /// Lists repositories visible to the workspace's approved GitHub credential.
+    /// </summary>
+    public async Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken)
+    {
+        var repositories = new Dictionary<string, ResolvedHostedRepository>(StringComparer.Ordinal);
+        for (int page = 1; page <= MaximumRepositoryPages; page++)
+        {
+            // Build each page locally so a continuation cannot choose a different endpoint for the credential.
+            HostedProviderRoute route = Route(string.Create(CultureInfo.InvariantCulture, $"user/repos?per_page={RepositoryPageSize}&page={page}"), "/user/repos");
+            JsonElement payload = await ReadRepositoryPageAsync(connection, route, cancellationToken).ConfigureAwait(false);
+            JsonElement.ArrayEnumerator entries = HostedGitJson.Array(payload);
+            int previousCount = repositories.Count;
+            foreach (JsonElement entry in entries)
+            {
+                ResolvedHostedRepository repository = ReadRepository(connection, entry);
+                repositories.TryAdd(repository.Identity.NativeRepositoryId, repository);
+            }
+
+            if (payload.GetArrayLength() < RepositoryPageSize)
+            {
+                return repositories.Values.ToArray();
+            }
+
+            if (repositories.Count == previousCount)
+            {
+                break;
+            }
+        }
+
+        throw WorkspaceProviderException.Unavailable("GitHub did not complete the repository list. Paste a repository URL to link it directly.");
+    }
+
     /// <inheritdoc />
     public Task<ResolvedHostedRepository> FindAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken)
     {
@@ -124,6 +160,24 @@ internal sealed class GitHubHostedGitProvider(HostedProviderHttp http) : IHosted
     private async Task<ResolvedHostedRepository> ReadRepositoryAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken)
     {
         JsonElement payload = await http.JsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
+        return ReadRepository(connection, payload);
+    }
+
+    private async Task<JsonElement> ReadRepositoryPageAsync(WorkspaceProviderConnection connection, HostedProviderRoute route,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await http.JsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
+        }
+        catch (WorkspaceProviderException error) when (error.Failure == WorkspaceProviderFailure.NotFound)
+        {
+            throw WorkspaceProviderException.Unavailable("GitHub repository listing requires an approved workspace credential. You can paste a public repository URL.", error);
+        }
+    }
+
+    private static ResolvedHostedRepository ReadRepository(WorkspaceProviderConnection connection, JsonElement payload)
+    {
         string owner = HostedGitJson.Text(HostedGitJson.Member(payload, "owner"), "login");
         string name = HostedGitJson.Text(payload, "name");
         JsonElement nativeId = HostedGitJson.Member(payload, "id");

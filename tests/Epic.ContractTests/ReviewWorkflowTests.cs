@@ -459,7 +459,7 @@ public sealed class ReviewWorkflowTests : IDisposable
             var organization = Guid.NewGuid().ToString("D");
             await using EpicDbContext db = EpicDbContextFactory.Create(path);
             db.InsertWorkspace(workspace.ToString("D"), organization, "workspace", "Workspace");
-            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertRepository(repository.ToString("D"), organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, "Repository", "REPO", null);
             return new(path, workspace, repository, interceptor);
         }

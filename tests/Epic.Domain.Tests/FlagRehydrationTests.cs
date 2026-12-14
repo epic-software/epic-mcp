@@ -105,7 +105,7 @@ public sealed class FlagRehydrationTests
             reason);
 
         // Assert
-        await Assert.That(act).Throws<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
     }
 
     [Test, Property("Requirement", "flag-rehydration")]
@@ -133,7 +133,7 @@ public sealed class FlagRehydrationTests
             FlagState.Dismissed, new("operation"), decidedBy, DecidedAt, null, null);
 
         // Assert
-        await Assert.That(act).Throws<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<ReviewRuleException>();
     }
 
     private static ConcernContentRevision Revision() => new(

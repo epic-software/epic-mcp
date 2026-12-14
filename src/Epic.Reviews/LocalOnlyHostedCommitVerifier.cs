@@ -25,7 +25,8 @@ public sealed class LocalOnlyHostedCommitVerifier : IWorkspaceHostedCommitVerifi
         cancellationToken.ThrowIfCancellationRequested();
         if (!GitObjectId.IsFull(commit))
         {
-            throw new ArgumentException("Supply the full Git commit SHA under review.", nameof(commit));
+            // Registration passes the commit of an admitted source, so a malformed one is a defect of the calling code.
+            throw new ArgumentOutOfRangeException(nameof(commit), "Supply the full Git commit SHA under review.");
         }
 
         return Task.FromResult(HostedCommitVerification.Unavailable);

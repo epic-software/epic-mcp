@@ -19,16 +19,18 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     private static readonly string[] DiffOptions = ["--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", "--ignore-submodules=dirty", "--submodule=short"];
 
     /// <inheritdoc />
-    public async Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken)
-    {
-        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
-        return comparison == "workingTree"
-            ? await WorkingTreeAsync(repository, cancellationToken)
-            : await CommittedAsync(repository, comparison, commit, cancellationToken);
-    }
+    public Task<RepositoryChangeList> ListAsync(string checkout, string comparison, string? commit, CancellationToken cancellationToken,
+        string? worktreeId = null) =>
+        ReadAsync(checkout, worktreeId, repository => comparison == "workingTree"
+            ? WorkingTreeAsync(repository, cancellationToken)
+            : CommittedAsync(repository, comparison, commit, cancellationToken), cancellationToken);
 
     /// <inheritdoc />
-    public async Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file,
+    public Task<RepositoryPatch> PatchAsync(string checkout, RepositoryChangeList changes, RepositoryChangedFile file,
+        CancellationToken cancellationToken, string? worktreeId = null) =>
+        ReadAsync(checkout, worktreeId, repository => PatchAsync(repository, changes, file, cancellationToken), cancellationToken);
+
+    private static async Task<RepositoryPatch> PatchAsync(GitCheckout repository, RepositoryChangeList changes, RepositoryChangedFile file,
         CancellationToken cancellationToken)
     {
         if (file.Layer == "conflict")
@@ -53,7 +55,6 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         string[] arguments = untracked
             ? ["diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", file.Path]
             : ["diff", .. DiffOptions, "--patch", "--unified=3", .. endpoints, "--", .. paths];
-        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
         GitDiffResult result = await GitDiffCommand.RunAsync(repository, arguments, PatchLimit,
             untracked ? s_untrackedPatchExitCodes : null, cancellationToken, allowTruncation: true);
         if (result.Truncated)
@@ -133,43 +134,27 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
 
     private static async Task<RepositoryChangeList> CommittedAsync(GitCheckout checkout, string comparison, string? commit, CancellationToken cancellationToken)
     {
-        var head = await CommitAsync(checkout, "HEAD", cancellationToken)
+        var head = await GitRevision.CommitAsync(checkout, "HEAD", cancellationToken)
             ?? throw new RepositoryChangesException("This branch has no commits to compare.");
-        var branch = await ResolveAsync(checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"], cancellationToken);
+        var branch = await GitRevision.ResolveAsync(checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"], cancellationToken);
         string baseRef;
         string mergeBase;
         if (comparison == "againstMain")
         {
-            string? main = null;
-            baseRef = "";
-            foreach (var candidate in new[] { "refs/remotes/origin/main", "refs/heads/main", "refs/remotes/origin/master", "refs/heads/master" })
-            {
-                main = await CommitAsync(checkout, candidate, cancellationToken);
-                if (main is null)
-                {
-                    continue;
-                }
-
-                baseRef = candidate.Replace("refs/remotes/", "", StringComparison.Ordinal).Replace("refs/heads/", "", StringComparison.Ordinal);
-                break;
-            }
-            if (main is null)
-            {
-                throw new RepositoryChangesException("No locally known main or master branch is available. Fetch the branch or choose a commit.");
-            }
-
-            mergeBase = await ResolveAsync(checkout, ["merge-base", main, head], cancellationToken)
+            (baseRef, string main) = await GitRevision.BaseAsync(checkout, cancellationToken)
+                ?? throw new RepositoryChangesException("No locally known default branch is available. Fetch the branch or choose a commit.");
+            mergeBase = await GitRevision.ResolveAsync(checkout, ["merge-base", main, head], cancellationToken)
                 ?? throw new RepositoryChangesException($"Git could not find a common ancestor with {baseRef} in this checkout.");
         }
         else if (comparison == "previousCommit")
         {
             baseRef = "HEAD^";
-            mergeBase = await CommitAsync(checkout, head + "^", cancellationToken)
+            mergeBase = await GitRevision.CommitAsync(checkout, head + "^", cancellationToken)
                 ?? throw new RepositoryChangesException("This branch has no previous commit to compare.");
         }
         else
         {
-            mergeBase = await CommitAsync(checkout, commit!.Trim(), cancellationToken)
+            mergeBase = await GitRevision.CommitAsync(checkout, commit!.Trim(), cancellationToken)
                 ?? throw new RepositoryChangesException("That commit is not available in this checkout. Choose a suggestion or enter a valid commit SHA.");
             baseRef = mergeBase[..8];
         }
@@ -186,11 +171,13 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
     }
 
     /// <inheritdoc />
-    public async Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken)
+    public Task<RepositoryCommit[]> CommitsAsync(string checkout, string? query, CancellationToken cancellationToken, string? worktreeId = null) =>
+        ReadAsync(checkout, worktreeId, repository => CommitsAsync(repository, query, cancellationToken), cancellationToken);
+
+    private static async Task<RepositoryCommit[]> CommitsAsync(GitCheckout repository, string? query, CancellationToken cancellationToken)
     {
         const string format = "%H%x00%h%x00%s%x00%an%x00%cI%x00";
-        GitCheckout repository = await GitDiffCommand.OpenAsync(checkout, cancellationToken);
-        var head = await CommitAsync(repository, "HEAD", cancellationToken);
+        var head = await GitRevision.CommitAsync(repository, "HEAD", cancellationToken);
         if (head is null)
         {
             return [];
@@ -199,7 +186,7 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         var commits = new List<RepositoryCommit>();
         if (!string.IsNullOrEmpty(query) && query.Length >= 4 && query.All(Uri.IsHexDigit))
         {
-            var exact = await CommitAsync(repository, query, cancellationToken);
+            var exact = await GitRevision.CommitAsync(repository, query, cancellationToken);
             if (exact is not null)
             {
                 AddCommits(await ListOutputAsync(repository, ["show", "--no-patch", "--format=" + format, exact, "--"], cancellationToken, s_noMatchExitCodes), commits);
@@ -211,6 +198,20 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         return commits.DistinctBy(commit => commit.Sha).Take(40).ToArray();
     }
 
+    private static async Task<T> ReadAsync<T>(string checkout, string? worktreeId, Func<GitCheckout, Task<T>> read,
+        CancellationToken cancellationToken)
+    {
+        if (worktreeId is null)
+        {
+            return await read(await GitDiffCommand.OpenAsync(checkout, cancellationToken));
+        }
+
+        GitWorktreeTopology topology = await GitWorktreeReader.OpenForReadAsync(checkout, worktreeId, cancellationToken);
+        T result = await read(topology.Checkout);
+        await topology.VerifyAsync(cancellationToken);
+        return result;
+    }
+
     private static void AddCommits(string output, List<RepositoryCommit> commits)
     {
         var fields = output.Split('\0');
@@ -218,25 +219,6 @@ public sealed class GitRepositoryDiffReader : IRepositoryDiffReader
         {
             commits.Add(new(fields[i].TrimStart('\r', '\n'), fields[i + 1], fields[i + 2], fields[i + 3], fields[i + 4]));
         }
-    }
-
-    private static Task<string?> CommitAsync(GitCheckout checkout, string revision, CancellationToken cancellationToken) =>
-        ResolveAsync(checkout, ["rev-parse", "--verify", "--quiet", "--end-of-options", revision + "^{commit}"], cancellationToken);
-
-    private static async Task<string?> ResolveAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken)
-    {
-        GitDiffResult result = await GitDiffCommand.RunAsync(checkout, arguments, 4096, s_noMatchExitCodes, cancellationToken);
-        if (result.ExitCode == 1 && !result.Truncated)
-        {
-            return null;
-        }
-
-        if (result.ExitCode != 0 || result.Truncated)
-        {
-            throw new RepositoryChangesException("Git could not read the checkout history. Check that the registered checkout is accessible.");
-        }
-
-        return result.Output.TrimEnd('\r', '\n');
     }
 
     private static async Task<string> ListOutputAsync(GitCheckout checkout, string[] arguments, CancellationToken cancellationToken,

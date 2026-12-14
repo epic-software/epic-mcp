@@ -1,0 +1,22 @@
+{
+  "folder": "C:/epic/workspace",
+  "repositories": [
+    {
+      "id": "6b2e1d7f-4c1c-4b5f-8b63-1a2b3c4d5e6f",
+      "name": "Api",
+      "checkoutName": "Api",
+      "shortKey": "API",
+      "placement": "external",
+      "state": "missing",
+      "canAdopt": true,
+      "canClone": false
+    }
+  ],
+  "untracked": [
+    "Api",
+    "Local"
+  ],
+  "operations": [],
+  "canWrite": true,
+  "canCheckout": true
+}

@@ -1,7 +1,11 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { workspacePageContext } from "./model-context"
 import { useToolRead } from "@epic/web-ui/tool-read"
-import { repositoriesHref } from "./routes"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { PageContext } from "@epic/web-ui/contracts"
+import { errorMessage } from "@epic/web-ui/tools"
+import { navigateHash } from "@epic/web-ui/router"
+import { pullRequestsHref } from "./routes"
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ChevronRight, Clock3, GitBranch, GitCommitHorizontal, GitPullRequest, MessageSquare } from "lucide-react"
 import { Markdown } from "@epic/web-ui/components/markdown"
 
@@ -15,7 +19,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@epic/web-u
 import { Separator } from "@epic/web-ui/components/separator"
 import { Tabs, TabsContent, TabsList, TabsTrigger, reviewTabClass, reviewTabCountClass, reviewTabListClass } from "@epic/web-ui/components/tabs"
 import type { PullRequestIdentity, RepositoryPullRequestDetail } from "./review-contracts"
-import type { WorkspaceReviewGateway } from "./review-gateway"
+import type { WorkspaceReviewGateway, ReviewWorktreeCommands } from "./review-gateway"
 import { loadPullRequestDetail, type PullRequestSelection } from "./pull-request-loading"
 import { formatReviewDate } from "./finding-navigation"
 import { lineTotals, pullRequestReviewState, reviewerVote } from "./pull-request-detail"
@@ -34,9 +38,10 @@ function LineCount({ value, kind, sign }: { value: number | null; kind: string; 
   </span>
 }
 
-function PullRequestDetailContent({ detail, openLink }: {
+function PullRequestDetailContent({ detail, openLink, worktreeAction }: {
   detail: RepositoryPullRequestDetail
   openLink: WorkspaceReviewGateway["openExternalLink"]
+  worktreeAction?: ReactNode
 }) {
   const data = detail.details
   const pull = data.summary
@@ -46,7 +51,7 @@ function PullRequestDetailContent({ detail, openLink }: {
 
   return <div className="mx-auto w-full max-w-[1600px] space-y-7 px-4 py-7 sm:px-8">
     <header className="space-y-4">
-      <Button variant="ghost" size="sm" asChild className="-ml-2"><a href={repositoriesHref}><ArrowLeft />Repositories</a></Button>
+      <Button variant="ghost" size="sm" asChild className="-ml-2"><a href={pullRequestsHref}><ArrowLeft />Pull requests</a></Button>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 space-y-3">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -64,7 +69,10 @@ function PullRequestDetailContent({ detail, openLink }: {
             <code className="max-w-full break-all rounded-md border bg-muted/40 px-2 py-1">{data.targetBranch}</code>
           </div>
         </div>
-        {pull.webUrl && <ProviderLink url={pull.webUrl} openLink={openLink}>Open pull request</ProviderLink>}
+        <div className="flex flex-wrap gap-2">
+          {pull.webUrl && <ProviderLink url={pull.webUrl} openLink={openLink}>Open pull request</ProviderLink>}
+          {worktreeAction}
+        </div>
       </div>
     </header>
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_19rem]">
@@ -178,11 +186,14 @@ function PullRequestDetailContent({ detail, openLink }: {
   </div>
 }
 
-export function PullRequestDetailPage({ gateway, repositoryId, identity, selection }: {
+export function PullRequestDetailPage({ gateway, worktrees, repositoryId, identity, selection, checkoutDetails, holdWorkspaceSelection }: {
   gateway: WorkspaceReviewGateway
+  worktrees?: ReviewWorktreeCommands
   repositoryId: string
   identity: PullRequestIdentity
   selection?: PullRequestSelection
+  checkoutDetails?: PageContext["checkoutDetails"]
+  holdWorkspaceSelection?: PageContext["holdWorkspaceSelection"]
 }) {
   const { data: detail, error, reload } = useToolRead(["reviews_pull_request_detail", repositoryId, identity],
     signal => loadPullRequestDetail(gateway, repositoryId, identity, selection?.summary.isLocal === false, signal))
@@ -190,7 +201,52 @@ export function PullRequestDetailPage({ gateway, repositoryId, identity, selecti
     pullRequest: { repositoryId, identity, repositoryName: detail?.repositoryName ?? selection?.repositoryName,
       title: detail?.details.summary.title ?? selection?.summary.title },
   }))
-  if (error) return <div className="m-auto w-full max-w-lg space-y-4 p-6"><Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not open pull request</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert><div className="flex gap-2"><Button variant="outline" onClick={reload}>Try again</Button><Button variant="ghost" asChild><a href={repositoriesHref}>Back to repositories</a></Button></div></div>
+  if (error) return <div className="m-auto w-full max-w-lg space-y-4 p-6"><Alert variant="destructive"><AlertTriangle /><AlertTitle>Could not open pull request</AlertTitle><AlertDescription>{error.message}</AlertDescription></Alert><div className="flex gap-2"><Button variant="outline" onClick={reload}>Try again</Button><Button variant="ghost" asChild><a href={pullRequestsHref}>Back to pull requests</a></Button></div></div>
   if (!detail) return <PullRequestLoading identity={identity} repositoryName={selection?.repositoryName} title={selection?.summary.title} />
-  return <PullRequestDetailContent detail={detail} openLink={gateway.openExternalLink} />
+  const worktreeAction = detail.canOpenWorktree && checkoutDetails && worktrees ? <OpenWorktree key={JSON.stringify([repositoryId, identity])}
+    open={signal => {
+      const work = worktrees.openPullRequestWorktree(repositoryId, identity, signal)
+      return holdWorkspaceSelection ? holdWorkspaceSelection(work) : work
+    }}
+    navigate={id => navigateHash(checkoutDetails(repositoryId, id))} />
+    : detail.worktreeUnavailableReason && <p className="text-sm text-muted-foreground">{detail.worktreeUnavailableReason}</p>
+  return <PullRequestDetailContent detail={detail} openLink={gateway.openExternalLink} worktreeAction={worktreeAction} />
+}
+
+function OpenWorktree({ open, navigate }: {
+  open: (signal: AbortSignal) => Promise<{ id: string }>
+  navigate: (id: string) => void
+}) {
+  const active = useRef(false)
+  const pending = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState("")
+  useEffect(() => {
+    active.current = true
+    return () => { active.current = false }
+  }, [])
+
+  async function create() {
+    if (pending.current) return
+    pending.current = true
+    const controller = new AbortController()
+    setBusy(true)
+    setError("")
+    try {
+      const worktree = await open(controller.signal)
+      if (active.current) navigate(worktree.id)
+    } catch (failure) {
+      setError(errorMessage(failure, "Epic could not open the pull request in a worktree."))
+    } finally {
+      pending.current = false
+      setBusy(false)
+    }
+  }
+
+  return <div className="space-y-2">
+    <Button type="button" variant="outline" disabled={busy} onClick={() => void create()}>
+      {busy ? "Opening worktree..." : "Open in worktree"}
+    </Button>
+    {error && <p role="alert" className="max-w-sm text-sm">{error}</p>}
+  </div>
 }

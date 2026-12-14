@@ -22,11 +22,11 @@ powershell -NoProfile -Command "iex (irm 'https://raw.githubusercontent.com/epic
 installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh) && bash -c "$installer"
 ```
 
-**Apple Silicon · Bash:** [Manual install from a public beta](docs/macos-package.md). On Windows or Linux, [try a public beta or install manually](ONBOARDING.md) instead of running the stable command.
+**Apple Silicon · Bash:** [Install a public beta with the installer or a verified archive](docs/macos-package.md). On Windows or Linux, [try a public beta or install manually](ONBOARDING.md) instead of running the stable command.
 
 ### 2. Connect your agent
 
-Choose **Codex**, **Claude Code**, or **Junie** in the installer, or **Skip** to set it up later. The installer doesn't install the agent itself. If it prints setup instructions instead of connecting your agent, follow the matching tutorial below.
+Choose **Codex**, **Claude Code**, or **Junie** in the installer, or **Skip** to set it up later. The installer doesn't install the agent itself. If it prints a command or JSON, complete the matching tutorial below before starting a session. In Codex desktop, check **Settings → MCP servers**. In the CLI, check `/mcp`.
 
 [Codex](docs/install/codex.md) · [Claude Code](docs/install/claude-code.md) · [Junie via ACP](docs/install/junie.md) · [Copilot and other clients](docs/install/README.md#connect-your-agent)
 

@@ -70,7 +70,9 @@ export function createMermaidRenderer(app: ResourceReader, appearance?: Appearan
       }
 
       const staging = document.createElement("div")
-      staging.style.cssText = "position:fixed;visibility:hidden;pointer-events:none"
+      // Mermaid looks up the staging SVG by document ID. The preview measures it again after isolation.
+      staging.dataset.mermaidStaging = ""
+      staging.style.cssText = "position:fixed;inset:0 auto auto 0;visibility:hidden;pointer-events:none"
       document.body.append(staging)
       try {
         const { svg } = await renderer.render(`epic-diagram-${++nextDiagramId}`, source, staging)
@@ -93,63 +95,4 @@ export function parseMermaidSvg(svg: string, label: string): SVGSVGElement {
   for (const link of root.querySelectorAll("a")) link.replaceWith(...link.childNodes)
   if (!root.hasAttribute("aria-labelledby")) root.setAttribute("aria-label", label)
   return root
-}
-
-function setSize(root: SVGSVGElement, width: number, height: number) {
-  root.style.width = `${width}px`
-  root.setAttribute("width", String(width))
-  root.setAttribute("height", String(height))
-  root.style.aspectRatio = `${width} / ${height}`
-}
-
-export function sizeMermaidSvg(root: SVGSVGElement) {
-  root.style.display = "block"
-  root.style.maxWidth = "100%"
-  root.style.height = "auto"
-  root.style.setProperty("background", "transparent", "important")
-  const { width, height } = root.viewBox.baseVal
-  if (width > 0 && height > 0) setSize(root, width, height)
-}
-
-export function fitMermaidSvg(root: SVGSVGElement): (() => void) | undefined {
-  sizeMermaidSvg(root)
-
-  function fitDrawing() {
-    const screenToSvg = root.getScreenCTM()?.inverse()
-    if (!screenToSvg) return false
-
-    let left = Infinity
-    let top = Infinity
-    let right = -Infinity
-    let bottom = -Infinity
-    for (const child of root.children) {
-      if (!(child instanceof SVGGraphicsElement) || child instanceof SVGDefsElement) continue
-      const box = child.getBoundingClientRect()
-      if (box.width === 0 && box.height === 0) continue
-      const start = new DOMPoint(box.left, box.top).matrixTransform(screenToSvg)
-      const end = new DOMPoint(box.right, box.bottom).matrixTransform(screenToSvg)
-      left = Math.min(left, start.x, end.x)
-      top = Math.min(top, start.y, end.y)
-      right = Math.max(right, start.x, end.x)
-      bottom = Math.max(bottom, start.y, end.y)
-    }
-    if (!Number.isFinite(left + top + right + bottom) || right <= left || bottom <= top) return false
-
-    // The staging viewBox can be offset in the host. Fit the attached drawing and leave room for strokes and arrowheads.
-    const inset = 6
-    const width = right - left + 2 * inset
-    const height = bottom - top + 2 * inset
-    root.setAttribute("viewBox", `${left - inset} ${top - inset} ${width} ${height}`)
-    setSize(root, width, height)
-    return true
-  }
-
-  if (fitDrawing()) return
-
-  // A force-mounted tab can still be hidden when its diagram is loaded.
-  const observer = new ResizeObserver(() => {
-    if (fitDrawing()) observer.disconnect()
-  })
-  observer.observe(root)
-  return () => observer.disconnect()
 }

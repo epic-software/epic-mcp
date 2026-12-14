@@ -30,13 +30,15 @@ export interface WorkspaceContextSelection {
   requestedWorkspaceId?: string | null
 }
 
+export type WorkspaceSelectionSource = "thread" | "project" | "explicit" | "recent"
+
 export type WorkspaceEntry = ({ mode: "workspace" } | { mode: "setup"; firstWorkspace: boolean; draftId: string }) & {
   workspace?: WorkspaceIdentity
   workspaces: WorkspaceIdentity[]
   reviewsAvailable: boolean
   canLinkWorkspaces: boolean
   context?: WorkspaceContext
-  selectionSource?: "thread" | "project" | "explicit" | null
+  selectionSource?: WorkspaceSelectionSource | null
 }
 
 /** The key of the Workspace setup draft in the launch scope. The feature holds the draft under it, and the shell discards it when setup is left. */
@@ -47,6 +49,7 @@ export type EpicBridge = ToolBridge & LinkBridge & MessageBridge & ResourceReade
 
 export interface PageContext {
   workspace?: WorkspaceIdentity
+  workspaceSelectionSource?: WorkspaceSelectionSource
   workspaceEntry?: WorkspaceEntry
   workspaces?: readonly WorkspaceIdentity[]
   workspacePending: boolean
@@ -57,6 +60,9 @@ export interface PageContext {
   retryWorkspace?: () => void
   workspaceUnavailable: boolean
   active: boolean
+  section?: PageSection
+  checkoutActions: readonly CheckoutAction[]
+  checkoutDetails?: (repositoryId: string, worktreeId: string) => string
   leavePage: (apply: () => void) => void
   services: { bridge: EpicBridge }
   /**
@@ -73,8 +79,20 @@ export interface PageContext {
   openWithoutLinking: (workspace?: WorkspaceIdentity) => void
 }
 
+export interface PageSection {
+  label: string
+  items: readonly { label: string; href: string; active: boolean }[]
+}
+
+export interface CheckoutAction {
+  label: string
+  icon?: ReactNode
+  href(checkout: { repositoryId: string; branch: string | null }): string | undefined
+}
+
 export interface EpicPage {
-  nav?: { label: string; href: string }
+  nav?: { label: string; href: string; order: number }
+  section?: { id: string; entry?: { label: string; href: string; order: number } }
   needsWorkspace?: boolean
   missingWorkspace?: (context: PageContext) => ReactNode
   workspaceDestination?: string
@@ -95,6 +113,8 @@ export interface EpicFeature {
   home?: string
   requires?: FeatureRequirement
   usesWorkspaceEntry?: boolean
+  checkoutActions?: readonly CheckoutAction[]
+  checkoutDetails?: PageContext["checkoutDetails"]
   showsNavigation?: (context: PageContext) => boolean
   /** Provides state to every page of the feature's view, so it survives navigation between those pages. */
   Scope?: ComponentType<{ context: PageContext; hash: string; location: unknown; children: ReactNode }>

@@ -9,6 +9,10 @@ namespace Epic.Workspace.Data.Providers;
 internal interface IHostedGitProvider
 {
     /// <summary>
+    /// Lists each repository the admitted provider endpoint can discover through this connection.
+    /// </summary>
+    Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken);
+    /// <summary>
     /// Resolves an authored locator through the selected connection.
     /// </summary>
     Task<ResolvedHostedRepository> FindAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken);

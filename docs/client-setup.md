@@ -4,6 +4,8 @@ Start with the [client tutorials](install/README.md#connect-your-agent). For con
 
 ## Open a workspace
 
+Managed worktree operations require Git 2.41.0 or later so Epic can read their registrations before changing a checkout. Choose a workspace folder and parents without filesystem links. Git uses the managed path for every checkout write.
+
 1. Restart your MCP Apps client and ask it to **Open Epic** (`epic_open`).
 2. With Git on the host’s `PATH`, create a workspace, choose your Git checkout folders, and launch it.
 3. Open **Changes** for local edits or **Repositories** for hosted reviews. [Configure provider access](provider-access.md) only if you need it.
@@ -28,7 +30,7 @@ Select which optional modules to load with the comma-separated `MCP_MODULES` var
 
 The installer’s printed registration enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to use it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. Use `epic_open` with `module: index` to open Index.
 
-- An explicit `workspaceId` in `epic_open` applies to that opening, including when you switch to Workspace. On a read-only host, the workspace picker opens workspaces locally.
+- Epic opens the workspace named for the launch, the chat link or the project default, in that order. Without one of these it opens the only workspace the host can open, and when there are several, your last workspace selection. That fallback is saved by writable hosts and applies across unlinked chats on the same Epic installation and host account. It links nothing: the picker shows "Last opened" and the chat stays unlinked until you choose a workspace. `workspace_open` follows the same order. An explicit `workspaceId` in `epic_open` applies to that opening, including when you switch to Workspace. On a read-only host, the workspace picker opens workspaces locally.
 - Index lists the workspaces authorized by `index_catalog`, including those outside the Workspace installation organization. Index detail links include the owning workspace. Older Index detail bookmarks that omit the workspace need to be reopened from the Index dashboard.
 - In an empty Designer view, use **Refresh workspaces** after a workspace is registered elsewhere. The host checks both Workspace and Designer read permissions.
 

@@ -1,0 +1,25 @@
+{
+  "enabledModules": [
+    "workspace",
+    "index"
+  ],
+  "module": "index",
+  "workspaceContext": null,
+  "workspaces": [
+    {
+      "id": "10000000-0000-0000-0000-000000000010",
+      "code": "fixture-workspace",
+      "name": "Fixture workspace"
+    },
+    {
+      "id": "10000000-0000-0000-0000-000000000041",
+      "code": "00000000000000000041",
+      "name": "Second workspace"
+    }
+  ],
+  "workspaceId": "10000000-0000-0000-0000-000000000041",
+  "selectionSource": "recent",
+  "catalogError": null,
+  "reviewsAvailable": true,
+  "canLinkWorkspaces": true
+}

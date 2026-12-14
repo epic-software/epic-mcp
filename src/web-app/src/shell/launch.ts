@@ -24,6 +24,10 @@ function workspaceContext(value: unknown): WorkspaceContext | undefined {
 }
 
 
+function readSelectionSource(value: unknown): EpicLaunch["selectionSource"] {
+  if (value === "explicit" || value === "project" || value === "thread" || value === "recent") return value
+}
+
 export interface EpicLaunch {
   enabledModules: ViewId[]
   module: ViewId | null
@@ -31,7 +35,7 @@ export interface EpicLaunch {
   workspaceError?: string
   workspaceContext?: WorkspaceContext
   workspaceId?: string
-  selectionSource?: "explicit" | "project" | "thread"
+  selectionSource?: NonNullable<WorkspaceEntry["selectionSource"]>
   catalogError?: string
   workspaces?: WorkspaceIdentity[]
   reviewsAvailable: boolean
@@ -51,7 +55,7 @@ export function readWorkspaceEntry(value: unknown): WorkspaceEntry | undefined {
   const workspace = workspaces.find(item => item.id === initial?.id)
   const reviewsAvailable = data?.reviewsAvailable === true
   const context = workspaceContext(data?.context)
-  const selectionSource: WorkspaceEntry["selectionSource"] = data?.selectionSource === "thread" || data?.selectionSource === "project" || data?.selectionSource === "explicit" ? data.selectionSource : null
+  const selectionSource = readSelectionSource(data?.selectionSource) ?? null
   const entry = { workspace, workspaces, reviewsAvailable, canLinkWorkspaces: data?.canLinkWorkspaces === true, context, selectionSource }
   if (data?.mode === "setup" && typeof data.firstWorkspace === "boolean" && typeof data.draftId === "string") {
     return { ...entry, mode: "setup", firstWorkspace: data.firstWorkspace, draftId: data.draftId }
@@ -98,8 +102,7 @@ export function readEpicLaunch(value: unknown): EpicLaunch | undefined {
     workspaceError: typeof data.workspaceError === "string" ? data.workspaceError : undefined,
     workspaceContext: workspaceContext(data.workspaceContext),
     workspaceId: typeof data.workspaceId === "string" ? data.workspaceId : undefined,
-    selectionSource: data.selectionSource === "project" || data.selectionSource === "thread" || data.selectionSource === "explicit"
-      ? data.selectionSource : undefined,
+    selectionSource: readSelectionSource(data.selectionSource),
   }
 }
 

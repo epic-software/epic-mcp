@@ -176,7 +176,7 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     public partial CallToolResult Upload(Guid uploadId, Guid workspaceId, string shortKey, Guid folderId, string fileName,
         string? contentText = null, string? contentBase64 = null, string? title = null, string? description = null,
         CancellationToken cancellationToken = default) =>
-        RunUpload(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
+        RunWrite(() => documents.Upload(new(uploadId, new(workspaceId, shortKey), folderId, fileName, contentBase64, title, description, contentText),
             cancellationToken));
 
     /// <summary>
@@ -210,8 +210,8 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
     [Description("Reserves an Index summary request for a stored Markdown document. A new request replaces an earlier pending request for the same document.")]
     public partial ValueTask<CallToolResult> RequestSummary(Guid workspaceId, string shortKey, string documentId, bool suggestTitle,
         CancellationToken cancellationToken) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write, IndexActions.Read], async () =>
-            ToolResults.Ok(await summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken)), WriteFailure);
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Write, IndexActions.Read], writes: true, async () =>
+            ToolResults.Ok(await summaries.RequestSummaryAsync(workspaceId, shortKey, documentId, suggestTitle, cancellationToken)));
 
     /// <summary>
     /// Reports whether an agent completed the requested summary.
@@ -244,27 +244,8 @@ internal sealed partial class IndexTools(IndexCatalogs catalogs, IndexDocuments 
         RunWrite(() => summaries.SaveSummary(requestId, sentences, suggestedTitle));
 
     private CallToolResult RunWrite<T>(Func<T> operation) =>
-        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write, () => ToolResults.Ok(operation()), WriteFailure);
+        IndexToolEnvelope.Instance.Run(authorization, [IndexActions.Write], writes: true, operation);
 
     private ValueTask<CallToolResult> ReadAsync<T>(Func<Task<T>> operation) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, IndexActions.Read, async () => ToolResults.Ok(await operation()));
-
-    private CallToolResult RunUpload<T>(Func<T> operation) =>
-        IndexToolEnvelope.Instance.Run(authorization, IndexActions.Write, () => ToolResults.Ok(operation()), UploadFailure);
-
-    private static CallToolResult UploadFailure(string message, Exception error)
-    {
-        // A preflight refusal cannot settle an earlier send. Only the upload store's replay check can.
-        return error is UploadConflictException
-            ? ToolResults.Error(message, WriteOutcome.NotCommitted)
-            : WriteFailure(message, error);
-    }
-
-    // The store distinguishes a failed admission or save from a commit whose acknowledgement was lost.
-    private static CallToolResult WriteFailure(string message, Exception error) => error switch
-    {
-        IndexCommitUnknownException => ToolResults.Error(message, WriteOutcome.Unknown, error),
-        IndexStorageException => ToolResults.Error(message, WriteOutcome.Rejected, error),
-        _ => ToolResults.Rejected(message)
-    };
+        IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () => ToolResults.Ok(await operation()));
 }

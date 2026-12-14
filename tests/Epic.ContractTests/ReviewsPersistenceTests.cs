@@ -158,7 +158,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         RepositoryRemote remote = repository.LinkHostedRemote(new Uri("https://github.com/acme/billing.git"), provider, "acme/billing", new(target.Provider, target.Organization, target.NativeRepositoryId));
         HostedRepositoryTarget hosted = remote.HostedTarget!;
         await using EpicDbContext db = Context(_directory);
-        db.InsertRepository(repositoryId, organization.ToString("D"), "GitHub");
+        db.InsertReleasedRepository(repositoryId, organization.ToString("D"), "GitHub");
         db.InsertProvider(provider.Id.ToString("D"), organization.ToString("D"), provider.Provider.ToString(), provider.ServiceUrl.AbsoluteUri);
         db.InsertRemote(repositoryId, 0, organization.ToString("D"), remote.CloneUrl.AbsoluteUri,
             hosted.ConnectionId.ToString("D"), hosted.RepositoryLocator, hasIdentity ? JsonSerializer.Serialize(hosted.Identity) : null);
@@ -196,8 +196,8 @@ public sealed class ReviewsPersistenceTests : IDisposable
         await using EpicDbContext db = Context(_directory);
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
-        db.InsertRepository(first.ToString("D"), Guid.NewGuid().ToString("D"), "Unknown", "repo");
-        db.InsertRepository(second.ToString("D"), Guid.NewGuid().ToString("D"), "Unknown", "repo");
+        db.InsertReleasedRepository(first.ToString("D"), Guid.NewGuid().ToString("D"), "Unknown", "repo");
+        db.InsertReleasedRepository(second.ToString("D"), Guid.NewGuid().ToString("D"), "Unknown", "repo");
 
         // Act
         Func<Task> act = () => service.RegisterAsync(Request with { RepositoryId = Guid.Empty }, Token).AsTask();
@@ -228,7 +228,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         await Assert.That((await service.GetAsync("FND-0002", Token))!.Id).IsEqualTo(second.Id);
 
         await Assert.That((await service.RegisterAsync(Request, Token)).Id).IsEqualTo(first.Id);
-        await Assert.That(await service.GetAsync("FND-0003", Token)).IsNull();
+        await Assert.That(() => service.GetAsync("FND-0003", Token).AsTask()).ThrowsExactly<ReviewNotFoundException>();
     }
 
     [Test, Property("Requirement", "finding-revision-integrity")]
@@ -771,7 +771,7 @@ public sealed class ReviewsPersistenceTests : IDisposable
         {
             await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode = WAL", Token);
             db.InsertWorkspace(workspaceId.ToString("D"), organizationId, "workspace", "Workspace");
-            db.InsertRepository(repositoryId, organizationId, "Local");
+            db.InsertRepository(repositoryId, organizationId, workspaceId.ToString("D"), "Local");
             db.InsertCheckout(repositoryId, workspaceId.ToString("D"), organizationId, "Repo", "REPO", null);
         }
 

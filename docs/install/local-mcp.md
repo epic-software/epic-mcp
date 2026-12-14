@@ -9,10 +9,10 @@ Use the installed executable as the server command and give it no arguments. Set
 | Platform | Epic command | Database |
 | --- | --- | --- |
 | Windows | `%LOCALAPPDATA%\EpicMcp\current\Epic.Mcp.Host.exe` | `%LOCALAPPDATA%\Epic\epic.db` |
-| Linux | `~/.local/share/epic-mcp/current/Epic.Mcp.Host` | `~/.local/share/Epic/epic.db` |
-| Apple Silicon | `Epic.Mcp.Host` in the folder you unpacked | The absolute path you chose in [macOS setup](../macos-package.md) |
+| Linux or Apple Silicon installer | `~/.local/share/epic-mcp/current/Epic.Mcp.Host` | `~/.local/share/Epic/epic.db` |
+| Apple Silicon manual archive | `Epic.Mcp.Host` in the folder you unpacked | The absolute path you chose in [macOS setup](../macos-package.md) |
 
-Expand `~` and `%LOCALAPPDATA%` to full paths in client settings. On Linux, if you set `XDG_DATA_HOME`, use that directory instead of `~/.local/share`. If you chose a custom database, use that path. Keep the database outside the folder containing Epic's program files.
+Expand `~` and `%LOCALAPPDATA%` to full paths in client settings. On Linux or macOS, if you set `XDG_DATA_HOME`, use that directory instead of `~/.local/share`. If you chose a custom database, use that path. Keep the database outside the folder containing Epic's program files.
 
 Here is an example entry for a client that accepts a JSON tool-server configuration. The client decides what the outer configuration key is. Replace both example paths. In Windows JSON paths, use doubled backslashes, such as `C:\\Users\\you\\Epic`.
 

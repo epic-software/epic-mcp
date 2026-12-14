@@ -29,6 +29,7 @@ export function useWorkspaceLaunch({ launch, bridge, visited, visible, onCommit,
   const [discovered, setDiscovered] = useState<WorkspaceIdentity[]>([])
   const launchError = hydrateId === undefined ? launch.workspaceError : undefined
   const context = launch.workspaceEntry?.context ?? launch.workspaceContext
+  // workspace_open resolves links and the last selection in the order epic_open uses, so only a workspace named for the launch is passed on.
   const requestedId = hydrateId ?? (launch.selectionSource === "explicit" ? launch.workspaceId : undefined)
   const needsRead = visited && !launchError && (!launch.workspaceEntry || hydrateId !== undefined)
   const read = useToolRead(needsRead ? ["workspace_open", context, requestedId] : null, signal => tools.call("workspace_open", {
@@ -46,6 +47,8 @@ export function useWorkspaceLaunch({ launch, bridge, visited, visible, onCommit,
     context: launch.canLinkWorkspaces ? linkContext : undefined, workspaces, gateway, guards: () => guards(openSetup()),
     onCommit(changed, workspace, discardDrafts) {
       const leftSetup = openSetup()
+      if (workspace && launch.canLinkWorkspaces && (changed || leftSetup !== undefined))
+        gateway.rememberWorkspace(workspace.id, linkContext)
       if (workspace && (launchError || workspace.repositories === undefined || hydrateId !== undefined)) setHydrateId(workspace.id)
       else if (!workspace && hydrateId !== undefined) setHydrateId(undefined)
       onCommit(changed, discardDrafts, leftSetup)

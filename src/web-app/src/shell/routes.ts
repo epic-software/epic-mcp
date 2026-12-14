@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { EpicFeature, EpicPage, ResolvedPage } from "@epic/web-ui/contracts"
+import type { EpicFeature, EpicPage, PageSection, ResolvedPage } from "@epic/web-ui/contracts"
 import { navigateHash, routeView, useHash, type ViewId } from "@epic/web-ui/router"
 
 export type ViewFeature = EpicFeature & { enabled: boolean }
@@ -12,6 +12,24 @@ export function resolvePage(view: EpicView, hash: string): Resolution | undefine
       const resolved = page.resolve(hash)
       if (resolved) return { page, ...resolved, feature }
     }
+  }
+}
+
+export function pageNavigation(view: EpicView, hash: string) {
+  return view.features.flatMap(feature => feature.enabled ? feature.pages.flatMap(({ nav }) => nav ? [nav] : []) : [])
+    .sort((left, right) => left.order - right.order)
+    .map(nav => ({ ...nav, active: hash === nav.href || hash.startsWith(nav.href + "/") }))
+}
+
+export function pageSection(view: EpicView, page?: EpicPage): PageSection | undefined {
+  const section = page?.section
+  if (!section) return
+  const pages = view.features.flatMap(feature => feature.enabled ? feature.pages : [])
+  const entries = pages.flatMap(candidate => candidate.section?.id === section.id && candidate.section.entry
+    ? [{ ...candidate.section.entry, active: candidate === page }] : [])
+  return {
+    label: pages.find(candidate => candidate.section?.id === section.id && candidate.nav)?.nav?.label ?? section.id,
+    items: entries.sort((left, right) => left.order - right.order),
   }
 }
 

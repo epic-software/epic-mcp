@@ -25,7 +25,7 @@ internal static class FindingRowMapper
     /// <param name="repositoryId">The stored identity of the catalog repository that owns the Finding.</param>
     /// <param name="pullRequestId">The retained pull request row to link, or null.</param>
     /// <returns>A new row. The revision rows are admitted separately.</returns>
-    internal static FindingRow ToRow(DomainFinding finding, Guid repositoryId, string? pullRequestId)
+    internal static FindingRow ToRow(DomainFinding finding, Guid repositoryId, Guid? pullRequestId)
     {
         var row = new FindingRow
         {
@@ -107,7 +107,7 @@ internal static class FindingRowMapper
                 row.UpdatedUtc,
                 notes);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             throw new InvalidDataException("Stored Finding breaks the rules of its aggregate.", error);
         }

@@ -22,7 +22,11 @@ public sealed record RepositoryPullRequestCatalog(
 /// <summary>
 /// Preserves workspace repository scope without exposing retained aggregates.
 /// </summary>
-public sealed record RepositoryPullRequestDetail(Guid RepositoryId, string RepositoryName, PullRequestReviewDetails Details);
+public sealed record RepositoryPullRequestDetail(Guid RepositoryId, string RepositoryName, PullRequestReviewDetails Details)
+{
+    /// <summary>Whether the provider selected for this detail has a configured worktree head reader.</summary>
+    public bool ProviderCanOpenWorktree { get; init; }
+}
 
 /// <summary>
 /// Answers the catalog tool with one entry per registered repository of the workspace.

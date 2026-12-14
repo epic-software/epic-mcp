@@ -2,6 +2,9 @@ using Epic.Index.Domain;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Checks Index document, page and statement rules using in-memory domain objects.
+/// </summary>
 [Property("Requirement", "index-domain")]
 public sealed class IndexTests
 {
@@ -56,6 +59,9 @@ public sealed class IndexTests
         await Assert.That((revised.Statements.Where(revision => revision.StatementId == first.StatementId).Single()).Content).IsEqualTo("The test only checks the status.");
     }
 
+    /// <summary>
+    /// Rejects page embeds whose offsets disagree with the Markdown reading order.
+    /// </summary>
     [Test]
     public async Task PageAdmission_RejectsOutOfOrderPlacements()
     {
@@ -66,6 +72,6 @@ public sealed class IndexTests
             new DossierPage(Guid.NewGuid(), "Draft", "abc", [new(Guid.NewGuid(), 2), new(Guid.NewGuid(), 1)]);
 
         // Assert
-        await Assert.That(act).ThrowsExactly<ArgumentException>();
+        await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
 }

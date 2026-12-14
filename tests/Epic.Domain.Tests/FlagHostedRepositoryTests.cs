@@ -1,3 +1,4 @@
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.Flag;
 
 namespace Epic.Domain.Tests;
@@ -33,10 +34,10 @@ public sealed class FlagHostedRepositoryTests
     [Arguments("github", "owner", "", "NativeRepositoryId")]
     public async Task Create_IncompleteHostedIdentity_RejectsTheMissingComponent(string provider, string organization, string nativeId, string parameter)
     {
-        ArgumentException error = (await Assert.That(() =>
-            new FlagHostedRepository(provider, organization, nativeId, new("https://github.com/"), CommitUrl: null)).ThrowsExactly<ArgumentException>())!;
+        ReviewRuleException error = (await Assert.That(() =>
+            new FlagHostedRepository(provider, organization, nativeId, new("https://github.com/"), CommitUrl: null)).ThrowsExactly<ReviewRuleException>())!;
 
-        await Assert.That(error.ParamName).IsEqualTo(parameter);
+        await Assert.That(error.Member).IsEqualTo(parameter);
     }
 
     /// <summary>
@@ -45,7 +46,10 @@ public sealed class FlagHostedRepositoryTests
     [Test]
     public async Task Create_NullProvider_ReportsTheMissingProvider()
     {
-        await Assert.That(() => new FlagHostedRepository(null!, "owner", "417", new("https://github.com/"), CommitUrl: null)).ThrowsExactly<ArgumentNullException>().WithParameterName("Provider");
+        ReviewRuleException error = (await Assert.That(() =>
+            new FlagHostedRepository(null!, "owner", "417", new("https://github.com/"), CommitUrl: null)).ThrowsExactly<ReviewRuleException>())!;
+
+        await Assert.That(error.Member).IsEqualTo("Provider");
     }
 
     /// <summary>
@@ -61,10 +65,10 @@ public sealed class FlagHostedRepositoryTests
     {
         var endpoint = new Uri(address, UriKind.RelativeOrAbsolute);
 
-        ArgumentException error = (await Assert.That(() => new FlagHostedRepository("github", "owner", "417", endpoint, CommitUrl: null)).ThrowsExactly<ArgumentException>())!;
+        ReviewRuleException error = (await Assert.That(() => new FlagHostedRepository("github", "owner", "417", endpoint, CommitUrl: null)).ThrowsExactly<ReviewRuleException>())!;
 
         await Assert.That(error.Message).Contains("HTTPS service endpoint", StringComparison.Ordinal);
-        await Assert.That(error.ParamName).IsEqualTo("serviceUrl");
+        await Assert.That(error.Member).IsEqualTo("serviceUrl");
     }
 
     /// <summary>
@@ -78,8 +82,10 @@ public sealed class FlagHostedRepositoryTests
         var serviceUrl = new Uri(endpoint);
         var browserUrl = new Uri("https://dev.azure.com/northwind-east/Sales/_git/Billing/commit/a123456789012345678901234567890123456789");
 
-        await Assert.That(() =>
-            new FlagHostedRepository("ado", "northwind", "417", serviceUrl, browserUrl)).ThrowsExactly<ArgumentException>().WithParameterName("commitUrl");
+        ReviewRuleException error = (await Assert.That(() =>
+            new FlagHostedRepository("ado", "northwind", "417", serviceUrl, browserUrl)).ThrowsExactly<ReviewRuleException>())!;
+
+        await Assert.That(error.Member).IsEqualTo("commitUrl");
     }
 
     /// <summary>

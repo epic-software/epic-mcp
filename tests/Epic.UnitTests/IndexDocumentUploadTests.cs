@@ -86,14 +86,15 @@ public sealed class IndexDocumentUploadTests
         internal CancellationTokenSource? Cancellation { get; set; }
         internal List<AdmittedUpload> Attempts { get; } = [];
 
-        public UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken)
+        public UploadStoreResult<UploadResult> Upload(AdmittedUpload upload, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             Attempts.Add(upload);
             Cancellation?.Cancel();
-            return Attempts.Count <= Collisions ? new UploadStoreResult.IdentityCollision()
-                : new UploadStoreResult.Committed(new(upload.UploadId, upload.Destination, upload.Document.Id.Value,
-                    upload.FolderId, upload.Document.OriginalFileName, upload.Bytes.Length), true);
+            return Attempts.Count <= Collisions
+                ? new UploadStoreResult<UploadResult>.Refused(new UploadRejection.IdentityCollision())
+                : new UploadStoreResult<UploadResult>.Committed(new(new(upload.UploadId, upload.Destination, upload.Document.Id.Value,
+                    upload.FolderId, upload.Document.OriginalFileName, upload.Bytes.Length), Created: true));
         }
 
         public Task<byte[]> ReadDocumentAsync(Guid workspaceId, string shortKey, DocumentId id, CancellationToken cancellationToken) =>

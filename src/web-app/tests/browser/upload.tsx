@@ -103,7 +103,8 @@ function createUploadFixture(options: UploadOptions) {
 export function Upload({ options }: { options: UploadOptions }) {
   const [{ uploadGateway, operations, releaseEarlierRead }] = useState(() => createUploadFixture(options))
   const [route, setRoute] = useState<IndexLocation>({ view: "home" })
-  return <><IndexApp gateway={uploadGateway} workspaceId={workspace.id} chosen workspaceUnavailable={false}
+  return <><IndexApp gateway={uploadGateway} requestedWorkspaceId={workspace.id} discoverWorkspace={false}
+    preferredOwner={workspace.id} fixedOwner workspaceUnavailable={false}
     onDraftChange={() => {}} onWorkspaces={() => {}} onCreatedWorkspace={() => {}} route={route} hash={indexHref(route)} onRoute={setRoute} /><button type="button" onClick={() =>
     document.querySelector("output")!.textContent = JSON.stringify(operations())}>Inspect uploads</button>
     <output aria-label="Upload operations" />

@@ -2,13 +2,14 @@ using Epic.Connectors.GitHub.PullRequests.Dtos;
 using Epic.Connectors.GitHub.Transport;
 using Epic.Connectors.GitHub.Transport.Rest;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Connectors.GitHub.PullRequests;
 
 /// <summary>
 /// Translates GitHub observations into the read contract owned by Reviews.
 /// </summary>
-internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
+internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService, IPullRequestHeadReader
 {
     // Each open pull request costs one reviews request; a few at a time stays below GitHub's concurrency limits.
     private const int MaximumConcurrentReviewReads = 4;
@@ -108,6 +109,26 @@ internal sealed class GitHubPullRequestQueryService : IPullRequestQueryService
 
         return new PullRequestDetailsDto(PullRequestSnapshotMapping.MapSnapshot(current, _clock.GetUtcNow()), evidence);
     }, cancellationToken);
+
+    /// <summary>
+    /// Reads the head served by the target repository's pull request ref, including for a fork.
+    /// </summary>
+    public Task<WorkspaceReviewHead> ReadHeadAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
+        _rest.RunAsync(async () =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var address = GitHubRepositoryAddress.Require(origin);
+            VerifiedPullRequest pullRequest = await _lookup.ReadAsync(address, identity, cancellationToken).ConfigureAwait(false);
+            if (!GitObjectId.TryParse(pullRequest.HeadRevision, out GitObjectId? commit))
+            {
+                throw GitHubFailure.InvalidResponse();
+            }
+
+            // GitHub serves fork pull request heads from the verified target repository.
+            var fetchUrl = new Uri($"https://{GitHubRepositoryAddress.Host}/{address.Owner}/{address.Repository}.git");
+            string reference = FormattableString.Invariant($"refs/pull/{pullRequest.Number}/head");
+            return new WorkspaceReviewHead(pullRequest.Number, origin, fetchUrl, reference, commit);
+        }, cancellationToken);
 
     private Task<IReadOnlyList<ReviewDto>> ReadReviewsAsync(
         GitHubRepositoryAddress address,

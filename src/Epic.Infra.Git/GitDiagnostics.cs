@@ -92,6 +92,40 @@ internal static partial class GitDiagnostics
         return length == StandardErrorLimit ? PartialAuthority().Replace(masked, "$1***") : masked;
     }
 
+    /// <summary>
+    /// Classifies the first fatal line of a Git write without returning stderr to the caller.
+    /// </summary>
+    internal static GitFailureReason ClassifyWrite(string error)
+    {
+        string line = error.Split('\n').FirstOrDefault(line => line.StartsWith("fatal:", StringComparison.OrdinalIgnoreCase)) ?? "";
+        if (line.Contains("modified or untracked", StringComparison.OrdinalIgnoreCase))
+        {
+            return GitFailureReason.UncommittedChanges;
+        }
+
+        if (line.Contains("already checked out", StringComparison.OrdinalIgnoreCase) || line.Contains("is already used by worktree", StringComparison.OrdinalIgnoreCase))
+        {
+            return GitFailureReason.BranchInUse;
+        }
+
+        if (line.Contains("already exists", StringComparison.OrdinalIgnoreCase))
+        {
+            return GitFailureReason.TargetExists;
+        }
+
+        if (line.Contains("authentication", StringComparison.OrdinalIgnoreCase) || line.Contains("could not read Username", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("could not read Password", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("unable to get password", StringComparison.OrdinalIgnoreCase)
+            || line.Contains("terminal prompts disabled", StringComparison.OrdinalIgnoreCase))
+        {
+            return GitFailureReason.SignInRequired;
+        }
+
+        return line.Contains("repository", StringComparison.OrdinalIgnoreCase) && line.Contains("not found", StringComparison.OrdinalIgnoreCase)
+            ? GitFailureReason.RemoteNotFound
+            : Classify(line);
+    }
+
     [GeneratedRegex(@"([A-Za-z][A-Za-z0-9+.-]*://)[^/@\s]+@", RegexOptions.CultureInvariant)]
     private static partial Regex UserInfo();
 
@@ -113,5 +147,19 @@ internal enum GitFailureReason
     Timeout,
     NotStarted,
     OutputLimit,
-    Other
+    Other,
+    /// <summary>A Git credential is missing or refused.</summary>
+    SignInRequired,
+
+    /// <summary>The selected remote repository is unavailable.</summary>
+    RemoteNotFound,
+
+    /// <summary>The selected branch already has a working tree.</summary>
+    BranchInUse,
+
+    /// <summary>The filesystem destination is already occupied.</summary>
+    TargetExists,
+
+    /// <summary>Removing the worktree requires confirmation to discard changes.</summary>
+    UncommittedChanges
 }

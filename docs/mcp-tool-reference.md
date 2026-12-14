@@ -1,6 +1,6 @@
 # MCP tool reference
 
-This reference describes tools in the current beta. The default stable install (`v0.0.1`) still uses older names and may not expose every tool here. Run `tools/list` against your installed version.
+These examples target [`v0.3.1-beta.18`](https://github.com/epic-software/epic-mcp/releases/tag/v0.3.1-beta.18). The default stable install (`v0.0.1`) uses `create_workspace` and `workspace_findings_list` in place of `workspace_create` and `reviews_findings_list`. It lacks `index_sources`. Run `tools/list` against your installed version.
 
 ## Update tool callers
 
@@ -18,6 +18,8 @@ This reference describes tools in the current beta. The default stable install (
 ```
 
 ## Renamed tools
+
+`reviews_findings_list` and `reviews_flag_decide` are for the Epic app. A client without MCP Apps support cannot list or call them. For a text-only agent querying findings, use `reviews_findings_query`.
 
 | Previous name | Current name |
 | --- | --- |

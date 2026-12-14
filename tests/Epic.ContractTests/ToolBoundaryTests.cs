@@ -325,6 +325,8 @@ public sealed class ToolBoundaryTests
         [McpServerTool(Name = "probe_typed_failure", ReadOnly = false, UseStructuredContent = true, OutputSchemaType = typeof(ProbeAnswer))]
         [Description("Returns a declared shape, or fails with the write outcome it is told to state.")]
         public static CallToolResult TypedFailure(int count = 0, WriteOutcome? outcome = null) =>
-            outcome is { } stated ? ToolResults.Error("The write did not complete.", stated) : ToolResults.Ok(new ProbeAnswer(count));
+            outcome is { } stated
+                ? ToolResults.Error(stated == WriteOutcome.Unknown ? ModuleFailure.OutcomeUnknown : ModuleFailure.Unavailable, "The write did not complete.", stated)
+                : ToolResults.Ok(new ProbeAnswer(count));
     }
 }

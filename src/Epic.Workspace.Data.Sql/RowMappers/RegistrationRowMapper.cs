@@ -20,7 +20,8 @@ internal static class RegistrationRowMapper
         WorkspaceId = workspace.Id,
         OrganizationId = workspace.OrganizationId,
         Code = workspace.Code,
-        Name = workspace.Name
+        Name = workspace.Name,
+        Folder = workspace.Folder
     };
 
     /// <summary>Builds one local checkout and its repository without recording remotes.</summary>
@@ -36,6 +37,7 @@ internal static class RegistrationRowMapper
         {
             RepositoryId = checkout.RepositoryId,
             OrganizationId = workspace.OrganizationId,
+            OwnerWorkspaceId = workspace.Id,
             Origin = RepositoryOrigin.Local,
             ShortName = details.ShortName
         }

@@ -36,10 +36,8 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException">
-    /// The project default does not belong to the link, the workspace is outside the operator's limit, or
-    /// the context is already bound to a workspace outside that limit.
-    /// </exception>
+    /// <exception cref="ArgumentException">The project default does not belong to the chat link.</exception>
+    /// <exception cref="WorkspaceSetupException">The requested or currently linked workspace is outside the operator's limit.</exception>
     public void Link(WorkspaceContextBinding binding, WorkspaceContextBinding? projectDefault, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -52,7 +50,7 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
 
         if (!access.Allows(binding.WorkspaceId))
         {
-            throw new ArgumentException("The workspace is not available to this Epic host.", nameof(binding));
+            throw new WorkspaceSetupException("The workspace is not available to this Epic host.");
         }
 
         unitOfWork.Write(db =>
@@ -69,7 +67,7 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
     }
 
     /// <inheritdoc />
-    /// <exception cref="ArgumentException">The context is bound to a workspace outside the operator's limit.</exception>
+    /// <exception cref="WorkspaceSetupException">The context is bound to a workspace outside the operator's limit.</exception>
     public void Unlink(Guid organizationId, WorkspaceContextReference reference, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -108,8 +106,7 @@ internal sealed class SqliteWorkspaceContextStorageService(WorkspaceUnitOfWork u
     {
         if (!access.Allows(retained.WorkspaceId))
         {
-            // The retained row is not an argument of the caller, so the exception names no parameter.
-            throw new ArgumentException("The existing workspace binding is not available to this Epic host.");
+            throw new WorkspaceSetupException("The existing workspace binding is not available to this Epic host.");
         }
     }
 }

@@ -75,7 +75,7 @@ public sealed class WorkspaceCatalogToolTests : IDisposable
         string organization = WorkspaceCatalogScope.OrganizationId.ToString("D");
         await using EpicDbContext db = EpicDbContextFactory.Create(DatabasePath);
         db.InsertWorkspace(s_workspace.ToString("D"), organization, "catalog", "Catalog");
-        db.InsertRepository(s_repository.ToString("D"), organization, "Local", "REPO");
+        db.InsertRepository(s_repository.ToString("D"), organization, s_workspace.ToString("D"), "Local", "REPO");
         db.InsertCheckout(s_repository.ToString("D"), s_workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
     }
 }

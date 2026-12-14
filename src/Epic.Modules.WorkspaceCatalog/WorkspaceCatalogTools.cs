@@ -29,7 +29,7 @@ internal sealed partial class WorkspaceCatalogTools(IWorkspaceCatalogQueryServic
     [McpServerTool(Name = ToolName, Title = "List workspaces and repositories", ReadOnly = true, Destructive = false, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(WorkspaceCatalogResult))]
     [Description("Lists local workspaces and their registered repositories. Use these IDs and short keys to select a destination.")]
-    public partial CallToolResult Read(CancellationToken cancellationToken) => WorkspaceCatalogToolEnvelope.Instance.Run(authorization, WorkspaceCatalogActions.Read, () =>
+    public partial CallToolResult Read(CancellationToken cancellationToken) => WorkspaceCatalogToolEnvelope.Instance.Run(authorization, [WorkspaceCatalogActions.Read], writes: false, () =>
     {
         CatalogWorkspace[] workspaces = [.. catalog.ListWorkspaces(WorkspaceCatalogScope.OrganizationId, cancellationToken).Select(workspace =>
             new CatalogWorkspace(workspace.Id, workspace.Code, workspace.Name,

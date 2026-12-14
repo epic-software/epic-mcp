@@ -1,10 +1,10 @@
 # Install Epic MCP
 
-Use the [Quick Start](README.md#quick-start) for a stable install on Windows or Linux. On Apple Silicon, follow the [manual macOS guide](docs/macos-package.md).
+Use the [Quick Start](README.md#quick-start) for a stable install on Windows or Linux. On Apple Silicon, follow the [macOS guide](docs/macos-package.md).
 
 ## Use the public installer
 
-Installers use the latest stable release by default. To try the latest public beta, run the matching command below. For a specific [public release](https://github.com/epic-software/epic-mcp/releases), replace `-Beta` with `-Version TAG` on Windows or `--beta` with `--version TAG` on Linux. Replace `TAG` with the exact release tag.
+Installers use the latest stable release by default. To try the latest public beta, run the matching command below. For a specific [public release](https://github.com/epic-software/epic-mcp/releases), replace `-Beta` with `-Version TAG` on Windows or `--beta` with `--version TAG` on Linux or macOS. Replace `TAG` with the exact release tag.
 
 **Windows x64 · PowerShell**
 
@@ -20,13 +20,13 @@ try {
 }
 ```
 
-**Linux x64 · Bash**
+**Linux x64 or Apple Silicon · Bash** (requires `curl`, `tar`, and Python 3)
 
 ```bash
 installer=$(curl -fsSL https://raw.githubusercontent.com/epic-software/epic-mcp/main/scripts/install.sh) && bash -c "$installer" -- --beta
 ```
 
-For a scripted install without agent setup, pass `-Client skip` on Windows or `--client skip` on Linux. The interactive menu needs a terminal. See [client tutorials](docs/install/README.md#connect-your-agent) for manual registration or the [beta tool reference](docs/mcp-tool-reference.md) if you're integrating with Epic directly.
+For a scripted install without agent setup, pass `-Client skip` on Windows or `--client skip` on Linux or macOS. The interactive menu needs a terminal. See [client tutorials](docs/install/README.md#connect-your-agent) for manual registration or the [beta tool reference](docs/mcp-tool-reference.md) if you're integrating with Epic directly.
 
 To inspect a versioned installer, use the `install.ps1` or `install.sh` asset from its [release](https://github.com/epic-software/epic-mcp/releases), when available. [Verify its build provenance](docs/release-maintenance.md#verify-build-provenance-manually) before running it.
 

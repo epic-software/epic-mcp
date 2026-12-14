@@ -16,8 +16,8 @@ internal sealed class WorkspaceRepositoryConfiguration : IEntityTypeConfiguratio
         builder.HasKey(row => row.RepositoryId);
         builder.HasIndex(row => new { row.WorkspaceId, row.CheckoutNameKey }).IsUnique();
         builder.HasOne(row => row.Repository).WithMany()
-            .HasForeignKey(row => new { row.RepositoryId, row.OrganizationId })
-            .HasPrincipalKey(repository => new { repository.RepositoryId, repository.OrganizationId })
+            .HasForeignKey(row => new { row.RepositoryId, row.OrganizationId, row.WorkspaceId })
+            .HasPrincipalKey(repository => new { repository.RepositoryId, repository.OrganizationId, repository.OwnerWorkspaceId })
             .OnDelete(DeleteBehavior.Restrict);
         builder.HasOne(row => row.Workspace).WithMany(workspace => workspace.Checkouts)
             .HasForeignKey(row => new { row.WorkspaceId, row.OrganizationId })

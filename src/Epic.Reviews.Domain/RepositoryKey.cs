@@ -15,6 +15,6 @@ public sealed record RepositoryKey
     /// Rejects absent values without adding a business-specific format restriction.
     /// </summary>
     /// <param name="value">Nonblank opaque text, retained exactly.</param>
-    /// <exception cref="ArgumentException">The value is null, empty or whitespace.</exception>
+    /// <exception cref="ReviewRuleException">The value is null, empty or whitespace.</exception>
     public RepositoryKey(string value) => Value = DomainGuard.Text(value, nameof(value));
 }

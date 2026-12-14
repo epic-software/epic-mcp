@@ -26,6 +26,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
 using WorkspaceAggregate = Epic.Workspace.Domain.Workspace;
+using WorkspaceLayout = Epic.Workspace.Domain.WorkspaceLayout;
 
 namespace Epic.ContractTests;
 
@@ -137,6 +138,9 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(() => registration.Entry(create: true)).ThrowsExactly<WorkspaceSetupException>();
     }
 
+    /// <summary>
+    /// Verifies a restricted host preserves hidden context bindings while linking available workspaces.
+    /// </summary>
     [Test]
     public async Task ContextLinks_LimitedHost_ProtectsHiddenBindingsAndAllowsVisibleLinks()
     {
@@ -155,8 +159,8 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(actual).IsNull();
         await Assert.That(() => subject.Link(arranged.Hidden, new("host/account", "other-thread"), "thread", default)).ThrowsExactly<WorkspaceSetupException>();
         await Assert.That(open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId).IsEqualTo(arranged.Hidden);
-        await Assert.That(() => subject.Link(arranged.Permitted, context, "thread", default)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Unlink(context, "thread", default)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Link(arranged.Permitted, context, "thread", default)).ThrowsExactly<WorkspaceSetupException>();
+        await Assert.That(() => subject.Unlink(context, "thread", default)).ThrowsExactly<WorkspaceSetupException>();
         await Assert.That(open.GetRequiredService<WorkspaceContextLinks>().Resolve(context, default).WorkspaceId).IsEqualTo(arranged.Hidden);
         await Assert.That(subject.Link(arranged.Permitted, new("host/account", "visible-thread"), "thread", default).WorkspaceId).IsEqualTo(arranged.Permitted);
     }
@@ -181,8 +185,8 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(await subject.QueryAsync("hidden", CancellationToken.None)).IsEmpty();
         await Assert.That((await subject.GetAsync(permitted.Id, CancellationToken.None))!.Id).IsEqualTo(permitted.Id);
         await Assert.That((await subject.GetAsync("FND-0001", CancellationToken.None))!.Id).IsEqualTo(permitted.Id);
-        await Assert.That(await subject.GetAsync(hidden.Id, CancellationToken.None)).IsNull();
-        await Assert.That(await subject.GetAsync("FND-0002", CancellationToken.None)).IsNull();
+        await Assert.That(() => subject.GetAsync(hidden.Id, CancellationToken.None).AsTask()).ThrowsExactly<ReviewNotFoundException>();
+        await Assert.That(() => subject.GetAsync("FND-0002", CancellationToken.None).AsTask()).ThrowsExactly<ReviewNotFoundException>();
         await Assert.That((await all.GetAsync("FND-0002", CancellationToken.None))!.Id).IsEqualTo(hidden.Id);
         await Assert.That((await all.QueryAsync(null, CancellationToken.None)).Count).IsEqualTo(2);
     }
@@ -479,6 +483,9 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That((await subject.RegisterAsync(FlagRequest("free", arranged.Permitted, arranged.PermittedRepository), CancellationToken.None)).Id).IsEqualTo("free");
     }
 
+    /// <summary>
+    /// Verifies Index reads and writes stay within the host's workspace permissions.
+    /// </summary>
     [Test]
     public async Task Index_LimitedHost_ListsAndReadsOnlyPermittedWorkspaces()
     {
@@ -500,14 +507,17 @@ public sealed class WorkspaceAccessTests : IDisposable
         IndexSources sources = await subject.Catalogs.SourcesAsync(arranged.Permitted, "research", CancellationToken.None);
         await Assert.That((sources.Folders.Single()).WorkspaceId).IsEqualTo(arranged.Permitted);
         await Assert.That((sources.Documents.Single()).Id).IsEqualTo(permittedDocument);
-        await Assert.That(() => subject.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
         await Assert.That(await subject.Documents.ReadMarkdownAsync(arranged.Permitted, "research", permittedDocument, CancellationToken.None)).IsEqualTo("# Permitted.md\n");
-        await Assert.That(() => subject.Documents.ReadMarkdownAsync(arranged.Hidden, "research", hiddenDocument, CancellationToken.None)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Dossiers.ListDossiersAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Documents.ReadMarkdownAsync(arranged.Hidden, "research", hiddenDocument, CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
+        await Assert.That(() => subject.Catalogs.CreateIndex(arranged.Hidden, "other", "Other", "", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
+        await Assert.That(() => subject.Dossiers.ListDossiersAsync(arranged.Hidden, "research", CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
         await Assert.That(((await open.Catalogs.SourcesAsync(arranged.Hidden, "research", CancellationToken.None)).Documents.Single()).Id).IsEqualTo(hiddenDocument);
     }
 
+    /// <summary>
+    /// Rejects summary request handles from workspaces outside the host's permissions.
+    /// </summary>
     [Test]
     public async Task IndexSummaries_LimitedHost_RejectsRequestHandlesForHiddenWorkspaces()
     {
@@ -523,9 +533,9 @@ public sealed class WorkspaceAccessTests : IDisposable
 
         // Assert
         await Assert.That(actual).IsEqualTo("# Permitted.md\n");
-        await Assert.That(() => subject.Summaries.ReadSummaryAsync(hidden, CancellationToken.None)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Summaries.SummaryStatusAsync(hidden, CancellationToken.None)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => subject.Summaries.SaveSummary(hidden, ["Written by a limited host."], null)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => subject.Summaries.ReadSummaryAsync(hidden, CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
+        await Assert.That(() => subject.Summaries.SummaryStatusAsync(hidden, CancellationToken.None)).ThrowsExactly<IndexNotFoundException>();
+        await Assert.That(() => subject.Summaries.SaveSummary(hidden, ["Written by a limited host."], null)).ThrowsExactly<IndexNotFoundException>();
         await Assert.That((await open.Summaries.SummaryStatusAsync(hidden, CancellationToken.None)).Completed).IsFalse();
         await Assert.That(await open.Summaries.ReadSummaryAsync(hidden, CancellationToken.None)).IsEqualTo("# Hidden.md\n");
     }
@@ -559,6 +569,36 @@ public sealed class WorkspaceAccessTests : IDisposable
         await Assert.That(own).IsEqualTo(retained with { WorkspaceId = arranged.Permitted });
         await Assert.That(subject.List(arranged.Permitted, default).Single()).IsEqualTo(own);
         await Assert.That(subject.Find(arranged.Permitted, retained.Id, default)).IsEqualTo(own);
+    }
+
+    [Test]
+    public async Task WorkspaceFolders_LimitedHost_ReadsAndSavesOnlyForPermittedWorkspacesAndStillCountsEveryTakenFolder()
+    {
+        // Arrange
+        Arrangement arranged = await ArrangeAsync(_directory);
+        await using ServiceProvider open = Sut(WorkspaceAccess.Unrestricted);
+        await using ServiceProvider limited = Sut(WorkspaceAccess.Only(arranged.Permitted));
+        IWorkspaceFolderStorage all = open.GetRequiredService<IWorkspaceFolderStorage>();
+        string taken = Path.Combine(_directory.Path, "hidden-folder");
+        await Assert.That(all.Save(arranged.Hidden, WorkspaceLayout.Create(taken), default)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        IWorkspaceFolderStorage subject = limited.GetRequiredService<IWorkspaceFolderStorage>();
+
+        // Act
+        StoredWorkspaceFolder? actual = subject.Find(arranged.Hidden, default);
+
+        // Assert
+        await Assert.That(actual).IsNull();
+        await Assert.That(subject.Save(arranged.Hidden, WorkspaceLayout.Create(Path.Combine(_directory.Path, "other")), default)).IsEqualTo(WorkspaceFolderSaveOutcome.WorkspaceUnavailable);
+        await Assert.That(subject.Save(arranged.Hidden, null, default)).IsEqualTo(WorkspaceFolderSaveOutcome.WorkspaceUnavailable);
+        await Assert.That(subject.OtherFolders(arranged.Hidden, default)).IsEmpty();
+        await Assert.That(all.Find(arranged.Hidden, default)).IsEqualTo(new StoredWorkspaceFolder(taken, false));
+
+        // The hidden workspace's folder still counts for the permitted one, because both share the host's disk.
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(Path.Combine(taken, "inner")), default)).IsEqualTo(WorkspaceFolderSaveOutcome.FolderUnavailable);
+        await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(null, false));
+        string own = Path.Combine(_directory.Path, "permitted-folder");
+        await Assert.That(subject.Save(arranged.Permitted, WorkspaceLayout.Create(own), default)).IsEqualTo(WorkspaceFolderSaveOutcome.Saved);
+        await Assert.That(subject.Find(arranged.Permitted, default)).IsEqualTo(new StoredWorkspaceFolder(own, false));
     }
 
     [Test]
@@ -699,6 +739,7 @@ public sealed class WorkspaceAccessTests : IDisposable
             services.AddSingleton(assignments);
         }
         services.AddWorkspacePersistence(path, access);
+        services.AddSingleton<IWorkspaceFolderFiles, Epic.Infra.Git.WorkspaceFolderFiles>();
         services.AddReviewsPersistence(path);
         services.AddIndexDataSql(path);
         services.AddSingleton<WorkspaceContextLinks>();
@@ -752,7 +793,7 @@ public sealed class WorkspaceAccessTests : IDisposable
         })
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, name, name);
-            db.InsertRepository(repository.ToString("D"), organization, "Local");
+            db.InsertRepository(repository.ToString("D"), organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository.ToString("D"), workspace.ToString("D"), organization, name, name.ToUpperInvariant(), "C:/checkouts/" + name);
         }
 

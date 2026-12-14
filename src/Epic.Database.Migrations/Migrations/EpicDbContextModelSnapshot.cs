@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261207230241_RecordScenarioCreations";
+    public override string LastMigrationId => "20261208211748_RetainCheckoutProvenance";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -120,6 +120,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -134,7 +138,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "Name")
+                b.HasIndex("DomainId", "NameKey")
                     .IsUnique();
 
                 b.ToTable("DesignerConcepts");
@@ -206,6 +210,10 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("TEXT")
                     .UseCollation("NOCASE");
 
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("Notes")
                     .IsRequired()
                     .HasColumnType("TEXT");
@@ -219,7 +227,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("DomainId", "ConceptId", "Name")
+                b.HasIndex("DomainId", "ConceptId", "NameKey")
                     .IsUnique();
 
                 b.ToTable("DesignerFields");
@@ -1682,14 +1690,195 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasColumnType("TEXT");
 
+                b.Property<string>("OwnerWorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
                 b.Property<string>("ShortName")
                     .HasColumnType("TEXT");
 
                 b.HasKey("RepositoryId");
 
+                b.HasIndex("OwnerWorkspaceId", "OrganizationId");
+
                 b.ToTable("Repositories", t =>
                     {
                         t.HasCheckConstraint("CK_Repositories_Origin", "Origin IN ('Unknown', 'Local', 'GitHub', 'AzureDevOps')");
+                    });
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutDeletionRow", b =>
+            {
+                b.Property<string>("DeletionId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Moves")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("Released")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("DeletionId");
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceCheckoutDeletions");
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutLinkRow", b =>
+            {
+                b.Property<string>("LinkId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutIdentity")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutNameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CloneUrl")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ConnectionId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("GitConfiguration")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("GitDirectoryIdentity")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Locator")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("NativeRepositoryId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Provider")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ProviderOrganization")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<bool>("RelinksExisting")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("RepositoryId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ShortKey")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("LinkId");
+
+                b.HasIndex("WorkspaceId", "CheckoutNameKey")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.HasIndex("OrganizationId", "ConnectionId", "Provider", "NativeRepositoryId")
+                    .IsUnique();
+
+                b.ToTable("WorkspaceCheckoutLinks");
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
+            {
+                b.Property<string>("OperationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutName")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("CheckoutNameKey")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Failure")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("HeartbeatUtc")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("HostId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Kind")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("LayoutIdentity")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OrganizationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OperationId");
+
+                b.HasIndex("WorkspaceId", "CheckoutNameKey")
+                    .IsUnique();
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceCheckoutOperations", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceCheckoutOperations_Kind", "Kind IN ('Link', 'Clone', 'Change')");
                     });
             });
 
@@ -1746,6 +1935,28 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("WorkspaceProviderConnections");
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
+            {
+                b.Property<string>("OrganizationId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Authority")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("WorkspaceId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("OrganizationId", "Authority");
+
+                b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.ToTable("WorkspaceRecentSelections", t =>
+                    {
+                        t.HasCheckConstraint("CK_WorkspaceRecentSelections_Authority", "length(Authority) <= 256");
+                    });
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRepositoryRow", b =>
             {
                 b.Property<string>("RepositoryId")
@@ -1772,12 +1983,12 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("RepositoryId");
 
-                b.HasIndex("RepositoryId", "OrganizationId");
-
                 b.HasIndex("WorkspaceId", "CheckoutNameKey")
                     .IsUnique();
 
                 b.HasIndex("WorkspaceId", "OrganizationId");
+
+                b.HasIndex("RepositoryId", "OrganizationId", "WorkspaceId");
 
                 b.ToTable("WorkspaceRepositories");
             });
@@ -1789,6 +2000,9 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Code")
                     .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Folder")
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Name")
@@ -2325,6 +2539,46 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.RepositoryRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("OwnerWorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutDeletionRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutLinkRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceCheckoutOperationRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceContextBindingRow", b =>
             {
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
@@ -2352,19 +2606,29 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRecentSelectionRow", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId", "OrganizationId")
+                    .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.WorkspaceRepositoryRow", b =>
             {
-                b.HasOne("Epic.Workspace.Data.Sql.Rows.RepositoryRow", "Repository")
-                    .WithMany()
-                    .HasForeignKey("RepositoryId", "OrganizationId")
-                    .HasPrincipalKey("RepositoryId", "OrganizationId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
                 b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", "Workspace")
                     .WithMany("Checkouts")
                     .HasForeignKey("WorkspaceId", "OrganizationId")
                     .HasPrincipalKey("WorkspaceId", "OrganizationId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.RepositoryRow", "Repository")
+                    .WithMany()
+                    .HasForeignKey("RepositoryId", "OrganizationId", "WorkspaceId")
+                    .HasPrincipalKey("RepositoryId", "OrganizationId", "OwnerWorkspaceId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 

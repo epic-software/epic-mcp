@@ -327,14 +327,14 @@ public sealed class ReviewsStorageContractTests : IDisposable
             """);
 
         // Act
-        Func<Task<FindingResponse?>> act = () => store.Findings.GetAsync(registered.Id, Token).AsTask();
+        Func<Task> act = () => store.Findings.GetAsync(registered.Id, Token).AsTask();
 
         // Assert
         ReviewStorageException error = (await Assert.That(act).ThrowsExactly<ReviewStorageException>())!;
 
         await Assert.That(error.Failure).IsEqualTo(ReviewStorageFailure.Unavailable);
         await Assert.That(error.InnerException).IsTypeOf<InvalidDataException>();
-        await Assert.That(error.InnerException!.InnerException).IsAssignableTo<ArgumentException>();
+        await Assert.That(error.InnerException!.InnerException).IsTypeOf<ReviewRuleException>();
     }
 
     [Test, Property("Requirement", "review-storage-failures")]

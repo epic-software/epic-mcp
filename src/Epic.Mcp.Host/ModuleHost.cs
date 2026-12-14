@@ -1,4 +1,5 @@
 using System.Net;
+using Epic.Configuration;
 using Epic.Mcp;
 using Microsoft.Extensions.Logging.Console;
 
@@ -68,6 +69,12 @@ public static class ModuleHost
             }
 
             using IHost host = builder is WebApplicationBuilder application ? application.Build() : ((HostApplicationBuilder)builder).Build();
+            IEnumerable<string> moduleActions = modules.SelectMany(module => module.Capabilities.Select(capability => capability.Action)
+                .Concat(module.ToolOnlyActions));
+            IEnumerable<string> settingsActions = host.Services.GetServices<IConfigurationOwner>()
+                .Select(owner => owner.DescribePage()).SelectMany(page => new[] { page.ReadAction, page.SaveAction });
+            permissions.ValidateKnownActions(moduleActions.Concat(settingsActions));
+
             ILoggerFactory loggers = host.Services.GetRequiredService<ILoggerFactory>();
             using var operationFailures = OperationFailureLog.Start(loggers);
             ILogger logger = loggers.CreateLogger("Epic.Mcp.Startup");

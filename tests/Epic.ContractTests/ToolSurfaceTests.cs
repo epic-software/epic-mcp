@@ -193,7 +193,7 @@ public sealed class ToolSurfaceTests
         Tool tool = (await ToolSurface.ListAsync(Complete, cancellationToken: cancellationToken)).Single();
 
         // Act
-        IReadOnlyList<string> actual = ToolSurface.ResultProblems(tool, ToolResults.Error("The note does not exist."));
+        IReadOnlyList<string> actual = ToolSurface.ResultProblems(tool, ToolResults.Error(ModuleFailure.NotFound, "The note does not exist."));
 
         // Assert
         await Assert.That(actual).IsEquivalentTo(new[] { "surface_note_read: the result is an error." }, CollectionOrdering.Matching);

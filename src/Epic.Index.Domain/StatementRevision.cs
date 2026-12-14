@@ -50,32 +50,32 @@ public sealed class StatementRevision
     /// <param name="sourceReferences">The complete evidence sequence, without null entries.</param>
     /// <param name="createdAt">The caller-supplied save time.</param>
     /// <param name="revisionId">A nonempty reserved revision identity, or null to allocate one.</param>
-    /// <exception cref="ArgumentNullException">Content or sources are null.</exception>
-    /// <exception cref="ArgumentException">An identity, content or source entry is invalid.</exception>
+    /// <exception cref="ArgumentNullException">The source sequence is null.</exception>
+    /// <exception cref="IndexRuleException">An identity, content or source entry is invalid.</exception>
     public StatementRevision(Guid dossierId, Guid statementId, string content,
         IEnumerable<SourceReference> sourceReferences, DateTimeOffset createdAt, Guid? revisionId = null)
     {
         if (dossierId == Guid.Empty)
         {
-            throw new ArgumentException("A dossier ID is required.", nameof(dossierId));
+            throw new IndexRuleException("A dossier ID is required.", nameof(dossierId));
         }
 
         if (statementId == Guid.Empty)
         {
-            throw new ArgumentException("A statement ID is required.", nameof(statementId));
+            throw new IndexRuleException("A statement ID is required.", nameof(statementId));
         }
 
         if (revisionId == Guid.Empty)
         {
-            throw new ArgumentException("A revision ID is required.", nameof(revisionId));
+            throw new IndexRuleException("A revision ID is required.", nameof(revisionId));
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(content);
+        IndexRuleException.RequireText(content);
         ArgumentNullException.ThrowIfNull(sourceReferences);
         SourceReferences = sourceReferences.ToImmutableArray();
         if (SourceReferences.Any(reference => reference is null))
         {
-            throw new ArgumentException("Source references cannot contain null entries.", nameof(sourceReferences));
+            throw new IndexRuleException("Source references cannot contain null entries.", nameof(sourceReferences));
         }
 
         RevisionId = revisionId ?? Guid.NewGuid();

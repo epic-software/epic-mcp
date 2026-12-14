@@ -1,4 +1,4 @@
-import { createContext, Fragment, useContext } from "react"
+import { createContext, Fragment, useContext, type ReactNode } from "react"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "./breadcrumb.tsx"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select.tsx"
 import { followPage, PageNavigation } from "../chrome/leave-guard.tsx"
@@ -30,25 +30,28 @@ export function WorkspaceDialogSelect() {
   return navigation && <WorkspaceSelect navigation={navigation} />
 }
 
-export function AppBreadcrumbs({ crumbs, inert }: { crumbs: AppBreadcrumb[]; inert?: boolean }) {
+export function AppBreadcrumbs({ crumbs, sidebarTrigger, inert }: { crumbs: AppBreadcrumb[]; sidebarTrigger?: ReactNode; inert?: boolean }) {
   const workspaceNavigation = useContext(WorkspaceNavigation)
   const navigate = useContext(PageNavigation)
-  if (!workspaceNavigation && !crumbs.length) return null
-  return <Breadcrumb className="min-w-0 flex-1 overflow-x-auto">
-    <BreadcrumbList className="w-max flex-nowrap text-sm font-medium">
-      {workspaceNavigation && <BreadcrumbItem>
-        <WorkspaceSelect navigation={workspaceNavigation} />
-      </BreadcrumbItem>}
-      {crumbs.map(({ title, href, onSelect, disabled }, index) => <Fragment key={`${index}-${title}`}>
-        {(workspaceNavigation || index > 0) && <BreadcrumbSeparator className="shrink-0" />}
-        <BreadcrumbItem inert={inert}>
-          {onSelect ? <BreadcrumbLink asChild className="cursor-pointer underline-offset-4 hover:underline focus-visible:underline">
-            <button type="button" disabled={disabled} onClick={onSelect}>{title}</button>
-          </BreadcrumbLink> : index === crumbs.length - 1 ? <BreadcrumbPage>{title}</BreadcrumbPage>
-            : href ? <BreadcrumbLink href={href} className="underline-offset-4 hover:underline focus-visible:underline" onClick={followPage(navigate, href)}>{title}</BreadcrumbLink>
-              : <span>{title}</span>}
-        </BreadcrumbItem>
-      </Fragment>)}
-    </BreadcrumbList>
+  if (!sidebarTrigger && !workspaceNavigation && !crumbs.length) return null
+  return <Breadcrumb className="flex min-w-0 flex-1 items-center gap-3">
+    {sidebarTrigger}
+    <div className="min-w-0 overflow-x-auto">
+      <BreadcrumbList className="w-max flex-nowrap text-sm font-medium">
+        {workspaceNavigation && <BreadcrumbItem>
+          <WorkspaceSelect navigation={workspaceNavigation} />
+        </BreadcrumbItem>}
+        {crumbs.map(({ title, href, onSelect, disabled }, index) => <Fragment key={`${index}-${title}`}>
+          {(workspaceNavigation || index > 0) && <BreadcrumbSeparator className="shrink-0" />}
+          <BreadcrumbItem inert={inert}>
+            {onSelect ? <BreadcrumbLink asChild className="cursor-pointer underline-offset-4 hover:underline focus-visible:underline">
+              <button type="button" disabled={disabled} onClick={onSelect}>{title}</button>
+            </BreadcrumbLink> : index === crumbs.length - 1 ? <BreadcrumbPage>{title}</BreadcrumbPage>
+              : href ? <BreadcrumbLink href={href} className="underline-offset-4 hover:underline focus-visible:underline" onClick={followPage(navigate, href)}>{title}</BreadcrumbLink>
+                : <span>{title}</span>}
+          </BreadcrumbItem>
+        </Fragment>)}
+      </BreadcrumbList>
+    </div>
   </Breadcrumb>
 }

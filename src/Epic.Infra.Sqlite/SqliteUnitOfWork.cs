@@ -39,18 +39,13 @@ public sealed class SqliteUnitOfWork<TContext>(
     public T Read<T>(Func<TContext, T> read, Func<Exception, Exception?> translate, CancellationToken cancellationToken) =>
         Run(lease =>
         {
-            TContext db = PrepareRead(lease.Context);
-            cancellationToken.ThrowIfCancellationRequested();
-            db.Database.OpenConnection();
-            lease.Snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
-            lease.Transaction = db.Database.UseTransaction(lease.Snapshot);
-            T result = read(db);
+            T result = read(BeginSnapshot(lease, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
             return result;
         }, (error, _) => translate(error), cancellationToken);
 
     /// <summary>
-    /// Materializes a cancellable read in one deferred snapshot.
+    /// Awaits the caller's cancellable read in the same deferred snapshot used by synchronous reads.
     /// </summary>
     public async Task<T> ReadAsync<T>(Func<TContext, Task<T>> read, Func<Exception, Exception?> translate,
         CancellationToken cancellationToken)
@@ -59,12 +54,8 @@ public sealed class SqliteUnitOfWork<TContext>(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            lease = new WriteLease(await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false));
-            TContext db = PrepareRead(lease.Context);
-            await db.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
-            lease.Snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
-            lease.Transaction = await db.Database.UseTransactionAsync(lease.Snapshot, cancellationToken).ConfigureAwait(false);
-            T result = await read(db).ConfigureAwait(false);
+            lease = new WriteLease(factory.CreateDbContext());
+            T result = await read(BeginSnapshot(lease, cancellationToken)).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             lease.Close();
             return result;
@@ -79,6 +70,17 @@ public sealed class SqliteUnitOfWork<TContext>(
 
             throw;
         }
+    }
+
+    private TContext BeginSnapshot(WriteLease lease, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        TContext db = PrepareRead(lease.Context);
+        // Microsoft.Data.Sqlite opens and enlists synchronously even through its async API.
+        db.Database.OpenConnection();
+        lease.Snapshot = ((SqliteConnection)db.Database.GetDbConnection()).BeginTransaction(deferred: true);
+        lease.Transaction = db.Database.UseTransaction(lease.Snapshot);
+        return db;
     }
 
     private TContext PrepareRead(TContext db)

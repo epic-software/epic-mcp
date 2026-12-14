@@ -27,7 +27,7 @@ public sealed record ReviseFlag(string FlagId, Guid WorkspaceId, string Revision
     /// <exception cref="ReviewValidationException">Evidence is incoherent or required text is blank.</exception>
     public ConcernContentRevision ToRevision(string repositoryKey) => ReviewAdmission.Admit(() =>
     {
-        ArgumentNullException.ThrowIfNull(Evidence);
+        ReviewAdmission.Require(Evidence);
         RevisionReference reference = RevisionReferences.For(repositoryKey, RevisionId);
         ConcernContent content = EvidencePayloadMapper.ToContent(Evidence, Title, ShortDescription, Severity.ToString());
         return new ConcernContentRevision(reference, FlagReport.SchemaVersion, content, FlagReport.ToBytes(ReportMarkdown));

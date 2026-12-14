@@ -10,6 +10,18 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
 {
     private const int MaximumRefPages = 8;
 
+    /// <summary>
+    /// Lists visible repositories across the projects of the approved Azure DevOps organization.
+    /// </summary>
+    public async Task<ResolvedHostedRepository[]> ListAsync(WorkspaceProviderConnection connection, CancellationToken cancellationToken)
+    {
+        JsonElement payload = await http.JsonAsync(connection,
+            Build(connection, "_apis/git/repositories", "/_apis/git/repositories", "includeHidden=false"), cancellationToken)
+            .ConfigureAwait(false);
+        return HostedGitJson.Array(payload, "value").Select(entry => ReadRepository(connection, entry)).ToArray();
+    }
+
+
     /// <inheritdoc />
     public Task<ResolvedHostedRepository> FindAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken)
     {
@@ -136,6 +148,11 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     private async Task<ResolvedHostedRepository> ReadRepositoryAsync(WorkspaceProviderConnection connection, HostedProviderRoute route, CancellationToken cancellationToken)
     {
         JsonElement payload = await http.JsonAsync(connection, route, cancellationToken).ConfigureAwait(false);
+        return ReadRepository(connection, payload);
+    }
+
+    private static ResolvedHostedRepository ReadRepository(WorkspaceProviderConnection connection, JsonElement payload)
+    {
         string project = HostedGitJson.Text(HostedGitJson.Member(payload, "project"), "name");
         string name = HostedGitJson.Text(payload, "name");
         if (!Guid.TryParse(HostedGitJson.Text(payload, "id"), out Guid id) || id == Guid.Empty || !ValidSegment(project) || !ValidSegment(name))
@@ -156,6 +173,9 @@ internal sealed class AdoHostedGitProvider(HostedProviderHttp http) : IHostedGit
     private static HostedProviderRoute Build(WorkspaceProviderConnection connection, string path, string template, string query = "") =>
         new(new Uri(connection.ServiceUrl, $"{path}?api-version=7.1&{query}"), "/{organization}" + template);
 
-    private static bool ValidSegment(string value) => !string.IsNullOrWhiteSpace(value) && value is not ("." or "..")
+    /// <summary>
+    /// Admits a decoded project or repository name as one route segment.
+    /// </summary>
+    internal static bool ValidSegment(string value) => !string.IsNullOrWhiteSpace(value) && value is not ("." or "..")
         && !value.Any(character => char.IsControl(character) || character is '/' or '\\');
 }

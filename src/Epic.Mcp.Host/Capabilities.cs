@@ -46,6 +46,17 @@ public sealed class CapabilityAuthorization : ICapabilityAuthorization
     public string Policy { get; }
 
     /// <summary>
+    /// Rejects an allow-list action that the selected modules or settings owners do not declare.
+    /// </summary>
+    internal void ValidateKnownActions(IEnumerable<string> actions)
+    {
+        if (_allowed is not null && !_allowed.IsSubsetOf(actions))
+        {
+            throw new ModuleException("MOD023", "MCP_ALLOWED_ACTIONS contains an action that no selected module or settings page declares.");
+        }
+    }
+
+    /// <summary>
     /// Checks underlying permission without acquiring or queuing a permit.
     /// </summary>
     /// <param name="action">Ordinal action identifier.</param>

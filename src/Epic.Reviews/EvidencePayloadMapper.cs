@@ -19,10 +19,10 @@ public static class EvidencePayloadMapper
     /// <param name="shortDescription">The authored concern and consequence.</param>
     /// <param name="severity">The severity label to validate.</param>
     /// <returns>Validated evidence preserving supplied order and provenance.</returns>
-    /// <exception cref="ArgumentException">A required field, entry, source pin or evidence relationship is invalid.</exception>
+    /// <exception cref="ReviewRuleException">A required field, entry, source pin or evidence relationship is invalid.</exception>
     public static ConcernContent ToContent(EvidencePayload payload, string title, string shortDescription, string severity) => new(
         title, shortDescription, new(severity), payload.Reporter is null ? null : new(payload.Reporter.DisplayName, payload.Reporter.Initials, payload.Reporter.ExternalSubject),
-        Map(payload.CodeExcerpts, excerpt => new CodeExcerpt(ToDomain(excerpt.Reference ?? throw new ArgumentException("An excerpt requires a source location.")), excerpt.Text, excerpt.Id)),
+        Map(payload.CodeExcerpts, excerpt => new CodeExcerpt(ToDomain(excerpt.Reference ?? throw new ReviewRuleException("An excerpt requires a source location.", nameof(excerpt.Reference))), excerpt.Text, excerpt.Id)),
         payload.ClaimAssessment is null ? null : new(payload.ClaimAssessment), payload.ChainOfEvents is null ? null : new(Map(payload.ChainOfEvents, step => new ChainOfEventsStep(step.Description, step.CodeExcerptId))!),
         payload.ReproductionReport is { } reproduction ? ToDomain(reproduction) : null,
         Map(payload.Citations, citation => new Citation(citation.Reference, citation.Description,
@@ -47,7 +47,7 @@ public static class EvidencePayloadMapper
     /// </summary>
     /// <param name="payload">The caller's source location.</param>
     /// <returns>A validated source reference.</returns>
-    /// <exception cref="ArgumentException">The source location is invalid.</exception>
+    /// <exception cref="ReviewRuleException">The source location is invalid.</exception>
     public static CodeReference ToDomain(CodeLocationPayload payload) =>
         new(new(payload.RepositoryKey), payload.Commit, payload.Path, payload.Lines is null ? null : new(payload.Lines));
 
@@ -60,7 +60,7 @@ public static class EvidencePayloadMapper
         new(value.RepositoryKey.Value, value.Commit, value.Path, value.Lines?.Value);
 
     private static EvidenceList<T>? Map<TPayload, T>(TPayload[]? items, Func<TPayload, T> map) where T : notnull =>
-        items is null ? null : new(items.Select(item => map(item ?? throw new ArgumentException("Evidence arrays require non-null entries."))));
+        items is null ? null : new(items.Select(item => map(item ?? throw new ReviewRuleException("Evidence arrays require non-null entries."))));
 
     private static ReproductionReport ToDomain(ReproductionPayload payload) => new(payload.Plan,
         Map(payload.ExecutionRuns, run => new ExecutionRun(ToOutcome(run), run.SuppliedBy, run.Output)),
@@ -73,7 +73,7 @@ public static class EvidencePayloadMapper
     private static ExecutionOutcome ToOutcome(ExecutionPayload payload) =>
         Enum.TryParse<ExecutionOutcome>(payload.Outcome, out ExecutionOutcome outcome) && outcome.ToString() == payload.Outcome && Enum.IsDefined(outcome)
             ? outcome
-            : throw new ArgumentException("Invalid execution outcome.", nameof(payload));
+            : throw new ReviewRuleException("Invalid execution outcome.", nameof(payload.Outcome));
 
     private static VerificationObservation ToDomain(ObservationPayload payload) => new(new(payload.Id), new(new(new(payload.RevisionRepositoryKey)), new(payload.RevisionId)),
         new(new(payload.SourceRepositoryKey), payload.SourceCommit, payload.Location is { } location ? ToDomain(location) : null), new(payload.Outcome),

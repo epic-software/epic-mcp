@@ -94,24 +94,37 @@ function Get-ReleaseManifestHash([string]$ReleaseUrl, [string]$Tag, [string]$Ass
   return $entry.Value
 }
 
-function Read-ClientChoice($Codex, $Claude, $Junie) {
+function Invoke-InstallStep([string]$Activity, [scriptblock]$Action) {
+  $ProgressPreference = if ($showProgress) { 'Continue' } else { 'SilentlyContinue' }
+  if ($showProgress) { Write-Progress -Activity $Activity }
+  try { & $Action }
+  finally {
+    if ($showProgress) { Write-Progress -Activity $Activity -Completed }
+  }
+}
+
+function Read-ClientChoices($Codex, $Claude, $Junie) {
   $codexStatus = if ($Codex) { 'CLI detected, register Epic' } else { 'CLI unavailable, show command' }
   $claudeStatus = if ($Claude) { 'CLI detected, register Epic' } else { 'CLI unavailable, show command' }
   $junieStatus = if ($Junie) { 'CLI detected, set up user config and show IDE setup' } else { 'CLI unavailable, show IDE setup' }
-  Write-Host "`nChoose an Epic MCP client"
+  Write-Host "`nChoose Epic MCP clients"
   Write-Host "  1) Codex ($codexStatus)"
   Write-Host "  2) Claude Code ($claudeStatus)"
   Write-Host "  3) JetBrains Junie ($junieStatus)"
   Write-Host '  4) Skip client setup'
   while ($true) {
-    $choice = Read-Host 'Select [1-4, Enter skips]'
-    switch ([string]$choice) {
-      '1' { return 'codex' }
-      '2' { return 'claude' }
-      '3' { return 'junie' }
-      { $_ -in '', '4' } { return 'skip' }
-      default { Write-Host 'Enter 1, 2, 3, or 4.' }
+    $choice = (Read-Host 'Select numbers separated by commas (e.g. 1,3; Enter skips)') -replace '[ \t]', ''
+    if (-not $choice -or $choice -eq '4') { return 'skip' }
+    if ($choice -notmatch '^[1-3](?:,[1-3])*$') {
+      Write-Host 'Enter 1, 2, or 3 separated by commas, or 4 to skip.'
+      continue
     }
+    $numbers = $choice.Split(',')
+    # Use menu order and process each selected client once.
+    if ($numbers -contains '1') { 'codex' }
+    if ($numbers -contains '2') { 'claude' }
+    if ($numbers -contains '3') { 'junie' }
+    return
   }
 }
 
@@ -191,6 +204,9 @@ function Add-JunieUserServer([string]$Json) {
   Write-Host "Registered Epic with Junie CLI at $configPath. Check its status with /mcp."
 }
 
+$interactive = -not $env:CI -and $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
+$showProgress = $interactive -and -not [Console]::IsErrorRedirected
+
 New-Item -ItemType Directory -Force -Path $base | Out-Null
 try { New-Item -ItemType Directory -Path $lock -ErrorAction Stop | Out-Null }
 catch { throw "Another installation is active. If it was interrupted, stop Epic and remove $lock before retrying." }
@@ -235,7 +251,9 @@ try {
     $archive = Join-Path $stage $asset
     $releaseUrl = "$repo/releases/download/$Version"
     if ($manifestPolicy -ceq 'required') { $expected = Get-ReleaseManifestHash $releaseUrl $Version $asset }
-    Invoke-WebRequest "$releaseUrl/$asset" -OutFile $archive -UseBasicParsing
+    Invoke-InstallStep "Downloading Epic $Version..." {
+      Invoke-WebRequest "$releaseUrl/$asset" -OutFile $archive -UseBasicParsing
+    }
     $actual = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash
     if ($manifestPolicy -ceq 'required') {
       if ($actual -ne $expected) { throw "Checksum verification failed: $asset differs from the signed manifest of $Version." }
@@ -270,12 +288,14 @@ try {
     Write-Host '[3/4] Preparing a database copy. Stop all clients using Epic before updating.'
     New-Item -ItemType Directory -Force -Path $databaseStage | Out-Null
     $maintenance = Join-Path $contents 'Epic.Database.Migrations.exe'
-    if (Test-Path -LiteralPath $Database -PathType Leaf) {
-      & $maintenance copy $Database $candidate
-      if ($LASTEXITCODE) { throw 'Database copy failed. The active installation was kept.' }
+    Invoke-InstallStep 'Preparing your database...' {
+      if (Test-Path -LiteralPath $Database -PathType Leaf) {
+        & $maintenance copy $Database $candidate
+        if ($LASTEXITCODE) { throw 'Database copy failed. The active installation was kept.' }
+      }
+      & $maintenance prepare $candidate
+      if ($LASTEXITCODE) { throw 'Database preparation failed. The active installation was kept.' }
     }
-    & $maintenance prepare $candidate
-    if ($LASTEXITCODE) { throw 'Database preparation failed. The active installation was kept.' }
     if ((Test-Path -LiteralPath "$Database-wal") -or (Test-Path -LiteralPath "$Database-shm")) { throw 'Stop all Epic clients before updating. The active database still has SQLite sidecar files.' }
     Write-Host '[4/4] Activating the verified release...'
     try {
@@ -306,13 +326,14 @@ try {
   $codex = $null
   $claude = $null
   $junie = $null
+  $clients = @($Client)
   if (-not $Client) {
-    $Client = 'codex'
-    if (-not $env:CI -and $Host.Name -eq 'ConsoleHost' -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected) {
+    $clients = @('codex')
+    if ($interactive) {
       $codex = Get-Command -Name codex -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
       $claude = Get-Command -Name claude -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
       $junie = Get-Command -Name junie -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-      try { $Client = Read-ClientChoice $codex $claude $junie }
+      try { $clients = @(Read-ClientChoices $codex $claude $junie) }
       catch [System.Management.Automation.PSInvalidOperationException] { $codex = $null }
     }
   }
@@ -322,18 +343,19 @@ try {
   $hostArgument = $hostPath -replace "['\u2018\u2019]", '$0$0'
   # Batch shims interpret command-shell metacharacters in paths.
   $canUseBatch = ($Database + $hostPath) -notmatch '[%&|<>^!()]'
-  switch ($Client) {
+  # A switch handles each element in order. Continue to the next client after a successful registration.
+  switch ($clients) {
     'codex' {
       if ($codex -and ($canUseBatch -or $codex.Source -notmatch '\.(cmd|bat)$')) {
         $existing = Invoke-McpCommand $codex.Source @('mcp', 'get', 'epic', '--json')
         if ($existing.ExitCode -eq 0) {
           Write-Host 'Codex already has an epic entry. Review it with: codex mcp get epic --json'
-          break
+          continue
         }
         # Codex add can replace an entry. Proceed only on the CLI's specific missing-server result.
         if (($existing.Output | ForEach-Object ToString) -ccontains "Error: No MCP server named 'epic' found.") {
           $registration = Invoke-McpCommand $codex.Source @('mcp', 'add', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
-          if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Codex.'; break }
+          if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Codex.'; continue }
         }
       }
       Write-Host 'Register with Codex. Check for an existing entry first with: codex mcp get epic --json'
@@ -343,7 +365,7 @@ try {
       if ($claude -and ($canUseBatch -or $claude.Source -notmatch '\.(cmd|bat)$')) {
         # Claude Code rejects duplicate names in the requested scope.
         $registration = Invoke-McpCommand $claude.Source @('mcp', 'add', '--scope', 'user', '--transport', 'stdio', 'epic', '--env', "EPIC_DATABASE=$Database", '--env', "MCP_MODULES=$modules", '--', $hostPath)
-        if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Claude Code (user scope).'; break }
+        if ($registration.ExitCode -eq 0) { Write-Host 'Registered Epic with Claude Code (user scope).'; continue }
       }
       Write-Host 'Register with Claude Code (user scope). If epic already exists, review it with: claude mcp get epic'
       Write-Host "claude mcp add --scope user --transport stdio epic --env '$databaseArgument' --env 'MCP_MODULES=$modules' -- '$hostArgument'"

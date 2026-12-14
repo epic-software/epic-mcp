@@ -30,21 +30,21 @@ public sealed class DossierPage
     /// <summary>
     /// Admits a page only when every placement preserves its Markdown.
     /// </summary>
-    /// <exception cref="ArgumentNullException">The title or content is null.</exception>
-    /// <exception cref="ArgumentException">The identity, title, placement entries or offsets are invalid.</exception>
+    /// <exception cref="ArgumentNullException">The content is null.</exception>
+    /// <exception cref="IndexRuleException">The identity, title, placement entries or offsets are invalid.</exception>
     public DossierPage(Guid id, string title, string content, IEnumerable<StatementPlacement>? statementEmbeds = null)
     {
         if (id == Guid.Empty)
         {
-            throw new ArgumentException("A page ID is required.", nameof(id));
+            throw new IndexRuleException("A page ID is required.", nameof(id));
         }
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(title);
+        IndexRuleException.RequireText(title);
         ArgumentNullException.ThrowIfNull(content);
         StatementEmbeds = statementEmbeds?.ToImmutableArray() ?? [];
         if (StatementEmbeds.Any(embed => embed is null))
         {
-            throw new ArgumentException("Embeds cannot contain null entries.", nameof(statementEmbeds));
+            throw new IndexRuleException("Embeds cannot contain null entries.", nameof(statementEmbeds));
         }
 
         MarkdownOffsets.Validate(content, StatementEmbeds.Select(embed => embed.MarkdownOffset), nameof(statementEmbeds));

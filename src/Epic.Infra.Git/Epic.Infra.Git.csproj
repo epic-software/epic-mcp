@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Shared/OperationFailure.cs" Link="Diagnostics/OperationFailure.cs" />
     <InternalsVisibleTo Include="Epic.ContractTests" />

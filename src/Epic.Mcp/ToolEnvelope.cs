@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.Mcp;
@@ -58,59 +57,51 @@ public static class ToolResults
     public const string WriteOutcomeKey = "epic/writeOutcome";
 
     /// <summary>
-    /// Returns a caller-visible failure without exposing server internals.
+    /// Names the structured failure metadata member without imposing a tool output schema.
     /// </summary>
-    /// <param name="message">Caller-readable message.</param>
-    /// <returns>An error result with one text block, no structured content and no stated write outcome.</returns>
-    public static CallToolResult Error(string message) => CreateError(message, null, null);
+    public const string FailureKey = "epic/failure";
 
     /// <summary>
-    /// Returns a caller-visible failure that states what the call settled about its write.
+    /// Returns the one failure every module reports: classified, with a caller-readable message.
     /// </summary>
-    /// <param name="message">Caller-readable message.</param>
-    /// <param name="outcome">What the failure settled about the write.</param>
+    /// <remarks>
+    /// There is no overload that guesses the classification. The code a client matches on follows from
+    /// <paramref name="failure"/>, so every caller of this method states what kind of failure it reports.
+    /// </remarks>
+    /// <param name="failure">Classification that selects the stable code and the HTTP status of the same failure.</param>
+    /// <param name="message">Caller-readable message without secrets or internal paths.</param>
+    /// <param name="outcome">What the failure settled about a write, or null when it states no write outcome.</param>
+    /// <param name="cause">Server-side exception kept for local logging; it never reaches the wire.</param>
     /// <returns>
-    /// An error result with one text block and no structured content, whose <c>_meta</c> states the outcome under
-    /// <see cref="WriteOutcomeKey"/>. The shape is the same whether or not the tool declares an output schema.
+    /// An error result with one text block and no structured content. Its <c>_meta</c> carries the failure under
+    /// <see cref="FailureKey"/> and, when an outcome is stated, the same outcome under <see cref="WriteOutcomeKey"/>.
+    /// The shape is the same whether or not the tool declares an output schema.
     /// </returns>
-    public static CallToolResult Error(string message, WriteOutcome outcome) => CreateError(message, outcome, null);
+    public static CallToolResult Error(ModuleFailure failure, string message, WriteOutcome? outcome = null, Exception? cause = null) =>
+        Error(ToolFailure.Create(failure, message, outcome), cause);
 
-    /// <summary>
-    /// Keeps the cause available to the server's call boundary without putting it on the wire.
-    /// </summary>
-    /// <param name="message">Caller-readable message.</param>
-    /// <param name="outcome">What the failure settled about the write, or null when it states no write outcome.</param>
-    /// <param name="cause">Server-side exception safe for local logging.</param>
-    /// <returns>The same wire result as the overload without a cause.</returns>
-    public static CallToolResult Error(string message, WriteOutcome? outcome, Exception cause) =>
-        CreateError(message, outcome, cause);
-
-    /// <summary>
-    /// Finds the server-only cause of an Epic error result independently of SDK-generated failures.
-    /// </summary>
-    internal static ToolFailureRecord? FailureOf(CallToolResult result) => s_failures.TryGetValue(result, out ToolFailureRecord? failure) ? failure : null;
-
-    private static CallToolResult CreateError(string message, WriteOutcome? outcome, Exception? cause)
+    internal static CallToolResult Error(ToolFailure failure, Exception? cause)
     {
+        var metadata = new JsonObject { [FailureKey] = JsonSerializer.SerializeToNode(failure, ModuleContract.Json) };
+        if (failure.WriteOutcome is { } outcome)
+        {
+            metadata[WriteOutcomeKey] = outcome.ToString();
+        }
+
         var result = new CallToolResult
         {
             IsError = true,
-            Content = [new TextContentBlock { Text = message }],
-            Meta = outcome is { } known ? new JsonObject { [WriteOutcomeKey] = known.ToString() } : null
+            Meta = metadata,
+            Content = [new TextContentBlock { Text = failure.Message }]
         };
-        s_failures.Add(result, new ToolFailureRecord(message, outcome, cause));
+        s_failures.Add(result, new ToolFailureRecord(failure, cause));
         return result;
     }
 
     /// <summary>
-    /// Returns a failure for a call whose current attempt was refused before it could commit.
+    /// Finds the failure an Epic error result states, independently of SDK-generated failures.
     /// </summary>
-    /// <param name="message">Caller-readable reason for the refusal.</param>
-    /// <returns>
-    /// An error result that states <see cref="WriteOutcome.Rejected"/>, so a caller can distinguish a refusal
-    /// from an unknown outcome of this attempt.
-    /// </returns>
-    public static CallToolResult Rejected(string message) => Error(message, WriteOutcome.Rejected);
+    internal static ToolFailureRecord? FailureOf(CallToolResult result) => s_failures.TryGetValue(result, out ToolFailureRecord? failure) ? failure : null;
 
     /// <summary>
     /// Reads the write outcome a result states.
@@ -142,135 +133,66 @@ public static class ToolResults
 }
 
 /// <summary>
-/// Keeps the original failure details only as long as the corresponding result is in use.
+/// Keeps the failure an error result states only as long as the result is in use.
 /// </summary>
-internal sealed record ToolFailureRecord(string Message, WriteOutcome? Outcome, Exception? Cause);
+/// <param name="Failure">The failure as the caller sees it.</param>
+/// <param name="Cause">The original failure for local logging only.</param>
+internal sealed record ToolFailureRecord(ToolFailure Failure, Exception? Cause);
 
 /// <summary>
-/// Applies one authorization and failure policy to every tool of a module.
+/// Translates a module invocation into the response shape of an MCP tool or resource.
 /// </summary>
-/// <remarks>
-/// Permission is demanded before the operation runs. A denied capability and the module's own client faults
-/// become error results. A spent operation or publishing budget becomes an error result marked
-/// <see cref="WriteOutcome.Rejected"/>, because nothing ran. Everything else, including cancellation, <see cref="ModelContextProtocol.McpException"/>
-/// and programming errors such as <see cref="InvalidOperationException"/>, propagates to the SDK, which logs it
-/// and returns a generic error, so internal messages never reach a client by accident.
-/// </remarks>
-/// <param name="deniedMessage">Text returned when the caller lacks the demanded capability.</param>
-/// <param name="isClientFault">Selects the exception types whose message the caller may see.</param>
-/// <param name="storageFailure">Records a classified storage failure before client faults are handled, where the module declares one.</param>
-public sealed class ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault,
-    Func<Exception, CallToolResult?>? storageFailure)
+/// <param name="invocation">The authorization and failure policy shared with other transports.</param>
+public sealed class ToolEnvelope(ModuleInvocation invocation)
 {
     /// <summary>
-    /// Applies authorization and client-fault handling for modules without a storage failure policy.
+    /// Creates a tool adapter for a module that supplies its own exception classifier.
     /// </summary>
-    public ToolEnvelope(string deniedMessage, Func<Exception, bool> isClientFault) : this(deniedMessage, isClientFault, null) { }
+    public ToolEnvelope(string deniedMessage, Func<Exception, ModuleOperationFailure?> classify)
+        : this(new ModuleInvocation(deniedMessage, classify)) { }
 
     /// <summary>
-    /// Demands one capability, then runs a synchronous operation.
+    /// Invokes a synchronous operation that builds its own successful tool result.
     /// </summary>
-    /// <param name="authorization">Caller permission and operation-budget policy.</param>
-    /// <param name="action">Ordinal capability action to demand.</param>
-    /// <param name="operation">Operation that builds the successful result.</param>
-    /// <param name="errorResult">Optional formatter for known failures, including a budget refusal before dispatch.</param>
-    /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
-    public CallToolResult Run(ICapabilityAuthorization authorization, string action, Func<CallToolResult> operation,
-        Func<string, Exception, CallToolResult>? errorResult = null)
-    {
-        ArgumentNullException.ThrowIfNull(authorization);
-        ArgumentNullException.ThrowIfNull(operation);
-        try
-        {
-            try
-            {
-                authorization.Demand(action);
-            }
-            catch (McpException error) when (IsBudgetRefusal(error))
-            {
-                return errorResult?.Invoke(error.Message, error) ?? ToolResults.Rejected(error.Message);
-            }
-
-            return operation();
-        }
-        catch (CapabilityDeniedException error)
-        {
-            return errorResult?.Invoke(deniedMessage, error) ?? ToolResults.Error(deniedMessage);
-        }
-        catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
-        {
-            return errorResult?.Invoke(error.Message, error) ?? storageFailure?.Invoke(error) ?? ToolResults.Error(error.Message);
-        }
-    }
+    public CallToolResult Run(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, bool writes, Func<CallToolResult> operation) =>
+        ToToolResult(invocation.Invoke(authorization, actions, writes, operation), static value => value);
 
     /// <summary>
-    /// Demands one capability, then awaits an operation.
+    /// Invokes a synchronous operation and serializes its value after classification.
     /// </summary>
-    /// <param name="authorization">Caller permission and operation-budget policy.</param>
-    /// <param name="action">Ordinal capability action to demand.</param>
-    /// <param name="operation">Operation that builds the successful result.</param>
-    /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
-    public ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, string action, Func<ValueTask<CallToolResult>> operation) =>
-        RunAsync(authorization, [action], operation);
+    public CallToolResult Run<T>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, bool writes, Func<T> operation) =>
+        ToToolResult(invocation.Invoke(authorization, actions, writes, operation), static value => ToolResults.Ok(value));
 
     /// <summary>
-    /// Demands every listed capability in order, then awaits an operation.
+    /// Invokes an asynchronous operation that builds its own successful tool result.
     /// </summary>
-    /// <param name="authorization">Caller permission and operation-budget policy.</param>
-    /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
-    /// <param name="operation">Operation that builds the successful result.</param>
-    /// <returns>The operation result, or an error result for a denied capability or client fault.</returns>
-    public ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, Func<ValueTask<CallToolResult>> operation) =>
-        RunAsync(authorization, actions, operation, (message, error) => error switch
-        {
-            CapabilityDeniedException => ToolResults.Error(message),
-            _ when IsBudgetRefusal(error) => ToolResults.Rejected(message),
-            _ => storageFailure?.Invoke(error) ?? ToolResults.Error(message)
-        });
+    public async ValueTask<CallToolResult> RunAsync(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, bool writes,
+        Func<ValueTask<CallToolResult>> operation) =>
+        ToToolResult(await invocation.InvokeAsync(authorization, actions, writes, operation).ConfigureAwait(false), static value => value);
 
     /// <summary>
-    /// Applies the capability and client-fault policy for an operation with its own response format.
+    /// Invokes an asynchronous operation and serializes its value after classification.
     /// </summary>
-    /// <typeparam name="TResult">Response type for both success and failure.</typeparam>
-    /// <param name="authorization">Caller permission and operation-budget policy.</param>
-    /// <param name="actions">Ordinal capability actions; all must be permitted.</param>
-    /// <param name="operation">Operation that builds the successful response.</param>
-    /// <param name="failure">Formats a known client fault or pre-dispatch refusal.</param>
-    /// <returns>The response in the format chosen by the caller.</returns>
+    public async ValueTask<CallToolResult> RunAsync<T>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions, bool writes,
+        Func<ValueTask<T>> operation) =>
+        ToToolResult(await invocation.InvokeAsync(authorization, actions, writes, operation).ConfigureAwait(false),
+            static value => ToolResults.Ok(value));
+
+    /// <summary>
+    /// Translates a failed read for an operation with its own response shape, such as a resource.
+    /// </summary>
     public async ValueTask<TResult> RunAsync<TResult>(ICapabilityAuthorization authorization, IReadOnlyList<string> actions,
-        Func<ValueTask<TResult>> operation, Func<string, Exception, TResult> failure)
+        Func<ValueTask<TResult>> operation, Func<ToolFailure, Exception?, TResult> failure) =>
+        await invocation.InvokeAsync(authorization, actions, writes: false, operation).ConfigureAwait(false) switch
+        {
+            ModuleResult<TResult>.Succeeded success => success.Value,
+            ModuleResult<TResult>.Failed failed => failure(failed.Failure, failed.Cause)
+        };
+
+    private static CallToolResult ToToolResult<T>(ModuleResult<T> result, Func<T, CallToolResult> format) => result switch
     {
-        ArgumentNullException.ThrowIfNull(authorization);
-        ArgumentNullException.ThrowIfNull(actions);
-        ArgumentNullException.ThrowIfNull(operation);
-        ArgumentNullException.ThrowIfNull(failure);
-        try
-        {
-            try
-            {
-                foreach (var action in actions)
-                {
-                    authorization.Demand(action);
-                }
-            }
-            catch (McpException error) when (IsBudgetRefusal(error))
-            {
-                return failure(error.Message, error);
-            }
-
-            return await operation();
-        }
-        catch (CapabilityDeniedException error)
-        {
-            return failure(deniedMessage, error);
-        }
-        catch (Exception error) when (error is not OperationCanceledException && isClientFault(error))
-        {
-            return failure(error.Message, error);
-        }
-    }
-
-    // A spent budget refuses the call before anything runs, so the caller is told nothing was written and may retry.
-    private static bool IsBudgetRefusal(Exception error) =>
-        error is OperationBudgetExceededException or PublishBudgetExceededException;
+        ModuleResult<T>.Succeeded success => format(success.Value),
+        ModuleResult<T>.Failed failed => ToolResults.Error(failed.Failure,
+            failed.Failure.Failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown ? failed.Cause : null)
+    };
 }

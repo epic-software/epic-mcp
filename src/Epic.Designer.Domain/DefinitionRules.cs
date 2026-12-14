@@ -36,7 +36,7 @@ internal static class DefinitionRules
     internal static string Role(string? value) => Text(value, "Role", 120, required: true);
 
     /// <summary>
-    /// Keeps concept and field name equality consistent with SQLite NOCASE.
+    /// Admits concept and field names before the aggregate compares their canonical keys.
     /// </summary>
     internal static string Name(string? value)
     {

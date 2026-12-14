@@ -82,8 +82,8 @@ public interface IDossierStore
     /// Commits an upload, its attachment, and any required initial summary in one transaction.
     /// </summary>
     /// <remarks>Check for a committed replay before applying the current dossier and folder admission rules.</remarks>
-    /// <exception cref="UploadConflictException">The exact upload did not commit and cannot be admitted.</exception>
-    DossierEntry UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
+    /// <returns>The committed entry or the reason the store ruled out a commit for this exact request.</returns>
+    UploadStoreResult<DossierEntry> UploadDossierSource(Guid workspaceId, string shortKey, Guid dossierId, Guid uploadRevisionId,
         Guid? folderId, MarkdownDocument document, byte[] bytes, string? executiveSummary, CancellationToken cancellationToken);
 
     /// <summary>

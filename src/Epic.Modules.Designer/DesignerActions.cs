@@ -14,14 +14,4 @@ internal static class DesignerActions
     /// Edits Designer models and records evidence.
     /// </summary>
     internal const string Write = "designer.write";
-
-    /// <summary>
-    /// Checks read access to the workspace that owns the record.
-    /// </summary>
-    internal const string WorkspaceRead = "workspace.read";
-
-    /// <summary>
-    /// Checks write access to the workspace that owns the record.
-    /// </summary>
-    internal const string WorkspaceWrite = "workspace.write";
 }

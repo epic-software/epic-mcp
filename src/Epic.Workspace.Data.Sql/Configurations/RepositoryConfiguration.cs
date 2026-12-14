@@ -18,5 +18,9 @@ internal sealed class RepositoryConfiguration : IEntityTypeConfiguration<Reposit
         builder.Property(row => row.Origin).HasConversion<StoredRepositoryOrigin>();
         builder.HasKey(row => row.RepositoryId);
         builder.HasAlternateKey(row => new { row.RepositoryId, row.OrganizationId });
+        builder.HasOne<WorkspaceRow>().WithMany()
+            .HasForeignKey(row => new { row.OwnerWorkspaceId, row.OrganizationId })
+            .HasPrincipalKey(workspace => new { workspace.WorkspaceId, workspace.OrganizationId })
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

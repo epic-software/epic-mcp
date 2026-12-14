@@ -67,7 +67,14 @@ See scripts/README.md for workflow guarantees, prerequisites and recovery.
     'doctor' {
       $required = (Get-Content (Join-Path $repository 'global.json') -Raw | ConvertFrom-Json).sdk.version
       $installed = & dotnet --version
-      if ($LASTEXITCODE -or $installed -ne $required) { throw "Install .NET SDK $required. Found: $installed" }
+      if ($LASTEXITCODE) { throw "Install .NET SDK $required or a later feature band in the same major.minor version. 'dotnet --version' failed with exit code $LASTEXITCODE." }
+      $requiredParts = $required.Split('.')
+      $installedParts = $installed.Trim().Split('.')
+      $sameMinor = $requiredParts.Length -ge 2 -and $installedParts.Length -ge 2 -and
+        $installedParts[0] -eq $requiredParts[0] -and $installedParts[1] -eq $requiredParts[1] -and
+        $installedParts.Length -ge 3 -and $requiredParts.Length -ge 3 -and
+        [int]$installedParts[2] -ge [int]$requiredParts[2]
+      if ($LASTEXITCODE -or -not $sameMinor) { throw "Install .NET SDK $required or a later feature band in the same major.minor version. Found: $installed" }
       $nodeVersion = & node --version
       if ($LASTEXITCODE -or [int]($nodeVersion.TrimStart('v').Split('.')[0]) -lt 24) { throw 'Install Node.js 24 or later.' }
       foreach ($tool in 'npm', 'git') { Get-Command $tool -ErrorAction Stop | Out-Null }

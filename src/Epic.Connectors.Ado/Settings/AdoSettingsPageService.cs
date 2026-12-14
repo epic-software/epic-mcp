@@ -50,7 +50,7 @@ public sealed class AdoSettingsPageService : IConfigurationOwner
         ToValues(await _settings.GetSettingsAsync(cancellationToken).ConfigureAwait(false));
 
     /// <inheritdoc/>
-    /// <exception cref="ArgumentException">
+    /// <exception cref="ConfigurationRequestException">
     /// <paramref name="values"/> is no object with an organization URL (text or null) and a comment writing
     /// style (text), the URL is not absolute, or the settings refuse one of the two values. The settings tool
     /// shows the message of this exception to the user, so it names no parameter.
@@ -63,7 +63,7 @@ public sealed class AdoSettingsPageService : IConfigurationOwner
             || !values.TryGetProperty(AdoSettingsFields.CommentWritingStyle, out JsonElement style)
             || style.ValueKind != JsonValueKind.String)
         {
-            throw new ArgumentException("Provide an organization URL and a comment writing style.");
+            throw new ConfigurationRequestException("Provide an organization URL and a comment writing style.");
         }
 
         // An empty field on the page means that no organization is chosen.
@@ -71,7 +71,7 @@ public sealed class AdoSettingsPageService : IConfigurationOwner
         if (url.GetString() is { } text && !string.IsNullOrWhiteSpace(text)
             && !Uri.TryCreate(text.Trim(), UriKind.Absolute, out organization))
         {
-            throw new ArgumentException("Use an absolute HTTPS organization URL.");
+            throw new ConfigurationRequestException("Use an absolute HTTPS organization URL.");
         }
 
         AdoSettings saved = await _settings.SaveSettingsAsync(organization, style.GetString() ?? string.Empty, cancellationToken).ConfigureAwait(false);

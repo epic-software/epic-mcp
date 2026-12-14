@@ -4,7 +4,6 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.RateLimiting;
 using Epic.Mcp;
-using ModelContextProtocol;
 
 namespace Epic.Mcp.Host;
 
@@ -48,7 +47,7 @@ internal static class UiEndpoints
     public static void Map(WebApplication app, IReadOnlyList<IMcpModule> modules, CapabilityRegistry registry, string token, IPAddress address)
     {
         var handlers = app.Services.GetServices<IModuleActions>().ToDictionary(handler => handler.ModuleId, StringComparer.Ordinal);
-        var httpActions = new Dictionary<string, IModuleActions>(StringComparer.Ordinal);
+        var httpActions = new Dictionary<string, (IModuleActions Handler, ModuleCapability Capability)>(StringComparer.Ordinal);
         foreach (IMcpModule item in modules)
         {
             if (!handlers.TryGetValue(item.Id, out IModuleActions? handler))
@@ -58,7 +57,7 @@ internal static class UiEndpoints
 
             foreach (ModuleCapability capability in item.Capabilities)
             {
-                httpActions.Add(capability.Action, handler);
+                httpActions.Add(capability.Action, (handler, capability));
             }
         }
 
@@ -86,31 +85,7 @@ internal static class UiEndpoints
                 return;
             }
 
-            try { await next(context); }
-            catch (CapabilityDeniedException) { context.Response.StatusCode = 403; }
-            catch (OperationBudgetExceededException error)
-            {
-                context.Response.StatusCode = 429;
-                await context.Response.WriteAsJsonAsync(new { Error = error.Message });
-            }
-            catch (ModuleOperationException error)
-            {
-                context.Response.StatusCode = error.Failure switch
-                {
-                    ModuleFailure.Validation => 400,
-                    ModuleFailure.NotFound => 404,
-                    ModuleFailure.Conflict => 409,
-                    _ => 503
-                };
-                await context.Response.WriteAsJsonAsync(new { Error = error.Message });
-            }
-            catch (Exception error) when (error is ArgumentException or JsonException or KeyNotFoundException or InvalidOperationException)
-            { context.Response.StatusCode = 400; await context.Response.WriteAsJsonAsync(new { Error = "Invalid action input." }); }
-            catch (McpException)
-            {
-                context.Response.StatusCode = 503;
-                await context.Response.WriteAsJsonAsync(new { Error = ModuleErrorCodes.Unavailable + ": Module operation unavailable. Reconcile writes using the same operation key." });
-            }
+            await next(context);
         });
         app.Use(async (context, next) =>
         {
@@ -134,25 +109,19 @@ internal static class UiEndpoints
             Actions = registry.Ready ? httpActions.Keys.Where(authorization.Allows).Order(StringComparer.Ordinal).ToArray() : []
         };
         app.MapGet("/api/capabilities", DescribeHttpCapabilities);
-        app.MapPost("/api/actions/{action}", async (string action, JsonElement input, HttpContext context,
-            ICapabilityAuthorization authorization) =>
+        app.MapPost("/api/actions/{action}", async (string action, JsonElement input, HttpContext context) =>
         {
-            if (!registry.Ready || !httpActions.TryGetValue(action, out IModuleActions? handler))
+            if (!registry.Ready || !httpActions.TryGetValue(action, out (IModuleActions Handler, ModuleCapability Capability) route))
             {
                 return Results.NotFound();
             }
 
-            if (!authorization.Allows(action))
+            ModuleResult<object?> result = await route.Handler.InvokeAsync(route.Capability, input, context.RequestAborted);
+            return result switch
             {
-                return Results.StatusCode(403);
-            }
-
-            if (input.ValueKind != JsonValueKind.Object)
-            {
-                return Results.BadRequest();
-            }
-
-            return Results.Json(await handler.InvokeAsync(action, input, context.RequestAborted), ModuleContract.Json);
+                ModuleResult<object?>.Succeeded success => Results.Json(success.Value, ModuleContract.Json),
+                ModuleResult<object?>.Failed failed => Failure(failed.Failure)
+            };
         });
         if (Diagnostics.Enabled)
         {
@@ -160,6 +129,20 @@ internal static class UiEndpoints
                 Diagnostics.Snapshot(registry, DescribeHttpCapabilities(authorization)));
             app.MapPost("/_test/stop", (IHostApplicationLifetime lifetime) => { lifetime.StopApplication(); return Results.Ok(); });
         }
+    }
+
+    private static IResult Failure(ToolFailure failure)
+    {
+        int status = failure.Failure switch
+        {
+            ModuleFailure.Validation => StatusCodes.Status400BadRequest,
+            ModuleFailure.Forbidden => StatusCodes.Status403Forbidden,
+            ModuleFailure.NotFound => StatusCodes.Status404NotFound,
+            ModuleFailure.Conflict => StatusCodes.Status409Conflict,
+            ModuleFailure.Throttled => StatusCodes.Status429TooManyRequests,
+            _ => StatusCodes.Status503ServiceUnavailable
+        };
+        return Results.Json(failure, ModuleContract.Json, statusCode: status);
     }
 
     private const string Shell = """

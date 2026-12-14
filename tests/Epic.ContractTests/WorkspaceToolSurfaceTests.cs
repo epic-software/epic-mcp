@@ -62,11 +62,11 @@ public sealed class WorkspaceToolSurfaceTests
     }
 
     /// <summary>
-    /// A representative successful result of every Workspace tool has the shape its output schema declares.
+    /// Existing Workspace tools return their declared payloads. Checkout tools use the Git-backed fixture in <see cref="WorkspaceRepositoryWireTests"/>.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
-    public async Task CallToolAsync_EveryWorkspaceTool_ReturnsTheDeclaredShape(CancellationToken cancellationToken)
+    public async Task CallToolAsync_SetupAndChangesTools_ReturnTheDeclaredShape(CancellationToken cancellationToken)
     {
         // Arrange
         await using WorkspaceWire wire = await WorkspaceWire.StartAsync(apps: true, cancellationToken: cancellationToken);
@@ -84,6 +84,7 @@ public sealed class WorkspaceToolSurfaceTests
             ("workspace_context_link", new() { ["workspaceId"] = workspace, ["context"] = context }),
             ("workspace_context_link_app", new() { ["workspaceId"] = workspace, ["context"] = context, ["scope"] = "project" }),
             ("workspace_context_unlink", new() { ["context"] = context }),
+            ("workspace_remember", new() { ["workspaceId"] = workspace, ["context"] = context }),
             ("settings_pages_list", new()),
             ("settings_page_get", new() { ["pageId"] = "workspace.context" }),
             ("settings_page_save", new() { ["pageId"] = "workspace.context", ["values"] = new { askBeforeLinking = false } }),
@@ -109,7 +110,7 @@ public sealed class WorkspaceToolSurfaceTests
 
         // Assert
         await Assert.That(actual).IsEmpty();
-        await Assert.That(tools.Select(tool => tool.Name).Except(calls.Select(call => call.Tool))).IsEmpty();
+        await Assert.That(tools.Select(tool => tool.Name).Except(WorkspaceRepositoryTools.Names).Except(calls.Select(call => call.Tool))).IsEmpty();
     }
 
     private static string[] Choices(IReadOnlyList<Tool> tools, string tool, string parameter)
