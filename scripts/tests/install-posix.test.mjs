@@ -171,9 +171,9 @@ esac
 printf '%s\\n' "$@" > ${quote(claudeArgs)}
 `, { mode: 0o700 })
 
-  function terminal(input, args = "", extra = {}) {
+  function terminal(input, args = "", extra = {}, timeout = options.timeout) {
     const command = `/bin/sh ${quote(installerPath)} --version ${state.version} ${args}`
-    const result = spawnSync("script", ["-qec", command, "/dev/null"], { ...options, input, env: { ...menuEnv, ...extra } })
+    const result = spawnSync("script", ["-qec", command, "/dev/null"], { ...options, input, timeout, env: { ...menuEnv, ...extra } })
     assert.equal(result.status, 0, result.error?.message ?? (result.stdout + result.stderr))
     return result.stdout.replaceAll("\r", "")
   }
@@ -251,9 +251,10 @@ printf '%s\\n' "$@" > ${quote(claudeArgs)}
     assert.equal(readFileSync(junieSettings, "utf8"), settings)
     assert.equal(readFileSync(projectConfig, "utf8"), projectContents)
   }
+  // A fresh install also extracts the package and prepares a new database.
   const progress = terminal("4\n", "", {
     XDG_DATA_HOME: join(root, "interactive data"), EPIC_DATABASE: join(root, "interactive database", "epic.db"),
-  })
+  }, 120_000)
   assert.match(progress, /[|/-] Preparing your database[.]{3}/)
   assert.match(progress, /Installed/)
   console.log("Passed POSIX terminal client menu, detection, manual fallback, skip, registration and no-clobber checks.")
