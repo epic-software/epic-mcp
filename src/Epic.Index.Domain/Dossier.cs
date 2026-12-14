@@ -26,14 +26,6 @@ public sealed class Dossier
     public string ExecutiveSummary { get; }
 
     /// <summary>
-    /// Opens an empty collection with its own identity.
-    /// </summary>
-    internal Dossier(string title, string description, string executiveSummary)
-        : this(Guid.NewGuid(), title, description, executiveSummary)
-    {
-    }
-
-    /// <summary>
     /// Validates a dossier whose identity was reserved by the editor.
     /// </summary>
     internal Dossier(Guid id, string title, string description, string executiveSummary)
@@ -72,15 +64,4 @@ public sealed class Dossier
         IEnumerable<DossierPageLink> subpages, IEnumerable<DocumentId> sourceIds,
         IEnumerable<StatementRevision> statements, DateTimeOffset createdAt) =>
         new(this, revisionId, expectedRevisionId, mainPage, subpages, sourceIds, statements, createdAt);
-
-    /// <summary>
-    /// Changes the collection's metadata while preserving membership.
-    /// </summary>
-    /// <param name="title">A nonblank title, retained without trimming.</param>
-    /// <param name="description">A non-null description; an empty value is allowed.</param>
-    /// <param name="executiveSummary">A nonblank summary, trimmed before storage.</param>
-    /// <returns>A new dossier with the same identity. The receiver is unchanged.</returns>
-    /// <exception cref="ArgumentNullException">The description or executive summary is null.</exception>
-    /// <exception cref="IndexRuleException">The title is missing or blank, or the executive summary is blank.</exception>
-    public Dossier Edit(string title, string description, string executiveSummary) => new(Id, title, description, executiveSummary);
 }

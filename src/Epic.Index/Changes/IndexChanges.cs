@@ -98,6 +98,11 @@ public sealed record AdmittedDocument
 public static class IndexReceipts
 {
     /// <summary>
+    /// The kind of an effect that created the thing it names.
+    /// </summary>
+    public const string Created = "created";
+
+    /// <summary>
     /// Says that an index was created.
     /// </summary>
     /// <param name="workspaceId">The workspace of the index.</param>
@@ -106,7 +111,7 @@ public static class IndexReceipts
     public static RequestMade IndexCreated(Guid workspaceId, KnowledgeIndex index)
     {
         ArgumentNullException.ThrowIfNull(index);
-        return new([new("created", IndexAddress.OfIndex(workspaceId, index.ShortKey))], $"Index {index.ShortKey} created.");
+        return new([new(Created, IndexAddress.OfIndex(workspaceId, index.ShortKey))], $"Index {index.ShortKey} created.");
     }
 
     /// <summary>
@@ -120,7 +125,7 @@ public static class IndexReceipts
         ArgumentNullException.ThrowIfNull(document);
         string address = IndexAddress.OfDocument(document.Destination.WorkspaceId, document.Destination.ShortKey, document.Document.Id.Value);
         string folder = folderMade ? $"the new folder {document.FolderName}" : $"folder {document.FolderName}";
-        return new([new("created", address)], $"Document {document.Document.OriginalFileName} stored in {folder}.");
+        return new([new(Created, address)], $"Document {document.Document.OriginalFileName} stored in {folder}.");
     }
 }
 

@@ -73,6 +73,11 @@ internal static class PairingTexts
     internal const string Clashes = "It clashes with what the other place holds.";
 
     /// <summary>
+    /// Why a publish leaves a document that the host would refuse for its size.
+    /// </summary>
+    internal const string TooLargeForTheHost = "It is larger than the host takes.";
+
+    /// <summary>
     /// Why a publish leaves a dossier that has a newer revision on the host.
     /// </summary>
     internal const string HostIsAhead = "The host has a newer revision of it, so fetch it first.";

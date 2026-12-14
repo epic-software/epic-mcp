@@ -25,98 +25,58 @@ internal sealed class DocumentStore(IndexDbContext db)
     internal const string FileNameTaken = "A document with that filename already exists in this folder.";
 
     /// <summary>
-    /// Admits an upload against retained membership and stages its metadata and bytes.
+    /// Stages a document with its bytes, when the rules of the index let it in.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
-    /// <param name="folderId">The destination folder.</param>
-    /// <param name="document">The validated metadata with its candidate identity.</param>
+    /// <param name="folder">The folder, in the way the caller names it.</param>
+    /// <param name="document">The validated metadata, with an ID the caller made or one the document has elsewhere.</param>
     /// <param name="bytes">The original file bytes.</param>
     /// <param name="digest">The SHA-256 digest of the bytes, as uppercase hexadecimal.</param>
-    /// <returns>The rejection reason, or null when the document was staged.</returns>
+    /// <returns>That the document is staged, that the index holds it already, or the rule that keeps it out.</returns>
+    /// <exception cref="IndexRuleException">The name of a folder that has to be made breaks a rule.</exception>
     /// <remarks>
-    /// Call it under the writer lock after checking for a committed replay. Each rule is one indexed
-    /// lookup. The document key and the folder filename index remain the final guards.
+    /// <para>
+    /// Every way to store a document ends here: an upload, a typed request, a copy under the ID it has elsewhere, and
+    /// a source of a dossier. Call it under the writer lock, after looking for a committed replay. Each rule is one
+    /// indexed lookup. The document key and the folder filename index remain the final guards.
+    /// </para>
+    /// <para>
+    /// The ID is looked up before the filename. A document does not change, so the same ID with the same digest is the
+    /// same document, whatever folder and filename a repeat names, and it must not clash with its own filename.
+    /// </para>
     /// </remarks>
-    internal UploadRejection? StageUpload(Guid workspace, string shortKey, Guid folderId, MarkdownDocument document, byte[] bytes, string digest)
+    internal DocumentStaging Stage(Guid workspace, string shortKey, FolderChoice folder, MarkdownDocument document, byte[] bytes, string digest)
     {
-        var documentId = document.Id.Value;
-        var fileNameKey = IndexNameKey.Write(document.OriginalFileName);
-        if (!new IndexStore(db).Exists(workspace, shortKey))
+        if (new IndexStore(db).Find(workspace, shortKey) is not { } index)
         {
-            return new UploadRejection.DestinationMissing(IndexStore.Unavailable);
+            return new DocumentStaging.Refused(DocumentRefusal.IndexMissing);
         }
 
-        if (!new FolderStore(db).Exists(workspace, shortKey, folderId))
+        if (new FolderStore(db).Choose(index, folder, out bool made) is not { } folderId)
         {
-            return new UploadRejection.DestinationMissing("Choose a folder in this index.");
+            return new DocumentStaging.Refused(DocumentRefusal.FolderMissing);
         }
 
-        if (db.IndexDocuments.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId))
-        {
-            return new UploadRejection.IdentityCollision();
-        }
-
-        if (db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey))
-        {
-            return new UploadRejection.Conflict(FileNameTaken);
-        }
-
-        db.IndexDocuments.Add(DocumentRowMapper.ToRow(document, workspace, shortKey, folderId, digest));
-        db.IndexDocumentPayloads.Add(DocumentRowMapper.ToPayloadRow(document, workspace, shortKey, bytes));
-        return null;
-    }
-
-    /// <summary>
-    /// Admits a document under the identity a caller gave it and stages its metadata and bytes, or finds the same
-    /// content already retained under that identity.
-    /// </summary>
-    /// <param name="workspace">The workspace that owns the index.</param>
-    /// <param name="shortKey">The workspace-relative index key.</param>
-    /// <param name="folderName">The name of the destination folder, compared without regard to case.</param>
-    /// <param name="document">The validated metadata with the given identity.</param>
-    /// <param name="bytes">The original file bytes.</param>
-    /// <param name="digest">The SHA-256 digest of the bytes, as uppercase hexadecimal.</param>
-    /// <returns>The document as the index holds it, and whether this call staged it.</returns>
-    /// <exception cref="IndexNotFoundException">The workspace has no such index, or the index has no folder with that name.</exception>
-    /// <exception cref="IndexConflictException">
-    /// The identity holds other content, or the folder holds another document under the filename. The message says which.
-    /// </exception>
-    /// <remarks>
-    /// Call it under the writer lock. Each rule is one indexed lookup, as in <see cref="StageUpload"/>. The identity
-    /// is the whole replay rule: a document does not change, so the same identity with the same digest is the same
-    /// document, whatever folder and filename the repeat names. No upload receipt is written.
-    /// </remarks>
-    internal AdmitDocumentResult StageCopy(Guid workspace, string shortKey, string folderName, MarkdownDocument document, byte[] bytes, string digest)
-    {
-        var documentId = document.Id.Value;
-        var fileNameKey = IndexNameKey.Write(document.OriginalFileName);
-        if (!new IndexStore(db).Exists(workspace, shortKey))
-        {
-            throw new IndexNotFoundException(IndexStore.Unavailable);
-        }
-
-        Guid folderId = new FolderStore(db).Find(workspace, shortKey, folderName)
-            ?? throw new IndexNotFoundException("This index has no folder with that name.");
-        IndexDocumentRow? retained = db.IndexDocuments
-            .SingleOrDefault(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId);
-        if (retained is not null)
+        string documentId = document.Id.Value;
+        if (db.IndexDocuments.SingleOrDefault(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId)
+            is { } retained)
         {
             return string.Equals(retained.Digest, digest, StringComparison.Ordinal)
-                ? new AdmitDocumentResult(ToDocument(retained), Created: false)
-                : throw new IndexConflictException($"The document ID {documentId} already holds other content in this index.",
-                    AdmitDocumentConflicts.DocumentId);
+                ? new DocumentStaging.AlreadyThere(ToDocument(retained))
+                : new DocumentStaging.Refused(DocumentRefusal.IdentityUsed);
         }
 
+        string fileNameKey = IndexNameKey.Write(document.OriginalFileName);
         if (db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey))
         {
-            throw new IndexConflictException(FileNameTaken, AdmitDocumentConflicts.FileName);
+            return new DocumentStaging.Refused(DocumentRefusal.FileNameTaken);
         }
 
         IndexDocumentRow staged = DocumentRowMapper.ToRow(document, workspace, shortKey, folderId, digest);
         db.IndexDocuments.Add(staged);
         db.IndexDocumentPayloads.Add(DocumentRowMapper.ToPayloadRow(document, workspace, shortKey, bytes));
-        return new(ToDocument(staged), Created: true);
+        return new DocumentStaging.Staged(ToDocument(staged), made);
     }
 
     /// <summary>

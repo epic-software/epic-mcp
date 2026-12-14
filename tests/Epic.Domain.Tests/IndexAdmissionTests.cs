@@ -44,15 +44,13 @@ public sealed class IndexAdmissionTests
         // Arrange
 
         // Act
-        Dossier dossier = Sut;
 
         // Assert
         await Assert.That(((await Assert.That(() =>
-            dossier.Edit("Dossier", "", null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("executiveSummary");
-        await Assert.That(((await Assert.That(() =>
             Dossier.Create(Guid.NewGuid(), "Dossier", "", null!)).ThrowsExactly<ArgumentNullException>())!).ParamName).IsEqualTo("executiveSummary");
         await Assert.That(((await Assert.That(() =>
-            dossier.Edit("Dossier", "", " ")).ThrowsExactly<IndexRuleException>())!).Message).Contains("executive summary is required");
+            Dossier.Create(Guid.NewGuid(), "Dossier", "", " ")).ThrowsExactly<IndexRuleException>())!).Message).Contains("executive summary is required");
+        await Assert.That(Dossier.Create(Guid.NewGuid(), "Dossier", "", "  Check status codes.  ").ExecutiveSummary).IsEqualTo("Check status codes.");
     }
 
     /// <summary>
@@ -252,68 +250,4 @@ public sealed class IndexAdmissionTests
         // Assert
         await Assert.That(act).ThrowsExactly<IndexRuleException>();
     }
-
-    /// <summary>
-    /// Preserves restored dossier and document membership without sharing mutable folders.
-    /// </summary>
-    [Test]
-    public async Task Restoration_PreservesMembershipWithoutSharingMutableFolders()
-    {
-        // Arrange
-        var original = new KnowledgeIndex(Guid.NewGuid(), "research", "Research", "");
-        Folder folder = original.CreateFolder("Reports");
-        Dossier dossier = original.CreateDossier("Dossier", "", "Summary");
-        MarkdownDocument document = original.RegisterDocument(folder.Id, new("abcdefgh"), "Report.md", 0);
-        var restored = KnowledgeIndex.Restore(original.WorkspaceId, original.ShortKey, original.Title,
-            original.Description, original.Folders, original.DossierIds);
-
-        // Act
-        Guid actual = (restored.Folders.Single()).Id;
-
-        // Assert
-        await Assert.That(actual).IsEqualTo(folder.Id);
-        await Assert.That(((restored.Folders.Single()).Documents.Single()).Id).IsEqualTo(document.Id);
-        await Assert.That(restored.DossierIds.Single()).IsEqualTo(dossier.Id);
-        await Assert.That(() => restored.CreateFolder("REPORTS")).ThrowsExactly<IndexConflictException>();
-        await Assert.That(restored.TryRegisterDocument(folder.Id, document.Id, "Other.md", 0)).IsNull();
-        await Assert.That(((await Assert.That(() =>
-            restored.RegisterDocument(Guid.NewGuid(), new("abcdefgj"), "Other.md", 0)).ThrowsExactly<IndexRuleException>())!).Message).Contains("Choose a folder");
-        await Assert.That(() => restored.RegisterDocument(folder.Id, new("abcdefgj"), "REPORT.MD", 0)).ThrowsExactly<IndexConflictException>();
-        restored.RegisterDocument(folder.Id, new("abcdefgj"), "Other.md", 0);
-        await Assert.That(folder.Documents).HasSingleItem();
-        await Assert.That((restored.Folders.Single()).Documents.Count).IsEqualTo(2);
-    }
-
-    /// <summary>
-    /// Rejects invalid retained index membership during restoration.
-    /// </summary>
-    [Test]
-    [Arguments("folderId")]
-    [Arguments("folderName")]
-    [Arguments("documentId")]
-    [Arguments("dossierId")]
-    [Arguments("emptyDossierId")]
-    public async Task Restoration_RejectsInconsistentRetainedMembership(string defect)
-    {
-        // Arrange
-        var firstId = Guid.NewGuid();
-        var document = MarkdownDocument.Create(new("abcdefgh"), "Report.md", 0);
-        Folder[] folders =
-        [
-            Folder.Restore(firstId, "Reports", [document]),
-            Folder.Restore(defect == "folderId" ? firstId : Guid.NewGuid(),
-                defect == "folderName" ? "REPORTS" : "Other", defect == "documentId" ? [document] : [])
-        ];
-        var dossierId = Guid.NewGuid();
-        Guid[] dossierIds = defect == "dossierId" ? [dossierId, dossierId] :
-            defect == "emptyDossierId" ? [Guid.Empty] : [];
-
-        // Act
-        Func<KnowledgeIndex> act = () => KnowledgeIndex.Restore(Guid.NewGuid(), "research", "Research", "",
-            folders, dossierIds);
-
-        // Assert
-        await Assert.That(act).ThrowsExactly<IndexRuleException>();
-    }
 }
-

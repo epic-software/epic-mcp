@@ -3,8 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
 using Epic.Mcp;
-using Epic.Modules.Index.Paging;
 
 namespace Epic.ContractTests.ConnectedMode;
 

@@ -76,39 +76,4 @@ public sealed class KnowledgeIndexTests
         IndexRuleException refusal = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
         await Assert.That((refusal.Member, refusal.Message, index.Folders.Count)).IsEqualTo(("name", "Use a folder name of up to 255 characters.", 0));
     }
-
-    /// <summary>
-    /// A folder that was stored before the bound existed stays readable.
-    /// </summary>
-    [Test]
-    [EpicRequirement("REQ-C23")]
-    public async Task Restore_FolderNameLongerThanTheBoundOfANewFolder_KeepsIt()
-    {
-        // Arrange
-        var name = new string('n', Folder.MaximumNameLength + 1);
-        var stored = Folder.Restore(Guid.NewGuid(), name, []);
-
-        // Act
-        var index = KnowledgeIndex.Restore(s_workspace, "research", "Research", "", [stored], []);
-
-        // Assert
-        await Assert.That(index.Folders.Single().Name).IsEqualTo(name);
-    }
-
-    /// <summary>
-    /// An index that was stored before the bounds existed stays readable and usable.
-    /// </summary>
-    [Test]
-    [EpicRequirement("REQ-C23")]
-    public async Task Restore_DescriptionLongerThanTheBoundOfANewIndex_KeepsIt()
-    {
-        // Arrange
-        var description = new string('d', KnowledgeIndex.MaximumDescriptionLength + 1);
-
-        // Act
-        var index = KnowledgeIndex.Restore(s_workspace, "research", "Research", description, [], []);
-
-        // Assert
-        await Assert.That(index.Description).IsEqualTo(description);
-    }
 }

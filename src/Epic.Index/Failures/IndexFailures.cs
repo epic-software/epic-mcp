@@ -1,17 +1,15 @@
-using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Mcp;
-using Epic.Modules.Index.Pairing;
 
-namespace Epic.Modules.Index;
+namespace Epic.Index;
 
 /// <summary>
-/// The Index module's one policy for turning a failure of an Index operation into a failure a caller can act on.
+/// The one policy of Index for turning a failure of an Index operation into a failure a caller can act on.
 /// </summary>
 /// <remarks>
 /// <para>
-/// It is public so that another surface over the same operations, such as an HTTP API of a host, reports the same
-/// failure kinds as the tools do.
+/// Every surface over the Index operations uses it, so the HTTP API of a host reports the same failure kinds as the
+/// tools do.
 /// </para>
 /// <para>
 /// A caller that acts on a refusal goes by its kind and its member and never by its words, because the words can be
@@ -29,12 +27,7 @@ public static class IndexFailures
     /// <summary>
     /// What a caller without the permission to write to the host is told.
     /// </summary>
-    internal const string ShareDenied = "This installation may not write to the host. Nothing was stored.";
-
-    /// <summary>
-    /// What such a caller is told by a tool whose call could have named the storage on this PC.
-    /// </summary>
-    internal const string ShareDeniedByStorage = ShareDenied + " A write with storage local is still possible.";
+    public const string ShareDenied = "This installation may not write to the host. Nothing was stored.";
 
     /// <summary>
     /// Classifies a failure of an Index operation.
@@ -71,18 +64,4 @@ public static class IndexFailures
             _ => null
         };
     }
-
-    /// <summary>
-    /// Classifies a failure of a write by a tool that takes a storage.
-    /// </summary>
-    /// <remarks>
-    /// Only such a tool can point a caller who may not write to the host at this PC: the same call with another
-    /// storage works. A publish has no storage to name, so it gets the shorter message of <see cref="Classify"/>.
-    /// </remarks>
-    /// <param name="error">The failure.</param>
-    /// <returns>The failure kind and message, or <see langword="null"/> for a failure that Index does not know.</returns>
-    internal static ModuleOperationFailure? ClassifyWriteByStorage(Exception error) =>
-        error is CapabilityDeniedException { Action: IndexActions.Share }
-            ? new(ModuleFailure.Forbidden, ShareDeniedByStorage, error)
-            : Classify(error);
 }

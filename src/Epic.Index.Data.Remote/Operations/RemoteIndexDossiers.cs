@@ -20,6 +20,13 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
 {
     public Task RequireAsync(string operation, CancellationToken cancellationToken) => api.RequireAsync(operation, cancellationToken);
 
+    /// <inheritdoc/>
+    public Task<bool> HasRoomForAsync(AdmitDocumentCommand document, long size, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return api.HasRoomForAsync(AdmitDocumentBody.Of(document), size, cancellationToken);
+    }
+
     public Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
         ListDossiersAsync(workspaceId, shortKey, null, cancellationToken);
 

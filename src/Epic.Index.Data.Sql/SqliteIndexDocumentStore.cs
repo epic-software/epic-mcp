@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Data.Sql.Extensions;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.StoredFormats;
 using Epic.Index.Data.Sql.Stores;
@@ -32,7 +33,8 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
                 return new(Replay(upload, retained), HasWrite: false);
             }
 
-            if (documents.StageUpload(workspace, upload.Destination.ShortKey, upload.FolderId, document, upload.Bytes, upload.Digest) is { } refusal)
+            if (documents.Stage(workspace, upload.Destination.ShortKey, new FolderChoice.ById(upload.FolderId), document, upload.Bytes, upload.Digest)
+                .ToUploadRejection() is { } refusal)
             {
                 return new(new UploadStoreResult<UploadResult>.Refused(refusal), HasWrite: false);
             }
@@ -60,11 +62,27 @@ internal sealed class SqliteIndexDocumentStore(IDbContextFactory<IndexDbContext>
         _work.Write<AdmitDocumentResult>(db =>
         {
             Guid workspace = catalog.RequireWorkspace(admitted.Destination.WorkspaceId, cancellationToken);
-            AdmitDocumentResult result = new DocumentStore(db).StageCopy(workspace, admitted.Destination.ShortKey, admitted.Folder,
-                admitted.Document, admitted.Bytes, admitted.Digest);
+            AdmitDocumentResult result = new DocumentStore(db).Stage(workspace, admitted.Destination.ShortKey,
+                new FolderChoice.Named(admitted.Folder, MakeWhenMissing: false), admitted.Document, admitted.Bytes, admitted.Digest) switch
+            {
+                DocumentStaging.Staged staged => new(staged.Document, Created: true),
+                DocumentStaging.AlreadyThere there => new(there.Document, Created: false),
+                DocumentStaging.Refused refused => throw RefusalOfCopy(refused.Reason, admitted.Document.Id)
+            };
             return new(result, HasWrite: result.Created);
         }, (error, phase) => IndexStorageFailures.Translate(error, phase,
             $"The Index commit could not be confirmed. Admit document {admitted.Document.Id.Value} again with the same content."), cancellationToken);
+
+    // A copy keeps the ID it has elsewhere, so its caller is told whether the ID or the filename is in the way.
+    private static Exception RefusalOfCopy(DocumentRefusal reason, DocumentId documentId) => reason switch
+    {
+        DocumentRefusal.IndexMissing => new IndexNotFoundException(IndexStore.Unavailable),
+        DocumentRefusal.FolderMissing => new IndexNotFoundException("This index has no folder with that name."),
+        DocumentRefusal.IdentityUsed => new IndexConflictException(
+            $"The document ID {documentId.Value} already holds other content in this index.", AdmitDocumentConflicts.DocumentId),
+        DocumentRefusal.FileNameTaken => new IndexConflictException(DocumentStore.FileNameTaken, AdmitDocumentConflicts.FileName),
+        _ => new InvalidOperationException($"The refusal {reason} has no answer for a copy.")
+    };
 
     // Within one workspace, a repeated upload ID returns its saved receipt only for the same request.
     private static UploadStoreResult<UploadResult> Replay(AdmittedUpload upload, IndexUploadReceiptRow retained)

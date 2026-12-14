@@ -1,5 +1,6 @@
 using System.Text;
 using Epic.Index;
+using Epic.Index.Data.Sql.Extensions;
 using Epic.Index.Data.Sql.Rows;
 using Epic.Index.Data.Sql.Stores;
 using Epic.Index.Domain;
@@ -225,8 +226,10 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 return RefuseSource(new UploadRejection.Conflict("The dossier already has a different executive summary. Reopen it before uploading."));
             }
 
-            Guid destination = folderId ?? new FolderStore(db).FindOrAdd(workspace, shortKey, DefaultSourceFolder);
-            if (documents.StageUpload(workspace, shortKey, destination, document, bytes, digest) is { } refusal)
+            FolderChoice destination = folderId is { } chosen
+                ? new FolderChoice.ById(chosen)
+                : new FolderChoice.Named(DefaultSourceFolder, MakeWhenMissing: true);
+            if (documents.Stage(workspace, shortKey, destination, document, bytes, digest).ToUploadRejection() is { } refusal)
             {
                 return RefuseSource(refusal);
             }

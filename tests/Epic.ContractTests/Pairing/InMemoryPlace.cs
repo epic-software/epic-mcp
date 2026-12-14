@@ -63,6 +63,16 @@ internal sealed class InMemoryPlace : IPairedPlace
     internal IReadOnlyCollection<string> Offered { get; set; } = IndexContractOperations.All;
 
     /// <summary>
+    /// Gets or sets the size of the largest document that the place takes, or <see langword="null"/> for no limit.
+    /// </summary>
+    internal long? LargestDocument { get; set; }
+
+    /// <summary>
+    /// Gets how often callers asked whether a document fits.
+    /// </summary>
+    internal int RoomQuestions { get; private set; }
+
+    /// <summary>
     /// Gets how often callers read the catalog. Each reading of a place for a comparison begins with it.
     /// </summary>
     internal int CatalogReads { get; private set; }
@@ -196,6 +206,14 @@ internal sealed class InMemoryPlace : IPairedPlace
         Demand(operation);
         return true;
     }, cancellationToken);
+
+    /// <inheritdoc/>
+    public Task<bool> HasRoomForAsync(AdmitDocumentCommand document, long size, CancellationToken cancellationToken) =>
+        ReadAsync(() =>
+        {
+            RoomQuestions++;
+            return LargestDocument is not { } largest || size <= largest;
+        }, cancellationToken);
 
     /// <inheritdoc/>
     public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) => ReadAsync(() =>

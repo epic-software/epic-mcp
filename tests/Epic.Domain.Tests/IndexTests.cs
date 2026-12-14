@@ -8,17 +8,13 @@ namespace Epic.Domain.Tests;
 [Property("Requirement", "index-domain")]
 public sealed class IndexTests
 {
-    private KnowledgeIndex Sut { get; } = CreateIndex();
-
     private static readonly DateTimeOffset CapturedAt = new(2026, 11, 3, 9, 0, 0, TimeSpan.Zero);
-
-    private static KnowledgeIndex CreateIndex() => new(Guid.NewGuid(), "research", "Research", "");
 
     [Test]
     public async Task Composition_PreservesWordingAndEvidencePinnedByMultiplePagesAcrossRevisions()
     {
         // Arrange
-        Dossier dossier = Sut.CreateDossier("Testing", "Research on test quality", "Use response-code checks.");
+        var dossier = Dossier.Create(Guid.NewGuid(), "Testing", "Research on test quality", "Use response-code checks.");
         const string passage = "  The test checks the response code.\r\n";
         var source = new SourceReference("Example report", "report.md", passage, CapturedAt,
             publication: "Research notes", publishedOn: new DateOnly(2026, 11, 2), passageLocation: "Results");

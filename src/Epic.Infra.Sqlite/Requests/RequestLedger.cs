@@ -9,10 +9,10 @@ namespace Epic.Infra.Sqlite;
 /// </summary>
 /// <remarks>
 /// <para>
-/// A store operation calls <see cref="Find"/> as the first step inside its write and <see cref="Add"/> as the last
-/// one before the commit, on the context of that write. The lookup and the row then see and join the same
-/// transaction as the effect of the request, so the handler of a request type writes no repeat rule of its own.
-/// Between the two the operation compares its precondition and draws the budget of the effect.
+/// A module reaches the table through <see cref="RequestWriter{TContext}"/> and not through this class. The writer looks
+/// a request up as the first step inside a write and adds its row as the last one before the commit. The lookup and the
+/// row then see and join the same transaction as the effect of the request, so the handler of a request type writes no
+/// repeat rule of its own.
 /// </para>
 /// <para>
 /// Each module keeps a model of its own, so a module that runs typed requests adds the table to that model with
@@ -55,7 +55,7 @@ public static class RequestLedger
     /// The kept receipt of the earlier request cannot be read: it is not a receipt, or it holds text that is not valid
     /// Unicode. The check constraint of the table lets both pass, because both can be valid JSON.
     /// </exception>
-    public static RequestLookup Find(DbContext db, RequestEntry request)
+    internal static RequestLookup Find(DbContext db, RequestEntry request)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(request);
@@ -79,7 +79,7 @@ public static class RequestLedger
     /// <param name="workspaceId">The workspace of the target, or <see langword="null"/> for a target outside any workspace.</param>
     /// <param name="made">What the request made, which a repeat gets back.</param>
     /// <param name="committedAt">The time of the commit.</param>
-    public static void Add(DbContext db, RequestEntry request, Guid? workspaceId, RequestMade made, DateTimeOffset committedAt)
+    internal static void Add(DbContext db, RequestEntry request, Guid? workspaceId, RequestMade made, DateTimeOffset committedAt)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(request);

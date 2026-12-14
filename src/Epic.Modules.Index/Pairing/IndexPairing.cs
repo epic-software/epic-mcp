@@ -60,16 +60,16 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
             return new(places.Comparison, null);
         }
 
-        PublishPlan plan = await PlanFromAsync(places, publishMine, cancellationToken);
+        PublishPlan plan = await PlanFromAsync(host, places, publishMine, cancellationToken);
         try
         {
             await NeededOperations.RequireAsync(host, NeededOperations.OfPublish(plan.WouldSend), cancellationToken);
-            return new(places.Comparison, plan);
+            return new(plan.Comparison, plan);
         }
         catch (IndexRuleException refusal) when (refusal.Member == IIndexOffer.RefusedMember)
         {
             // The comparison holds, and so does a fetch. Only the way to this host is closed, and each thing says why.
-            return new(places.Comparison, PublishPlanner.LeaveAll(plan, refusal.Message));
+            return new(plan.Comparison, PublishPlanner.LeaveAll(plan, refusal.Message));
         }
     }
 
@@ -113,7 +113,7 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
             throw new IndexNotFoundException(missing);
         }
 
-        PublishPlan plan = await PlanFromAsync(places, publishMine, cancellationToken);
+        PublishPlan plan = await PlanFromAsync(host, places, publishMine, cancellationToken);
         await NeededOperations.RequireAsync(host, NeededOperations.OfPublish(plan.WouldSend), cancellationToken);
         return plan;
     }
@@ -141,16 +141,39 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
         : dossierId is { } dossier && !places.Local.Holds(dossier) ? PairingTexts.NoDossierOnThisPc : null;
 
     // A dossier that names a document that is left is left too, so the plan needs the sources of what it would send.
-    private async Task<PublishPlan> PlanFromAsync(PairedListings places, bool publishMine, CancellationToken cancellationToken)
+    private async Task<PublishPlan> PlanFromAsync(IPlaceReads host, PairedListings places, bool publishMine, CancellationToken cancellationToken)
     {
+        IndexComparison comparison = await WithSizesHeldToTheHostAsync(host, places.Comparison, cancellationToken);
         var here = new PlaceReader(thisPc, _onThisPc);
         Dictionary<Guid, IReadOnlyList<string>> sources = [];
-        foreach (Guid candidate in PublishPlanner.DossiersToCheck(places.Comparison, publishMine))
+        foreach (Guid candidate in PublishPlanner.DossiersToCheck(comparison, publishMine))
         {
-            sources[candidate] = await here.SourceIdsOfAsync(places.Comparison.Index, places.Local.Dossier(candidate), cancellationToken);
+            sources[candidate] = await here.SourceIdsOfAsync(comparison.Index, places.Local.Dossier(candidate), cancellationToken);
         }
 
-        return PublishPlanner.Plan(places.Comparison, publishMine, sources);
+        return PublishPlanner.Plan(comparison, publishMine, sources);
+    }
+
+    // A publish makes the index and the folders first. So a document that the host cannot take is found here, before the
+    // first write, and the person sees it in the preview. A host without the workspace gets nothing, so it is not asked.
+    private static async Task<IndexComparison> WithSizesHeldToTheHostAsync(IPlaceReads host, IndexComparison comparison,
+        CancellationToken cancellationToken)
+    {
+        if (!comparison.WorkspaceOnTheHost)
+        {
+            return comparison;
+        }
+
+        List<PairedThing> things = [];
+        foreach (PairedThing thing in comparison.Things)
+        {
+            bool fits = thing is not { Kind: PairedKind.Document, State: PairedState.OnlyLocal, Details: { Size: { } size } details }
+                || await host.HasRoomForAsync(new(comparison.Index, thing.Id, thing.Folder ?? "", thing.Name, details.Title, details.Description, ""),
+                    size, cancellationToken);
+            things.Add(fits ? thing : thing with { IsTooLargeForTheHost = true });
+        }
+
+        return comparison with { Things = things };
     }
 
     // These operations take no storage, so the refusal of a storage argument would name something the caller did not pass.

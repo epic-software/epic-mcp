@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Domain;
-using Epic.Modules.Index.Paging;
+using Epic.Index.Lists;
 using Epic.Testing;
 
 namespace Epic.UnitTests.IndexPaging;

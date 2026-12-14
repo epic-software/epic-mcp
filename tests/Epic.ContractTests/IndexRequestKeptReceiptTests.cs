@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Database.Migrations;
@@ -195,6 +196,28 @@ public sealed class IndexRequestKeptReceiptTests : IDisposable
         await Assert.That((refusal["retry"]!.GetValue<string>(), refusal["next"]!.GetValue<string>())).IsEqualTo(("refresh", ReadTheIndex));
         (string? kind, _, string? writeOutcome) = ConnectedIndexServer.FailureOf(refused);
         await Assert.That((kind, writeOutcome)).IsEqualTo(("Unavailable", "Rejected"));
+    }
+
+    /// <summary>
+    /// The failure keeps what went wrong while the receipt was read, for the log of the host.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Repeat_WhoseKeptReceiptCannotBeRead_FailsWithTheCause(CancellationToken cancellationToken)
+    {
+        // Arrange
+        IndexTestApplication application = await IndexRequestDoor.CreateWorldAsync(Database, s_exampleWorkspace, cancellationToken);
+        var entry = new RequestEntry(Guid.NewGuid(), CreateIndexRequest.TypeName, 1, "fingerprint", "epic://index", new(RequestDoor.ModelTool), false);
+        IndexChange Create() => application.Changes.CreateIndex(new(entry, RequestBudget.None), s_exampleWorkspace, "kept", "Kept", "", cancellationToken);
+        Create();
+        await KeepAsync("[]", cancellationToken);
+
+        // Act
+        Action act = () => Create();
+
+        // Assert
+        IndexKeptReceiptException failure = (await Assert.That(act).ThrowsExactly<IndexKeptReceiptException>())!;
+        await Assert.That(failure.InnerException).IsTypeOf<JsonException>();
     }
 
     private static string Damaged(string kept, Damage damage)

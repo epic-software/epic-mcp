@@ -1,7 +1,9 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Epic.Index.Domain;
 using Epic.Index.Lists;
 using Epic.Infra.Hosted.Addressing;
@@ -83,8 +85,11 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
 
     private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    // A request is JSON and nothing else, so only what JSON itself demands is escaped. The default also escapes the plus
+    // sign, which base64 is full of, and then the size of a body depends on the content and is larger for nothing.
     private static readonly JsonSerializerOptions s_requests = new(JsonSerializerDefaults.Web)
     {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
     };
 
@@ -92,6 +97,7 @@ internal sealed partial class IndexApi(HostSettings settings, HostTransport tran
     // record needs a value makes the answer unusable.
     private static readonly JsonSerializerOptions s_answers = new(JsonSerializerDefaults.Web)
     {
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver { Modifiers = { DossierAnswers.RequireReadingGuidance } },
         RespectNullableAnnotations = true,
         RespectRequiredConstructorParameters = true
     };

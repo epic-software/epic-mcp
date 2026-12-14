@@ -6,6 +6,7 @@ using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
 using Epic.Mcp;
 using Epic.Mcp.Host;
+using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.EntityFrameworkCore;
@@ -241,18 +242,24 @@ public sealed class IndexUploadTests : IDisposable
         await Assert.That((await reopened.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents).HasSingleItem();
     }
 
+    /// <summary>
+    /// An upload whose new document ID is taken is refused and tried again with another one. That also holds when the
+    /// document under the ID has the same bytes: it is another document, with a name of its own.
+    /// </summary>
+    /// <param name="sameBytes">Whether the document that has the ID holds the bytes of the upload.</param>
     [Test]
-    public async Task Upload_DocumentIdentityCollisionDoesNotReserveTheOperation()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Upload_DocumentIdentityCollisionDoesNotReserveTheOperation(bool sameBytes)
     {
         // Arrange
         (string? path, Guid workspace, Guid folder, IndexTestApplication? documents) = await PrepareAsync(_directory);
         UploadReceipt saved = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None).Receipt;
         var operation = Guid.NewGuid();
         var store = new IndexTestStore(path, new SqliteWorkspaceCatalogQueryService(path));
-        var bytes = Encoding.UTF8.GetBytes("Other");
-        var index = new KnowledgeIndex(workspace, "research", "Research", "");
-        Folder candidateFolder = index.CreateFolder("Candidates");
-        MarkdownDocument candidate = index.RegisterDocument(candidateFolder.Id, new DocumentId(saved.DocumentId), "Other.md", bytes.Length, null, null);
+        string text = sameBytes ? Markdown : "Other";
+        var bytes = Encoding.UTF8.GetBytes(text);
+        var candidate = MarkdownDocument.Create(new DocumentId(saved.DocumentId), "Other.md", bytes.Length);
         var admitted = AdmittedUpload.Create(new(operation, new(workspace, "research"), folder,
             candidate.OriginalFileName, Convert.ToBase64String(bytes), null, null), candidate.Id);
 
@@ -261,9 +268,77 @@ public sealed class IndexUploadTests : IDisposable
 
         // Assert
         await Assert.That(actual).IsEqualTo(new UploadStoreResult<UploadResult>.Refused(new UploadRejection.IdentityCollision()));
-        UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode("Other"), null, null), CancellationToken.None).Receipt;
+        UploadReceipt retried = documents.Documents.Upload(new(operation, new(workspace, "research"), folder, "Other.md", Encode(text), null, null), CancellationToken.None).Receipt;
         await Assert.That(retried.DocumentId).IsNotEqualTo(saved.DocumentId);
         await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Documents.Count).IsEqualTo(2);
+    }
+
+    /// <summary>
+    /// A folder belongs to one index. The ID of a folder of another one is no destination, and the caller is told so.
+    /// </summary>
+    [Test]
+    public async Task Upload_IntoAFolderOfAnotherIndex_IsRefusedAsAMissingFolder()
+    {
+        // Arrange
+        (string _, Guid workspace, Guid _, IndexTestApplication documents) = await PrepareAsync(_directory);
+        documents.Catalogs.CreateIndex(workspace, "other", "Other", "", CancellationToken.None);
+        Guid elsewhere = documents.Catalogs.CreateFolder(workspace, "other", "Sources", CancellationToken.None).Id;
+
+        // Act
+        Func<UploadResult> act = () => documents.Documents.Upload(
+            new(Guid.NewGuid(), new(workspace, "research"), elsewhere, "Evidence.md", Encode(Markdown), null, null), CancellationToken.None);
+
+        // Assert
+        UploadDestinationNotFoundException refused = (await Assert.That(act).ThrowsExactly<UploadDestinationNotFoundException>())!;
+        await Assert.That(refused.Message).IsEqualTo("Choose a folder in this index.");
+    }
+
+    /// <summary>
+    /// A filename is in use when it shares the stored key of another one, also where only Unicode folds the two.
+    /// </summary>
+    [Test]
+    public async Task Upload_FilenameThatFoldsToOneInTheFolder_IsRefusedThereAndTakenElsewhere()
+    {
+        // Arrange
+        (string _, Guid workspace, Guid folder, IndexTestApplication documents) = await PrepareAsync(_directory);
+        Guid other = documents.Catalogs.CreateFolder(workspace, "research", "Other", CancellationToken.None).Id;
+        UploadCommand UploadInto(Guid destination, string fileName) =>
+            new(Guid.NewGuid(), new(workspace, "research"), destination, fileName, Encode(Markdown), null, null);
+        documents.Documents.Upload(UploadInto(folder, "Sales.md"), CancellationToken.None);
+
+        // Act
+        Func<UploadResult> act = () => documents.Documents.Upload(UploadInto(folder, "\u017fales.md"), CancellationToken.None);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<UploadConflictException>();
+        await Assert.That(documents.Documents.Upload(UploadInto(other, "\u017fales.md"), CancellationToken.None).Created).IsTrue();
+    }
+
+    /// <summary>
+    /// An index and a folder that were stored before their values had a bound stay readable, and take documents.
+    /// </summary>
+    [Test, EpicRequirement("REQ-C23")]
+    public async Task Upload_IntoAnIndexAndAFolderOverTodaysBounds_IsStored()
+    {
+        // Arrange: the rows as an earlier version wrote them.
+        (string path, Guid workspace, Guid folder, IndexTestApplication documents) = await PrepareAsync(_directory);
+        string title = new('t', KnowledgeIndex.MaximumTitleLength + 1), description = new('d', KnowledgeIndex.MaximumDescriptionLength + 1);
+        string name = new('n', Folder.MaximumNameLength + 1);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE Indexes SET Title = {title}, Description = {description}");
+            await db.Database.ExecuteSqlAsync($"UPDATE IndexFolders SET Name = {name}, NameKey = {name.ToUpperInvariant()}");
+        }
+
+        // Act
+        UploadResult actual = documents.Documents.Upload(new(Guid.NewGuid(), new(workspace, "research"), folder, "Evidence.md", Encode(Markdown), null, null),
+            CancellationToken.None);
+
+        // Assert
+        await Assert.That(actual.Created).IsTrue();
+        IndexEntry index = (await documents.Catalogs.CatalogAsync(CancellationToken.None)).Indexes.Single();
+        await Assert.That((index.Title, index.Description)).IsEqualTo((title, description));
+        await Assert.That((await documents.Catalogs.SourcesAsync(workspace, "research", CancellationToken.None)).Folders.Single().Name).IsEqualTo(name);
     }
 
     /// <summary>

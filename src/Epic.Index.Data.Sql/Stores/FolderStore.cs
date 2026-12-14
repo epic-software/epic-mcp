@@ -21,8 +21,7 @@ internal sealed class FolderStore(IndexDbContext db)
     /// <param name="folderId">The identity of the folder.</param>
     /// <returns>True when the folder is retained in that index.</returns>
     internal bool Exists(Guid workspace, string shortKey, Guid folderId) =>
-        db.IndexFolders.Local.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId)
-        || db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId);
+        db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId);
 
     /// <summary>
     /// Tells whether an index already has a folder with a name, compared without regard to case.
@@ -75,24 +74,37 @@ internal sealed class FolderStore(IndexDbContext db)
         db.IndexFolders.Add(CatalogRowMapper.ToRow(folder.Id, folder.Name, workspace, shortKey));
 
     /// <summary>
-    /// Returns the folder of an index with a name, adding the folder when the index has none.
+    /// Finds the folder a document goes to, or stages the one that has to be made for it.
     /// </summary>
-    /// <param name="workspace">The workspace that owns the index.</param>
-    /// <param name="shortKey">The workspace-relative index key.</param>
-    /// <param name="name">The folder name.</param>
-    /// <returns>The identity of the retained or the new folder.</returns>
-    /// <remarks>
-    /// Call it under the writer lock. The staged folder commits with its first document.
-    /// </remarks>
-    internal Guid FindOrAdd(Guid workspace, string shortKey, string name)
+    /// <param name="index">The retained index.</param>
+    /// <param name="folder">The folder, in the way the caller names it.</param>
+    /// <param name="made">Whether the folder is new. It then commits with its first document.</param>
+    /// <returns>The folder identity, or <see langword="null"/> when the index has no such folder and it must not be made.</returns>
+    /// <exception cref="IndexRuleException">The name of the new folder breaks a rule.</exception>
+    /// <remarks>Call it under the writer lock.</remarks>
+    internal Guid? Choose(IndexRow index, FolderChoice folder, out bool made)
     {
-        if (Find(workspace, shortKey, name) is { } existing)
+        made = false;
+        if (folder is FolderChoice.ById chosen)
         {
-            return existing;
+            return Exists(index.WorkspaceId, index.IndexKey, chosen.FolderId) ? chosen.FolderId : null;
         }
 
-        var folder = Guid.NewGuid();
-        db.IndexFolders.Add(CatalogRowMapper.ToRow(folder, name, workspace, shortKey));
-        return folder;
+        var named = (FolderChoice.Named)folder;
+        if (Find(index.WorkspaceId, index.IndexKey, named.Name) is { } retained)
+        {
+            return retained;
+        }
+
+        if (!named.MakeWhenMissing)
+        {
+            return null;
+        }
+
+        // The index admits the name, as it does for a folder that is made on its own.
+        Folder added = new KnowledgeIndex(index.WorkspaceId, index.IndexKey, index.Title, index.Description).CreateFolder(named.Name);
+        Add(added, index.WorkspaceId, index.IndexKey);
+        made = true;
+        return added.Id;
     }
 }

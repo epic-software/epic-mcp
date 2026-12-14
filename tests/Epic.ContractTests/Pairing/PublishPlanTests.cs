@@ -74,6 +74,39 @@ public sealed class PublishPlanTests
     }
 
     /// <summary>
+    /// A document that the host cannot take is left before anything is written, and so is the dossier that names it. A
+    /// document of exactly the size that the host takes is sent. When the host takes more later, the plan is another one.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    public async Task Plan_ADocumentLargerThanTheHostTakes_IsLeftWithTheDossierThatNamesIt(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var places = new PairedPlaces(onTheHost: false);
+        byte[] fitting = PairedPlaces.Bytes("# Fits");
+        places.ThisPc.HasDocument(s_index, First, Reports, "fits.md", fitting);
+        places.ThisPc.HasDocument(s_index, Second, Reports, "large.md", PairedPlaces.Bytes("# Too large"));
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", Second));
+        places.Host.LargestDocument = fitting.Length;
+
+        // Act
+        PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        places.Host.LargestDocument = null;
+        PublishPlan withRoom = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        // Assert
+        await Assert.That(plan.WouldSend.Select(step => step.Id)).IsEquivalentTo(["designs", Reports, First]);
+        await Assert.That(plan.WouldLeave.Select(step => $"{step.Id}: {step.Reason}")).IsEquivalentTo(
+        [
+            $"{Second}: It is larger than the host takes.",
+            $"{s_dossier:D}: It names a source that was left: large.md."
+        ]);
+        await Assert.That(places.Host.Writes).IsEqualTo(0);
+        await Assert.That(withRoom.WouldLeave).IsEmpty();
+        await Assert.That(withRoom.Digest).IsNotEqualTo(plan.Digest);
+    }
+
+    /// <summary>
     /// What would be left has its reason: a document that clashes, the dossier that names it, a dossier that changed
     /// in both places and a dossier where the host is ahead. The document of the host in the clash is not among them: a
     /// publish never set out to send it.
@@ -597,12 +630,15 @@ public sealed class PublishPlanTests
         thisPc.HasIndex(s_index);
         thisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
         thisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
-        var sut = new IndexPairing(thisPc, new InMemoryPlace());
+        var host = new InMemoryPlace();
+        var sut = new IndexPairing(thisPc, host);
 
         // Act
         PublishPlan plan = await sut.PlanAsync(s_index, null, false, cancellationToken);
 
         // Assert
+        // Nothing can go there, so the host is not asked what it takes: a host that cannot answer that still gets a plan.
+        await Assert.That(host.RoomQuestions).IsEqualTo(0);
         await Assert.That(plan.WouldSend).IsEmpty();
         await Assert.That(plan.WouldLeave.Select(step => (step.Kind, step.Fate, step.Reason))).IsEquivalentTo(new[]
         {

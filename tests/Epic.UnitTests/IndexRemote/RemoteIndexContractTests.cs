@@ -1,3 +1,4 @@
+using System.Text;
 using Epic.Index;
 using Epic.Index.Data.Remote.Api;
 using Epic.Index.Domain;
@@ -54,6 +55,63 @@ public sealed class RemoteIndexContractTests
 
         // Assert
         await Assert.That((askedWhileKept, host.Requests.Count, read.DossierId)).IsEqualTo((1, 3, DossierWire.Dossier));
+    }
+
+    /// <summary>
+    /// The size that is computed before a document is sent is the size of the body that is sent, to the byte. The
+    /// content is all plus signs in base64, which a JSON writer escapes by default, and the title needs escapes.
+    /// </summary>
+    /// <param name="length">The size of the content. The three lengths end in no, one and two padding characters.</param>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C06")]
+    [Arguments(3000)]
+    [Arguments(3001)]
+    [Arguments(3002)]
+    public async Task HasRoomForAsync_HostStatesWhatItAccepts_ComparesItWithTheBodyThatWouldBeSent(int length, CancellationToken cancellationToken)
+    {
+        // Arrange
+        byte[] content = [.. Enumerable.Range(0, length).Select(static place => (byte)(place % 3 == 0 ? 0xFB : place % 3 == 1 ? 0xEF : 0xBE))];
+        AdmitDocumentCommand command = DossierWire.Admit with { Title = "Claim \"één\" + <two>", ContentBase64 = Convert.ToBase64String(content) };
+        ScriptedHost taking = DossierWire.Host()
+            .Answer(200, DossierWire.Json(new AdmitDocumentResult(DossierWire.DocumentEntry with { Size = length }, true)));
+        await using (var index = new ConnectedIndex(taking))
+        {
+            await index.Documents.AdmitDocumentAsync(command, cancellationToken);
+        }
+
+        int sent = Encoding.UTF8.GetByteCount(taking.Requests[^1].Body!);
+        async Task<bool> HasRoomAsync(long? accepted)
+        {
+            ScriptedHost host = new ScriptedHost().Answer(200, DossierWire.Json(new IndexContract(1, IndexContractOperations.All, accepted)));
+            await using var index = new ConnectedIndex(host);
+            return await ((IIndexOffer)index.Dossiers).HasRoomForAsync(command with { ContentBase64 = "" }, length, cancellationToken);
+        }
+
+        // Act
+        (bool Exact, bool OneLess, bool NotStated) room = (await HasRoomAsync(sent), await HasRoomAsync(sent - 1), await HasRoomAsync(null));
+
+        // Assert
+        await Assert.That(room).IsEqualTo((true, false, true));
+    }
+
+    /// <summary>
+    /// A host that accepts no byte would leave every document, so such a number is no contract.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    public async Task HasRoomForAsync_HostStatesThatItAcceptsNothing_IsNoAnswer(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(200, DossierWire.Json(new IndexContract(1, IndexContractOperations.All, 0)));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        Func<Task> act = () => ((IIndexOffer)index.Dossiers).HasRoomForAsync(DossierWire.Admit, 1, cancellationToken);
+
+        // Assert
+        await Assert.That(act).ThrowsExactly<IndexStorageException>();
     }
 
     [Test]

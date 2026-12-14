@@ -52,7 +52,7 @@ internal sealed class RemoteIndexDocuments(IndexApi api) : IIndexDocuments
         long? size = SentContent.Bytes(command.ContentBase64, null);
         await api.RequireAsync(IndexContractOperations.AdmitDocument, cancellationToken).ConfigureAwait(false);
         return await api.PutAsync<AdmitDocumentBody, AdmitDocumentResult>(path,
-            new(command.Folder, command.FileName, command.Title, command.Description, command.ContentBase64), IndexApiCall.Save,
+            AdmitDocumentBody.Of(command), IndexApiCall.Save,
             DocumentAnswers.IsComplete,
             result => result.Document.Id == command.DocumentId && result.Document.Size == size
                 && (!result.Created || result.Document.OriginalFileName == command.FileName),

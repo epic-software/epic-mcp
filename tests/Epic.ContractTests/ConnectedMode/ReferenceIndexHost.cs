@@ -6,10 +6,10 @@ using System.Text;
 using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
-using Epic.Modules.Index.Paging;
 
 namespace Epic.ContractTests.ConnectedMode;
 
@@ -59,6 +59,12 @@ internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndex
     internal IReadOnlyList<string>? Offered { get; set; } = IndexContractOperations.FirstSlice;
 
     /// <summary>
+    /// Gets or sets the largest body of a write that the host states in its contract answer, or <see langword="null"/> for a
+    /// host that does not say.
+    /// </summary>
+    internal long? MaximumWriteBytes { get; set; }
+
+    /// <summary>
     /// Gets or sets the largest page of a list that the host gives, in bytes, whatever a request asks for. A host may
     /// give a smaller page than was asked for.
     /// </summary>
@@ -92,7 +98,7 @@ internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndex
         return (request.Method.Method, path) switch
         {
             ("GET", ["api", "index", "contract"]) when Offered is { } offered =>
-                await RecordAsync(writes: false, () => Task.FromResult(new IndexContract(IndexContractOperations.Version, offered))),
+                await RecordAsync(writes: false, () => Task.FromResult(new IndexContract(IndexContractOperations.Version, offered, MaximumWriteBytes))),
             ("GET", ["api", "index", "catalog"]) => await RecordAsync(writes: false, async () =>
             {
                 IndexPageRequest page = Page(request.RequestUri);

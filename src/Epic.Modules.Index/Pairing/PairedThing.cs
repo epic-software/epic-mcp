@@ -33,4 +33,9 @@ internal sealed record PairedThing(PairedKind Kind, string Id, string Name, Pair
     /// one of the host. Neither ever set out to carry the other.
     /// </remarks>
     internal PairedState? HeldOnly { get; init; }
+
+    /// <summary>
+    /// Gets whether a document that only this PC holds is larger than the host takes. Only a plan finds that out.
+    /// </summary>
+    internal bool IsTooLargeForTheHost { get; init; }
 }

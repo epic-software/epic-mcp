@@ -168,6 +168,12 @@ internal static class PublishPlanner
                     writer.WriteString("description", details.Description);
                 }
 
+                if (thing.IsTooLargeForTheHost)
+                {
+                    // Another limit of the host gives another plan, so the person sees what is left before it is left.
+                    writer.WriteBoolean("tooLarge", true);
+                }
+
                 writer.WriteEndObject();
             }
 
@@ -185,6 +191,11 @@ internal static class PublishPlanner
         if (thing.State == PairedState.Clash)
         {
             return thing.Note ?? PairingTexts.Clashes;
+        }
+
+        if (thing.IsTooLargeForTheHost)
+        {
+            return PairingTexts.TooLargeForTheHost;
         }
 
         if (thing.Kind != PairedKind.Dossier)
@@ -214,5 +225,6 @@ internal static class PublishPlanner
     private static bool IsSent(PairedThing thing, bool publishMine) => thing.Kind == PairedKind.Dossier
         && (thing.State is PairedState.OnlyLocal or PairedState.LocalAhead || (publishMine && thing.State == PairedState.ChangedInBoth));
 
-    private static bool IsLeftDocument(PairedThing thing) => thing is { Kind: PairedKind.Document, State: PairedState.Clash };
+    private static bool IsLeftDocument(PairedThing thing) =>
+        thing is { Kind: PairedKind.Document, State: PairedState.Clash } or { Kind: PairedKind.Document, IsTooLargeForTheHost: true };
 }

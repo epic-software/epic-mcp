@@ -16,6 +16,9 @@ internal interface IPlaceReads
     /// <inheritdoc cref="IIndexOffer.RequireAsync"/>
     Task RequireAsync(string operation, CancellationToken cancellationToken);
 
+    /// <inheritdoc cref="IIndexOffer.HasRoomForAsync"/>
+    Task<bool> HasRoomForAsync(AdmitDocumentCommand document, long size, CancellationToken cancellationToken);
+
     /// <inheritdoc cref="IIndexCatalogs.CatalogAsync(CancellationToken)"/>
     Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken);
 

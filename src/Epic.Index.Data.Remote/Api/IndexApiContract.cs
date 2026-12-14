@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Text.Json;
 using Epic.Index.Data.Remote.Refusals;
 using Epic.Index.Domain;
 using Epic.Infra.Hosted.Http;
@@ -56,6 +57,26 @@ internal sealed partial class IndexApi
         }
     }
 
+    /// <summary>
+    /// Tells whether the body that admits a document is within what the host accepts, before the body is made.
+    /// </summary>
+    /// <param name="document">The values of the body. The content is not looked at.</param>
+    /// <param name="size">The size of the content, in bytes.</param>
+    /// <param name="cancellationToken">Cancels the read of the answer.</param>
+    /// <returns><see langword="true"/> when it fits, or when the host does not say how much it accepts.</returns>
+    /// <exception cref="IndexStorageException">The host could not be asked what it offers.</exception>
+    internal async Task<bool> HasRoomForAsync(AdmitDocumentBody document, long size, CancellationToken cancellationToken)
+    {
+        if ((await OfferedAsync(cancellationToken).ConfigureAwait(false)).MaximumWriteBytes is not { } accepted)
+        {
+            return true;
+        }
+
+        // Base64 makes four characters of every three bytes, and the body holds them as they are.
+        long content = (size + 2) / 3 * 4;
+        return JsonSerializer.SerializeToUtf8Bytes(document with { ContentBase64 = "" }, s_requests).Length + content <= accepted;
+    }
+
     private async Task<OfferedOperations> OfferedAsync(CancellationToken cancellationToken)
     {
         if (_offered is { } kept && clock.GetElapsedTime(kept.ReadAt) < ContractKeptFor)
@@ -71,22 +92,23 @@ internal sealed partial class IndexApi
         if (answer.Status == NotFound)
         {
             // A host from before this answer existed. It offers the six operations that every host has.
-            offered = new(s_firstSlice, false, asked);
+            offered = new(s_firstSlice, false, null, asked);
         }
         else if (Record<IndexContractVersion>(answer, IndexApiCall.Read, sent, static stated => stated.Version >= 1, static _ => true, s_contractWords)
             .Version > IndexContractOperations.Version)
         {
             // A newer version may have given a known name another meaning and the list another form, so nothing else of
             // the answer is read and nothing beyond the first slice is taken from it.
-            offered = new(s_firstSlice, true, asked);
+            offered = new(s_firstSlice, true, null, asked);
         }
         else
         {
             // A null between the names is no name, so the list is not one that this build may read a part of and keep.
             IndexContract contract = Record<IndexContract>(answer, IndexApiCall.Read, sent,
-                static contract => contract.Operations.All(static name => name is not null), static _ => true, s_contractWords);
+                static contract => contract.Operations.All(static name => name is not null) && contract.MaximumWriteBytes is null or >= 1, static _ => true,
+                s_contractWords);
             // A name that this build does not know is an operation it cannot call, so it is left out.
-            offered = new(contract.Operations.Where(s_known.Contains).ToFrozenSet(StringComparer.Ordinal), false, asked);
+            offered = new(contract.Operations.Where(s_known.Contains).ToFrozenSet(StringComparer.Ordinal), false, contract.MaximumWriteBytes, asked);
         }
 
         _offered = offered;

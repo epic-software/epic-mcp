@@ -1,18 +1,16 @@
 using System.Text.Json;
-using Epic.Index;
 using Epic.Index.Domain;
-using Epic.Mcp;
 
-namespace Epic.Modules.Index.Paging;
+namespace Epic.Index.Lists;
 
 /// <summary>
 /// Cuts one page out of a whole list of the Index operations, for an API that answers a list in pages.
 /// </summary>
 /// <remarks>
-/// <para>It is public so that every host over the Index operations pages a list in the same way, as it reports the
-/// same failure kinds through <see cref="IndexFailures"/>.</para>
-/// <para>A page is measured as the body a host writes for it: the JSON form of <see cref="ModuleContract.Json"/>, in
-/// UTF-8. While entries remain a page holds at least one, also when that entry alone is larger than was asked for.</para>
+/// <para>Every host over the Index operations pages a list in the same way, as it reports the same failure kinds
+/// through <see cref="IndexFailures"/>.</para>
+/// <para>A page is measured as the body a host writes for it: the JSON form of
+/// <see cref="JsonSerializerOptions.Web"/>, in UTF-8. While entries remain a page holds at least one, also when that entry alone is larger than was asked for.</para>
 /// <para>Of the two lists of an answer, the one whose entries refer to the other comes first: indexes before
 /// workspaces, documents before folders. The pages of a list are cut from one read each, so they are not one snapshot.
 /// Because the list that is referred to is read last and nothing is deleted, every index that was listed has its
@@ -145,7 +143,7 @@ public static class IndexListPages
             : throw new IndexRuleException("The list cannot be continued from this place. Read it again from the start.", IndexPageRequest.AfterName);
     }
 
-    private static int Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, ModuleContract.Json).Length;
+    private static int Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web).Length;
 
     // One of the two lists of an answer: the letter that names it in a cursor, its entries and the identity of an entry.
     private sealed record Listed<T>(char Tag, IReadOnlyList<T> Entries, Func<T, string> Identity)

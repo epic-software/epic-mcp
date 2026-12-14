@@ -30,4 +30,19 @@ public interface IIndexOffer
     /// </exception>
     /// <exception cref="IndexStorageException">The storage could not be asked.</exception>
     Task RequireAsync(string operation, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tells whether the request that admits a document fits in what the storage takes.
+    /// </summary>
+    /// <remarks>
+    /// It is asked before a run that writes, so that the person learns of a document that can never arrive before the
+    /// index and the folders are made for it. The storage still decides when the document is sent. A dossier is not
+    /// measured: one that is too large is left when it is sent.
+    /// </remarks>
+    /// <param name="document">The document. Its content is not looked at, so it can be empty.</param>
+    /// <param name="size">The size of its content, in bytes.</param>
+    /// <param name="cancellationToken">Cancels the question.</param>
+    /// <returns><see langword="true"/> when it fits, and also when the storage does not say how much it takes.</returns>
+    /// <exception cref="IndexStorageException">The storage could not be asked.</exception>
+    Task<bool> HasRoomForAsync(AdmitDocumentCommand document, long size, CancellationToken cancellationToken);
 }

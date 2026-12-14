@@ -1,7 +1,7 @@
 using System.Globalization;
 using Epic.Index.Domain;
 
-namespace Epic.Modules.Index.Paging;
+namespace Epic.Index.Lists;
 
 /// <summary>
 /// What a caller asks of one page of a list: how large the page may be and where it starts.
