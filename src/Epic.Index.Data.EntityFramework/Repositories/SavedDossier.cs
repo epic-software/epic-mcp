@@ -201,7 +201,7 @@ internal sealed class SavedDossier : ISavedDossier
         // the workspace/index index instead and examine attachments outside the requested window.
         Guid[] revisionRowIds = revisions.Select(revision => revision.RevisionRowId).ToArray();
         ILookup<Guid, DossierActivitySource> sources = (await _db.DossierSources
-            .Where(source => revisionRowIds.Contains(source.RevisionRowId) && source.WorkspaceId == _workspace && source.IndexKey == _shortKey)
+            .Where(source => revisionRowIds.Contains(source.RevisionRowId) && source.WorkspaceId == _workspace && IndexDataContext.SameText(source.IndexKey, _shortKey))
             .OrderBy(source => source.Document.OriginalFileName).ThenBy(source => source.DocumentId)
             .Select(source => new { source.RevisionRowId, source.DocumentId, source.Document.OriginalFileName })
             .ToListAsync(cancellationToken).ConfigureAwait(false))
@@ -267,7 +267,7 @@ internal sealed class SavedDossier : ISavedDossier
             : throw new IndexStorageException("The saved dossier refers to a missing statement revision."))];
 
     private IQueryable<DossierSourceRow> AttachedSources() => _db.DossierSources
-        .Where(source => source.RevisionRowId == _revisionRowId && source.WorkspaceId == _workspace && source.IndexKey == _shortKey);
+        .Where(source => source.RevisionRowId == _revisionRowId && source.WorkspaceId == _workspace && IndexDataContext.SameText(source.IndexKey, _shortKey));
 
     private sealed record PageRow(DossierRecordingRevisionRow Page, string StorageClass);
 

@@ -1,5 +1,7 @@
+using System.Linq.Expressions;
 using Epic.Index.Data.EntityFramework.Configurations;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query.SqlExpressions;
 
 namespace Epic.Index.Data.EntityFramework;
 
@@ -51,5 +53,22 @@ public static class IndexStorageModel
     {
         ArgumentNullException.ThrowIfNull(model);
         model.ApplyConfiguration(new IndexSummaryRequestConfiguration());
+    }
+
+    /// <summary>
+    /// Maps <see cref="IndexDataContext.SameText"/> to <c>=</c>, for a database whose <c>=</c> on the text columns of
+    /// the model is an ordinal comparison.
+    /// </summary>
+    /// <param name="model">The model of the context of a storage.</param>
+    /// <remarks>
+    /// The query keeps a plain comparison of the column with its value. A storage whose <c>=</c> ignores case, accents
+    /// or the spaces at the end of a text maps the function itself, to a comparison that sees every character, and
+    /// does not call this method.
+    /// </remarks>
+    public static void CompareTextWithEquals(ModelBuilder model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        model.HasDbFunction(() => IndexDataContext.SameText(default!, default!))
+            .HasTranslation(static arguments => new SqlBinaryExpression(ExpressionType.Equal, arguments[0], arguments[1], typeof(bool), null));
     }
 }

@@ -37,6 +37,8 @@ internal sealed class IndexDbContext(DbContextOptions<IndexDbContext> options) :
         RequestLedger.Configure(model);
         // SQLite names the storage class of a value before the provider can coerce a damaged timestamp to an integer.
         model.HasDbFunction(() => TimestampStorageClass(default)).HasName("typeof").IsBuiltIn();
+        // SQLite compares text with every character, spaces at the end included.
+        IndexStorageModel.CompareTextWithEquals(model);
     }
 
     /// <inheritdoc/>

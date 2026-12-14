@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Data.EntityFramework.Rows;
 using Microsoft.EntityFrameworkCore;
 
 namespace Epic.Index.Data.EntityFramework.Summaries;
@@ -6,7 +7,10 @@ namespace Epic.Index.Data.EntityFramework.Summaries;
 /// <summary>
 /// Finds, reserves and completes the summary reservations of documents.
 /// </summary>
-/// <remarks>Bound to the context of one operation. Not safe for concurrent use.</remarks>
+/// <remarks>
+/// For a storage whose model has the table, see <see cref="IndexStorageModel.ConfigureSummaryRequests"/>. Bound to the
+/// context of one operation. Not safe for concurrent use.
+/// </remarks>
 /// <param name="db">The operation-owned context.</param>
 public sealed class SummaryRequestStore(IndexDataContext db)
 {
@@ -42,14 +46,14 @@ public sealed class SummaryRequestStore(IndexDataContext db)
     public void Reserve(Guid workspace, string shortKey, string documentId, IndexSummaryReservation reservation)
     {
         Guid requestId = reservation.RequestId;
-        var superseded = db.IndexSummaryRequests
-            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId)
+        var superseded = Requests
+            .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && row.DocumentId == documentId)
             .ExecuteUpdate(set => set.SetProperty(row => row.RequestId, requestId)
                 .SetProperty(row => row.SuggestTitle, reservation.SuggestTitle)
                 .SetProperty(row => row.Completed, false));
         if (superseded == 0)
         {
-            db.IndexSummaryRequests.Add(new()
+            Requests.Add(new()
             {
                 WorkspaceId = workspace,
                 IndexKey = shortKey,
@@ -70,7 +74,7 @@ public sealed class SummaryRequestStore(IndexDataContext db)
     /// <remarks>Runs at once as one statement, inside the open transaction.</remarks>
     public void ApplyToDocument(SummaryRequest request, string title, string description) =>
         db.IndexDocuments
-            .Where(row => row.WorkspaceId == request.WorkspaceId && row.IndexKey == request.IndexKey && row.DocumentId == request.DocumentId)
+            .Where(row => row.WorkspaceId == request.WorkspaceId && IndexDataContext.SameText(row.IndexKey, request.IndexKey) && row.DocumentId == request.DocumentId)
             .ExecuteUpdate(set => set.SetProperty(row => row.Description, description).SetProperty(row => row.Title, title));
 
     /// <summary>
@@ -79,10 +83,13 @@ public sealed class SummaryRequestStore(IndexDataContext db)
     /// <param name="requestId">The identity of the reservation.</param>
     /// <remarks>Runs at once as one statement, inside the open transaction.</remarks>
     public void Complete(Guid requestId) =>
-        db.IndexSummaryRequests.Where(row => row.RequestId == requestId)
+        Requests.Where(row => row.RequestId == requestId)
             .ExecuteUpdate(set => set.SetProperty(row => row.Completed, true));
 
-    private IQueryable<SummaryRequest> Query(Guid requestId) => db.IndexSummaryRequests
+    // The context declares no set for the reservations, so a storage without their table has no entity type for them.
+    private DbSet<IndexSummaryRequestRow> Requests => db.Set<IndexSummaryRequestRow>();
+
+    private IQueryable<SummaryRequest> Query(Guid requestId) => Requests
         .Where(reservation => reservation.RequestId == requestId)
         .Select(reservation => new SummaryRequest(reservation.WorkspaceId, reservation.IndexKey, reservation.DocumentId,
             reservation.SuggestTitle, reservation.Completed, reservation.Document.Title, reservation.Document.Description));

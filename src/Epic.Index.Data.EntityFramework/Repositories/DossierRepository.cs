@@ -31,7 +31,7 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
         return await (
             from dossier in db.Dossiers
             join head in revisions on dossier.DossierRowId equals head.DossierRowId
-            where dossier.WorkspaceId == workspace && dossier.IndexKey == shortKey
+            where dossier.WorkspaceId == workspace && IndexDataContext.SameText(dossier.IndexKey, shortKey)
                 && head.Sequence == revisions.Where(revision => revision.DossierRowId == dossier.DossierRowId).Max(revision => revision.Sequence)
             select new DossierEntry(dossier.DossierId, head.RevisionId, head.Title, head.Description))
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
@@ -41,7 +41,7 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
     public async Task<ISavedDossier?> FindAsync(string shortKey, Guid dossierId, Guid? revisionId, CancellationToken cancellationToken)
     {
         IQueryable<DossierRevisionRow> revisions = db.DossierRevisions.Where(revision =>
-            revision.WorkspaceId == workspace && revision.Dossier.IndexKey == shortKey && revision.Dossier.DossierId == dossierId);
+            revision.WorkspaceId == workspace && IndexDataContext.SameText(revision.Dossier.IndexKey, shortKey) && revision.Dossier.DossierId == dossierId);
         if (revisionId is { } selected)
         {
             revisions = revisions.Where(revision => revision.RevisionId == selected);
@@ -90,7 +90,8 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
         string markdown = page.Content;
         DossierEmbedDraft[] embeds = PageRowMapper.ToEmbeds(page);
         IQueryable<DossierRecordingRevisionRow> matchingText = db.DossierRecordingRevisions
-            .Where(row => row.DossierRowId == dossierRowId && row.RecordingId == pageId && row.Title == title && row.Markdown == markdown);
+            .Where(row => row.DossierRowId == dossierRowId && row.RecordingId == pageId
+                && IndexDataContext.SameText(row.Title, title) && IndexDataContext.SameText(row.Markdown, markdown));
 
         var pinned = await matchingText
             .Where(row => row.RecordingRevisionId == current.MainRecordingRevisionId

@@ -36,7 +36,7 @@ public sealed class DocumentRepository(IndexDataContext db, Guid workspace, stri
     public Task<bool> IsFileNameTakenAsync(Guid folderId, string fileName, CancellationToken cancellationToken)
     {
         string fileNameKey = IndexNameKey.Write(fileName);
-        return db.IndexDocuments.AnyAsync(row => row.FolderId == folderId && row.FileNameKey == fileNameKey, cancellationToken);
+        return db.IndexDocuments.AnyAsync(row => row.FolderId == folderId && IndexDataContext.SameText(row.FileNameKey, fileNameKey), cancellationToken);
     }
 
     /// <summary>
@@ -48,12 +48,12 @@ public sealed class DocumentRepository(IndexDataContext db, Guid workspace, stri
     public bool IsFileNameTaken(Guid folderId, string fileName)
     {
         string fileNameKey = IndexNameKey.Write(fileName);
-        return db.IndexDocuments.Any(row => row.FolderId == folderId && row.FileNameKey == fileNameKey);
+        return db.IndexDocuments.Any(row => row.FolderId == folderId && IndexDataContext.SameText(row.FileNameKey, fileNameKey));
     }
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<IndexDocument>> ListAsync(string shortKey, CancellationToken cancellationToken) => await db.IndexDocuments
-        .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
+        .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey))
         .OrderBy(row => row.Title).ThenBy(row => row.DocumentId)
         .Select(row => new IndexDocument(row.DocumentId, row.FolderId, row.Title, row.Description,
             row.Size, row.OriginalFileName)).ToArrayAsync(cancellationToken).ConfigureAwait(false);
@@ -69,7 +69,7 @@ public sealed class DocumentRepository(IndexDataContext db, Guid workspace, stri
 
         string[] ids = [.. documentIds];
         return db.IndexDocuments
-            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && ids.Contains(row.DocumentId))
+            .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && ids.Contains(row.DocumentId))
             .Select(static row => new DossierSource(row.DocumentId, row.OriginalFileName, row.Size, row.Digest)).ToArrayAsync(cancellationToken);
     }
 
@@ -103,7 +103,7 @@ public sealed class DocumentRepository(IndexDataContext db, Guid workspace, stri
     }
 
     private IQueryable<IndexDocumentRow> Rows(string shortKey, string documentId) =>
-        db.IndexDocuments.Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId);
+        db.IndexDocuments.Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && row.DocumentId == documentId);
 
     private IQueryable<IndexUploadReceiptRow> Receipts(Guid uploadId) =>
         db.IndexUploadReceipts.Where(row => row.WorkspaceId == workspace && row.RequestId == uploadId);

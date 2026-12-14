@@ -23,7 +23,7 @@ public static class DocumentPayloadTable
     public static void Stage(IndexDataContext db, Guid workspaceId, string shortKey, string documentId, ReadOnlyMemory<byte> bytes)
     {
         ArgumentNullException.ThrowIfNull(db);
-        db.IndexDocumentPayloads.Add(new IndexDocumentPayloadRow
+        db.Set<IndexDocumentPayloadRow>().Add(new IndexDocumentPayloadRow
         {
             WorkspaceId = workspaceId,
             IndexKey = shortKey,
@@ -45,8 +45,8 @@ public static class DocumentPayloadTable
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(db);
-        return db.IndexDocumentPayloads
-            .Where(payload => payload.WorkspaceId == workspaceId && payload.IndexKey == shortKey && payload.DocumentId == documentId)
+        return db.Set<IndexDocumentPayloadRow>()
+            .Where(payload => payload.WorkspaceId == workspaceId && IndexDataContext.SameText(payload.IndexKey, shortKey) && payload.DocumentId == documentId)
             .Select(payload => (byte[]?)payload.MarkdownBytes).SingleOrDefaultAsync(cancellationToken);
     }
 }

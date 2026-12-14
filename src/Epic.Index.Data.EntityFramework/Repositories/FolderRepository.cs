@@ -15,7 +15,7 @@ public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IInd
 {
     /// <inheritdoc/>
     public Task<bool> ExistsAsync(string shortKey, Guid folderId, CancellationToken cancellationToken) =>
-        db.IndexFolders.AnyAsync(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId, cancellationToken);
+        db.IndexFolders.AnyAsync(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && row.FolderId == folderId, cancellationToken);
 
     /// <summary>
     /// Tells whether an index holds a folder, for a caller that holds a synchronous write.
@@ -24,7 +24,7 @@ public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IInd
     /// <param name="folderId">The identity of the folder.</param>
     /// <returns>True when the folder is retained in that index.</returns>
     public bool Exists(string shortKey, Guid folderId) =>
-        db.IndexFolders.Any(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.FolderId == folderId);
+        db.IndexFolders.Any(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && row.FolderId == folderId);
 
     /// <inheritdoc/>
     public Task<Guid?> FindAsync(string shortKey, string name, CancellationToken cancellationToken) =>
@@ -40,7 +40,7 @@ public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IInd
 
     /// <inheritdoc/>
     public async Task<IReadOnlyList<IndexFolder>> ListAsync(string shortKey, CancellationToken cancellationToken) => await db.IndexFolders
-        .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
+        .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey))
         .OrderBy(row => row.Name).ThenBy(row => row.FolderId)
         .Select(row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name)).ToArrayAsync(cancellationToken)
         .ConfigureAwait(false);
@@ -56,7 +56,7 @@ public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IInd
     {
         string nameKey = IndexNameKey.Write(name);
         return db.IndexFolders
-            .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.NameKey == nameKey)
+            .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && IndexDataContext.SameText(row.NameKey, nameKey))
             .Select(row => (Guid?)row.FolderId);
     }
 }

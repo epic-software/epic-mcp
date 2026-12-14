@@ -52,6 +52,6 @@ public sealed class IndexRepository(IndexDataContext db, Guid workspace) : IInde
     }
 
     private IQueryable<IndexEntry> Entries(string shortKey) => db.Indexes
-        .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey)
+        .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey))
         .Select(row => new IndexEntry(row.WorkspaceId, row.IndexKey, row.Title, row.Description));
 }
