@@ -372,7 +372,12 @@ try {
     if ((Test-Path -LiteralPath "$Database-wal") -or (Test-Path -LiteralPath "$Database-shm")) { throw 'Stop all Epic clients before updating. The active database still has SQLite sidecar files.' }
     Write-Host '[4/4] Activating the verified release...'
     try {
-      if (Test-Path -LiteralPath $current) { Move-Item -LiteralPath $current -Destination $backup; $oldMoved = $true }
+      # Move-Item can fall back to moving individual files when a running host locks the directory.
+      # Keep DATABASE and the binaries together if the rename fails.
+      if (Test-Path -LiteralPath $current) {
+        [IO.Directory]::Move($current, $backup)
+        $oldMoved = $true
+      }
       if (Test-Path -LiteralPath $Database) { Move-Item -LiteralPath $Database -Destination $databaseBackup; $databaseMoved = $true }
       Move-Item -LiteralPath $candidate -Destination $Database
       $newDatabaseMoved = $true
@@ -383,7 +388,7 @@ try {
       try {
         if ($newDatabaseMoved) { Remove-Item -LiteralPath $Database -Force }
         if ($databaseMoved) { Move-Item -LiteralPath $databaseBackup -Destination $Database }
-        if ($oldMoved) { Move-Item -LiteralPath $backup -Destination $current }
+        if ($oldMoved) { [IO.Directory]::Move($backup, $current) }
       }
       catch { Write-Warning "Restore failed. Recover the previous binaries from $backup and database from $databaseBackup. $($_.Exception.Message)" }
       throw "Activation failed. Stop Epic clients and retry. $($activationError.Exception.Message)"

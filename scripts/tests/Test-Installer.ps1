@@ -145,6 +145,8 @@ try {
   }
   function Assert-Preserved([string]$Hash) {
     if ((Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash -ne $Hash) { throw 'The active database changed after a failed update.' }
+    $recordedDatabase = [IO.File]::ReadAllText((Join-Path $installed 'DATABASE')).TrimEnd("`r", "`n")
+    if ($recordedDatabase -cne $env:EPIC_DATABASE) { throw 'The recorded database changed after a failed update.' }
     if ((Get-Content -LiteralPath (Join-Path $installed 'marker') -Raw).Trim() -ne 'previous') { throw 'The previous binaries were lost.' }
     if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'EpicMcp/.install-lock')) { throw 'Installer leaked its lock.' }
   }
