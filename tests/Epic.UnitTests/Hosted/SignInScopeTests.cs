@@ -58,6 +58,23 @@ public sealed class SignInScopeTests
         await Assert.That(host.Requests.Count).IsEqualTo(2);
     }
 
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task Require_UnnamedSignInWithAProvenRenewal_UsesTheRenewedAccess()
+    {
+        using var scope = SignInScope.Begin();
+        SignInScope.CheckBoundIdentity(new HostAccess("before-any-request", null));
+        var original = new HostAccess("original", null);
+        var renewed = new HostAccess("renewed", null);
+        SignInScope.Require(original);
+        SignInScope.Require(new HostAccess(original.Token, null));
+
+        SignInScope.RecordRenewal(original, renewed);
+        SignInScope.Require(renewed);
+
+        await Assert.That(() => SignInScope.Require(original)).ThrowsExactly<HostUnavailableException>();
+    }
+
     // Gives the token of the next sign-in with every request, as when somebody signs in again after each.
     private sealed class ChangingSignIn(params string[] signIns) : IHostAccessTokens
     {

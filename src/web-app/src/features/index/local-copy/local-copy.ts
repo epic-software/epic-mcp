@@ -148,13 +148,28 @@ export function needsAttention(comparison: IndexComparison): PairedThing[] {
  * then has its ID behind it, so a choice for one is not taken for the other. Two documents can have one filename in two
  * folders, and each then has its folder behind it.
  */
-export function nameAmong(thing: NamedThing, things: readonly NamedThing[]): string {
-  if (thing.kind !== "dossier" && thing.kind !== "document") return thing.name
-  const key = thing.kind === "dossier" ? guidKey : (id: string) => id
-  const name = thing.name.trim().toLowerCase()
-  const shared = things.some(other => other.kind === thing.kind && key(other.id) !== key(thing.id) && other.name.trim().toLowerCase() === name)
-  if (!shared) return thing.name
-  return `${thing.name} (${thing.kind === "dossier" ? thing.id : thing.folder ?? "no folder"})`
+export function namesAmong(things: readonly NamedThing[]) {
+  const identities = new Map<string, string | null>()
+  for (const thing of things) {
+    if (thing.kind !== "dossier" && thing.kind !== "document") continue
+    const name = nameKey(thing)
+    const id = thing.kind === "dossier" ? guidKey(thing.id) : thing.id
+    const known = identities.get(name)
+    if (known === undefined) identities.set(name, id)
+    else if (known !== id) identities.set(name, null)
+  }
+
+  return (thing: NamedThing): string => {
+    if (thing.kind !== "dossier" && thing.kind !== "document") return thing.name
+    const id = thing.kind === "dossier" ? guidKey(thing.id) : thing.id
+    const known = identities.get(nameKey(thing))
+    if (known === undefined || known === id) return thing.name
+    return `${thing.name} (${thing.kind === "dossier" ? thing.id : thing.folder ?? "no folder"})`
+  }
+}
+
+function nameKey(thing: NamedThing) {
+  return `${thing.kind}/${thing.name.trim().toLowerCase()}`
 }
 
 /** What the host holds and this PC does not: things that are only there, and dossiers with a newer version there. */
@@ -243,13 +258,21 @@ export function kindLabel(kind: PairedKind) {
  * an index or a document that is only on this PC. The host and everyone who signs in there get them too, so the person
  * reads them before the yes.
  */
-export function sentAlong(step: NamedThing, things: readonly PairedThing[]): { title?: string; description?: string } {
-  const thing = things.find(other => other.kind === step.kind && other.id === step.id)
-  if (!thing) return {}
-  const name = thing.kind === "document" ? thing.name.replace(/\.[^.]*$/, "") : thing.name
-  return {
-    ...(thing.title?.trim() && thing.title !== name ? { title: thing.title } : {}),
-    ...(thing.description?.trim() ? { description: thing.description } : {}),
+export function sentAlong(things: readonly PairedThing[]) {
+  const byId = new Map<string, PairedThing>()
+  for (const thing of things) {
+    const key = `${thing.kind}/${thing.id}`
+    if (!byId.has(key)) byId.set(key, thing)
+  }
+
+  return (step: NamedThing): { title?: string; description?: string } => {
+    const thing = byId.get(`${step.kind}/${step.id}`)
+    if (!thing) return {}
+    const name = thing.kind === "document" ? thing.name.replace(/\.[^.]*$/, "") : thing.name
+    return {
+      ...(thing.title?.trim() && thing.title !== name ? { title: thing.title } : {}),
+      ...(thing.description?.trim() ? { description: thing.description } : {}),
+    }
   }
 }
 

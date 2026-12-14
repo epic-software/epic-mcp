@@ -102,8 +102,8 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
   const settings = workspaceView && (workspaceView.showsNavigation?.(navigationContext) ?? true)
     ? { href: settingsHref, active: routes.pageHash === settingsHref } : undefined
   const navigation = showNavigation ? pageNavigation(routes.active, routes.pageHash) : []
-  const leaveViewPage = (view: ViewId, apply: () => void) => {
-    const hash = view === routes.active.id ? routes.pageHash : routes.routes[view]
+  const leaveViewPage = (view: ViewId, apply: () => void, from?: string) => {
+    const hash = from ?? (view === routes.active.id ? routes.pageHash : routes.routes[view])
     const labels = scopes.pageDrafts(view, hash)
     if (labels.length) setLeaving({ view, hash, apply, labels })
     else apply()
@@ -145,7 +145,7 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
         if (hash === undefined) return null
         const resolution = resolvePage(view, hash)
         const context: PageContext = {
-          ...viewContext, active, leavePage: apply => leaveViewPage(view.id, apply),
+          ...viewContext, active, leavePage: (apply, from) => leaveViewPage(view.id, apply, from),
           section: pageSection(view, resolution?.page),
           checkoutActions: view.features.flatMap(feature => feature.enabled ? feature.checkoutActions ?? [] : []),
           checkoutDetails: view.features.find(feature => feature.enabled && feature.checkoutDetails)?.checkoutDetails,

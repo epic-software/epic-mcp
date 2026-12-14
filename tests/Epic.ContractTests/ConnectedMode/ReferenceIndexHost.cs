@@ -136,7 +136,7 @@ internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndex
         };
 
     // The text is read before the tag is compared, so a caller who may not read it, or a text that is gone, is refused
-    // as on any read. The tag is strong: the digest of the bytes of the body.
+    // as on any read. Use a distinct strong tag format so the shared fixture cannot depend on the platform host's tag.
     private async Task<HttpResponseMessage> TextAsync(HttpRequestMessage request, Func<Task<string>> operation)
     {
         ModuleResult<string> read = await s_invocation.InvokeAsync(_everyAction, [], writes: false, async () => await operation());
@@ -145,7 +145,7 @@ internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndex
             return Failure(((ModuleResult<string>.Failed)read).Failure);
         }
 
-        var tag = new EntityTagHeaderValue($"\"{Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(succeeded.Value)))}\"");
+        var tag = new EntityTagHeaderValue($"\"reference-{Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(succeeded.Value)))}\"");
         HttpResponseMessage response = request.Headers.IfNoneMatch.Any(held => !held.IsWeak && held.Tag == tag.Tag)
             ? new HttpResponseMessage(HttpStatusCode.NotModified)
             : Body(HttpStatusCode.OK, succeeded.Value, "text/markdown; charset=utf-8");

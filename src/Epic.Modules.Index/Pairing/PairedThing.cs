@@ -38,4 +38,9 @@ internal sealed record PairedThing(PairedKind Kind, string Id, string Name, Pair
     /// Gets whether a document that only this PC holds is larger than the host takes. Only a plan finds that out.
     /// </summary>
     internal bool IsTooLargeForTheHost { get; init; }
+
+    /// <summary>
+    /// Gets the digest of the bytes this PC would send, when a publish plan checked them.
+    /// </summary>
+    internal string? DocumentDigest { get; init; }
 }

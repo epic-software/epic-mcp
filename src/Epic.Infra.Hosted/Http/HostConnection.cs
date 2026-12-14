@@ -162,6 +162,7 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
             // The renewed access comes from the sign-in that sent the request, or there is none.
             mayRenew = false;
             access = await tokens.RenewAsync(access, cancellationToken).ConfigureAwait(false) ?? throw HostSignInRequiredException.For(settings);
+            SignInScope.Require(access);
         }
     }
 

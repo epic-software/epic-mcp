@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using Epic.Index;
 
 namespace Epic.Modules.Index.Pairing;
@@ -9,10 +10,10 @@ namespace Epic.Modules.Index.Pairing;
 /// One instance serves one comparison: it reads the sources of a dossier once. It is not safe for concurrent use.
 /// </remarks>
 /// <param name="place">The place: this PC or the host.</param>
-/// <param name="digests">The digests that were found so far of the documents of that place.</param>
-internal sealed class PlaceReader(IPlaceReads place, DocumentDigests digests)
+internal sealed class PlaceReader(IPlaceReads place)
 {
     private readonly Dictionary<Guid, IReadOnlyList<string>> _sources = [];
+    private readonly Dictionary<(string Id, long Size), string> _digests = [];
 
     /// <summary>
     /// Lists what the place holds of an index.
@@ -89,21 +90,16 @@ internal sealed class PlaceReader(IPlaceReads place, DocumentDigests digests)
             await place.ReadDossierAsync(index.WorkspaceId, index.ShortKey, dossier.Id, dossier.RevisionId, cancellationToken);
         foreach (DossierSource source in saved.Sources)
         {
-            digests.Keep(index, source.Id, source.Size, source.Digest);
+            if (source.Digest.Length == SHA256.HashSizeInBytes * 2)
+            {
+                _digests.TryAdd((source.Id, source.Size), source.Digest);
+            }
         }
 
         IReadOnlyList<string> sources = [.. saved.Sources.Select(source => source.Id)];
         _sources.Add(dossier.Id, sources);
         return sources;
     }
-
-    /// <summary>
-    /// Gets the digest of a document when it was found before. Reads nothing.
-    /// </summary>
-    /// <param name="index">The workspace ID and the short key.</param>
-    /// <param name="document">The document as the place lists it.</param>
-    /// <returns>The SHA-256 digest of its original bytes as hexadecimal, or <see langword="null"/> when it is not known.</returns>
-    internal string? KnownDigestOf(IndexDestination index, IndexDocument document) => digests.Find(index, document.Id, document.Size);
 
     /// <summary>
     /// Gets the digest of a document, and computes it from the original bytes when it was not found before.
@@ -117,7 +113,7 @@ internal sealed class PlaceReader(IPlaceReads place, DocumentDigests digests)
     /// </returns>
     internal async Task<string?> DigestOfAsync(IndexDestination index, IndexDocument document, CancellationToken cancellationToken)
     {
-        if (KnownDigestOf(index, document) is { } known)
+        if (_digests.TryGetValue((document.Id, document.Size), out string? known))
         {
             return known;
         }
@@ -129,7 +125,7 @@ internal sealed class PlaceReader(IPlaceReads place, DocumentDigests digests)
         }
 
         string digest = IndexRequestFingerprint.Digest(bytes);
-        digests.Keep(index, document.Id, document.Size, digest);
+        _digests.Add((document.Id, document.Size), digest);
         return digest;
     }
 }

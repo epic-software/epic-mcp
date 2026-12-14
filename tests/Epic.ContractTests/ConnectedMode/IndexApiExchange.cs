@@ -118,6 +118,17 @@ internal sealed record IndexApiExchange(JsonObject Request, JsonObject Answer)
     internal static JsonObject Read(string name) => JsonNode.Parse(File.ReadAllText(Path.Combine(Folder, name + ".json")))!.AsObject();
 
     /// <summary>
+    /// Identifies only the tag for the corresponding request address. Equal document contents can have distinct tags at different addresses.
+    /// </summary>
+    internal static string? TagPlaceholder(string name) => name switch
+    {
+        "12-read-document" or "32-read-document-unchanged" => "{{documentTag}}",
+        "31-read-admitted-document" => "{{admittedDocumentTag}}",
+        "53-read-dossier-source" => "{{dossierSourceTag}}",
+        _ => null
+    };
+
+    /// <summary>
     /// Formats a fixture the way it is stored.
     /// </summary>
     internal static string Format(JsonNode fixture) => fixture.ToJsonString(s_fixtureJson).ReplaceLineEndings("\r\n") + "\r\n";

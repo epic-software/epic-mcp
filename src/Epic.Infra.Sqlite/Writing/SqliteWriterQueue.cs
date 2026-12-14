@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Data.Sqlite;
 using SQLitePCL;
 
@@ -25,8 +26,6 @@ namespace Epic.Infra.Sqlite;
 /// </remarks>
 internal static class SqliteWriterQueue
 {
-    private const int BusyCode = 5;
-
     // One entry for each database file a process writes to, which is one in a host. An entry is never removed.
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> s_queues =
         new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
@@ -36,21 +35,13 @@ internal static class SqliteWriterQueue
     /// other processes after that.
     /// </summary>
     /// <param name="connection">The open connection that is about to begin its write.</param>
+    /// <param name="beginTimeout">The remaining provider timeout, in whole seconds.</param>
     /// <param name="cancellationToken">Ends the wait for the writers of this process.</param>
-    /// <returns>
-    /// The turn, which the caller disposes when its transaction has ended, or <see langword="null"/> for a database
-    /// without a file, which no other connection writes to.
-    /// </returns>
-    /// <exception cref="SqliteException">
-    /// The writers before this one took longer than the timeout of the connection. It has the code of a busy database,
-    /// as the provider reports it.
-    /// </exception>
+    /// <returns>The turn, if acquired. Dispose it once the transaction ends.</returns>
     /// <exception cref="OperationCanceledException">The caller gave up while it waited.</exception>
-    internal static IDisposable? Enter(SqliteConnection connection, CancellationToken cancellationToken)
+    internal static IDisposable? Enter(SqliteConnection connection, out int beginTimeout, CancellationToken cancellationToken)
     {
-        // The provider reads zero as a wait without an end.
-        int timeout = connection.DefaultTimeout is > 0 and <= int.MaxValue / 1000 ? connection.DefaultTimeout * 1000 : int.MaxValue;
-        raw.sqlite3_busy_timeout(connection.Handle, timeout);
+        beginTimeout = connection.DefaultTimeout;
         string file = connection.DataSource;
         if (string.IsNullOrEmpty(file) || file == ":memory:")
         {
@@ -58,9 +49,38 @@ internal static class SqliteWriterQueue
         }
 
         SemaphoreSlim queue = s_queues.GetOrAdd(file, static _ => new SemaphoreSlim(1, 1));
-        return queue.Wait(timeout, cancellationToken)
-            ? new Turn(queue)
-            : throw new SqliteException("SQLite Error 5: 'database is locked'. Other writes of this process did not end in time.", BusyCode);
+        if (queue.Wait(0, cancellationToken))
+        {
+            return new Turn(queue);
+        }
+
+        // BeginTransaction uses a whole-second provider timeout. Reserve its last second so a queued writer
+        // still gets one chance to acquire the SQLite lock. With one second total, go to SQLite immediately.
+        if (beginTimeout == 0)
+        {
+            queue.Wait(cancellationToken);
+            return new Turn(queue);
+        }
+
+        if (beginTimeout == 1)
+        {
+            return null;
+        }
+
+        long started = Stopwatch.GetTimestamp();
+        bool entered = queue.Wait((int)Math.Min(int.MaxValue, (beginTimeout - 1L) * 1000), cancellationToken);
+        beginTimeout = Math.Max(1, beginTimeout - (int)Math.Ceiling(Stopwatch.GetElapsedTime(started).TotalSeconds));
+        return entered ? new Turn(queue) : null;
+    }
+
+    /// <summary>
+    /// Gives SQLite the same timeout as the provider so native waiting cannot add a second full wait.
+    /// </summary>
+    internal static void SetNativeTimeout(SqliteConnection connection, int seconds)
+    {
+        // The provider reads zero as an unlimited wait. SQLite accepts milliseconds in a signed integer.
+        int milliseconds = seconds == 0 ? int.MaxValue : (int)Math.Min(int.MaxValue, seconds * 1000L);
+        raw.sqlite3_busy_timeout(connection.Handle, milliseconds);
     }
 
     private sealed class Turn(SemaphoreSlim queue) : IDisposable

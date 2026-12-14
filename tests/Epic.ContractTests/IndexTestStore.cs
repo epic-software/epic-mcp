@@ -126,18 +126,18 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
         UseAsync<IDossierStore, DossierDraft>(store => store.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken));
 
     /// <inheritdoc/>
-    public Task<string?> FindAsync(string plan, CancellationToken cancellationToken) =>
-        UseAsync<IIndexPublishReceipts, string?>(receipts => receipts.FindAsync(plan, cancellationToken));
+    public Task<IndexPublishReceipt?> FindAsync(string plan, CancellationToken cancellationToken) =>
+        UseAsync<IIndexPublishReceipts, IndexPublishReceipt?>(receipts => receipts.FindAsync(plan, cancellationToken));
 
     /// <inheritdoc/>
     public Task<string> KeepAsync(string plan, string receipt, CancellationToken cancellationToken) =>
         UseAsync<IIndexPublishReceipts, string>(receipts => receipts.KeepAsync(plan, receipt, cancellationToken));
 
     /// <inheritdoc/>
-    public Task ForgetAsync(string plan, CancellationToken cancellationToken) =>
+    public Task ForgetAsync(string plan, string revision, CancellationToken cancellationToken) =>
         UseAsync<IIndexPublishReceipts, bool>(async receipts =>
         {
-            await receipts.ForgetAsync(plan, cancellationToken);
+            await receipts.ForgetAsync(plan, revision, cancellationToken);
             return true;
         });
 }

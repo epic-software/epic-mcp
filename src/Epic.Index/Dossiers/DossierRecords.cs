@@ -73,7 +73,14 @@ public sealed record DossierStatementDraft(Guid Id, Guid RevisionId, string Mark
 /// <param name="RevisionId">ID of the current saved revision.</param>
 /// <param name="Title">Dossier title.</param>
 /// <param name="Description">Dossier description; empty when none is set.</param>
-public sealed record DossierEntry(Guid Id, Guid RevisionId, string Title, string Description);
+public sealed record DossierEntry(Guid Id, Guid RevisionId, string Title, string Description)
+{
+    /// <summary>
+    /// Orders complete lists the same way after a local read or a paged remote read.
+    /// </summary>
+    public static DossierEntry[] InTitleOrder(IEnumerable<DossierEntry> entries) =>
+        [.. entries.OrderBy(static entry => entry.Title, StringComparer.Ordinal).ThenBy(static entry => entry.Id)];
+}
 
 /// <summary>
 /// Pins navigation metadata and parent membership to the page revision selected by a dossier revision.

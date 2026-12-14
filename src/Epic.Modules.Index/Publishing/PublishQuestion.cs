@@ -51,12 +51,13 @@ internal static class PublishQuestion
             AppendNames(question, kind, NamesOf([.. plan.WouldSend.Where(step => step.Kind == kind)]));
         }
 
-        if (plan.WouldSend.Count > 0 && plan.Comparison.Things.Any(GoesWithMoreThanItsName))
+        var sent = plan.WouldSend.Select(step => (step.Kind, step.Id)).ToHashSet();
+        if (plan.Comparison.Things.Any(thing => sent.Contains((thing.Kind, thing.Id)) && GoesWithMoreThanItsName(thing)))
         {
             question.Append(' ').Append(Along);
         }
 
-        if (plan.PublishMine)
+        if (plan.PublishMine && plan.WouldSend.Any(step => step.Kind == PairedKind.Dossier))
         {
             question.Append(" The local version of a dossier that changed in both places becomes its newest revision on the host.");
         }
@@ -69,7 +70,7 @@ internal static class PublishQuestion
         return question.Append(' ').Append(Readers).ToString();
     }
 
-    // Whatever only this PC holds is sent when anything is, and an index or a document brings its title and description.
+    // A sent index or document that only this PC holds brings its title and description.
     private static bool GoesWithMoreThanItsName(PairedThing thing) =>
         thing is { State: PairedState.OnlyLocal, Details: { } details } && (details.Title is not null || details.Description.Length > 0);
 

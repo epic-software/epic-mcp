@@ -1,5 +1,6 @@
 using Epic.Index;
 using Epic.Modules.Index.Pairing;
+using Epic.Testing;
 
 namespace Epic.ContractTests.Pairing;
 
@@ -210,15 +211,16 @@ public sealed class IndexComparisonTests
 
     /// <summary>
     /// The digest of a source is taken from a dossier of the same place when one names it. Otherwise the original is
-    /// read, once for the life of the pairing.
+    /// read once per comparison so a restored store never inherits the prior digest.
     /// </summary>
     /// <param name="hostHasAnEarlierRevision">Whether the host holds an earlier revision of the dossier, which names the source.</param>
     /// <param name="readsOfTheHost">How many originals three comparisons read from the host.</param>
     /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
     [Test]
     [Arguments(true, 0)]
-    [Arguments(false, 1)]
-    public async Task Compare_TheContentOfASource_IsReadOnceAndOnlyWhenNoDossierStatesItsDigest(bool hostHasAnEarlierRevision, int readsOfTheHost,
+    [Arguments(false, 3)]
+    [EpicRequirement("REQ-C27")]
+    public async Task Compare_TheContentOfASource_IsReadAgainWhenNoDossierStatesItsDigest(bool hostHasAnEarlierRevision, int readsOfTheHost,
         CancellationToken cancellationToken)
     {
         // Arrange
@@ -239,6 +241,26 @@ public sealed class IndexComparisonTests
         // Assert
         await Assert.That(PairedPlaces.Thing(comparison, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.Same);
         await Assert.That((places.ThisPc.OriginalReads, places.Host.OriginalReads)).IsEqualTo((0, readsOfTheHost));
+    }
+
+    /// <summary>
+    /// A new comparison can see a different shared source after a restore even when its ID and size stay the same.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the reads when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C27")]
+    public async Task Compare_AHostOriginalRestoredUnderTheSameId_RechecksTheSharedSource(CancellationToken cancellationToken)
+    {
+        var places = new PairedPlaces();
+        places.BothHaveDocument(First, Reports, "adr-0042.md", "# ADR 42");
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "Hosted MCP", First));
+
+        IndexComparison before = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+        places.Host.RestoresDocument(s_index, First, PairedPlaces.Bytes("# ADR 24"));
+        IndexComparison after = await places.Pairing.CompareAsync(s_index, null, cancellationToken);
+
+        await Assert.That(PairedPlaces.Thing(before, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.Same);
+        await Assert.That(PairedPlaces.Thing(after, PairedKind.Document, "adr-0042.md").State).IsEqualTo(PairedState.Clash);
     }
 
     /// <summary>

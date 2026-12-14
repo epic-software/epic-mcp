@@ -12,7 +12,8 @@ namespace Epic.Mcp.Host.Hosted;
 /// one of them reads. For any other path no single form runs in all of them: a quoted path at the start of a line runs
 /// in cmd and not in PowerShell, the call operator of PowerShell fails in cmd, and inside double quotes PowerShell and
 /// cmd still read <c>$</c>, the backtick and <c>%</c>. Such a path is written in single quotes for PowerShell, which
-/// read nothing in them but the quote, and <see cref="Shell"/> says so. A POSIX shell on Windows, such as Git Bash,
+/// read nothing in them but the quote. POSIX paths with a backslash or wildcard are quoted for a POSIX shell.
+/// <see cref="Shell"/> identifies the required shell. A POSIX shell on Windows, such as Git Bash,
 /// reads the backslashes of a Windows path and is not served.
 /// </remarks>
 internal sealed class RunningProgram
@@ -21,6 +22,7 @@ internal sealed class RunningProgram
     private const string AssemblyFile = "Epic.Mcp.Host.dll";
 
     private const string PowerShell = "PowerShell";
+    private const string PosixShell = "a POSIX shell";
 
     // The characters that PowerShell, cmd or a POSIX shell reads in a word. Besides these, = ends the name of a program
     // in cmd, and PowerShell reads the typographic quotes as quotes.
@@ -57,9 +59,19 @@ internal sealed class RunningProgram
         if (string.IsNullOrEmpty(processPath) || IsDotnet(processPath))
         {
             string assembly = Path.Combine(baseDirectory, AssemblyFile);
+            if (NeedsPosixQuoting(assembly))
+            {
+                return new($"dotnet {QuotedForPosix(assembly)}", PosixShell);
+            }
+
             return IsPlain(assembly)
                 ? new($"dotnet {assembly}", null)
                 : new($"dotnet '{QuotedForPowerShell(assembly)}'", PowerShell);
+        }
+
+        if (NeedsPosixQuoting(processPath))
+        {
+            return new(QuotedForPosix(processPath), PosixShell);
         }
 
         return IsPlain(processPath) ? new(processPath, null) : new($"& '{QuotedForPowerShell(processPath)}'", PowerShell);
@@ -72,6 +84,11 @@ internal sealed class RunningProgram
     }
 
     private static bool IsPlain(string path) => !path.AsSpan().ContainsAny(s_readByAShell) && !path.Any(char.IsWhiteSpace);
+
+    // A rooted POSIX path can contain characters that Windows paths use differently or reject.
+    private static bool NeedsPosixQuoting(string path) => path[0] == '/' && path.AsSpan().ContainsAny("\\*?[]");
+
+    private static string QuotedForPosix(string path) => $"'{path.Replace("'", "'\\''", StringComparison.Ordinal)}'";
 
     // Inside single quotes PowerShell reads only a single quote, typographic ones included, and reads two as one.
     private static string QuotedForPowerShell(string path)

@@ -13,9 +13,8 @@ namespace Epic.Modules.Index.Pairing;
 /// <see cref="IndexPublish"/>.
 /// </para>
 /// <para>
-/// Between two calls it keeps one thing: the digests of documents that were found, for each place
-/// (<see cref="DocumentDigests"/>). A document does not change after its upload, so they save reads and decide nothing
-/// that a read would decide otherwise.
+/// The source digests belong to one comparison. A restored store can hold different bytes under an old document ID,
+/// so a later comparison reads its own evidence.
 /// </para>
 /// <para>
 /// Every operation asks for the host first, so an installation that is not connected refuses each of them before
@@ -29,9 +28,6 @@ namespace Epic.Modules.Index.Pairing;
 internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected, string? hostAddress = null, Func<string?>? signedInAs = null)
     : IIndexPairing
 {
-    private readonly DocumentDigests _onThisPc = new();
-    private readonly DocumentDigests _onTheHost = new();
-
     /// <summary>
     /// Creates the pairing over the storages of an installation. This is the one place that turns the operations of a
     /// storage into what the pairing may use of it.
@@ -124,7 +120,7 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(beforeHostWrite);
         IPairedPlace host = Host();
-        return await new IndexPublish(thisPc, host, plan, _onTheHost, beforeHostWrite, cancellationToken).RunAsync();
+        return await new IndexPublish(thisPc, host, plan, beforeHostWrite, cancellationToken).RunAsync();
     }
 
     private static void RequireADossierFor(bool publishMine, Guid? dossierId)
@@ -143,8 +139,8 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
     // A dossier that names a document that is left is left too, so the plan needs the sources of what it would send.
     private async Task<PublishPlan> PlanFromAsync(IPlaceReads host, PairedListings places, bool publishMine, CancellationToken cancellationToken)
     {
-        IndexComparison comparison = await WithSizesHeldToTheHostAsync(host, places.Comparison, cancellationToken);
-        var here = new PlaceReader(thisPc, _onThisPc);
+        IndexComparison comparison = await WithDocumentContentAsync(host, places, cancellationToken);
+        var here = new PlaceReader(thisPc);
         Dictionary<Guid, IReadOnlyList<string>> sources = [];
         foreach (Guid candidate in PublishPlanner.DossiersToCheck(comparison, publishMine))
         {
@@ -154,23 +150,37 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
         return PublishPlanner.Plan(comparison, publishMine, sources);
     }
 
-    // A publish makes the index and the folders first. So a document that the host cannot take is found here, before the
-    // first write, and the person sees it in the preview. A host without the workspace gets nothing, so it is not asked.
-    private static async Task<IndexComparison> WithSizesHeldToTheHostAsync(IPlaceReads host, IndexComparison comparison,
-        CancellationToken cancellationToken)
+    // Read the originals a publish could send before it asks the person. A restored store can reuse an ID and its metadata,
+    // so the approved plan must name the bytes as well. A host without the workspace gets nothing.
+    private async Task<IndexComparison> WithDocumentContentAsync(IPlaceReads host, PairedListings places, CancellationToken cancellationToken)
     {
+        IndexComparison comparison = places.Comparison;
         if (!comparison.WorkspaceOnTheHost)
         {
             return comparison;
         }
 
+        var here = new PlaceReader(thisPc);
         List<PairedThing> things = [];
         foreach (PairedThing thing in comparison.Things)
         {
-            bool fits = thing is not { Kind: PairedKind.Document, State: PairedState.OnlyLocal, Details: { Size: { } size } details }
-                || await host.HasRoomForAsync(new(comparison.Index, thing.Id, thing.Folder ?? "", thing.Name, details.Title, details.Description, ""),
-                    size, cancellationToken);
-            things.Add(fits ? thing : thing with { IsTooLargeForTheHost = true });
+            if (thing is not { Kind: PairedKind.Document, State: PairedState.OnlyLocal, Details: { Size: { } size } details })
+            {
+                things.Add(thing);
+                continue;
+            }
+
+            var document = new AdmitDocumentCommand(comparison.Index, thing.Id, thing.Folder ?? "", thing.Name, details.Title, details.Description, "");
+            if (!await host.HasRoomForAsync(document, size, cancellationToken))
+            {
+                things.Add(thing with { IsTooLargeForTheHost = true });
+                continue;
+            }
+
+            string? digest = await here.DigestOfAsync(comparison.Index, places.Local.Lookup.ById[thing.Id], cancellationToken);
+            things.Add(digest is null
+                ? thing with { State = PairedState.Clash, HeldOnly = PairedState.OnlyLocal, Note = PairingTexts.ChangedSinceComparison }
+                : thing with { DocumentDigest = digest });
         }
 
         return comparison with { Things = things };
@@ -183,8 +193,8 @@ internal sealed class IndexPairing(IPairedPlace thisPc, IPairedPlace? connected,
     private async Task<PairedListings> ReadAsync(IPlaceReads host, IndexDestination index, Guid? dossierId, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(index);
-        var here = new PlaceReader(thisPc, _onThisPc);
-        var there = new PlaceReader(host, _onTheHost);
+        var here = new PlaceReader(thisPc);
+        var there = new PlaceReader(host);
         PlaceListing local = await here.ListAsync(index, cancellationToken);
         PlaceListing onHost = await there.ListAsync(index, cancellationToken);
         if (local.Index is null && onHost.Index is null)

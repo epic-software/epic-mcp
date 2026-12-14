@@ -60,6 +60,7 @@ internal static class PublishPreviewText
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             writer.WriteStartObject();
+            writer.WriteString("dataNotice", IndexPublishTools.DataNotice);
             writer.WriteString("address", new TransferTarget(plan.Index, plan.DossierId).Address);
             writer.WriteString("difference", Difference(plan));
             if (sends)

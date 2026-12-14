@@ -5,7 +5,7 @@ import { indexDocuments, indexKey, type IndexLocation, type IndexScope, type Ind
 import { indexHref } from "../routes"
 import { FetchDialog } from "./fetch-dialog"
 import { createFetchFlow, type FetchFlow } from "./fetch-flow"
-import { localCopyMarks, nameAmong, type CompareRequest, type IndexTransfer, type LocalCopyMarks, type PairedThing } from "./local-copy"
+import { localCopyMarks, namesAmong, type CompareRequest, type IndexTransfer, type LocalCopyMarks, type PairedThing } from "./local-copy"
 import { LocalCopyServicesContext, type LocalCopyServices } from "./local-copy-services"
 import { createPageComparison, lastComparison, type PageComparison } from "./page-comparison"
 import { PublishDialog } from "./publish-dialog"
@@ -138,7 +138,8 @@ function PairedIndex({ storage, services, location, index, workspace, sources, d
     void flow.start()
   }
 
-  const nameOf = (dossier: PairedThing) => nameAmong(dossier, lastComparison(comparison)?.things ?? [])
+  const comparedThings = lastComparison(comparison)?.things
+  const nameOf = useMemo(() => namesAmong(comparedThings ?? []), [comparedThings])
 
   function openTakeHost(target: KnowledgeIndex, dossier: PairedThing) {
     openRun.open({ kind: "take-host", title: `Take the version of the host for ${nameOf(dossier)}`, workspaceName: workspace?.name ?? "",

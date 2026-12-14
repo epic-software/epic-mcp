@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
+using Epic.Testing;
 
 namespace Epic.ContractTests.IndexPublishing;
 
@@ -15,7 +16,9 @@ public sealed class PublishPreviewTextTests
     /// and counts the rest.
     /// </summary>
     [Test]
-    public async Task Write_MoreThingsThanAListNames_KeepsThePlanInFrontAndCountsTheRest()
+    [EpicRequirement("REQ-C15")]
+    [EpicRequirement("REQ-C27")]
+    public async Task Write_MoreThingsThanAListNames_KeepsTheNoticeAndPlanInFrontAndCountsTheRest()
     {
         // Arrange
         PublishPlan plan = TransferSamples.Plan(
@@ -28,7 +31,7 @@ public sealed class PublishPreviewTextTests
         // Assert
         string[] members = [.. preview.EnumerateObject().Select(member => member.Name)];
         await Assert.That(members).IsEquivalentTo(
-            new[] { "address", "difference", "plan", "next", "wouldSend", "moreToSend", "wouldLeave", "moreToLeave" }, CollectionOrdering.Matching);
+            new[] { "dataNotice", "address", "difference", "plan", "next", "wouldSend", "moreToSend", "wouldLeave", "moreToLeave" }, CollectionOrdering.Matching);
         await Assert.That((preview.GetProperty("wouldSend").GetArrayLength(), preview.GetProperty("moreToSend").GetInt32())).IsEqualTo((PublishPreviewText.MaxThings, 7));
         await Assert.That((preview.GetProperty("wouldLeave").GetArrayLength(), preview.GetProperty("moreToLeave").GetInt32())).IsEqualTo((PublishPreviewText.MaxThings, 2));
         await Assert.That(preview.GetProperty("difference").GetString()).IsEqualTo("Would send 107 documents. Would leave 102 documents.");

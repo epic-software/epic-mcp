@@ -40,7 +40,7 @@ namespace Epic.Index.Data.Remote.Api;
 internal sealed partial class IndexApi(HostSettings settings, HostTransport transport, IHostAccessTokens tokens, int pageBytes, TimeProvider clock)
 {
     // The largest document with a little room above it. A list arrives in pages, each asked for below this.
-    private const int MaximumAnswerBytes = (int)MarkdownDocument.MaximumSize + 1024;
+    private const int MaximumAnswerBytes = DossierAnswerBounds.MaximumRecordBytes;
     private const int MaximumMessageLength = 300;
 
     /// <summary>

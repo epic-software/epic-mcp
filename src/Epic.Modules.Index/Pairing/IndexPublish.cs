@@ -31,11 +31,10 @@ namespace Epic.Modules.Index.Pairing;
 /// </param>
 /// <param name="host">The host, where a publish writes.</param>
 /// <param name="plan">The plan to carry out.</param>
-/// <param name="onTheHost">The digests that were found of the documents on the host. A document that was sent adds its own.</param>
 /// <param name="beforeHostWrite">Called before each write to the host; throws when the write is not allowed.</param>
 /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
-internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, PublishPlan plan, DocumentDigests onTheHost,
-    Action beforeHostWrite, CancellationToken cancellationToken)
+internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, PublishPlan plan, Action beforeHostWrite,
+    CancellationToken cancellationToken)
 {
     private readonly TransferRun _run = new(PairingTexts.IndexNotMadeOnTheHost, cancellationToken);
 
@@ -68,7 +67,7 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
             {
                 PairedKind.Index => SendIndexAsync(step, thing?.Details),
                 PairedKind.Folder => SendFolderAsync(step),
-                PairedKind.Document => SendDocumentAsync(step, folder ?? "", thing?.Details),
+                PairedKind.Document => SendDocumentAsync(step, folder ?? "", thing?.Details, thing?.DocumentDigest),
                 _ => SendDossierAsync(step, thing?.LocalRevision ?? step.Revision)
             });
         }
@@ -119,9 +118,14 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
     }
 
     // The bytes as they were uploaded, under the ID the document has here, so that a dossier names it there as it does here.
-    private async Task<TransferStep> SendDocumentAsync(TransferStep step, string folder, ThingDetails? details)
+    private async Task<TransferStep> SendDocumentAsync(TransferStep step, string folder, ThingDetails? details, string? approvedDigest)
     {
         byte[] bytes = await local.ReadOriginalAsync(Workspace, Key, step.Id, cancellationToken);
+        if (approvedDigest is null || !string.Equals(approvedDigest, IndexRequestFingerprint.Digest(bytes), StringComparison.Ordinal))
+        {
+            return _run.FallShort(step, PairingTexts.ChangedSinceComparison, comparisonPassed: true);
+        }
+
         if (!_run.MayWriteToHost(beforeHostWrite))
         {
             return step.Left(PairingTexts.RunStopped);
@@ -130,8 +134,6 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
         AdmitDocumentResult admitted = await host.AdmitDocumentAsync(new(plan.Index, step.Id, folder, step.Name,
             details?.Title, details?.Description, Convert.ToBase64String(bytes)), cancellationToken);
 
-        // The host answered that it holds these bytes under this ID, so a later comparison need not read them back.
-        onTheHost.Keep(plan.Index, step.Id, bytes.Length, IndexRequestFingerprint.Digest(bytes));
         return admitted.Created ? step : step.AlreadyThere();
     }
 

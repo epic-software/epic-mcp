@@ -1,4 +1,3 @@
-using System.Text;
 using Epic.Index.Domain;
 
 namespace Epic.Index;
@@ -17,8 +16,9 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     /// <param name="shortKey">The workspace-relative index key.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     /// <returns>One entry per dossier, by title.</returns>
-    public Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
-        store.ListDossiersAsync(workspaceId, shortKey, cancellationToken);
+    public async Task<IReadOnlyList<DossierEntry>> ListDossiersAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
+        DossierEntry.InTitleOrder((await store.ListDossiersAsync(workspaceId, shortKey, cancellationToken).ConfigureAwait(false))
+            .Select(DossierAnswerBounds.ListEntry));
 
     /// <summary>
     /// Validates a complete composition and commits it against its expected current revision.
@@ -113,7 +113,8 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
         CancellationToken cancellationToken)
     {
         DossierOutline outline = await store.ReadDossierAsync(workspaceId, shortKey, dossierId, revisionId, cancellationToken).ConfigureAwait(false);
-        return new(outline.Dossier, outline.ExecutiveSummary, RenderPage(outline.MainPage, outline.Statements), outline.Subpages, outline.Sources);
+        return new(outline.Dossier, outline.ExecutiveSummary, DossierAnswerBounds.RenderPage(outline.MainPage, outline.Statements),
+            outline.Subpages, outline.Sources);
     }
 
     /// <summary>
@@ -131,7 +132,7 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     {
         (DossierPageSnapshot page, DossierStatementDraft[] statements) =
             await store.ReadDossierPageAsync(workspaceId, shortKey, dossierId, revisionId, pageId, cancellationToken).ConfigureAwait(false);
-        return RenderPage(page, statements);
+        return DossierAnswerBounds.RenderPage(page, statements);
     }
 
     /// <summary>
@@ -160,17 +161,4 @@ public sealed partial class IndexDossiers(IDossierStore store, TimeProvider? clo
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
         store.EditDossierAsync(workspaceId, shortKey, dossierId, cancellationToken);
 
-    private static DossierPageRead RenderPage(DossierPageSnapshot page, DossierStatementDraft[] statements)
-    {
-        Dictionary<Guid, DossierStatementDraft> claims = statements.ToDictionary(statement => statement.RevisionId);
-        var markdown = new StringBuilder();
-        var cursor = 0;
-        foreach (DossierEmbedDraft embed in page.Embeds)
-        {
-            markdown.Append(page.Markdown, cursor, embed.Offset - cursor).Append(claims[embed.StatementRevisionId].Markdown);
-            cursor = embed.Offset;
-        }
-        markdown.Append(page.Markdown, cursor, page.Markdown.Length - cursor);
-        return new(page.Id, page.RevisionId, page.Title, markdown.ToString(), statements);
-    }
 }

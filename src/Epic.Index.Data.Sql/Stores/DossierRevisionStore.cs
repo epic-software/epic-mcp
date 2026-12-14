@@ -15,7 +15,7 @@ namespace Epic.Index.Data.Sql.Stores;
 internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore documents)
 {
     /// <summary>
-    /// Lists the current revision of every dossier of an index, by title.
+    /// Lists the current revision of every dossier of an index.
     /// </summary>
     /// <param name="workspace">The workspace that owns the index.</param>
     /// <param name="shortKey">The workspace-relative index key.</param>
@@ -33,7 +33,6 @@ internal sealed class DossierRevisionStore(IndexDbContext db, DocumentStore docu
             join head in revisions on dossier.DossierRowId equals head.DossierRowId
             where dossier.WorkspaceId == workspace && dossier.IndexKey == shortKey
                 && head.Sequence == revisions.Where(revision => revision.DossierRowId == dossier.DossierRowId).Max(revision => revision.Sequence)
-            orderby head.Title, dossier.DossierId
             select new DossierEntry(dossier.DossierId, head.RevisionId, head.Title, head.Description))
             .ToArrayAsync(cancellationToken);
     }

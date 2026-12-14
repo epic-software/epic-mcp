@@ -6,6 +6,7 @@ using Epic.Index.Requests;
 using Epic.Mcp.Host;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Pairing;
+using Epic.Mcp;
 using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
@@ -60,21 +61,22 @@ public sealed class IndexPublishingSurfaceTests
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C15")]
     public async Task ToolsForAModel_Definitions_AreThoseOfTheDesign(CancellationToken cancellationToken)
     {
         // Arrange
         string[] expected =
         [
             Definition("index_fetch",
-                "Brings what is only on the host into the copy of an index on this PC: folders, documents and the newest revision of each dossier where the host is ahead. Makes the copy when there is none. Writes nothing to the host and overwrites nothing local. Returns what was brought and what was left, with the reason.",
+                "Brings what is only on the host into the copy of an index on this PC: folders, documents and the newest revision of each dossier where the host is ahead. Makes the copy when there is none. Writes nothing to the host and overwrites nothing local. Returns what was brought and what was left, with the reason. " + ThirdPartyText.ToolDescription,
                 "address", ("address", "string", "Address of an index, or of one dossier to fetch only that dossier and its sources.", null),
                 ("takeHost", "boolean", "For one dossier that changed in both places: save the version of the host as the next local revision. The local work stays readable as earlier revisions.", "false")),
             Definition("index_publish_preview",
-                "Shows what index_publish would send to the host for an index or one dossier, and what it would leave and why. Changes nothing. Returns the plan that index_publish takes. Show the person what would be sent before you publish.",
+                "Shows what index_publish would send to the host for an index or one dossier, and what it would leave and why. Changes nothing. Returns the plan that index_publish takes. Show the person what would be sent before you publish. " + ThirdPartyText.ToolDescription,
                 "address", ("address", "string", "Address of an index, or of one dossier to publish only that dossier and its sources.", null),
                 ("publishMine", "boolean", "For one dossier that changed in both places: publish the local version as the next revision on the host. The version of the host stays readable there.", "false")),
             Definition("index_publish",
-                "Sends local changes of an index to the host, where everyone who signs in there reads them. Takes the plan of index_publish_preview and sends exactly that. Epic asks the person once before it sends anything. Refused when either place changed since the preview. Returns what was sent, what was already there and what was left.",
+                "Sends local changes of an index to the host, where everyone who signs in there reads them. Takes the plan of index_publish_preview and sends exactly that. Epic asks the person once before it sends anything. Refused when either place changed since the preview. Returns what was sent, what was already there and what was left. " + ThirdPartyText.ToolDescription,
                 "plan", ("plan", "string", "The plan from index_publish_preview.", null))
         ];
 

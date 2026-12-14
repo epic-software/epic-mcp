@@ -35,10 +35,8 @@ namespace Epic.Modules.Index.Publishing;
 /// </para>
 /// </remarks>
 /// <param name="pairing">Compares the two places and carries what differs.</param>
-/// <param name="storages">
-/// The storages of the installation. The local one says whether a workspace may be reached, and the address of the host
-/// says which host a kept receipt is about.
-/// </param>
+/// <param name="storages">The storages of the installation. The host address scopes its kept receipts.</param>
+/// <param name="indexAccess">Checks that the local index the plan names is available to the caller.</param>
 /// <param name="authorization">The permissions and the budget of the caller.</param>
 /// <param name="recorder">Takes the record of each fetch and each publish.</param>
 /// <param name="receipts">
@@ -46,7 +44,7 @@ namespace Epic.Modules.Index.Publishing;
 /// storage has none: a publish then works and keeps nothing. A repeat of it is refused, because the host changed with
 /// the first call, and does not get the first receipt.
 /// </param>
-internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStorages storages, ICapabilityAuthorization authorization,
+internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStorages storages, IIndexAccess indexAccess, ICapabilityAuthorization authorization,
     IRequestRecorder recorder, IIndexPublishReceipts? receipts = null)
 {
     /// <summary>
@@ -63,6 +61,11 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// Names the tool that sends local changes to the host.
     /// </summary>
     internal const string PublishName = "index_publish";
+
+    /// <summary>
+    /// Leads model results that include data read from storage during a transfer.
+    /// </summary>
+    internal static readonly string DataNotice = ThirdPartyText.Notice("stored names, titles and descriptions in Epic Index");
 
     private const string NotAPlan =
         "That text is not a plan. A plan is the member plan of a result of " + PreviewName + ", passed unchanged.";
@@ -94,7 +97,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// <param name="cancellationToken">Cancels the run. What it stored before stays.</param>
     /// <returns>The receipt as one block of JSON text: what was brought, what was already there and what was left, with the reason.</returns>
     [McpServerTool(Name = FetchName, Title = "Fetch an index from the host", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Brings what is only on the host into the copy of an index on this PC: folders, documents and the newest revision of each dossier where the host is ahead. Makes the copy when there is none. Writes nothing to the host and overwrites nothing local. Returns what was brought and what was left, with the reason.")]
+    [Description("Brings what is only on the host into the copy of an index on this PC: folders, documents and the newest revision of each dossier where the host is ahead. Makes the copy when there is none. Writes nothing to the host and overwrites nothing local. Returns what was brought and what was left, with the reason. " + ThirdPartyText.ToolDescription)]
     public async partial ValueTask<CallToolResult> Fetch(string address, bool takeHost = false, CancellationToken cancellationToken = default)
     {
         var requestId = Guid.NewGuid();
@@ -128,7 +131,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>One block of JSON text: the address, what would be sent, what would be left, one line that counts both, the plan when something would be sent, and the next step.</returns>
     [McpServerTool(Name = PreviewName, Title = "Preview a publish to the host", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Shows what index_publish would send to the host for an index or one dossier, and what it would leave and why. Changes nothing. Returns the plan that index_publish takes. Show the person what would be sent before you publish.")]
+    [Description("Shows what index_publish would send to the host for an index or one dossier, and what it would leave and why. Changes nothing. Returns the plan that index_publish takes. Show the person what would be sent before you publish. " + ThirdPartyText.ToolDescription)]
     public partial ValueTask<CallToolResult> Preview(string address, bool publishMine = false, CancellationToken cancellationToken = default) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () =>
         {
@@ -167,7 +170,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// <param name="cancellationToken">Cancels the run. What it sent before stays.</param>
     /// <returns>The receipt as one block of JSON text: what was sent, what was already there and what was left, or why nothing was sent.</returns>
     [McpServerTool(Name = PublishName, Title = "Publish an index to the host", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Sends local changes of an index to the host, where everyone who signs in there reads them. Takes the plan of index_publish_preview and sends exactly that. Epic asks the person once before it sends anything. Refused when either place changed since the preview. Returns what was sent, what was already there and what was left.")]
+    [Description("Sends local changes of an index to the host, where everyone who signs in there reads them. Takes the plan of index_publish_preview and sends exactly that. Epic asks the person once before it sends anything. Refused when either place changed since the preview. Returns what was sent, what was already there and what was left. " + ThirdPartyText.ToolDescription)]
     public async partial ValueTask<CallToolResult> Publish(string plan, RequestContext<CallToolRequestParams> requestContext,
         CancellationToken cancellationToken = default)
     {
@@ -193,9 +196,11 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             // The index. Receipts are kept by the plan and the host, so nothing in their table knows the operator's
             // workspace limit. The local catalog knows it: it refuses a workspace outside the limit, and an index that this
             // PC does not hold, as it does for every other Index tool. It reads nothing of what the index holds.
-            await storages.Local.Catalogs.RequireIndexAsync(reference.Index.WorkspaceId, reference.Index.ShortKey, cancellationToken);
+            await indexAccess.RequireIndexAsync(reference.Index.WorkspaceId, reference.Index.ShortKey, cancellationToken);
 
-            // The plan again. A plan that no longer holds is not asked about.
+            // Observe the receipt before the first validation. A client that brings the answer along can send this
+            // plan without a further read of the two places. Neither path may delete a receipt stored during validation.
+            IndexPublishReceipt? earlier = receipts is null ? null : await receipts.FindAsync(keptUnder, cancellationToken);
             if (await steps.FindPlanAsync(reference, cancellationToken) is not { } current)
             {
                 return await ChangedAsync(requestId, keptUnder, cancellationToken);
@@ -231,9 +236,9 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             // The run. A receipt that is kept although the plan holds is of a publish that the host no longer has, and it must
             // not answer for this one. Each write to the host demands its permission first, which draws on the budget of
             // such writes.
-            if (receipts is not null)
+            if (receipts is not null && earlier is not null)
             {
-                await receipts.ForgetAsync(keptUnder, cancellationToken);
+                await receipts.ForgetAsync(keptUnder, earlier.Revision, cancellationToken);
             }
 
             IndexTransfer transfer = await SendAsync(steps, agreed, requestId, cancellationToken);
@@ -266,7 +271,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     private CallToolResult Answer(TransferVocabulary words, RequestReceipt receipt, bool confirmed)
     {
         Record(words, receipt.RequestId, receipt.Outcome, receipt.Code, confirmed);
-        return ToolResults.Receipt(receipt);
+        return ToolResults.Receipt(receipt, DataNotice);
     }
 
     // The record names a fixed type, an ID and fixed names, so the log line holds no text that a client sent.
@@ -286,7 +291,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
 
         try
         {
-            return TransferReceipts.Repeat(requestId, RequestMade.Read(kept));
+            return TransferReceipts.Repeat(requestId, RequestMade.Read(kept.Text));
         }
         catch (JsonException damaged)
         {

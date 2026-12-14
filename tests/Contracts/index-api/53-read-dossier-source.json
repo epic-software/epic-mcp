@@ -6,7 +6,7 @@
   "answer": {
     "status": 200,
     "headers": {
-      "ETag": "\"27CEF4CBD42BB0E69E16A5203D97099D159109AA5F977651D0D58099A692B019\""
+      "ETag": "{{dossierSourceTag}}"
     },
     "contentType": "text/markdown; charset=utf-8",
     "text": "# Passage\r\nAn exact passage.\r\n"

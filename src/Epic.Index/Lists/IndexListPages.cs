@@ -92,7 +92,8 @@ public static class IndexListPages
         ArgumentNullException.ThrowIfNull(dossiers);
         ArgumentNullException.ThrowIfNull(request);
         // An answer with one list is measured as one whose second list is empty.
-        var listed = new Listed<DossierEntry>(Dossiers, [.. dossiers.OrderBy(static dossier => dossier.Id)], static dossier => dossier.Id.ToString("D"));
+        var listed = new Listed<DossierEntry>(Dossiers, [.. dossiers.Select(DossierAnswerBounds.ListEntry).OrderBy(static dossier => dossier.Id)],
+            static dossier => dossier.Id.ToString("D"));
         Places places = Measure(listed, listed with { Entries = [] }, request, s_emptyDossiersBytes);
         return new(places.First(listed), places.Next);
     }

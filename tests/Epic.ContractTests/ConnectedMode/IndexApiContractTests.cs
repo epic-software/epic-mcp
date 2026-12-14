@@ -37,6 +37,7 @@ public sealed partial class IndexApiContractTests : IDisposable
     // host chose.
     private readonly JsonObject _observed = [];
     private readonly Dictionary<string, string> _generated = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _entityTags = new(StringComparer.Ordinal);
 
     private string Database => Path.Combine(_directory.Path, "epic.db");
 
@@ -203,7 +204,25 @@ public sealed partial class IndexApiContractTests : IDisposable
     {
         JsonObject outcome = await OutcomeAsync(writes, call);
         IndexApiExchange exchange = host.Exchanges[^1];
-        _observed[name] = new JsonObject { ["request"] = exchange.Request, ["answer"] = exchange.Answer, ["connector"] = outcome };
+        var request = (JsonObject)exchange.Request.DeepClone();
+        var answer = (JsonObject)exchange.Answer.DeepClone();
+        if (IndexApiExchange.TagPlaceholder(name) is { } placeholder)
+        {
+            string tag = answer["headers"]![IndexApiExchange.ETag]!.GetValue<string>();
+            if (_entityTags.TryGetValue(placeholder, out string? held))
+            {
+                await Assert.That(request["headers"]![IndexApiExchange.IfNoneMatch]!.GetValue<string>()).IsEqualTo(held);
+                await Assert.That(tag).IsEqualTo(held);
+                request["headers"]![IndexApiExchange.IfNoneMatch] = placeholder;
+            }
+            else
+            {
+                _entityTags.Add(placeholder, tag);
+            }
+
+            answer["headers"]![IndexApiExchange.ETag] = placeholder;
+        }
+        _observed[name] = new JsonObject { ["request"] = request, ["answer"] = answer, ["connector"] = outcome };
         return outcome;
     }
 

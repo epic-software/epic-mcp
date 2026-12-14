@@ -116,6 +116,17 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 }
             }
 
+            string[] sourceIds = revision.SourceIds.Select(static id => id.Value).ToArray();
+            DossierSource[] sources = documents.ForDossier(workspace, shortKey, sourceIds);
+            string[] missing = [.. sourceIds.Except(sources.Select(static source => source.Id), StringComparer.Ordinal)];
+            if (missing.Length > 0)
+            {
+                throw new IndexRuleException(
+                    $"This index has no document {string.Join(", ", missing.Take(MaximumNamed))}. The sourceIds of a dossier name documents of its own index.");
+            }
+
+            DossierAnswerBounds.RequireFits(revision, sources, cancellationToken);
+
             var pins = new PinStore(db, head?.Revision, workspace);
             pins.Retain(dossierRowId, revision.Statements, revision.CreatedAt);
             Guid mainPage = pins.Pin(dossierRowId, revision.MainPage, revision.CreatedAt);
@@ -126,13 +137,6 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 DossierPageLink link = revision.Subpages[position];
                 Guid page = pins.Pin(dossierRowId, link.Page, revision.CreatedAt);
                 revisions.AddLink(link, revisionRowId, dossierRowId, position, page);
-            }
-
-            string[] sourceIds = revision.SourceIds.Select(id => id.Value).ToArray();
-            if (documents.MissingAmong(workspace, shortKey, sourceIds) is { Length: > 0 } missing)
-            {
-                throw new IndexRuleException(
-                    $"This index has no document {string.Join(", ", missing.Take(MaximumNamed))}. The sourceIds of a dossier name documents of its own index.");
             }
 
             revisions.AddSources(revisionRowId, workspace, shortKey, sourceIds);
@@ -234,6 +238,14 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
                 return RefuseSource(refusal);
             }
 
+            (DossierDraft draft, DossierSource[] sources) = head.DraftForSave(cancellationToken);
+            DossierAnswerBounds.RequireFits(draft with
+            {
+                RevisionId = uploadRevisionId,
+                ExecutiveSummary = summary,
+                SourceIds = [.. draft.SourceIds, document.Id.Value]
+            }, [.. sources, new(document.Id.Value, document.OriginalFileName, document.Size, digest)], cancellationToken);
+
             // The new revision repeats every pin of its predecessor and attaches the upload.
             Guid revisionRowId = revisions.AddSuccessor(previous, uploadRevisionId, summary, requestHash, clock.GetUtcNow());
             revisions.AddSources(revisionRowId, workspace, shortKey, [document.Id.Value]);
@@ -247,18 +259,7 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
 
     /// <inheritdoc/>
     public Task<DossierDraft> EditDossierAsync(Guid workspaceId, string shortKey, Guid dossierId, CancellationToken cancellationToken) =>
-        ReadSavedAsync(workspaceId, shortKey, dossierId, null, async saved =>
-        {
-            DossierEntry entry = saved.Entry;
-            DossierPageSnapshot main = await saved.MainPageAsync(cancellationToken).ConfigureAwait(false);
-            (DossierPageSnapshot Page, string WhenToRead, Guid? ParentPageId)[] subpages = await saved.SubpagesAsync(cancellationToken).ConfigureAwait(false);
-            DossierSource[] sources = await saved.SourcesAsync(cancellationToken).ConfigureAwait(false);
-            return new DossierDraft(dossierId, entry.RevisionId, entry.RevisionId, entry.Title, entry.Description,
-                saved.Revision.ExecutiveSummary, Draft(main),
-                subpages.Select(subpage => new DossierLinkDraft(Draft(subpage.Page), subpage.WhenToRead, subpage.ParentPageId)).ToArray(),
-                sources.Select(source => source.Id).ToArray(),
-                await saved.StatementsAsync([main, .. subpages.Select(subpage => subpage.Page)], cancellationToken).ConfigureAwait(false));
-        }, cancellationToken);
+        ReadSavedAsync(workspaceId, shortKey, dossierId, null, saved => saved.EditAsync(cancellationToken), cancellationToken);
 
     private Task<T> ReadSavedAsync<T>(Guid workspaceId, string shortKey, Guid dossierId, Guid? revisionId, Func<SavedDossier, Task<T>> read,
         CancellationToken cancellationToken) =>
@@ -286,6 +287,4 @@ internal sealed class SqliteDossierStore(IDbContextFactory<IndexDbContext> facto
         statements.SelectMany(statement => statement.SourceReferences.Select(source => (statement.StatementId, Source: source)))
             .Where(citation => citation.Source.DocumentId is not null)
             .GroupBy(citation => citation.Source.DocumentId!);
-
-    private static DossierPageDraft Draft(DossierPageSnapshot page) => new(page.Id, page.Title, page.Markdown, page.Embeds);
 }

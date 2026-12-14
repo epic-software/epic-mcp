@@ -123,12 +123,21 @@ public static class ToolResults
     /// </remarks>
     /// <param name="receipt">The receipt that the pipeline built.</param>
     /// <returns>A result of text only.</returns>
-    public static CallToolResult Receipt(RequestReceipt receipt)
+    public static CallToolResult Receipt(RequestReceipt receipt) => Receipt(receipt, dataNotice: null);
+
+    /// <summary>
+    /// Returns the receipt with a leading notice when the result carries third-party text.
+    /// </summary>
+    /// <param name="receipt">The receipt that the pipeline built.</param>
+    /// <param name="dataNotice">The notice that frames stored text as data for a model.</param>
+    /// <returns>A result of text only, with the same refusal metadata as a receipt without a notice.</returns>
+    public static CallToolResult Receipt(RequestReceipt receipt, string? dataNotice)
     {
         ArgumentNullException.ThrowIfNull(receipt);
+        string text = receipt.ToJson(dataNotice);
         return receipt.Failure is { } failure
-            ? Error(failure, receipt.ToJson(), failure.Failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown ? receipt.Cause : null)
-            : Text(receipt.ToJson());
+            ? Error(failure, text, failure.Failure is ModuleFailure.Unavailable or ModuleFailure.OutcomeUnknown ? receipt.Cause : null)
+            : Text(text);
     }
 
     /// <summary>

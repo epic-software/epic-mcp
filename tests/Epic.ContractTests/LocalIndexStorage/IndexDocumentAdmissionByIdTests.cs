@@ -80,7 +80,11 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
-    public async Task AdmitDocument_RepeatThatNamesAnotherFilenameAndTitle_AnswersTheDocumentAsTheStoreHoldsIt(CancellationToken cancellationToken)
+    [EpicRequirement("REQ-C14")]
+    [Arguments(Folder)]
+    [Arguments("Absent folder")]
+    public async Task AdmitDocument_RepeatThatNamesAnotherDestination_AnswersTheDocumentAsTheStoreHoldsIt(string destination,
+        CancellationToken cancellationToken)
     {
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
@@ -89,7 +93,8 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
 
         // Act
         AdmitDocumentResult actual = app.Documents.AdmitDocument(
-            Command(bytes) with { FileName = "Renamed.md", Title = "Another title", Description = "Another description" }, cancellationToken);
+            Command(bytes) with { Folder = destination, FileName = "Renamed.md", Title = "Another title", Description = "Another description" },
+            cancellationToken);
 
         // Assert
         await Assert.That(actual.Created).IsFalse();
@@ -99,7 +104,10 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
     }
 
     [Test]
-    public async Task AdmitDocument_SameIdWithOtherContent_IsAConflictThatNamesTheId(CancellationToken cancellationToken)
+    [EpicRequirement("REQ-C14")]
+    [Arguments(Folder)]
+    [Arguments("Absent folder")]
+    public async Task AdmitDocument_SameIdWithOtherContent_IsAConflictThatNamesTheId(string destination, CancellationToken cancellationToken)
     {
         // Arrange
         (IndexTestApplication app, _) = await PrepareAsync(cancellationToken);
@@ -107,7 +115,8 @@ public sealed class IndexDocumentAdmissionByIdTests : IDisposable
         app.Documents.AdmitDocument(Command(bytes), cancellationToken);
 
         // Act
-        Func<AdmitDocumentResult> act = () => app.Documents.AdmitDocument(Command(Encoding.UTF8.GetBytes("Other content.")), cancellationToken);
+        Func<AdmitDocumentResult> act = () => app.Documents.AdmitDocument(
+            Command(Encoding.UTF8.GetBytes("Other content.")) with { Folder = destination }, cancellationToken);
 
         // Assert
         IndexConflictException conflict = (await Assert.That(act).ThrowsExactly<IndexConflictException>())!;

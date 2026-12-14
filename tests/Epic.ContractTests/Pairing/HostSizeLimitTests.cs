@@ -43,8 +43,8 @@ public sealed class HostSizeLimitTests : IDisposable
             MaximumWriteBytes = 1000
         };
         await using var connected = new ConnectedIndex(host);
-        var sut = new IndexPairing(new StoragePlace(new(thisPc.Catalogs, thisPc.Documents, thisPc.Summaries, thisPc.Dossiers)),
-            new StoragePlace(new(connected.Catalogs, connected.Documents, thisPc.Summaries, connected.Dossiers)));
+        var sut = new IndexPairing(new StoragePlace(new(thisPc.Catalogs, thisPc.Documents, thisPc.Dossiers)),
+            new StoragePlace(new(connected.Catalogs, connected.Documents, connected.Dossiers)));
 
         // Act
         PublishPlan plan = await sut.PlanAsync(new(CatalogSeed.Workspace, Key), null, false, cancellationToken);

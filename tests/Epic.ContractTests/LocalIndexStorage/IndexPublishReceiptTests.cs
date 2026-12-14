@@ -35,6 +35,7 @@ public sealed class IndexPublishReceiptTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     [Test]
+    [EpicRequirement("REQ-C28")]
     public async Task Keep_ThenFind_ReturnsTheReceiptAsItWasKept(CancellationToken cancellationToken)
     {
         // Arrange
@@ -45,10 +46,11 @@ public sealed class IndexPublishReceiptTests : IDisposable
 
         // Assert
         await Assert.That(kept).IsEqualTo(Receipt);
-        await Assert.That(await Sut.FindAsync(Plan, cancellationToken)).IsEqualTo(Receipt);
+        await Assert.That((await Sut.FindAsync(Plan, cancellationToken))?.Text).IsEqualTo(Receipt);
     }
 
     [Test]
+    [EpicRequirement("REQ-C28")]
     public async Task Keep_SecondReceiptUnderTheSamePlan_ReturnsTheFirstAndKeepsIt(CancellationToken cancellationToken)
     {
         // Arrange
@@ -60,12 +62,13 @@ public sealed class IndexPublishReceiptTests : IDisposable
 
         // Assert
         await Assert.That(kept).IsEqualTo(Receipt);
-        await Assert.That(await Sut.FindAsync(Plan, cancellationToken)).IsEqualTo(Receipt);
+        await Assert.That((await Sut.FindAsync(Plan, cancellationToken))?.Text).IsEqualTo(Receipt);
         await Assert.That(await RowsAsync(cancellationToken)).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Forget_AKeptReceipt_RemovesThatOneAndLetsALaterOneBeKept(CancellationToken cancellationToken)
+    [EpicRequirement("REQ-C28")]
+    public async Task Forget_AnObservedReceipt_RemovesOnlyThatRevisionEvenWhenTheNextReceiptHasTheSameText(CancellationToken cancellationToken)
     {
         // Arrange
         string other = Plan.Replace("research", "architecture", StringComparison.Ordinal);
@@ -73,18 +76,22 @@ public sealed class IndexPublishReceiptTests : IDisposable
         await Sut.KeepAsync(Plan, Receipt, cancellationToken);
         await Sut.KeepAsync(other, Receipt, cancellationToken);
 
+        IndexPublishReceipt before = (await Sut.FindAsync(Plan, cancellationToken))!;
+
         // Act
-        await Sut.ForgetAsync(Plan, cancellationToken);
-        await Sut.ForgetAsync(Plan, cancellationToken);
-        string? found = await Sut.FindAsync(Plan, cancellationToken);
-        string kept = await Sut.KeepAsync(Plan, LaterReceipt, cancellationToken);
+        await Sut.ForgetAsync(Plan, before.Revision, cancellationToken);
+        string kept = await Sut.KeepAsync(Plan, Receipt, cancellationToken);
+        await Sut.ForgetAsync(Plan, before.Revision, cancellationToken);
+        IndexPublishReceipt after = (await Sut.FindAsync(Plan, cancellationToken))!;
 
         // Assert
-        await Assert.That((found, kept)).IsEqualTo(((string?)null, LaterReceipt));
-        await Assert.That(await Sut.FindAsync(other, cancellationToken)).IsEqualTo(Receipt);
+        await Assert.That(after.Text).IsEqualTo(kept);
+        await Assert.That(after.Revision).IsNotEqualTo(before.Revision);
+        await Assert.That((await Sut.FindAsync(other, cancellationToken))?.Text).IsEqualTo(Receipt);
     }
 
     [Test]
+    [EpicRequirement("REQ-C28")]
     public async Task Find_PlanThatWasNeverKept_FindsNothing(CancellationToken cancellationToken)
     {
         // Arrange
@@ -92,7 +99,7 @@ public sealed class IndexPublishReceiptTests : IDisposable
         await Sut.KeepAsync(Plan, Receipt, cancellationToken);
 
         // Act
-        string? actual = await Sut.FindAsync(Plan.Replace("research", "architecture", StringComparison.Ordinal), cancellationToken);
+        IndexPublishReceipt? actual = await Sut.FindAsync(Plan.Replace("research", "architecture", StringComparison.Ordinal), cancellationToken);
 
         // Assert
         await Assert.That(actual).IsNull();
@@ -103,6 +110,7 @@ public sealed class IndexPublishReceiptTests : IDisposable
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C28")]
     public async Task Keep_PlanWithTheOtherChoiceForTheSameIndex_IsKeptOnItsOwn(CancellationToken cancellationToken)
     {
         // Arrange
@@ -115,8 +123,8 @@ public sealed class IndexPublishReceiptTests : IDisposable
 
         // Assert
         await Assert.That(kept).IsEqualTo(LaterReceipt);
-        await Assert.That(await Sut.FindAsync(mine, cancellationToken)).IsEqualTo(LaterReceipt);
-        await Assert.That(await Sut.FindAsync(Plan, cancellationToken)).IsEqualTo(Receipt);
+        await Assert.That((await Sut.FindAsync(mine, cancellationToken))?.Text).IsEqualTo(LaterReceipt);
+        await Assert.That((await Sut.FindAsync(Plan, cancellationToken))?.Text).IsEqualTo(Receipt);
         await Assert.That(await RowsAsync(cancellationToken)).IsEqualTo(2);
     }
 
@@ -183,7 +191,7 @@ public sealed class IndexPublishReceiptTests : IDisposable
         string[] kept = await Task.WhenAll(keeps);
 
         // Assert
-        string? stays = await Sut.FindAsync(Plan, cancellationToken);
+        string? stays = (await Sut.FindAsync(Plan, cancellationToken))?.Text;
         await Assert.That(stays is Receipt or LaterReceipt).IsTrue();
         await Assert.That(kept[0]).IsEqualTo(stays);
         await Assert.That(kept[1]).IsEqualTo(stays);
@@ -246,7 +254,7 @@ public sealed class IndexPublishReceiptTests : IDisposable
         IndexEntry retained = await Assert.That((await Sut.CatalogAsync(cancellationToken)).Indexes).HasSingleItem();
         await Assert.That(retained.ShortKey).IsEqualTo("research");
         await Assert.That(await Sut.KeepAsync(Plan, Receipt, cancellationToken)).IsEqualTo(Receipt);
-        await Assert.That(await Sut.FindAsync(Plan, cancellationToken)).IsEqualTo(Receipt);
+        await Assert.That((await Sut.FindAsync(Plan, cancellationToken))?.Text).IsEqualTo(Receipt);
     }
 
     private async Task<int> RowsAsync(CancellationToken cancellationToken)

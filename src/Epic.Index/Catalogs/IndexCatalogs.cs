@@ -9,7 +9,7 @@ namespace Epic.Index;
 /// The writes are synchronous, as the store behind them is. Through <see cref="IIndexCatalogs"/> they are offered as
 /// completed tasks, so a caller of the interface needs no knowledge of that.
 /// </remarks>
-public sealed class IndexCatalogs(IIndexCatalogStore store) : IIndexCatalogs
+public sealed class IndexCatalogs(IIndexCatalogStore store) : IIndexCatalogs, IIndexAccess
 {
     /// <summary>
     /// Lists the workspaces and indexes available for navigation.

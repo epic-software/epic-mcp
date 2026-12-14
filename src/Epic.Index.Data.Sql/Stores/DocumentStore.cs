@@ -42,7 +42,7 @@ internal sealed class DocumentStore(IndexDbContext db)
     /// indexed lookup. The document key and the folder filename index remain the final guards.
     /// </para>
     /// <para>
-    /// The ID is looked up before the filename. A document does not change, so the same ID with the same digest is the
+    /// The ID is looked up before the proposed folder and filename. A document does not change, so the same ID with the same digest is the
     /// same document, whatever folder and filename a repeat names, and it must not clash with its own filename.
     /// </para>
     /// </remarks>
@@ -53,11 +53,6 @@ internal sealed class DocumentStore(IndexDbContext db)
             return new DocumentStaging.Refused(DocumentRefusal.IndexMissing);
         }
 
-        if (new FolderStore(db).Choose(index, folder, out bool made) is not { } folderId)
-        {
-            return new DocumentStaging.Refused(DocumentRefusal.FolderMissing);
-        }
-
         string documentId = document.Id.Value;
         if (db.IndexDocuments.SingleOrDefault(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && row.DocumentId == documentId)
             is { } retained)
@@ -65,6 +60,11 @@ internal sealed class DocumentStore(IndexDbContext db)
             return string.Equals(retained.Digest, digest, StringComparison.Ordinal)
                 ? new DocumentStaging.AlreadyThere(ToDocument(retained))
                 : new DocumentStaging.Refused(DocumentRefusal.IdentityUsed);
+        }
+
+        if (new FolderStore(db).Choose(index, folder, out bool made) is not { } folderId)
+        {
+            return new DocumentStaging.Refused(DocumentRefusal.FolderMissing);
         }
 
         string fileNameKey = IndexNameKey.Write(document.OriginalFileName);
@@ -118,24 +118,12 @@ internal sealed class DocumentStore(IndexDbContext db)
             row.Size, row.OriginalFileName)).ToArrayAsync(cancellationToken);
 
     /// <summary>
-    /// Finds the documents of a list that an index does not hold.
+    /// Reads the wire metadata of the sources an admitted revision refers to, without loading their payloads.
     /// </summary>
-    /// <param name="workspace">The workspace that owns the index.</param>
-    /// <param name="shortKey">The workspace-relative index key.</param>
-    /// <param name="documentIds">Distinct document identities.</param>
-    /// <returns>The identities that name no document of the index, in their order; none for an empty list, without a query.</returns>
-    internal string[] MissingAmong(Guid workspace, string shortKey, string[] documentIds)
-    {
-        if (documentIds.Length == 0)
-        {
-            return [];
-        }
-
-        string[] held = db.IndexDocuments
+    internal DossierSource[] ForDossier(Guid workspace, string shortKey, string[] documentIds) =>
+        documentIds.Length == 0 ? [] : db.IndexDocuments
             .Where(row => row.WorkspaceId == workspace && row.IndexKey == shortKey && documentIds.Contains(row.DocumentId))
-            .Select(row => row.DocumentId).ToArray();
-        return [.. documentIds.Except(held, StringComparer.Ordinal)];
-    }
+            .Select(static row => new DossierSource(row.DocumentId, row.OriginalFileName, row.Size, row.Digest)).ToArray();
 
     /// <summary>
     /// Replaces the title and the description of a document with those of a completed summary.

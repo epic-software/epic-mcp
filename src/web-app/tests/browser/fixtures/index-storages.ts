@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test"
-import type { DossierDraft, DossierRead } from "../../../src/features/index/dossier-model"
+import type { DossierDraft, DossierEntry, DossierRead } from "../../../src/features/index/dossier-model"
 
 export type StorageCatalog = {
   workspaces: { id: string; code: string; name: string }[]
   indexes: { workspaceId: string; shortKey: string; title: string; description: string }[]
+  dossiers?: DossierEntry[]
 }
 
 /** One Index call as the test host received it. A call that names no storage has the storage "own". */
@@ -18,8 +19,8 @@ type StorageLog = { calls: StorageCall[]; saves: StorageSave[] }
  * Stands for the two storages of a connected installation, and records every Index call with the storage it named.
  * The local storage has the workspace Research with the index "Own notes". It lists no dossier until one is saved,
  * keeps the saved one for later reads, and has no folders. With a catalog for the host, the catalog and the sources
- * of the host are answered from it. Every other call goes on to the test host, which refuses what the storage on the
- * host does not offer, a dossier list among it, as the real store does.
+ * of the host are answered from it. A supplied dossier list makes that operation available on the host. Otherwise
+ * the call goes on to the test host, which refuses what the storage on the host does not offer.
  */
 export async function answerStorages(page: Page, host?: StorageCatalog) {
   await page.addInitScript(hostCatalog => {
@@ -47,6 +48,7 @@ export async function answerStorages(page: Page, host?: StorageCatalog) {
         if (!hostCatalog) return
         if (name === "index_catalog") answer(hostCatalog)
         else if (name === "index_sources") answer({ folders: [], documents: [] })
+        else if (name === "index_dossier_list" && hostCatalog.dossiers) answer({ dossiers: hostCatalog.dossiers })
         return
       }
       if (name === "index_catalog") answer(local)

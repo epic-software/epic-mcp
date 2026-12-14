@@ -1,5 +1,5 @@
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
-import { kindLabel, nameAmong, sentAlong, stepsByFate, type IndexTransfer, type NamedThing, type PairedThing, type TransferStep } from "./local-copy"
+import { kindLabel, namesAmong, sentAlong, stepsByFate, type IndexTransfer, type NamedThing, type PairedThing, type TransferStep } from "./local-copy"
 
 /** Names the things of a fetch or a publish under one heading, each with the reason when it was left. */
 export function TransferSteps({ title, steps, among, sends }: {
@@ -11,13 +11,15 @@ export function TransferSteps({ title, steps, among, sends }: {
   sends?: readonly PairedThing[]
 }) {
   if (!steps.length) return null
+  const nameOf = namesAmong(among)
+  const detailsOf = sends && sentAlong(sends)
   return <section aria-label={title} className="space-y-1.5">
     <h3 className="text-sm font-medium">{title} ({steps.length})</h3>
     <ul className="divide-y rounded-md border text-sm">
       {steps.map(step => {
-        const along = sends ? sentAlong(step, sends) : {}
+        const along = detailsOf?.(step) ?? {}
         return <li key={step.kind + "/" + step.id} className="px-3 py-2">
-          <span className="wrap-anywhere"><span className="text-muted-foreground">{kindLabel(step.kind)}</span> {nameAmong(step, among)}</span>
+          <span className="wrap-anywhere"><span className="text-muted-foreground">{kindLabel(step.kind)}</span> {nameOf(step)}</span>
           {along.title && <span className="block wrap-anywhere text-xs text-muted-foreground">Title: {along.title}</span>}
           {along.description && <span className="block whitespace-pre-wrap wrap-anywhere text-xs text-muted-foreground">Description: {along.description}</span>}
           {step.reason && <span className="block wrap-anywhere text-xs text-muted-foreground">{step.reason}</span>}

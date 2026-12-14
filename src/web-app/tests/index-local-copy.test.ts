@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ToolError } from "@epic/web-ui/tools"
 import {
-  asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, nameAmong, needsAttention, notBrought, notPublished, sentAlong,
+  asksToCompareAgain, attentionAdvice, countByKind, localCopyMarks, localCopySummary, namesAmong, needsAttention, notBrought, notPublished, sentAlong,
   refusedWithoutHost, stepsByFate, unfinished, unknownTo, withoutPlan,
 } from "../src/features/index/local-copy/local-copy.ts"
 import { comparison, step, thing, transfer } from "./index-local-copy-fixtures.ts"
@@ -82,22 +82,22 @@ test("two dossiers with one title each wait for their own choice, and their IDs 
   const file = thing("document", "7k3m9q2d", "same", { name: "Plan" })
   const things = [first, second, plan, file]
   assert.deepEqual(needsAttention(comparison({ things })), [first, second, plan])
-  assert.deepEqual([first, second, plan, file].map(item => nameAmong(item, things)),
+  assert.deepEqual([first, second, plan, file].map(namesAmong(things)),
     [`Brief (${first.id})`, `brief  (${second.id})`, "Plan", "Plan"])
   // One dossier in two lists is one dossier, however its ID is written.
-  assert.equal(nameAmong(plan, [{ ...plan, id: plan.id.replaceAll("-", "").toUpperCase() }]), "Plan")
+  assert.equal(namesAmong([{ ...plan, id: plan.id.replaceAll("-", "").toUpperCase() }])(plan), "Plan")
 })
 
 test("two documents with one filename are told apart by their folder", () => {
   const readme = (id: string, folder: string | null) => thing("document", id, "onlyLocal", { name: id === "two" ? "readme.md" : "README.md", folder })
   const things = [readme("one", "Decisions"), readme("two", "Evidence"), readme("three", null), thing("document", "four", "same", { name: "Notes.md", folder: "Evidence" }),
     thing("folder", "README.md", "same"), thing("dossier", "20000000-0000-0000-0000-000000000001", "same", { name: "Notes.md" })]
-  assert.deepEqual(things.map(item => nameAmong(item, things)),
+  assert.deepEqual(things.map(namesAmong(things)),
     ["README.md (Decisions)", "readme.md (Evidence)", "README.md (no folder)", "Notes.md", "README.md", "Notes.md"])
   // The steps of a run carry the folder too, and one document in two lists is one document.
   const sent = { ...step("document", "one"), name: "README.md", folder: "Decisions" }
-  assert.equal(nameAmong(sent, [sent, { ...step("document", "two", "left"), name: "README.md", folder: "Evidence" }]), "README.md (Decisions)")
-  assert.equal(nameAmong(sent, [things[0]]), "README.md")
+  assert.equal(namesAmong([sent, { ...step("document", "two", "left"), name: "README.md", folder: "Evidence" }])(sent), "README.md (Decisions)")
+  assert.equal(namesAmong([things[0]])(sent), "README.md")
 })
 
 test("the two sides of a filename clash have a note each and are one thing to look at", () => {
@@ -139,9 +139,26 @@ test("a publish names the title and the description that go along with a thing, 
     thing("document", "guide", "onlyLocal", { name: "Guide.md", title: " ", description: null }),
     thing("dossier", "brief", "onlyLocal"),
   ]
-  assert.deepEqual(things.map(item => sentAlong(item, things)), [{ description: "All of it." }, {}, { title: "Field notes", description: long }, {}, {}])
+  assert.deepEqual(things.map(sentAlong(things)), [{ description: "All of it." }, {}, { title: "Field notes", description: long }, {}, {}])
   // A step that the comparison does not list has nothing to add.
-  assert.deepEqual(sentAlong(step("document", "three"), things), {})
+  assert.deepEqual(sentAlong(things)(step("document", "three")), {})
+})
+
+test("a publish report indexes comparison rows once for names and metadata", () => {
+  let recordsRead = 0
+  const things = Array.from({ length: 1_000 }, (_, i) => {
+    const document = thing("document", `id-${i}`, "onlyLocal", { name: `document-${i}.md`, description: "A description." })
+    return {
+      ...document,
+      get id() { recordsRead++; return document.id },
+      get name() { recordsRead++; return document.name },
+    }
+  })
+  const nameOf = namesAmong(things)
+  const detailsOf = sentAlong(things)
+  const rows = Array.from({ length: things.length }, (_, i) => ({ ...step("document", `id-${i}`), name: `document-${i}.md` }))
+  assert.equal(rows.every((row, i) => nameOf(row) === `document-${i}.md` && detailsOf(row).description === "A description."), true)
+  assert.ok(recordsRead <= things.length * 4)
 })
 
 test("a list without a plan says that there is nothing only when nothing is left either", () => {

@@ -68,9 +68,16 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
     public async ValueTask<HostAccess?> CurrentAsync(CancellationToken cancellationToken)
     {
         HostTokens? tokens = await store.ReadAsync(cancellationToken).ConfigureAwait(false);
-        return tokens is null || !IsExpiring(tokens)
-            ? Access(tokens)
-            : await RenewAsync(Access(tokens), isRefused: false, cancellationToken).ConfigureAwait(false);
+        if (tokens is null)
+        {
+            return null;
+        }
+
+        HostAccess access = Access(tokens);
+        SignInScope.CheckBoundIdentity(access);
+        return IsExpiring(tokens)
+            ? await RenewAsync(access, isRefused: false, cancellationToken).ConfigureAwait(false)
+            : access;
     }
 
     /// <inheritdoc/>
@@ -108,7 +115,7 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
         // The person signed in again while the request was at the host or waited for the lock, perhaps as somebody else.
         // The request belongs to the earlier sign-in, so no token of this one answers for it, and the refresh token of
         // this one is not spent for it.
-        if (!IsSameSignIn(tokens, held))
+        if (!held.IsSameSignIn(tokens.AccessToken, tokens.SignIn))
         {
             throw new HostUnavailableException(HostUnavailableReason.SignInChanged);
         }
@@ -158,14 +165,10 @@ internal sealed class CachedHostAccessTokens(HostSettings settings, IHostTokenSt
         // The authorization server gave the token again that the host just refused. What it answered is kept all the
         // same, because it may have replaced the refresh token with this answer. But the host would refuse the token
         // a second time, so there is none to send the request with.
-        return string.Equals(renewed.AccessToken, refusedToken, StringComparison.Ordinal) ? null : Access(renewed);
+        HostAccess access = Access(renewed);
+        SignInScope.RecordRenewal(held, access);
+        return string.Equals(access.Token, refusedToken, StringComparison.Ordinal) ? null : access;
     }
-
-    // The name tells the renewal of a sign-in from another sign-in. Two sign-ins without a name cannot be told apart by
-    // it, so there only the token itself says that nothing changed.
-    private static bool IsSameSignIn(HostTokens kept, HostAccess held) =>
-        string.Equals(kept.SignIn, held.SignIn, StringComparison.Ordinal)
-        && (held.SignIn is not null || string.Equals(kept.AccessToken, held.Token, StringComparison.Ordinal));
 
     [return: NotNullIfNotNull(nameof(tokens))]
     private static HostAccess? Access(HostTokens? tokens) => tokens is null ? null : new(tokens.AccessToken, tokens.SignIn);

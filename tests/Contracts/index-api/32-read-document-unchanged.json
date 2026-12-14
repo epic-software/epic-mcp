@@ -3,13 +3,13 @@
     "method": "GET",
     "path": "/api/index/10000000-0000-0000-0000-000000000010/wire/documents/{{documentId}}",
     "headers": {
-      "If-None-Match": "\"11BE4BB661121856C2F79F3EEEEBB433CF66844A65CDCD7CCFB1A0245C46D49F\""
+      "If-None-Match": "{{documentTag}}"
     }
   },
   "answer": {
     "status": 304,
     "headers": {
-      "ETag": "\"11BE4BB661121856C2F79F3EEEEBB433CF66844A65CDCD7CCFB1A0245C46D49F\""
+      "ETag": "{{documentTag}}"
     }
   },
   "connector": {

@@ -7,12 +7,12 @@ namespace Epic.ContractTests.IndexPublishing;
 /// </summary>
 internal sealed class InMemoryPublishReceipts : IIndexPublishReceipts
 {
-    private readonly Dictionary<string, string> _kept = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IndexPublishReceipt> _kept = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Gets the kept receipts by the text of their plan.
     /// </summary>
-    internal IReadOnlyDictionary<string, string> Kept => _kept;
+    internal IReadOnlyDictionary<string, IndexPublishReceipt> Kept => _kept;
 
     /// <summary>
     /// Gets how often a receipt was looked up.
@@ -25,7 +25,7 @@ internal sealed class InMemoryPublishReceipts : IIndexPublishReceipts
     internal IndexStorageException? Failure { get; set; }
 
     /// <inheritdoc/>
-    public Task<string?> FindAsync(string plan, CancellationToken cancellationToken)
+    public Task<IndexPublishReceipt?> FindAsync(string plan, CancellationToken cancellationToken)
     {
         Lookups++;
         return Task.FromResult(_kept.GetValueOrDefault(plan));
@@ -39,14 +39,18 @@ internal sealed class InMemoryPublishReceipts : IIndexPublishReceipts
             return Task.FromException<string>(failure);
         }
 
-        _kept.TryAdd(plan, receipt);
-        return Task.FromResult(_kept[plan]);
+        _kept.TryAdd(plan, new(receipt, Guid.NewGuid().ToString("N")));
+        return Task.FromResult(_kept[plan].Text);
     }
 
     /// <inheritdoc/>
-    public Task ForgetAsync(string plan, CancellationToken cancellationToken)
+    public Task ForgetAsync(string plan, string revision, CancellationToken cancellationToken)
     {
-        _kept.Remove(plan);
+        if (_kept.TryGetValue(plan, out IndexPublishReceipt? kept) && string.Equals(kept.Revision, revision, StringComparison.Ordinal))
+        {
+            _kept.Remove(plan);
+        }
+
         return Task.CompletedTask;
     }
 }

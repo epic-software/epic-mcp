@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Epic.Index;
 using Epic.Infra.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -21,15 +22,17 @@ namespace Epic.Index.Data.Sql.Publishing;
 /// <param name="clock">Gives the time a receipt is kept.</param>
 internal sealed class SqliteIndexPublishReceipts(IDbContextFactory<IndexDbContext> factory, TimeProvider clock) : IIndexPublishReceipts
 {
+    private const string ReceiptEnvelope = "epic-index-publish-receipt-v1";
     private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
 
     /// <inheritdoc/>
     /// <exception cref="IndexStorageException">The Index database cannot be read.</exception>
-    public Task<string?> FindAsync(string plan, CancellationToken cancellationToken)
+    public async Task<IndexPublishReceipt?> FindAsync(string plan, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(plan);
-        return _work.ReadAsync(db => db.IndexPublishReceipts.Where(row => row.Plan == plan).Select(row => row.ReceiptJson)
+        string? kept = await _work.ReadAsync(db => db.IndexPublishReceipts.Where(row => row.Plan == plan).Select(row => row.ReceiptJson)
             .SingleOrDefaultAsync(cancellationToken), IndexStorageFailures.Translate, cancellationToken);
+        return kept is null ? null : new(ReceiptText(kept), kept);
     }
 
     /// <inheritdoc/>
@@ -47,10 +50,12 @@ internal sealed class SqliteIndexPublishReceipts(IDbContextFactory<IndexDbContex
         {
             if (db.IndexPublishReceipts.Where(row => row.Plan == plan).Select(row => row.ReceiptJson).SingleOrDefault() is { } kept)
             {
-                return new(kept, HasWrite: false);
+                return new(ReceiptText(kept), HasWrite: false);
             }
 
-            db.IndexPublishReceipts.Add(new() { Plan = plan, ReceiptJson = receipt, KeptAtUtc = clock.GetUtcNow() });
+            // The same reply can be kept after a rerun. Its new revision cannot compare equal to that of a prior run.
+            string keptWithRevision = JsonSerializer.Serialize(new[] { ReceiptEnvelope, Guid.NewGuid().ToString("N"), receipt });
+            db.IndexPublishReceipts.Add(new() { Plan = plan, ReceiptJson = keptWithRevision, KeptAtUtc = clock.GetUtcNow() });
             return new(receipt, HasWrite: true);
         }, (error, phase) => IndexStorageFailures.Translate(error, phase,
             "The Index commit could not be confirmed. Keep the receipt of the publish again under the same plan."), cancellationToken));
@@ -59,12 +64,13 @@ internal sealed class SqliteIndexPublishReceipts(IDbContextFactory<IndexDbContex
     /// <inheritdoc/>
     /// <exception cref="IndexStorageException">The Index database cannot be read or updated.</exception>
     /// <exception cref="IndexCommitUnknownException">The commit could not be confirmed. Removing the receipt again is safe.</exception>
-    public Task ForgetAsync(string plan, CancellationToken cancellationToken)
+    public Task ForgetAsync(string plan, string revision, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrEmpty(plan);
+        ArgumentException.ThrowIfNullOrEmpty(revision);
         return CompleteAsync(() => _work.Write<bool>(db =>
         {
-            if (db.IndexPublishReceipts.SingleOrDefault(row => row.Plan == plan) is not { } kept)
+            if (db.IndexPublishReceipts.SingleOrDefault(row => row.Plan == plan && row.ReceiptJson == revision) is not { } kept)
             {
                 return new(false, HasWrite: false);
             }
@@ -73,6 +79,28 @@ internal sealed class SqliteIndexPublishReceipts(IDbContextFactory<IndexDbContex
             return new(true, HasWrite: true);
         }, (error, phase) => IndexStorageFailures.Translate(error, phase,
             "The Index commit could not be confirmed. Publish the same plan again."), cancellationToken));
+    }
+
+    // Older rows contain a bare receipt. Return it as-is, so a damaged receipt is still classified by the caller.
+    private static string ReceiptText(string kept)
+    {
+        if (!kept.StartsWith('['))
+        {
+            return kept;
+        }
+
+        try
+        {
+            using var json = JsonDocument.Parse(kept);
+            JsonElement root = json.RootElement;
+            return root.GetArrayLength() == 3 && root[0].ValueKind == JsonValueKind.String && root[0].GetString() == ReceiptEnvelope
+                && root[1].ValueKind == JsonValueKind.String && Guid.TryParseExact(root[1].GetString(), "N", out _)
+                && root[2].ValueKind == JsonValueKind.String ? root[2].GetString()! : kept;
+        }
+        catch (JsonException)
+        {
+            return kept;
+        }
     }
 
     // SQLite writes run where they are called. The result, a failure or a cancellation reaches the caller through the task.

@@ -40,6 +40,7 @@ public sealed class IndexStorageNamedResultTests : IDisposable
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C21")]
     public async Task DraftResult_IsThePlainResultOfTheDraftBetweenTheNoticeAndTheStorage(CancellationToken cancellationToken)
     {
         // Arrange

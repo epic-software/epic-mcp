@@ -19,8 +19,8 @@ namespace Epic.Modules.Index.Pairing;
 /// would cost a transfer of the whole index.
 /// </para>
 /// <para>
-/// A digest comes from where it is cheapest: from what was found before, then from a dossier of the same place that
-/// names the document, then from the original bytes. One instance serves one comparison.
+/// The comparison uses evidence read during this comparison, from a dossier of the same place that names the document
+/// or from the original bytes. Evidence from a prior comparison would still describe a store before a restore.
 /// </para>
 /// </remarks>
 /// <param name="here">Reads this PC.</param>
@@ -39,7 +39,7 @@ internal sealed class SourceContents(PlaceReader here, PlaceReader there, PlaceL
     internal async Task<IReadOnlyDictionary<string, string>> ClashesAsync(IndexDestination index, Guid? dossierId, CancellationToken cancellationToken)
     {
         Dictionary<string, string> clashes = new(StringComparer.Ordinal);
-        Dictionary<string, (IndexDocument Mine, IndexDocument Theirs)> open = Unsettled(index);
+        Dictionary<string, (IndexDocument Mine, IndexDocument Theirs)> open = Shared();
         if (open.Count == 0)
         {
             return clashes;
@@ -67,14 +67,13 @@ internal sealed class SourceContents(PlaceReader here, PlaceReader there, PlaceL
         return clashes;
     }
 
-    // The documents that both places list with one ID and one size, without those that were found to be the same before.
-    private Dictionary<string, (IndexDocument Mine, IndexDocument Theirs)> Unsettled(IndexDestination index)
+    // The documents that both places list with one ID and one size.
+    private Dictionary<string, (IndexDocument Mine, IndexDocument Theirs)> Shared()
     {
         Dictionary<string, (IndexDocument Mine, IndexDocument Theirs)> open = new(StringComparer.Ordinal);
         foreach (IndexDocument mine in local.Lookup.ById.Values)
         {
-            if (host.Lookup.ById.TryGetValue(mine.Id, out IndexDocument? theirs) && mine.Size == theirs.Size
-                && !(here.KnownDigestOf(index, mine) is { } one && there.KnownDigestOf(index, theirs) is { } other && AreEqual(one, other)))
+            if (host.Lookup.ById.TryGetValue(mine.Id, out IndexDocument? theirs) && mine.Size == theirs.Size)
             {
                 open.Add(mine.Id, (mine, theirs));
             }

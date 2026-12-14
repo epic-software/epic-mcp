@@ -53,12 +53,32 @@ export function routeView(hash: string) {
   return isViewId(id) ? id : undefined
 }
 
+function storedHashPosition(): number {
+  const position: unknown = window.history.state?.epicHashPosition
+  return typeof position === "number" ? position : 0
+}
+
+/** The position of this route, so the draft guard can revisit entries without creating new ones. */
+export function hashHistoryPosition() {
+  const navigation = (window as Window & { navigation?: { currentEntry: { index: number } | null } }).navigation
+  const position = navigation?.currentEntry?.index
+  return position !== undefined && position >= 0 ? position : storedHashPosition()
+}
+
 export function navigateHash(hash: string, replace = false) {
   if (window.location.hash === hash) return
-  if (replace) {
-    window.history.replaceState(window.history.state, "", hash)
-    window.dispatchEvent(new Event("hashchange"))
-  } else window.location.hash = hash
+  const previous = window.location.href
+  const position = storedHashPosition()
+  if (replace) window.history.replaceState({ ...window.history.state, epicHashPosition: position }, "", hash)
+  else window.history.pushState({ epicHashPosition: position + 1 }, "", hash)
+  window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL: previous, newURL: window.location.href }))
+}
+
+/** Revisits the given route entry when it is different from the one the browser is on. */
+export function revisitHash(hash: string, position: number) {
+  const distance = position - hashHistoryPosition()
+  if (distance) window.history.go(distance)
+  else navigateHash(hash, true)
 }
 
 export function navigate<P extends Route>(page: P, params: RouteParams<P>) {

@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
 
 namespace Epic.Index;
 
@@ -32,11 +34,13 @@ public sealed record DossierActivityChange(string Kind, string? Subject = null);
 /// <param name="Sequence">Place of the revision in the dossier history, starting at 1.</param>
 /// <param name="CreatedAtUtc">When the revision was saved; null when the time was not recorded.</param>
 /// <param name="Changes">What changed compared with the revision before it.</param>
+/// <param name="DetailsOmitted">Whether the change list or its labels were shortened to fit a page.</param>
 public sealed record DossierActivityEntry(
     Guid RevisionId,
     int Sequence,
     DateTimeOffset? CreatedAtUtc,
-    DossierActivityChange[] Changes);
+    DossierActivityChange[] Changes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool DetailsOmitted = false);
 
 /// <summary>
 /// Returns recent revisions and an exclusive sequence cursor, or null when no older batch remains.
@@ -53,12 +57,10 @@ public sealed record DossierActivityResult(DossierActivityEntry[] Revisions, int
 
 public sealed partial class IndexDossiers
 {
-    // A change names a title or a filename, and a title has no bound. A batch ends before its names pass this many
-    // characters, so it stays below the 10 MiB that local Epic reads of one answer of a host.
-    private const int MaximumActivityText = 1024 * 1024;
 
-    // What a change takes beside the name it carries: its kind and the JSON around it.
-    private const int ChangeText = 64;
+    // Leave room for the enclosing JSON and the continuation even when the first revision has many changes.
+    private const int ActivityEnvelopeBytes = 256;
+    private const int ActivityEntryBytes = IndexListPages.MaximumPageBytes - ActivityEnvelopeBytes;
 
     /// <summary>
     /// Compares each revision with its predecessor, including the predecessor beyond the visible batch.
@@ -71,7 +73,7 @@ public sealed partial class IndexDossiers
     /// <returns>At most 25 revisions in descending sequence order and an optional continuation cursor.</returns>
     /// <remarks>
     /// A batch holds fewer revisions when the names of their changes are long, and always at least one while revisions
-    /// remain. The cursor then continues behind the last revision that it holds.
+    /// remain. An oversized first revision retains its identity with shortened change details. The cursor continues behind the last revision in the batch.
     /// </remarks>
     /// <exception cref="IndexRuleException">The cursor is zero or negative.</exception>
     public async Task<DossierActivityResult> ReadDossierActivityAsync(Guid workspaceId, string shortKey, Guid dossierId, int? beforeSequence,
@@ -85,20 +87,49 @@ public sealed partial class IndexDossiers
         DossierActivitySnapshot[] snapshots = await store.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence,
             DossierActivityResult.MaximumRevisions + 1, cancellationToken).ConfigureAwait(false);
         var revisions = new List<DossierActivityEntry>();
-        long text = 0;
+        long bytes = ActivityEnvelopeBytes;
         foreach ((int index, DossierActivitySnapshot current) in snapshots.Take(DossierActivityResult.MaximumRevisions).Index())
         {
-            DossierActivityChange[] changes = Changes(current, snapshots.ElementAtOrDefault(index + 1));
-            text += changes.Sum(change => ChangeText + (long)(change.Subject?.Length ?? 0));
-            if (revisions.Count > 0 && text > MaximumActivityText)
+            var entry = new DossierActivityEntry(current.RevisionId, current.Sequence, current.CreatedAtUtc,
+                Changes(current, snapshots.ElementAtOrDefault(index + 1)));
+            int size = DossierAnswerBounds.Bytes(entry) + 1;
+            if (size > IndexListPages.MaximumPageBytes - bytes)
+            {
+                if (revisions.Count == 0)
+                {
+                    revisions.Add(Shorten(entry));
+                }
+
+                break;
+            }
+
+            revisions.Add(entry);
+            bytes += size;
+        }
+
+        return new([.. revisions], snapshots.Length > revisions.Count ? revisions[^1].Sequence : null);
+    }
+
+    private static DossierActivityEntry Shorten(DossierActivityEntry entry)
+    {
+        var retained = new List<DossierActivityChange>();
+        int bytes = ActivityEnvelopeBytes;
+        foreach (DossierActivityChange change in entry.Changes)
+        {
+            DossierActivityChange detail = change.Subject is { } subject
+                ? change with { Subject = DossierAnswerBounds.DisplayText(subject) }
+                : change;
+            int size = DossierAnswerBounds.Bytes(detail) + 1;
+            if (size > ActivityEntryBytes - bytes)
             {
                 break;
             }
 
-            revisions.Add(new(current.RevisionId, current.Sequence, current.CreatedAtUtc, changes));
+            retained.Add(detail);
+            bytes += size;
         }
 
-        return new([.. revisions], snapshots.Length > revisions.Count ? revisions[^1].Sequence : null);
+        return entry with { Changes = [.. retained], DetailsOmitted = true };
     }
 
     private static DossierActivityChange[] Changes(DossierActivitySnapshot current, DossierActivitySnapshot? previous)

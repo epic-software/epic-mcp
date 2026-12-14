@@ -41,8 +41,7 @@ internal sealed class RemoteIndexDossiers(IndexApi api) : IIndexDossiers, IIndex
             static page => new(page.Dossiers.Count, page.Next), progress, DossierRefusals.List, cancellationToken).ConfigureAwait(false);
         // A host gives the pages in the order of the IDs, which a new title does not change. The list is in the order of
         // the titles, as the one of this PC is.
-        return [.. pages.SelectMany(static page => page.Dossiers).OrderBy(static dossier => dossier.Title, StringComparer.Ordinal)
-            .ThenBy(static dossier => dossier.Id)];
+        return DossierEntry.InTitleOrder(pages.SelectMany(static page => page.Dossiers));
     }
 
     public async Task<DossierEntry> SaveDossierAsync(Guid workspaceId, string shortKey, DossierDraft draft, CancellationToken cancellationToken)

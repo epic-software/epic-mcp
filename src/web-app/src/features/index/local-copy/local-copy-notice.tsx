@@ -2,7 +2,7 @@ import { useContext, useId } from "react"
 import { RefreshCw, X } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { indexHref } from "../routes"
-import { attentionAdvice, kindLabel, localCopySummary, markOf, nameAmong, needsAttention, notBrought, type PairedThing } from "./local-copy"
+import { attentionAdvice, kindLabel, localCopySummary, markOf, namesAmong, needsAttention, notBrought, type PairedThing } from "./local-copy"
 import { LocalCopyBadge } from "./local-copy-mark"
 import { LocalCopyPageContext, type LocalCopyPage } from "./local-copy-page"
 import { lastComparison } from "./page-comparison"
@@ -33,6 +33,7 @@ function ComparisonNotice({ page }: { page: LocalCopyPage }) {
   const comparing = state.phase === "comparing"
   const attention = compared ? needsAttention(compared) : []
   const summary = compared && localCopySummary(compared)
+  const nameOf = namesAmong(compared?.things ?? [])
   return <section aria-label="Compared with the host" className="space-y-3 border-b px-5 py-3 text-sm">
     <div className="flex items-start justify-between gap-3">
       <div className="min-w-0 space-y-1 wrap-anywhere">
@@ -53,7 +54,7 @@ function ComparisonNotice({ page }: { page: LocalCopyPage }) {
       </Button>
     </div>
     {attention.length > 0 && <ul aria-label="Needs your attention" className="divide-y rounded-md border">
-      {attention.map(thing => <AttentionRow key={thing.kind + "/" + thing.id} thing={thing} name={nameAmong(thing, compared?.things ?? [])} page={page} />)}
+      {attention.map(thing => <AttentionRow key={thing.kind + "/" + thing.id} thing={thing} name={nameOf(thing)} page={page} />)}
     </ul>}
   </section>
 }

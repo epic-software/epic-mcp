@@ -6,7 +6,7 @@ import { IndexApp } from "./index-app"
 import { connectedIndexPages, indexHome, indexHref, indexPages, indexStorage } from "./routes"
 import { indexWorkspace, type IndexLocation, type IndexStorage, type KnowledgeIndex } from "./index-navigation"
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
-import { href, navigateHash } from "@epic/web-ui/router"
+import { hashHistoryPosition, href, navigateHash, revisitHash } from "@epic/web-ui/router"
 import { RegisterViewPicker } from "../../lib/view-picker"
 import { forgetOpened, LocalCopyServicesProvider, openedWorkspace } from "./local-copy/local-copy-services"
 
@@ -41,30 +41,47 @@ function ConnectedIndexScope({ context, children }: { context: PageContext; chil
  * Each storage has its own workspaces, selection and drafts, so the scope starts again when the pages show another storage.
  * The address names the storage to show, and a page link to the other storage asks before it discards a draft. Back and
  * Forward bring such an address without a link. The scope then keeps the storage it shows and asks the same question
- * through the page guard: without a draft the pages follow the address at once. With one the address returns to the
- * page of the draft, so the editor, the page navigation and the next save stay in one storage, and the pages follow
- * only after the person discards the draft.
+ * through the page guard: without a draft the pages follow the address at once. While the person decides, the browser
+ * revisits the draft's original entry. If the person discards, it revisits the requested entry, leaving Back and
+ * Forward available in their original order.
  */
 function IndexWorkspaceScope({ context, hash, children }: { context: PageContext; hash: string; children: ReactNode }) {
   const named = indexStorage(hash)
-  const [shown, setShown] = useState({ storage: named, hash })
-  if (named === shown.storage && hash !== shown.hash) setShown({ storage: named, hash })
+  const [shown, setShown] = useState(() => ({ storage: named, hash, position: hashHistoryPosition() }))
+  const position = context.active ? hashHistoryPosition() : shown.position
+  if (named === shown.storage && (hash !== shown.hash || position !== shown.position)) {
+    setShown({ storage: named, hash, position })
+  }
+  const returning = useRef<{ restored: boolean; resume?: () => void }>(undefined)
   const leavePage = useRef(context.leavePage)
   useLayoutEffect(() => { leavePage.current = context.leavePage })
   useLayoutEffect(() => {
-    if (named === shown.storage) return
-    let asked = false
+    if (!context.active) return
+    if (named === shown.storage) {
+      const traversal = returning.current
+      if (traversal) {
+        returning.current = undefined
+        traversal.restored = true
+        traversal.resume?.()
+      }
+      return
+    }
+
     let released = false
+    let traversal: typeof returning.current
     leavePage.current(() => {
       released = true
-      // After a discard the address is the page of the draft again, so it goes where the person was going.
-      if (asked) navigateHash(hash)
-      else setShown({ storage: named, hash })
-    })
-    if (released) return
-    asked = true
-    navigateHash(shown.hash)
-  }, [named, hash, shown.storage, shown.hash])
+      if (!traversal) setShown({ storage: named, hash, position })
+      else if (traversal.restored) revisitHash(hash, position)
+      // The person can confirm before the browser finishes restoring the draft's entry.
+      else traversal.resume = () => revisitHash(hash, position)
+    }, shown.hash)
+    if (!released) {
+      traversal = { restored: false }
+      returning.current = traversal
+      revisitHash(shown.hash, shown.position)
+    }
+  }, [context.active, named, hash, position, shown.storage, shown.hash, shown.position])
   return <IndexStorageScope key={shown.storage ?? "own"} context={context} storage={shown.storage} opened={shown.hash}>{children}</IndexStorageScope>
 }
 

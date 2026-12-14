@@ -44,6 +44,25 @@ public sealed class WirePayloadTests
         await WebPayload.MatchAsync("workspace_open", "seeded", workspace, cancellationToken);
     }
 
+    /// <summary>
+    /// Checks the launch flag through the published host composition used by the connected navigation.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C18")]
+    public async Task EpicOpen_ConnectedIndex_AdvertisesConnectedNavigation(CancellationToken cancellationToken)
+    {
+        await using ServerProcess host = await ServerProcess.StartAsync("index", Sut,
+            extra: new() { ["EPIC_HOSTED_URL"] = "https://epic.invalid", ["EPIC_HOSTED_CLIENT_ID"] = "client-one" },
+            capabilities: ServerProcess.AppsClient);
+        CallToolResult opened = await host.Client.CallToolAsync("epic_open", new Dictionary<string, object?> { ["module"] = "index" },
+            cancellationToken: cancellationToken);
+
+        await Assert.That(opened.IsError == true).IsFalse();
+        JsonElement launch = opened.StructuredContent!.Value;
+        await Assert.That(launch.GetProperty("module").GetString()).IsEqualTo("index");
+        await Assert.That(launch.GetProperty("indexConnected").GetBoolean()).IsTrue();
+    }
+
     [Test]
     public async Task Designer_CapturesTheWorkspacePickerCatalog(CancellationToken cancellationToken)
     {

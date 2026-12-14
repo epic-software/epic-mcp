@@ -1,6 +1,7 @@
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Modules.Index.Pairing;
+using Epic.Testing;
 
 namespace Epic.ContractTests.Pairing;
 
@@ -28,6 +29,29 @@ public sealed class IndexPublishTests
     private static readonly Guid s_other = new("7c2e9a4b-1d3f-4e5a-b6c7-d8e9f0a1b2c3");
     private static readonly Guid s_otherRevision = new("44444444-4444-4444-8444-444444444444");
     private static readonly Action s_allowed = () => { };
+
+    /// <summary>
+    /// A restored document can keep its ID, metadata and byte count. Its changed bytes still require a new plan.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C27")]
+    public async Task Publish_APlanForAnotherCopyOfTheLocalDocument_LeavesTheRestoredBytes(CancellationToken cancellationToken)
+    {
+        var places = new PairedPlaces();
+        places.ThisPc.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("# ADR 42"));
+        places.Host.HasFolder(s_index, Reports);
+        PublishPlan before = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+
+        places.ThisPc.RestoresDocument(s_index, First, PairedPlaces.Bytes("# ADR 24"));
+        PublishPlan after = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        IndexTransfer transfer = await places.Pairing.PublishAsync(before, s_allowed, cancellationToken);
+
+        await Assert.That(after.Digest).IsNotEqualTo(before.Digest);
+        await Assert.That(places.Host.Writes).IsEqualTo(0);
+        await Assert.That(transfer.ComparisonPassed).IsTrue();
+        await Assert.That(transfer.Steps.Single().Reason).IsEqualTo(PairingTexts.ChangedSinceComparison);
+    }
 
     /// <summary>
     /// A publish of an index that the host does not hold makes the index there and sends the folders, the documents
@@ -682,11 +706,12 @@ public sealed class IndexPublishTests
     }
 
     /// <summary>
-    /// The host answered that it holds the bytes of a document that was sent, so the next plan does not read them back.
+    /// A later plan compares any shared source afresh, including one created by a previous partial publish.
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
-    public async Task Publish_ThatStoppedAfterADocument_IsFollowedByAPlanThatReadsNoOriginalOfTheHost(CancellationToken cancellationToken)
+    [EpicRequirement("REQ-C28")]
+    public async Task Publish_ThatStoppedAfterADocument_IsFollowedByAPlanThatReadsTheSharedSourceAgain(CancellationToken cancellationToken)
     {
         // Arrange
         PairedPlaces places = WithTwoDocumentsAndADossier();
@@ -699,7 +724,7 @@ public sealed class IndexPublishTests
 
         // Assert
         await Assert.That(rest.WouldSend.Select(step => step.Name)).IsEquivalentTo(["adr-0043.md", "Hosted MCP"], CollectionOrdering.Matching);
-        await Assert.That(places.Host.OriginalReads).IsEqualTo(0);
+        await Assert.That(places.Host.OriginalReads).IsEqualTo(1);
     }
 
     /// <summary>

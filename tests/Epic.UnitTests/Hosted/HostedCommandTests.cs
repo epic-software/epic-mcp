@@ -108,6 +108,20 @@ public sealed class HostedCommandTests
         await Assert.That((line, program.Shell)).IsEqualTo((expected, null));
     }
 
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    [Arguments(@"/opt/epic\dev/Epic.Mcp.Host", @"'/opt/epic\dev/Epic.Mcp.Host'")]
+    [Arguments("/opt/epic*[test]?/Epic.Mcp.Host", "'/opt/epic*[test]?/Epic.Mcp.Host'")]
+    [Arguments("/opt/epic[development]/Epic.Mcp.Host", "'/opt/epic[development]/Epic.Mcp.Host'")]
+    public async Task SignInLine_PosixPathsWithLiteralShellCharacters_AreQuotedAsOnePath(string path, string expected)
+    {
+        var program = RunningProgram.Of(path, "/opt");
+        string line = HostedCommand.SignInLine(program, ConnectedIndex.Settings.Address, "client-one");
+
+        await Assert.That((line, program.Shell))
+            .IsEqualTo(($"{expected} sign-in --host https://epic.test --client-id client-one", "a POSIX shell"));
+    }
+
     /// <summary>
     /// A quoted path at the start of a line runs in cmd and not in PowerShell, and the call operator of PowerShell fails
     /// in cmd. A path with white space or a character that a shell reads is therefore written for PowerShell, in single

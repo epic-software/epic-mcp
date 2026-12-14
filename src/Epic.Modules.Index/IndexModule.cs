@@ -127,7 +127,9 @@ public sealed class IndexModule : IMcpModule
     {
         services.AddServerInstructions(_hosted is null ? Instructions : Instructions + ConnectedInstructions);
         services.AddIndexDataSql(_databasePath);
-        services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
+        services.AddSingleton<IndexCatalogs>();
+        services.AddSingleton<IIndexCatalogs>(static provider => provider.GetRequiredService<IndexCatalogs>());
+        services.AddSingleton<IIndexAccess>(static provider => provider.GetRequiredService<IndexCatalogs>());
         services.AddSingleton<IIndexDocuments, IndexDocuments>();
         services.AddSingleton<IndexSummaries>();
         services.AddSingleton<IIndexDossiers, IndexDossiers>();
@@ -149,7 +151,7 @@ public sealed class IndexModule : IMcpModule
         string? hostAddress = _hosted?.Address.ToString();
         server.Services.AddSingleton(provider => new IndexStorages(
             new(provider.GetRequiredService<IIndexCatalogs>(), provider.GetRequiredService<IIndexDocuments>(),
-                provider.GetRequiredService<IndexSummaries>(), provider.GetRequiredService<IIndexDossiers>()),
+                provider.GetRequiredService<IIndexDossiers>()),
             provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress, static () => SignInScope.SentAs));
         server.Services.AddTransient<IndexReads>();
         server.Services.TryAddSingleton<IIndexPairing>(static provider => new IndexPairing(provider.GetRequiredService<IndexStorages>()));

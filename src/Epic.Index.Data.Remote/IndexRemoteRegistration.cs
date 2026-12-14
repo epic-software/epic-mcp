@@ -1,6 +1,5 @@
 using Epic.Index.Data.Remote.Api;
 using Epic.Index.Data.Remote.Operations;
-using Epic.Index.Data.Remote.Refusals;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
@@ -16,8 +15,7 @@ public static class IndexRemoteRegistration
 {
     /// <summary>
     /// Adds the Index operations of the connected storage under the key <see cref="IndexStorage.Connected"/>: the
-    /// operations that a host carries out, and refusals for the summaries, which no host offers yet. The settings of
-    /// the host, its transport and the source of the access token are registered by the caller, as
+    /// operations that a host carries out. The host settings, transport and access token source are registered by the caller, as
     /// <see cref="HostConnectionServiceCollectionExtensions.AddHostConnection"/> does.
     /// </summary>
     /// <param name="services">The services of the local host.</param>
@@ -44,9 +42,7 @@ public static class IndexRemoteRegistration
         services.AddKeyedSingleton(IndexStorage.Connected, static (provider, _) =>
         {
             IndexApi api = provider.GetRequiredService<IndexApi>();
-            return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api),
-                new IndexSummaries(new RefusingSummaryStore(), new RefusingDocumentReader()),
-                new RemoteIndexDossiers(api));
+            return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api), new RemoteIndexDossiers(api));
         });
     }
 }

@@ -1,5 +1,6 @@
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
+using Epic.Testing;
 
 namespace Epic.ContractTests.IndexPublishing;
 
@@ -25,6 +26,26 @@ public sealed class PublishQuestionTests
         await Assert.That(actual).IsEqualTo(
             "Publish 1 folder, 1 document and 1 dossier from the index \"Architecture\" (arch) to the host? Folder: Decisions. " +
             "Document: adr-0042.md. Dossier: Payment architecture. Not sent: 1 document. Everyone who signs in to the host can read what is sent.");
+    }
+
+    /// <summary>
+    /// A title and description of a document left behind do not appear in the consent for a folder that goes.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C27")]
+    public async Task Of_APlanThatLeavesADescribedDocument_DoesNotDiscloseItsMetadataAsSent()
+    {
+        PublishPlan plan = TransferSamples.Plan([TransferSamples.OfFolder()], [TransferSamples.LeftDocument]);
+        var document = new PairedThing(PairedKind.Document, TransferSamples.OtherDocument, "adr-0043.md", PairedState.OnlyLocal)
+        {
+            Details = new("A title", "A description.", 8),
+            IsTooLargeForTheHost = true
+        };
+        plan = plan with { Comparison = plan.Comparison with { Things = [.. plan.Comparison.Things, document] } };
+
+        string actual = PublishQuestion.Of(plan);
+
+        await Assert.That(actual).DoesNotContain(PublishQuestion.Along);
     }
 
     /// <summary>

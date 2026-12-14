@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Threading.RateLimiting;
+using Epic.Index;
 using Epic.Mcp;
 using Epic.Requests;
 
@@ -76,10 +77,9 @@ public sealed class RateLimitedAuthorization : ICapabilityAuthorization, IDispos
     /// The actions whose calls can store data where other people read it and therefore draw on the sharing budget.
     /// </summary>
     /// <remarks>
-    /// The Index module demands this action before it writes to the indexes on a host. An architecture test keeps
-    /// the name equal to the module's constant.
+    /// The Index module demands this action before it writes to the indexes on a host. Using its registered name keeps the extra budget on the same action.
     /// </remarks>
-    public static IReadOnlySet<string> SharingActions { get; } = FrozenSet.Create(StringComparer.Ordinal, "index.share");
+    public static IReadOnlySet<string> SharingActions { get; } = FrozenSet.Create(StringComparer.Ordinal, IndexActions.Share);
 
     private readonly ICapabilityAuthorization _permissions;
     private readonly RateLimiter _limiter;

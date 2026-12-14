@@ -252,8 +252,22 @@ public sealed class SqliteUnitOfWork<TContext>(
         {
             cancellationToken.ThrowIfCancellationRequested();
             Context.Database.OpenConnection();
-            _turn = SqliteWriterQueue.Enter((SqliteConnection)Context.Database.GetDbConnection(), cancellationToken);
-            Transaction = Context.Database.BeginTransaction();
+            var connection = (SqliteConnection)Context.Database.GetDbConnection();
+            int timeout = connection.DefaultTimeout;
+            _turn = SqliteWriterQueue.Enter(connection, out int beginTimeout, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            connection.DefaultTimeout = beginTimeout;
+            SqliteWriterQueue.SetNativeTimeout(connection, beginTimeout);
+            try
+            {
+                Transaction = Context.Database.BeginTransaction();
+            }
+            finally
+            {
+                connection.DefaultTimeout = timeout;
+                SqliteWriterQueue.SetNativeTimeout(connection, timeout);
+            }
         }
 
         /// <summary>

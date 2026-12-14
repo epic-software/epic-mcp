@@ -40,10 +40,6 @@ internal sealed class IndexStorages
     /// <summary>
     /// What a write for the connected storage is told when only the local storage offers its operation.
     /// </summary>
-    /// <remarks>
-    /// The sentence is the one that the connected storage itself answers to a read of such an operation, so a model
-    /// reads one refusal for a summary on the host, whether it reads or writes.
-    /// </remarks>
     internal const string LocalOnly =
         "This Index operation is not available for connected indexes yet. Summaries work for local indexes only.";
 

@@ -34,21 +34,6 @@ public interface IIndexCatalogs
         CatalogAsync(cancellationToken);
 
     /// <summary>
-    /// Lets a caller through to an index that they may reach: the workspace is one the caller may use, and it holds the index.
-    /// </summary>
-    /// <remarks>
-    /// It is for a caller that needs this answer and nothing that the index holds. This default lists the sources,
-    /// which every storage refuses for the same reasons. A storage that can answer without reading them does so.
-    /// </remarks>
-    /// <param name="workspaceId">The workspace that owns the index.</param>
-    /// <param name="shortKey">The workspace-relative index key.</param>
-    /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>A task that completes when the caller may reach the index.</returns>
-    /// <exception cref="IndexNotFoundException">The caller may not use the workspace, or it holds no index with that key.</exception>
-    Task RequireIndexAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
-        SourcesAsync(workspaceId, shortKey, cancellationToken);
-
-    /// <summary>
     /// Lists source metadata in the selected workspace and index.
     /// </summary>
     /// <param name="workspaceId">The workspace that owns the index.</param>

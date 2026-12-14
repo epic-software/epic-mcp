@@ -16,8 +16,8 @@ public interface IIndexPublishReceipts
     /// </summary>
     /// <param name="plan">The plan the publish ran and the host it went to, as one text.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The receipt as it was kept, or <see langword="null"/> when no publish completed under that plan.</returns>
-    Task<string?> FindAsync(string plan, CancellationToken cancellationToken);
+    /// <returns>The kept receipt and its revision, or <see langword="null"/> when no publish completed under that plan.</returns>
+    Task<IndexPublishReceipt?> FindAsync(string plan, CancellationToken cancellationToken);
 
     /// <summary>
     /// Keeps the receipt of a publish that completed. The first receipt under a plan stays.
@@ -29,14 +29,16 @@ public interface IIndexPublishReceipts
     Task<string> KeepAsync(string plan, string receipt, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Removes the receipt that is kept under a plan, if there is one.
+    /// Removes a previously observed receipt if that same revision is still kept under the plan.
     /// </summary>
     /// <remarks>
     /// A plan that holds although its receipt is kept says that the host no longer has what was sent, as after its data
     /// was restored. The plan is then run again, and until that run ends the earlier receipt would claim too much.
+    /// A receipt kept by an overlapping publish after the observation is left alone.
     /// </remarks>
     /// <param name="plan">The plan that is about to run and the host it goes to, as one text.</param>
+    /// <param name="revision">The revision observed before the plan was validated.</param>
     /// <param name="cancellationToken">Cancels the write before it commits.</param>
-    /// <returns>A task that completes when no receipt is kept under the plan.</returns>
-    Task ForgetAsync(string plan, CancellationToken cancellationToken);
+    /// <returns>A task that completes when the observed revision is no longer kept under the plan.</returns>
+    Task ForgetAsync(string plan, string revision, CancellationToken cancellationToken);
 }

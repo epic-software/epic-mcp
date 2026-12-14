@@ -71,13 +71,13 @@ internal sealed class IndexPublishingSession : IAsyncDisposable
     /// <param name="apps">True for a client with MCP Apps support, which is offered the tools of the view.</param>
     /// <param name="connected">False for an installation without a host.</param>
     /// <param name="authorization">The permissions and the budget. Without them, every action is allowed and nothing is limited.</param>
-    /// <param name="catalogs">The local catalog. Without one, this PC holds every index.</param>
+    /// <param name="indexAccess">The local reachability policy. Without one, this PC holds every index.</param>
     /// <param name="connectedTo">The host that a connected installation is configured for. Without one, the host of the tests.</param>
     /// <param name="recorder">Takes the record of each request. Without one, the log of the module takes it.</param>
     /// <returns>The session; dispose it to stop the server.</returns>
     internal static async Task<IndexPublishingSession> StartAsync(ScriptedIndexPairing pairing, IIndexPublishReceipts? receipts,
         CancellationToken cancellationToken, string? answer = null, string protocolVersion = WorkspaceWire.PerRequest, bool apps = false,
-        bool connected = true, ICapabilityAuthorization? authorization = null, IIndexCatalogs? catalogs = null,
+        bool connected = true, ICapabilityAuthorization? authorization = null, IIndexAccess? indexAccess = null,
         HostSettings? connectedTo = null, IRequestRecorder? recorder = null)
     {
         var input = new Pipe();
@@ -92,7 +92,8 @@ internal sealed class IndexPublishingSession : IAsyncDisposable
         builder.Services.AddSingleton(local.Summaries);
         builder.Services.AddSingleton<IIndexDossiers>(local.Dossiers);
         builder.Services.AddSingleton(local.Changes);
-        builder.Services.AddSingleton(catalogs ?? new ReachableIndexCatalogs());
+        builder.Services.AddSingleton<IIndexCatalogs>(indexAccess as IIndexCatalogs ?? local.Catalogs);
+        builder.Services.AddSingleton<IIndexAccess>(indexAccess ?? new ReachableIndex());
         builder.Services.AddSingleton(authorization ?? new CapabilityAuthorization(null));
         builder.Services.AddSingleton<IIndexPairing>(pairing);
         if (receipts is not null)

@@ -38,4 +38,11 @@ public sealed class HostAccess
     /// those count as the same sign-in only while their token is the same.
     /// </summary>
     public string? SignIn { get; }
+
+    /// <summary>
+    /// Compares the identity without treating two unnamed credentials as one person.
+    /// </summary>
+    internal bool IsSameSignIn(string token, string? signIn) =>
+        string.Equals(SignIn, signIn, StringComparison.Ordinal)
+        && (SignIn is not null || string.Equals(Token, token, StringComparison.Ordinal));
 }

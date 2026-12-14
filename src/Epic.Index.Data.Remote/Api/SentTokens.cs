@@ -171,7 +171,7 @@ internal sealed class SentTokens(IHostAccessTokens tokens) : IHostAccessTokens
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(text);
+            ArrayPool<byte>.Shared.Return(text, clearArray: true);
         }
     }
 

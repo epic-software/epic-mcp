@@ -70,20 +70,45 @@ public sealed class SignInScope : IDisposable
     /// An earlier request of the operation was sent as another sign-in. The reason is
     /// <see cref="HostUnavailableReason.SignInChanged"/>, and the request is not sent.
     /// </exception>
-    internal static void Require(HostAccess access) => s_current.Value?.RequireSame(access);
+    internal static void Require(HostAccess access) => s_current.Value?.RequireSame(access, bind: true);
+
+    /// <summary>
+    /// Checks the current credential before a proactive renewal without binding an operation that has sent nothing.
+    /// </summary>
+    internal static void CheckBoundIdentity(HostAccess access) => s_current.Value?.RequireSame(access, bind: false);
+
+    /// <summary>
+    /// Keeps an unnamed sign-in bound across a renewal performed under the kept-sign-in lock.
+    /// </summary>
+    internal static void RecordRenewal(HostAccess prior, HostAccess renewed)
+    {
+        if (prior.SignIn is null && s_current.Value is { } scope)
+        {
+            lock (scope._gate)
+            {
+                if (scope._first?.IsSameSignIn(prior.Token, prior.SignIn) is true)
+                {
+                    scope._first = renewed;
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// Ends the scope. What follows in the same flow belongs to the scope around it, if there is one.
     /// </summary>
     public void Dispose() => s_current.Value = _outer;
 
-    private void RequireSame(HostAccess access)
+    private void RequireSame(HostAccess access, bool bind)
     {
         lock (_gate)
         {
-            _first ??= access;
-            // A sign-in that was kept before sign-ins had a name has none. Two of those cannot be told apart by it.
-            if (!string.Equals(_first.SignIn, access.SignIn, StringComparison.Ordinal))
+            if (bind)
+            {
+                _first ??= access;
+            }
+
+            if (_first is { } first && !first.IsSameSignIn(access.Token, access.SignIn))
             {
                 throw new HostUnavailableException(HostUnavailableReason.SignInChanged);
             }

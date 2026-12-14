@@ -183,6 +183,19 @@ internal sealed class InMemoryPlace : IPairedPlace
     }
 
     /// <summary>
+    /// Replaces the stored bytes as if another valid copy of the database were restored.
+    /// </summary>
+    /// <param name="index">The index that holds the document.</param>
+    /// <param name="documentId">The retained ID of the document.</param>
+    /// <param name="bytes">The bytes in the restored copy.</param>
+    internal void RestoresDocument(IndexDestination index, string documentId, byte[] bytes)
+    {
+        List<StoredDocument> documents = Require(index.WorkspaceId, index.ShortKey).Documents;
+        int at = documents.FindIndex(held => held.Document.Id == documentId);
+        documents[at] = new(documents[at].Document with { Size = bytes.LongLength }, bytes);
+    }
+
+    /// <summary>
     /// Saves a revision of a dossier, under the rules of a save.
     /// </summary>
     /// <param name="index">The index that holds the dossier.</param>

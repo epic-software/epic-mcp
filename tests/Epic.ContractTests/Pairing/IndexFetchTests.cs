@@ -1,6 +1,7 @@
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Modules.Index.Pairing;
+using Epic.Testing;
 
 namespace Epic.ContractTests.Pairing;
 
@@ -312,6 +313,7 @@ public sealed class IndexFetchTests
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C26")]
     public async Task Fetch_OfEveryKindOfThing_NeverWritesToTheHost(CancellationToken cancellationToken)
     {
         // Arrange
@@ -368,6 +370,7 @@ public sealed class IndexFetchTests
     /// <param name="changedInBoth">Whether this PC has a version of the dossier of its own, which the choice replaces.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C26")]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Fetch_ADossierWhoseSourceHasOtherContentHere_IsLeftWithTheClash(bool changedInBoth, CancellationToken cancellationToken)

@@ -8,6 +8,7 @@ using Epic.Index.Requests;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Requests;
+using Epic.Testing;
 using Epic.UnitTests;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Client;
@@ -178,6 +179,7 @@ public sealed class IndexRequestConformanceTests : IDisposable
     /// <param name="version">The version of the request type.</param>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C19")]
     [MethodDataSource(nameof(Offered))]
     public async Task Request_SentTwice_IsAppliedOnceAndTheRepeatCarriesTheFirstReceipt(InstallationKind kind, string type, int version,
         CancellationToken cancellationToken)

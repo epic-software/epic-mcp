@@ -132,9 +132,17 @@ public sealed record RequestReceipt
     /// the next step. A request that was partly applied holds the effects and the difference of what committed, and
     /// then the members of a refusal for what stopped the rest. So does one with an unknown outcome that names effects.
     /// </returns>
-    public string ToJson() => RequestJson.Write(writer =>
+    public string ToJson() => ToJson(dataNotice: null);
+
+    /// <summary>
+    /// Leads the receipt with the data notice needed when a result includes text from storage.
+    /// </summary>
+    /// <param name="dataNotice">The notice, when this result reaches a model as third-party data.</param>
+    /// <returns>One compact JSON object.</returns>
+    public string ToJson(string? dataNotice) => RequestJson.Write(writer =>
     {
         writer.WriteStartObject();
+        WriteOptional(writer, "dataNotice", dataNotice);
         writer.WriteString(RequestEnvelope.Names.Type, Type);
         writer.WriteNumber(RequestEnvelope.Names.Version, Version);
         writer.WriteString(RequestEnvelope.Names.RequestId, RequestId.ToString("D"));

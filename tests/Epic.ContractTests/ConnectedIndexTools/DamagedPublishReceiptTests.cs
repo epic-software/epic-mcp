@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using Epic.ContractTests.ConnectedMode;
 using Epic.ContractTests.IndexPublishing;
+using Epic.Index;
+using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests.ConnectedIndexTools;
@@ -25,6 +27,7 @@ public sealed class DamagedPublishReceiptTests
     [Arguments("\"difference\":\"")]
     [Arguments("\"address\":\"")]
     [Arguments("\"kind\":\"")]
+    [EpicRequirement("REQ-C28")]
     public async Task Publish_KeptReceiptHoldsHalfOfASurrogatePair_IsRefusedAsAStorageFailure(string before, CancellationToken cancellationToken)
     {
         // Arrange
@@ -35,9 +38,9 @@ public sealed class DamagedPublishReceiptTests
             await first.CallAsync(Tool, new { plan }, cancellationToken);
         }
 
-        (string under, string receipt) = kept.Kept.Single();
+        (string under, IndexPublishReceipt receipt) = kept.Kept.Single();
         var damaged = new InMemoryPublishReceipts();
-        await damaged.KeepAsync(under, receipt.Replace(before, before + "\\ud800", StringComparison.Ordinal), cancellationToken);
+        await damaged.KeepAsync(under, receipt.Text.Replace(before, before + "\\ud800", StringComparison.Ordinal), cancellationToken);
         await using IndexPublishingSession session = await IndexPublishingSession.StartAsync(ScriptedIndexPairing.AfterThePublish(), damaged,
             cancellationToken, "accept");
 
@@ -45,7 +48,7 @@ public sealed class DamagedPublishReceiptTests
         CallToolResult result = await session.CallAsync(Tool, new { plan }, cancellationToken);
 
         // Assert
-        await Assert.That(damaged.Kept[under]).Contains("\\ud800");
+        await Assert.That(damaged.Kept[under].Text).Contains("\\ud800");
         JsonObject refusal = IndexRequestDoor.ReceiptOf(result);
         await Assert.That(result.IsError is true).IsTrue().Because(refusal.ToJsonString());
         await Assert.That((refusal["code"]!.GetValue<string>(), refusal["retry"]!.GetValue<string>())).IsEqualTo(("storage_unavailable", "refresh"));

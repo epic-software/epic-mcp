@@ -411,6 +411,8 @@ public sealed class LocalCopyWorkflowTests
     /// Follows the way a person works: fetch, change the dossier here, publish, and find the new revision on the host.
     /// </summary>
     [Test]
+    [EpicRequirement("REQ-C26")]
+    [EpicRequirement("REQ-C28")]
     public async Task FetchChangePublish_OfOneDossier_PutsTheNewRevisionOnTheHost(CancellationToken cancellationToken)
     {
         // Arrange

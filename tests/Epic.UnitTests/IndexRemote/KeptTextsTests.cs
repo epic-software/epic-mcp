@@ -1,4 +1,5 @@
 using Epic.Index.Data.Remote.Api;
+using Epic.Testing;
 
 namespace Epic.UnitTests.IndexRemote;
 
@@ -14,6 +15,7 @@ public sealed class KeptTextsTests
     private const int EntryBytes = 30;
 
     [Test]
+    [EpicRequirement("REQ-C15")]
     public async Task Keep_TextThatDoesNotFit_DropsTheTextThatWasUsedLongestAgo()
     {
         // Arrange
@@ -30,6 +32,7 @@ public sealed class KeptTextsTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C15")]
     public async Task Find_KeptText_CountsAsAUseSoAnotherTextLeavesFirst()
     {
         // Arrange
@@ -46,6 +49,7 @@ public sealed class KeptTextsTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C15")]
     public async Task Keep_TextLargerThanTheBound_IsNotKeptAndDropsNothing()
     {
         // Arrange
@@ -60,6 +64,7 @@ public sealed class KeptTextsTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C15")]
     [Arguments(null)]
     [Arguments("")]
     public async Task Keep_WithoutATag_DropsWhatWasKeptForThePath(string? tag)
@@ -76,6 +81,7 @@ public sealed class KeptTextsTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C15")]
     public async Task Keep_TagLongerThanAHeaderShouldCarry_IsNotKept()
     {
         // Arrange
@@ -89,6 +95,7 @@ public sealed class KeptTextsTests
     }
 
     [Test]
+    [EpicRequirement("REQ-C15")]
     public async Task Keep_SamePathAgain_HoldsTheNewTextAndCountsItOnce()
     {
         // Arrange
