@@ -281,10 +281,16 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
     }
 
     /// <summary>
-    /// Records the removal. A staged clone never carries a Git marker of its own on this disk, so nothing else changes.
+    /// Uses the managed folder as the identity of this in-memory disk.
     /// </summary>
     public string LayoutIdentity(WorkspaceLayout layout) => layout.Folder;
 
+    /// <summary>
+    /// Lets a test pause removal or advance the clock while cleanup owns the name.
+    /// </summary>
+    internal Action<Guid>? RemovingStage { get; set; }
+
+    /// <inheritdoc />
     public bool RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
     {
         ArgumentNullException.ThrowIfNull(layout);
@@ -292,6 +298,8 @@ internal sealed class FakeCheckoutDisk : IWorkspaceCheckoutFiles
         {
             _stagedCloneRemovals.Add(new StagedCloneRemoval(layout.Folder, operationId));
         }
+
+        RemovingStage?.Invoke(operationId);
 
         return true;
     }

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Pairing;
 using Epic.Mcp;
 using Epic.Modules.Index.Pairing;
 using ModelContextProtocol.Protocol;
@@ -29,8 +30,9 @@ namespace Epic.Modules.Index.Publishing;
 /// </para>
 /// </remarks>
 /// <param name="pairing">Compares the two places and carries what differs.</param>
+/// <param name="indexAccess">Checks that the local index is available to this caller.</param>
 /// <param name="authorization">The permissions and the budget of the caller.</param>
-internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabilityAuthorization authorization)
+internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, IIndexAccess indexAccess, ICapabilityAuthorization authorization)
 {
     /// <summary>
     /// Names the app tool that compares an index on this PC with the host.
@@ -118,38 +120,19 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, ICapabi
     [Description("For the Epic view: sends what the plan of a comparison names to the host, where everyone who signs in there reads it. Epic asks the person through the client first. A client that cannot ask gets requiresConfirmation true with the question: show it, and call again with confirmed true only after the person agreed. Refused when either place changed since the comparison.")]
     public partial ValueTask<CallToolResult> Publish(string plan, RequestContext<CallToolRequestParams> requestContext,
         CancellationToken cancellationToken, bool confirmed = false) =>
-        IndexToolEnvelope.Instance.RunAsync(authorization, PublishSteps.Actions, writes: true, async () =>
+        IndexToolEnvelope.Instance.RunAsync(authorization, [], writes: true, async () =>
         {
-            var steps = new PublishSteps(pairing, authorization);
-            steps.RequireShare();
-            // The view compares again for either refusal. It knows them by their member and not by their words.
             PublishPlanReference reference = PublishPlanText.Read(plan) ?? throw new IndexRuleException(NotAPlan, PairingRefusals.Plan);
-            PublishPlan current = await steps.FindPlanAsync(reference, cancellationToken)
-                ?? throw new IndexRuleException(PlanChanged, PairingRefusals.Plan);
-            if (current.WouldSend.Count == 0)
+            var publish = new PublishIndex(pairing, indexAccess, authorization);
+            PublishOutcome outcome = await publish.ExecuteAsync(reference, new PublishConfirmation(requestContext, confirmed), cancellationToken);
+            return outcome switch
             {
-                // A comparison hands out no plan for this. Nothing would be sent, so nobody is asked and the pairing is not run.
-                return ToolResults.Ok(Report(new(current.Index, current.DossierId, current.WouldLeave)));
-            }
-
-            steps.RequireBudget();
-            string question = PublishQuestion.Of(current);
-            switch (await PersonConfirmation.AskAsync(requestContext, question, cancellationToken))
-            {
-                case PersonAnswer.Yes:
-                    current = await steps.PlanAfterTheYesAsync(current, reference, requestContext, cancellationToken)
-                        ?? throw new IndexRuleException(PlanChanged, PairingRefusals.Plan);
-                    break;
-                case PersonAnswer.No:
-                    return ToolResults.Error(ModuleFailure.Forbidden, Declined, WriteOutcome.Rejected);
-                case PersonAnswer.CannotAsk when confirmed:
-                    // The yes of the dialog came with this call, so the plan above was computed after it.
-                    break;
-                default:
-                    return ToolResults.Ok(LocalCopyTransferResult.Pending(current, question));
-            }
-
-            return ToolResults.Ok(Report(await steps.SendAsync(current, cancellationToken)));
+                PublishOutcome.Changed => throw new IndexRuleException(PlanChanged, PairingRefusals.Plan),
+                PublishOutcome.Declined => ToolResults.Error(ModuleFailure.Forbidden, Declined, WriteOutcome.Rejected),
+                PublishOutcome.Unavailable pending => ToolResults.Ok(LocalCopyTransferResult.Pending(pending.Plan, PublishQuestion.Of(pending.Plan))),
+                PublishOutcome.Result result => ToolResults.Ok(Report(result.Transfer)),
+                _ => throw new InvalidOperationException("Unknown publish outcome.")
+            };
         });
 
     // A run that stopped is a result: the view shows what was stored and the message of what stopped it.

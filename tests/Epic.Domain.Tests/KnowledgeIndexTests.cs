@@ -8,8 +8,6 @@ namespace Epic.Domain.Tests;
 [Property("Requirement", "knowledge-index")]
 public sealed class KnowledgeIndexTests
 {
-    private KnowledgeIndex Sut { get; } = CreateIndex();
-
     /// <summary>
     /// Keeps the values of an index and refuses a second folder with the same name.
     /// </summary>
@@ -21,14 +19,14 @@ public sealed class KnowledgeIndexTests
         var index = new KnowledgeIndex(workspaceId, "research", "Research", "Reading notes");
 
         // Act
-        Folder folder = index.CreateFolder("Testing reports");
+        Folder folder = Folder.Admit("Testing reports").RequireAvailable(null);
 
         // Assert
         await Assert.That((index.WorkspaceId, index.ShortKey, index.Title, index.Description))
             .IsEqualTo((workspaceId, "research", "Research", "Reading notes"));
         await Assert.That(folder.Name).IsEqualTo("Testing reports");
-        await Assert.That(() => index.CreateFolder("TESTING REPORTS")).ThrowsExactly<IndexConflictException>();
-        await Assert.That(index.Folders.Single()).IsSameReferenceAs(folder);
+        await Assert.That(() => Folder.Admit("TESTING REPORTS").RequireAvailable(folder.Id)).ThrowsExactly<IndexConflictException>();
+        await Assert.That(folder.RequireAvailable(null)).IsSameReferenceAs(folder);
     }
 
     /// <summary>
@@ -37,13 +35,10 @@ public sealed class KnowledgeIndexTests
     [Test]
     public async Task CreateFolder_EquivalentUnicodeName_ThrowsConflict()
     {
-        var index = new KnowledgeIndex(new Guid("10000000-0000-0000-0000-000000000010"), "research", "Research", "");
-        index.CreateFolder("Sales");
-
-        Func<Folder> act = () => index.CreateFolder("ſales");
-
-        await Assert.That(act).ThrowsExactly<IndexConflictException>();
-        await Assert.That(index.Folders.Select(folder => folder.Name)).IsEquivalentTo(new[] { "Sales" });
+        var retained = Folder.Admit("Sales");
+        var proposed = Folder.Admit("ſales");
+        await Assert.That(IndexNameKey.Write(proposed.Name)).IsEqualTo(IndexNameKey.Write(retained.Name));
+        await Assert.That(() => proposed.RequireAvailable(retained.Id)).ThrowsExactly<IndexConflictException>();
     }
 
     [Test]
@@ -100,7 +95,7 @@ public sealed class KnowledgeIndexTests
         // Arrange
 
         // Act
-        Func<Folder> act = () => Sut.CreateFolder(name);
+        Func<Folder> act = () => Folder.Admit(name);
 
         // Assert
         await Assert.That(act).ThrowsExactly<IndexRuleException>();
@@ -142,6 +137,4 @@ public sealed class KnowledgeIndexTests
         await Assert.That(() => MarkdownDocument.Create(id, "Report.md", -1)).ThrowsExactly<ArgumentOutOfRangeException>();
         await Assert.That(() => MarkdownDocument.Create(id, "Report.md", MarkdownDocument.MaximumSize + 1)).ThrowsExactly<ArgumentOutOfRangeException>();
     }
-
-    private static KnowledgeIndex CreateIndex() => new(Guid.NewGuid(), "research", "Research", "");
 }

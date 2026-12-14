@@ -14,7 +14,8 @@ namespace Epic.Reviews.Data.Sql;
 /// completion of the same operation key never decide on stale state.
 /// </remarks>
 /// <param name="unitOfWork">Runs each operation with its own context and the shared failure policy.</param>
-public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork unitOfWork) : IFindingCommentPublicationStorage
+/// <param name="policy">Decides whether retained work can be replayed or dispatched again.</param>
+public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork unitOfWork, PublicationPolicy policy) : IFindingCommentPublicationStorage
 {
     private const string ClaimedMessage = "Posting may still be in progress or may have completed. Check the pull request before posting another comment.";
     private const string UncertainClaim = "The comment claim outcome is uncertain. Check the pull request before posting again with the same operation key.";
@@ -25,17 +26,10 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
         CancellationToken cancellationToken, PullRequestLocatorDto? observedTarget = null)
     {
         ArgumentNullException.ThrowIfNull(command);
-        byte[] fingerprint = RegistrationFingerprint.ForComment(command, target);
         return unitOfWork.ReadAsync<FindingCommentReceipt?>(db =>
         {
             FindingCommentPublicationRow? row = db.PublicationStore.Find(command.OperationKey, cancellationToken);
-            if (row is null)
-            {
-                return null;
-            }
-
-            FindingCommentReceipt receipt = ReadExactReceipt(row, command, target, observedTarget, fingerprint);
-            return receipt.Status == FindingCommentStatus.Rejected ? null : receipt;
+            return Replay(row, command, target, observedTarget);
         }, cancellationToken);
     }
 
@@ -48,14 +42,9 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
         return unitOfWork.WriteAsync<FindingCommentClaim>(db =>
         {
             FindingCommentPublicationRow? row = db.PublicationStore.Find(command.OperationKey, cancellationToken);
-            if (row is not null)
+            if (Replay(row, command, target, observedTarget) is { } retained)
             {
-                FindingCommentReceipt retained = ReadExactReceipt(row, command, target, observedTarget, fingerprint);
-
-                if (retained.Status != FindingCommentStatus.Rejected)
-                {
-                    return new(new FindingCommentClaim(false, retained), HasWrite: false);
-                }
+                return new(new FindingCommentClaim(false, retained), HasWrite: false);
             }
 
             var receipt = new FindingCommentReceipt(
@@ -82,27 +71,10 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
         }, UncertainClaim, cancellationToken);
     }
 
-    private static FindingCommentReceipt ReadExactReceipt(FindingCommentPublicationRow row, PostFindingComment command,
-        PullRequestLocatorDto target, PullRequestLocatorDto? observedTarget, byte[] fingerprint)
-    {
-        FindingCommentReceipt retained = PublicationRowMapper.ToReceipt(row);
-        if (!row.RequestFingerprint.AsSpan().SequenceEqual(fingerprint)
-            && !MatchesClaim(row, command, target, retained, observedTarget))
-        {
-            throw new ReviewConflictException("The comment operation key already belongs to different content or placement.");
-        }
-
-        return retained;
-    }
-
-    private static bool MatchesClaim(FindingCommentPublicationRow row, PostFindingComment command, PullRequestLocatorDto target,
-        FindingCommentReceipt retained, PullRequestLocatorDto? observedTarget)
-    {
-        PullRequestLocatorDto? original = retained.Comment?.PullRequest ?? PublicationRowMapper.ClaimTarget(row) ?? observedTarget;
-        return target.Repository.Provider == "github" && original is not null && original.Repository.Provider == target.Repository.Provider
-            && original.Repository.NativeRepositoryId == target.Repository.NativeRepositoryId && original.Reference == target.Reference
-            && row.RequestFingerprint.AsSpan().SequenceEqual(RegistrationFingerprint.ForComment(command, original));
-    }
+    private FindingCommentReceipt? Replay(FindingCommentPublicationRow? row, PostFindingComment command,
+        PullRequestLocatorDto target, PullRequestLocatorDto? observedTarget) =>
+        row is null ? null : policy.ReplayComment(command, target, PublicationRowMapper.ToReceipt(row), row.RequestFingerprint,
+            PublicationRowMapper.ClaimTarget(row), observedTarget);
 
     /// <inheritdoc />
     public Task<FindingCommentReceipt> CompleteAsync(FindingCommentReceipt receipt, CancellationToken cancellationToken)
@@ -112,7 +84,7 @@ public sealed class SqliteFindingCommentPublicationStorage(ReviewsUnitOfWork uni
         {
             FindingCommentPublicationRow row = db.PublicationStore.Find(receipt.OperationKey, cancellationToken)
                 ?? throw new InvalidDataException("The comment publication claim is missing.");
-            if (row.Status == FindingCommentStatus.Posted)
+            if (PublicationPolicy.IsFinal(row.Status))
             {
                 // A posted receipt is final. A late or repeated completion must not replace it.
                 FindingCommentReceipt retained = PublicationRowMapper.ToReceipt(row);

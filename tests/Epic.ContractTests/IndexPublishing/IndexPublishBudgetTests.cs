@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Mcp;
+using Epic.Modules.Index.Pairing;
 using Epic.Mcp.Host;
 using ModelContextProtocol.Protocol;
 
@@ -37,7 +38,7 @@ public sealed class IndexPublishBudgetTests
             "accept", apps: true, authorization: authorization);
 
         // Act
-        CallToolResult result = await session.CallAsync(tool, new { plan = TransferSamples.Plan().Text }, cancellationToken);
+        CallToolResult result = await session.CallAsync(tool, new { plan = TransferSamples.Plan().ToText() }, cancellationToken);
 
         // Assert
         await Assert.That((result.IsError, ConnectedIndexServer.FailureOf(result).Kind)).IsEqualTo((true, "Throttled"));
@@ -76,7 +77,7 @@ public sealed class IndexPublishBudgetTests
             "accept", apps: true, authorization: authorization);
 
         // Act
-        CallToolResult result = await session.CallAsync(tool, new { plan = TransferSamples.Plan().Text }, cancellationToken);
+        CallToolResult result = await session.CallAsync(tool, new { plan = TransferSamples.Plan().ToText() }, cancellationToken);
 
         // Assert
         await Assert.That(result.IsError == true).IsFalse();

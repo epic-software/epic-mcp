@@ -101,12 +101,8 @@ public sealed class IndexCatalogs(IIndexUnitOfWork work, IIndexCatalogReader cat
             {
                 IndexEntry index = await RequireAsync(session, shortKey, cancellationToken).ConfigureAwait(false);
                 var folder = Folder.Admit(name);
-                if (await session.Folders.FindAsync(index.ShortKey, folder.Name, cancellationToken).ConfigureAwait(false) is not null)
-                {
-                    throw new IndexConflictException(KnowledgeIndex.FolderNameInUse);
-                }
-
-                session.Folders.Add(index.ShortKey, folder);
+                Guid? retained = await session.Folders.FindAsync(index.ShortKey, folder.Name, cancellationToken).ConfigureAwait(false);
+                session.Folders.Add(index.ShortKey, folder.RequireAvailable(retained));
                 return new(new(folder.Id, workspaceId, index.ShortKey, folder.Name), HasWrite: true);
             }, cancellationToken);
 

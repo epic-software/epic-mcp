@@ -370,6 +370,82 @@ public sealed class CheckoutOperationsTests : IDisposable
     }
 
     [Test]
+    [Arguments(0)]
+    [Arguments(59)]
+    [Arguments(60)]
+    [Arguments(61)]
+    public async Task Takeover_CleanupDoesNotConsumeTheNewLease(int seconds, CancellationToken cancellationToken)
+    {
+        foreach (bool background in new[] { false, true })
+        {
+            var abandoned = CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject, Guid.NewGuid(), _clock.GetUtcNow());
+            _store.AddOperation(abandoned);
+            _clock.Advance(CheckoutOperation.Lease + TimeSpan.FromTicks(1));
+            _disk.RemovingStage = id =>
+            {
+                if (id == abandoned.Id)
+                {
+                    _clock.Advance(TimeSpan.FromSeconds(seconds));
+                }
+            };
+
+            var starts = new List<DateTimeOffset>();
+            if (background)
+            {
+                _sut.Start(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject, (operation, _) =>
+                {
+                    starts.Add(operation.Heartbeat);
+                    return Task.CompletedTask;
+                }, cancellationToken);
+                await _scheduler.SettleAsync().WaitAsync(cancellationToken);
+            }
+            else
+            {
+                await _sut.RunAsync(_workspaceId, "billing", _ =>
+                {
+                    starts.Add(_store.StoredOperations(_workspaceId).Single().Heartbeat);
+                    return Task.FromResult(true);
+                }, cancellationToken);
+            }
+
+            await Assert.That(starts).IsEquivalentTo([_clock.GetUtcNow()]);
+            await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
+        }
+    }
+
+    [Test]
+    public async Task Takeover_CompetitorAppearsDuringRemoval_KeepsTheirReservation(CancellationToken cancellationToken)
+    {
+        var old = CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject, Guid.NewGuid(), s_start);
+        _store.AddOperation(old);
+        _clock.Advance(CheckoutOperation.Lease + TimeSpan.FromTicks(1));
+        var winner = CheckoutOperation.Begin(_workspaceId, "Billing", CheckoutOperationKind.Link, OtherSubject, Guid.NewGuid(), _clock.GetUtcNow());
+        _disk.RemovingStage = _ => _store.AddOperation(winner);
+
+        await Assert.That(() => _sut.RunAsync(_workspaceId, "billing", _ => Task.FromResult(true), cancellationToken))
+            .ThrowsExactly<WorkspaceWorktreeException>();
+        await Assert.That(_store.StoredOperations(_workspaceId).Single().Id).IsEqualTo(winner.Id);
+        await Assert.That(_disk.StagedCloneRemovals).IsEquivalentTo([new FakeCheckoutDisk.StagedCloneRemoval(s_folder, old.Id)]);
+    }
+
+    [Test]
+    public async Task Takeover_CancelledAfterRemoval_LeavesRecoveryEvidenceForRestart(CancellationToken cancellationToken)
+    {
+        var old = CheckoutOperation.Begin(_workspaceId, "billing", CheckoutOperationKind.Clone, Subject, Guid.NewGuid(), s_start);
+        _store.AddOperation(old);
+        _clock.Advance(CheckoutOperation.Lease + TimeSpan.FromTicks(1));
+        using var request = new CancellationTokenSource();
+        _disk.RemovingStage = _ => request.Cancel();
+
+        await Assert.That(() => _sut.RunAsync(_workspaceId, "billing", _ => Task.FromResult(true), request.Token))
+            .Throws<OperationCanceledException>();
+        await Assert.That(_store.StoredOperations(_workspaceId).Single().Id).IsEqualTo(old.Id);
+        _disk.RemovingStage = null;
+        await Assert.That(await _otherHost.RunAsync(_workspaceId, "billing", _ => Task.FromResult(true), cancellationToken)).IsTrue();
+        await Assert.That(_store.StoredOperations(_workspaceId)).IsEmpty();
+    }
+
+    [Test]
     public async Task RunAsync_AbandonedCloneOnTheName_TakesItOverAfterRemovingItsStagedClone(CancellationToken cancellationToken)
     {
         // Arrange

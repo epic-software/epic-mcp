@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Modules.Index.Pairing;
 
 namespace Epic.Modules.Index.Publishing;
@@ -65,7 +66,7 @@ internal static class PublishPreviewText
             writer.WriteString("difference", Difference(plan));
             if (sends)
             {
-                writer.WriteString("plan", plan.Text);
+                writer.WriteString("plan", plan.ToText());
             }
 
             writer.WriteString("next", sends ? WithPlan : plan.WouldLeave.Count > 0 ? OnlyLeft : NothingLeft);

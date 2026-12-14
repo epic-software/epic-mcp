@@ -2,8 +2,8 @@ using System.Text.Json.Nodes;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Pairing;
 using Epic.Mcp.Host;
-using Epic.Modules.Index.Pairing;
 using Epic.Testing;
 using ModelContextProtocol.Protocol;
 

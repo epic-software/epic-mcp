@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Pairing;
 using Epic.Mcp;
 using Epic.Modules.Index.Pairing;
 using Epic.Requests;
@@ -185,86 +186,36 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
         }
 
         string keptUnder = PublishPlanText.KeptUnder(text, storages.HostAddress);
-        bool confirmed = false;
-        RequestReceipt receipt = await IndexToolEnvelope.Invocation.InvokeAsync(authorization, PublishSteps.Actions, writes: true, async () =>
+        var confirmation = new PublishConfirmation(requestContext);
+        RequestReceipt receipt = await IndexToolEnvelope.Invocation.InvokeAsync<RequestReceipt>(authorization, [], writes: true, async () =>
         {
-            // The permission. A caller who may not write, or not to the host, is refused before a kept receipt is read and
-            // before the person is asked. The check draws nothing: the budget is drawn for each write, after the yes.
-            var steps = new PublishSteps(pairing, authorization);
-            steps.RequireShare();
-
-            // The index. Receipts are kept by the plan and the host, so nothing in their table knows the operator's
-            // workspace limit. The local catalog knows it: it refuses a workspace outside the limit, and an index that this
-            // PC does not hold, as it does for every other Index tool. It reads nothing of what the index holds.
-            await indexAccess.RequireIndexAsync(reference.Index.WorkspaceId, reference.Index.ShortKey, cancellationToken);
-
-            // Observe the receipt before the first validation. A client that brings the answer along can send this
-            // plan without a further read of the two places. Neither path may delete a receipt stored during validation.
-            IndexPublishReceipt? earlier = receipts is null ? null : await receipts.FindAsync(keptUnder, cancellationToken);
-            if (await steps.FindPlanAsync(reference, cancellationToken) is not { } current)
+            var publish = new PublishIndex(pairing, indexAccess, authorization);
+            PublishOutcome outcome = await publish.ExecuteAsync(reference, confirmation, cancellationToken,
+                receipts is null ? null : new(receipts, keptUnder),
+                () => Record(TransferVocabulary.Publish, requestId, RequestOutcome.Unknown, RequestCode.OutcomeUnknown, confirmed: true));
+            switch (outcome)
             {
-                return await ChangedAsync(requestId, keptUnder, cancellationToken);
-            }
-
-            if (current.WouldSend.Count == 0)
-            {
-                // A preview hands out no plan for this. Nothing would be sent, so nobody is asked and the pairing is not run.
-                return TransferReceipts.Of(TransferVocabulary.Publish, requestId, new(current.Index, current.DossierId, current.WouldLeave));
-            }
-
-            // The person's yes. Nothing above wrote anything, and nothing is sent below without it.
-            steps.RequireBudget();
-            switch (await PersonConfirmation.AskAsync(requestContext, PublishQuestion.Of(current), cancellationToken))
-            {
-                case PersonAnswer.Yes:
-                    confirmed = true;
-                    break;
-                case PersonAnswer.No:
+                case PublishOutcome.Changed changed:
+                    return Changed(requestId, changed.Receipt);
+                case PublishOutcome.Declined:
                     return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.Declined, Declined,
                         next: "Do not publish this again unless the person asks for it.");
-                default:
+                case PublishOutcome.Unavailable:
                     return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.CannotAsk, CannotAsk,
                         next: "The person can publish from the Index view of Epic, which asks them itself.");
+                case PublishOutcome.Result result:
+                    RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, result.Transfer);
+                    return result.Dispatched && result.Transfer is { Stopped: null, FellShort: false }
+                        ? await KeepAsync(keptUnder, sent) : sent;
+                default:
+                    throw new InvalidOperationException("Unknown publish outcome.");
             }
-
-            // The plan after the yes. The person agreed to what the question named, and that is sent or nothing is.
-            if (await steps.PlanAfterTheYesAsync(current, reference, requestContext, cancellationToken) is not { } agreed)
-            {
-                return await ChangedAsync(requestId, keptUnder, cancellationToken);
-            }
-
-            // The run. A receipt that is kept although the plan holds is of a publish that the host no longer has, and it must
-            // not answer for this one. Each write to the host demands its permission first, which draws on the budget of
-            // such writes.
-            if (receipts is not null && earlier is not null)
-            {
-                await receipts.ForgetAsync(keptUnder, earlier.Revision, cancellationToken);
-            }
-
-            IndexTransfer transfer = await SendAsync(steps, agreed, requestId, cancellationToken);
-            RequestReceipt sent = TransferReceipts.Of(TransferVocabulary.Publish, requestId, transfer);
-            return transfer.Stopped is null && !transfer.FellShort ? await KeepAsync(keptUnder, sent) : sent;
         }) switch
         {
             ModuleResult<RequestReceipt>.Succeeded decided => decided.Value,
             ModuleResult<RequestReceipt>.Failed failed => TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, failed.Failure, failed.Cause)
         };
-        return Answer(TransferVocabulary.Publish, receipt, confirmed);
-    }
-
-    // A caller who gives up halfway gets no receipt, and what was sent stays on the host. So the log says that this publish
-    // ran and that its end is not known, before the cancellation goes on.
-    private async Task<IndexTransfer> SendAsync(PublishSteps steps, PublishPlan plan, Guid requestId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            return await steps.SendAsync(plan, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            Record(TransferVocabulary.Publish, requestId, RequestOutcome.Unknown, RequestCode.OutcomeUnknown, confirmed: true);
-            throw;
-        }
+        return Answer(TransferVocabulary.Publish, receipt, confirmation.Approved);
     }
 
     // The last two steps of every fetch and publish: the log line, and the receipt as the result of the tool.
@@ -278,12 +229,9 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     private void Record(TransferVocabulary words, Guid requestId, RequestOutcome outcome, RequestCode? code, bool confirmed) =>
         recorder.Record(new(words.Type, TransferVocabulary.Version, requestId, outcome, code, RequestDoor.ModelTool, confirmed, Fingerprint: null));
 
-    // Answers a plan that no longer holds. The publish of the plan is itself such a change: when it completed, in an
-    // earlier call or in one that ran beside this one, its receipt is answered. The receipt is looked up now and not
-    // before the plan is computed, so a publish that completes in between is found.
-    private async ValueTask<RequestReceipt> ChangedAsync(Guid requestId, string keptUnder, CancellationToken cancellationToken)
+    private static RequestReceipt Changed(Guid requestId, IndexPublishReceipt? kept)
     {
-        if (receipts is null || await receipts.FindAsync(keptUnder, cancellationToken) is not { } kept)
+        if (kept is null)
         {
             return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
                 next: "Run " + PreviewName + " again and show the person what would be sent now.", member: PairingRefusals.Plan);

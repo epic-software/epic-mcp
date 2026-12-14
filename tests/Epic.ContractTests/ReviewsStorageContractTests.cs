@@ -141,6 +141,36 @@ public sealed class ReviewsStorageContractTests : IDisposable
         await Assert.That(await store.ScalarAsync<string>("SELECT FindingId AS Value FROM Findings WHERE SourceFlagId = 'golden-flag'")).IsEqualTo(receipt.FindingId);
     }
 
+    /// <summary>
+    /// A renamed repository preserves unresolved work. Reusing an old name or changing the PR cannot replay it.
+    /// </summary>
+    [Test, Property("Requirement", "review-stored-formats")]
+    public async Task Replay_TransferredRepositoryKeepsBothFrozenIdentities()
+    {
+        var policy = new PublicationPolicy(new GitHubPublicationIdentity());
+        ProviderRepositoryDto original = IssueRepository with { Organization = "https://github.com/acme" };
+        ProviderRepositoryDto moved = original with { Organization = "https://github.com/other" };
+        var issue = new OpenFindingIssue(CatalogSeed.Workspace, "finding", "golden-r1", new Guid("30000000-0000-0000-0000-0000000000dd"),
+            "Title", "Body", RepositoryVisibility.Internal, original.NativeRepositoryId);
+        byte[] issueHash = RegistrationFingerprint.ForIssue(issue, original);
+        await Assert.That(Convert.ToHexString(issueHash)).IsEqualTo("102EB6A458A27F9173DA34DE03647A4D6CFAC7578C0D3D0BC7D5B8E4502B6134");
+        var retained = new FindingIssueReceipt(issue.OperationKey, issue.FindingId, issue.RevisionId, issue.Title, issue.Body,
+            issue.ConfirmedVisibility, FindingIssueStatus.Uncertain, null, null, null, new Uri("https://github.com/acme/repo"));
+        await Assert.That(policy.ReplayIssue(issue, moved, retained, issueHash)).IsEqualTo(retained);
+        await Assert.That(() => policy.ReplayIssue(issue, original with { NativeRepositoryId = "another" }, retained, issueHash))
+            .ThrowsExactly<ReviewConflictException>();
+
+        var comment = new PostFindingComment(CatalogSeed.Workspace, "finding", "golden-r1", new Guid("20000000-0000-0000-0000-0000000000cc"), "Body");
+        var target = new PullRequestLocatorDto(original, "number:42");
+        byte[] commentHash = RegistrationFingerprint.ForComment(comment, target);
+        await Assert.That(Convert.ToHexString(commentHash)).IsEqualTo("EE6B8496DA16D530A8D4D627252C316A0141BEBE1E1933642B0A083FDE74E3E5");
+        var pending = new FindingCommentReceipt(comment.OperationKey, comment.FindingId, comment.RevisionId, comment.Body, null,
+            FindingCommentStatus.Uncertain, null, null, null);
+        await Assert.That(policy.ReplayComment(comment, new(moved, target.Reference), pending, commentHash, target, null)).IsEqualTo(pending);
+        await Assert.That(() => policy.ReplayComment(comment, new(moved, "number:43"), pending, commentHash, target, null))
+            .ThrowsExactly<ReviewConflictException>();
+    }
+
     [Test, Property("Requirement", "review-stored-formats")]
     public async Task CompleteAsync_PostedComment_StoresTheFrozenReceiptAndReadsItBack()
     {
@@ -873,8 +903,9 @@ public sealed class ReviewsStorageContractTests : IDisposable
             DecisionStorage = new SqliteFlagDecisionStorageService(UnitOfWork, catalog);
             Reviews = new SqlitePullRequestReviewStorageService(UnitOfWork, catalog, catalog);
             Targets = new SqliteFindingPublicationTargetReader(UnitOfWork, catalog);
-            Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork);
-            Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork);
+            var publication = new PublicationPolicy(new GitHubPublicationIdentity());
+            Publications = new SqliteFindingCommentPublicationStorage(UnitOfWork, publication);
+            Issues = new SqliteFindingIssuePublicationStorage(UnitOfWork, publication);
             Query = new SqliteReviewQueryService(UnitOfWork, catalog, catalog);
             Findings = new FindingService(FindingStorage, catalog, clock);
             Flags = new FlagRegistrationService(FlagStorage, catalog, clock, LocalOnlyHostedCommitVerifier.Instance);

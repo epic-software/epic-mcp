@@ -22,7 +22,7 @@
     },
     "designer-scenario-flows": {
       "suite": "contract",
-      "description": "Each scenario retains its authored ID and narrative and may select a root flow in the same workspace and Domain. Root assignment and child position requests must supply the version and the value, including an explicit null root to clear it and a zero position. Null entries in step edits or child positions are validation errors. Nested flows and directly owned steps share a position order. A parent edit checks every submitted child version and advances only children whose positions change. Edits preserve step identity and check both parent versions on a move. A flow read returns direct child positions alongside the same structure version and steps."
+      "description": "Each scenario retains its authored ID and narrative and may select a root flow in the same workspace and Domain. Root assignment and child position requests must supply the version and the value, including an explicit null root to clear it and a zero position. Null entries in step edits or child positions are validation errors. Nested flows and directly owned steps share a position order. A parent edit checks every submitted child version and advances only children whose positions change. Edits preserve step identity. A move checks and advances both affected parent versions once. A missing previous parent prevents the move. A flow read returns direct child positions alongside the same structure version and steps."
     },
     "designer-scenario-order": {
       "suite": "contract",
@@ -98,7 +98,7 @@
     },
     "designer-atomic-scenario-create": {
       "suite": "contract",
-      "description": "The authoring prompt ends review-only requests after returning the preview and gates writes on explicit save intent. Scenario preview validates one new catalogue entry, its proposed process structure and links without persisting it, and returns wording versions to carry into an approved save. Create revalidates the current placement, references and supplied requirement wording versions. Missing step or subprocess positions reject the input. A null plan returns a validation error, with a rejected outcome for create. The scenario, flow tree, steps, links and replay receipt commit together. A failure rolls back the change. Exact replay returns the original receipt from the frozen request fingerprint and stored receipt format. An existing scenario ID or a key used for different content rejects the write."
+      "description": "The authoring prompt ends review-only requests after returning the preview and gates writes on explicit save intent. Scenario preview validates one new catalogue entry, its proposed process structure and links without persisting it, and returns wording versions to carry into an approved save. Create revalidates the current placement, references and supplied requirement wording versions. Missing step or subprocess positions reject the input. A null plan returns a validation error, with a rejected outcome for create. The scenario, flow tree, steps, links and replay receipt commit together. Generated flow and step IDs require no per-row existence reads. A failure rolls back the change. Exact replay returns the original receipt from the frozen request fingerprint and stored receipt format. An existing scenario ID or a key used for different content rejects the write."
     },
     "designer-scenario-create-process": {
       "suite": "process",

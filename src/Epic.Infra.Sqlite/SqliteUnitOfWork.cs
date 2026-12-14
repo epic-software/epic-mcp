@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -231,6 +233,9 @@ public sealed class SqliteUnitOfWork<TContext>(
         private IDisposable? _turn;
         private bool _closed;
         private bool _committed;
+        private long _queued;
+        private long _admitted;
+        private long _acquired;
 
         internal WriteLease(TContext context)
         {
@@ -292,7 +297,9 @@ public sealed class SqliteUnitOfWork<TContext>(
             Context.Database.OpenConnection();
             var connection = (SqliteConnection)Context.Database.GetDbConnection();
             int timeout = connection.DefaultTimeout;
+            _queued = Stopwatch.GetTimestamp();
             _turn = SqliteWriterQueue.Enter(connection, out int beginTimeout, cancellationToken);
+            _admitted = Stopwatch.GetTimestamp();
             cancellationToken.ThrowIfCancellationRequested();
 
             connection.DefaultTimeout = beginTimeout;
@@ -300,6 +307,7 @@ public sealed class SqliteUnitOfWork<TContext>(
             try
             {
                 Transaction = Context.Database.BeginTransaction();
+                _acquired = Stopwatch.GetTimestamp();
             }
             finally
             {
@@ -334,11 +342,20 @@ public sealed class SqliteUnitOfWork<TContext>(
             _closed = true;
             Exception? cleanup = null;
             Release(Transaction);
+            long released = _queued == 0 ? 0 : Stopwatch.GetTimestamp();
             Release(Snapshot);
             Release(_context);
 
             // The turn ends after the transaction, so the next writer of this process finds the database free.
             Release(_turn);
+            if (_queued != 0 && SqliteWriteMetrics.Duration.Enabled)
+            {
+                // Emit only after releasing the queue. A listener must never extend the writer lock.
+                string outcome = _committed ? "committed" : primary is OperationCanceledException ? "cancelled"
+                    : primary is not null ? "failed" : "aborted";
+                SqliteWriteMetrics.Record(typeof(TContext).Name, outcome, _queued, _admitted, _acquired, released);
+            }
+
             if (cleanup is not null && primary is not null)
             {
                 primary.Data["SQLite cleanup failure"] = cleanup;
@@ -363,5 +380,45 @@ public sealed class SqliteUnitOfWork<TContext>(
 
         /// <inheritdoc />
         public void Dispose() => Close(suppressCleanupError: true);
+    }
+}
+
+/// <summary>
+/// Separates process contention from provider wait and transaction duration without recording database paths.
+/// </summary>
+internal static class SqliteWriteMetrics
+{
+    private static readonly Meter s_meter = new("Epic.Infra.Sqlite");
+
+    /// <summary>
+    /// Measures the three phases of each write in seconds.
+    /// </summary>
+    internal static Histogram<double> Duration { get; } = s_meter.CreateHistogram<double>("epic.sqlite.write.duration", "s");
+
+    /// <summary>
+    /// Includes failed attempts only for the phases they reached.
+    /// </summary>
+    internal static void Record(string context, string outcome, long queued, long admitted, long acquired, long released)
+    {
+        try
+        {
+            Measure("queue", queued, admitted == 0 ? released : admitted);
+            if (admitted != 0)
+            {
+                Measure("acquire", admitted, acquired == 0 ? released : acquired);
+            }
+
+            if (acquired != 0)
+            {
+                Measure("hold", acquired, released);
+            }
+        }
+        catch (Exception)
+        {
+            // An observer cannot turn a committed write into an apparent failure.
+        }
+
+        void Measure(string phase, long start, long end) =>
+            Duration.Record(Stopwatch.GetElapsedTime(start, end).TotalSeconds, new("context", context), new("phase", phase), new("outcome", outcome));
     }
 }

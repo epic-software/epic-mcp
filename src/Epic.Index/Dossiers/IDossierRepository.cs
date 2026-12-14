@@ -20,6 +20,12 @@ public interface IDossierRepository
     Task<IReadOnlyList<DossierEntry>> ListHeadsAsync(string shortKey, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Projects only the dossier and revision IDs needed for comparison within this workspace and index.
+    /// </summary>
+    Task<IReadOnlySet<DossierVersion>> RetainedAsync(string shortKey, IReadOnlyCollection<DossierVersion> versions,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Finds a revision of a dossier in an index.
     /// </summary>
     /// <param name="shortKey">The workspace-relative index key.</param>

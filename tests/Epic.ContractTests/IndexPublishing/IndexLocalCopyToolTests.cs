@@ -2,6 +2,7 @@ using System.Text.Json;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Pairing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Index.Pairing;
@@ -46,7 +47,7 @@ public sealed class IndexLocalCopyToolTests
         }
         """;
 
-    private static string Plan => TransferSamples.Plan().Text;
+    private static string Plan => TransferSamples.Plan().ToText();
 
     private static object Scope => new { workspaceId = TransferSamples.Workspace, shortKey = TransferSamples.ShortKey };
 

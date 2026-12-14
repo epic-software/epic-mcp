@@ -3,6 +3,7 @@
     <Description>Workspace knowledge indexes, Markdown uploads, and dossiers.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Epic.ContractTests" />
     <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <ProjectReference Include="../Epic.Index.Domain/Epic.Index.Domain.csproj" />
     <ProjectReference Include="../Epic.Requests/Epic.Requests.csproj" />

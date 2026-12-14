@@ -135,115 +135,31 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
     private ProcessFlowResult SaveStructure(IDesignerProcessWriter writer, SaveProcessFlow request)
     {
         DesignerRules.RequireDomain(writer, request.WorkspaceId, request.DomainId);
-        ProcessFlow? previous = writer.FindFlow(request.WorkspaceId, request.DomainId, request.Id);
-        DesignerRules.RequireVersion(request.ExpectedVersion, previous?.StructureVersion);
-        var candidate = new ProcessFlow(request.WorkspaceId, request.DomainId, request.Id, DesignerRules.Text(request.Name, "Flow name"),
-            request.ParentFlowId, request.Position, previous is null ? 0 : checked(previous.StructureVersion + 1));
+        Guid workspace = request.WorkspaceId;
+        string domain = request.DomainId;
+        DateTimeOffset now = clock.GetUtcNow();
+        var edit = new ProcessFlowEdit(workspace, domain, request.Id, request.Name, request.ParentFlowId, request.Position,
+            request.ExpectedVersion, request.ExpectedParentVersion, request.ExpectedPreviousParentVersion,
+            [.. (request.Steps ?? []).Select(input => input is null ? null
+                : new StepEdit(input.Id, input.Label, input.Description, input.Position, input.Retire ? now : null))],
+            [.. (request.ChildPositions ?? []).Select(input => input is null ? null
+                : new ChildPosition(input.Id, input.Position, input.ExpectedVersion))]);
+        FlowRevision revision = edit.Apply(id => writer.FindFlow(workspace, domain, id), id => writer.UsesRoot(workspace, domain, id),
+            id => new(writer.Steps(workspace, domain, [id], includeRetired: id == request.Id), writer.ChildFlows(workspace, domain, [id])),
+            id => writer.FindStep(workspace, id));
 
-        ProcessFlow? parentAfter = ProcessFlowRules.ResolveParent(candidate, id => writer.FindFlow(candidate.WorkspaceId, candidate.DomainId, id));
-        ProcessFlowRules.ValidatePlacement(candidate, parentAfter is not null
-            && writer.UsesRoot(request.WorkspaceId, request.DomainId, request.Id));
-        ProcessFlow? parentBefore = previous?.ParentFlowId is { } before ? writer.FindFlow(request.WorkspaceId, request.DomainId, before) : null;
-        bool moved = previous?.ParentFlowId != request.ParentFlowId;
-        bool reordered = previous?.Position != request.Position;
-        if (parentBefore is not null && moved)
-        {
-            DesignerRules.RequireVersion(request.ExpectedPreviousParentVersion, parentBefore.StructureVersion);
-        }
-
-        if (parentAfter is not null && (moved || reordered))
-        {
-            DesignerRules.RequireVersion(request.ExpectedParentVersion, parentAfter.StructureVersion);
-        }
-
-        Dictionary<Guid, ProcessStep> steps = writer.Steps(request.WorkspaceId, request.DomainId, [request.Id], includeRetired: true)
-            .ToDictionary(step => step.Id);
-        Dictionary<Guid, ProcessFlow> children = writer.ChildFlows(request.WorkspaceId, request.DomainId, [request.Id])
-            .ToDictionary(child => child.Id);
-        var edits = new List<ProcessStep>();
-        var seen = new HashSet<Guid>();
-        foreach (ProcessStepInput? input in request.Steps ?? [])
-        {
-            if (input is null)
-            {
-                throw new DesignerValidationException("A step entry is required.");
-            }
-
-
-            DesignerRules.RequireId(input.Id, "Step ID");
-            if (!seen.Add(input.Id))
-            {
-                throw new DesignerValidationException("A step can be edited once per request.");
-            }
-
-            ProcessStep? stored = steps.GetValueOrDefault(input.Id) ?? writer.FindStep(request.WorkspaceId, input.Id);
-            var updated = ProcessStep.Change(candidate, stored, input.Id, input.Label, input.Description,
-                input.Position, input.Retire ? clock.GetUtcNow() : null);
-            steps[updated.Id] = updated;
-            edits.Add(updated);
-        }
-
-        var changedChildren = new List<ProcessFlow>();
-        seen.Clear();
-        foreach (ChildFlowPositionInput? input in request.ChildPositions ?? [])
-        {
-            if (input is null)
-            {
-                throw new DesignerValidationException("A child position entry is required.");
-            }
-
-
-            if (!seen.Add(input.Id))
-            {
-                throw new DesignerValidationException("A child flow can be reordered once per request.");
-            }
-
-            if (!children.TryGetValue(input.Id, out ProcessFlow? child))
-            {
-                throw new DesignerValidationException("Only a direct child of the flow can be reordered.");
-            }
-
-            DesignerRules.RequireVersion(input.ExpectedVersion, child.StructureVersion);
-            if (input.Position == child.Position)
-            {
-                continue;
-            }
-
-            ProcessFlow updated = child.Advance() with { Position = input.Position };
-            children[updated.Id] = updated;
-            changedChildren.Add(updated);
-        }
-
-        ProcessFlowRules.ValidateOrder(children.Values, steps.Values);
-        if (parentAfter is not null && (moved || reordered))
-        {
-            ProcessFlow[] siblings = writer.ChildFlows(request.WorkspaceId, request.DomainId, [parentAfter.Id]);
-            ProcessFlowRules.ValidateOrder(siblings.Where(sibling => sibling.Id != candidate.Id).Append(candidate),
-                writer.Steps(request.WorkspaceId, request.DomainId, [parentAfter.Id], includeRetired: false));
-        }
-
-        writer.Save(candidate);
-        foreach (ProcessStep step in edits)
+        writer.Save(revision.Flow);
+        foreach (ProcessStep step in revision.EditedSteps)
         {
             writer.Save(step);
         }
 
-        foreach (ProcessFlow child in changedChildren)
+        foreach (ProcessFlow flow in revision.RelatedChanges)
         {
-            writer.Save(child);
+            writer.Save(flow);
         }
 
-        if (parentBefore is not null && moved)
-        {
-            writer.Save(parentBefore.Advance());
-        }
-
-        if (parentAfter is not null && (moved || reordered))
-        {
-            writer.Save(parentAfter.Advance());
-        }
-
-        return MapStructure(candidate, steps.Values.Where(step => step.ProcessFlowId == request.Id), children.Values);
+        return MapStructure(revision.Flow, revision.Contents.Steps, revision.Contents.Children);
     }
 
     private static ProcessFlowResult MapStructure(ProcessFlow flow, IEnumerable<ProcessStep> steps, IEnumerable<ProcessFlow> children) =>

@@ -1,4 +1,6 @@
 using Epic.Database.Migrations;
+using Epic.Index;
+using Epic.Index.Data.Sql;
 using Epic.Infra.Git;
 using Epic.Modules.Workspace;
 using Epic.Workspace;
@@ -1050,6 +1052,85 @@ public sealed class WorkspaceCheckoutStoreTests : IDisposable
             await Assert.That(recovered.Id).IsEqualTo(original.Id);
             await Assert.That(recovered.PrimaryRemote!.HostedTarget!.RepositoryLocator).IsEqualTo(renamed);
         }
+    }
+
+    /// <summary>
+    /// A second SQLite writer can commit while cleanup of either stage still owns the checkout name.
+    /// </summary>
+    [Test]
+    [Property("Requirement", "workspace-checkout-operation-lifetime")]
+    public async Task RemovingStages_AllowsAnIndexWriteButFencesTheCheckout(CancellationToken cancellationToken)
+    {
+        string path = await PrepareAsync(cancellationToken);
+        await using ServiceProvider host = Compose(path, WorkspaceAccess.Unrestricted);
+        (Guid workspace, WorkspaceLayout layout) = Register(host, "cleanup", cancellationToken);
+        Directory.CreateDirectory(layout.Folder);
+        IWorkspaceCheckoutStore store = host.GetRequiredService<IWorkspaceCheckoutStore>();
+        var abandoned = CheckoutOperation.Begin(workspace, "billing", CheckoutOperationKind.Clone, CloneAddress, s_hostId,
+            DateTimeOffset.UtcNow - CheckoutOperation.Lease - TimeSpan.FromSeconds(1));
+        store.Write(writer =>
+        {
+            writer.Save(abandoned);
+            return true;
+        }, cancellationToken);
+
+        var services = new ServiceCollection();
+        services.AddWorkspacePersistence(path, WorkspaceAccess.Unrestricted);
+        services.AddIndexDataSql(path);
+        await using ServiceProvider other = services.BuildServiceProvider();
+        var indexes = new IndexCatalogs(other.GetRequiredService<IIndexUnitOfWork>(), other.GetRequiredService<IIndexCatalogReader>());
+        var disk = new WorkspaceCheckoutFiles();
+        var removals = new List<Guid>();
+        var files = new ObservedFiles(disk, id =>
+        {
+            // The synchronous callback cannot finish before this independent transaction commits.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(10));
+            indexes.CreateIndexAsync(workspace, $"read-{removals.Count}", "Read", "", timeout.Token).GetAwaiter().GetResult();
+            try
+            {
+                using IDisposable competing = disk.AcquireMutation(layout, "Billing");
+                throw new InvalidOperationException("Cleanup lost its checkout lock.");
+            }
+            catch (WorkspaceWorktreeException)
+            {
+                removals.Add(id);
+            }
+        });
+        await using var runner = new CheckoutOperationRunner();
+        var operations = new CheckoutOperations(store, files, runner, TimeProvider.System);
+        operations.Start(workspace, "billing", CheckoutOperationKind.Clone, CloneAddress, (_, _) => Task.CompletedTask, cancellationToken);
+        await runner.DisposeAsync();
+
+        await Assert.That(removals.Count).IsEqualTo(2);
+        await Assert.That(removals[0]).IsEqualTo(abandoned.Id);
+        await Assert.That(removals[1]).IsNotEqualTo(abandoned.Id);
+        await Assert.That(store.Read(reader => reader.Operations(workspace), cancellationToken)).IsEmpty();
+        await Assert.That((await indexes.CatalogAsync(cancellationToken)).Indexes.Count).IsEqualTo(2);
+    }
+
+    private sealed class ObservedFiles(WorkspaceCheckoutFiles disk, Action<Guid> removing) : IWorkspaceCheckoutFiles
+    {
+        public bool RemoveStagedClone(WorkspaceLayout layout, Guid operationId)
+        {
+            removing(operationId);
+            return disk.RemoveStagedClone(layout, operationId);
+        }
+
+        public string LayoutIdentity(WorkspaceLayout layout) => disk.LayoutIdentity(layout);
+        public IDisposable AcquireMutation(WorkspaceLayout layout, string checkoutName) => disk.AcquireMutation(layout, checkoutName);
+        public void RecoverWorktreeRemoval(WorkspaceLayout layout, string checkoutName) => disk.RecoverWorktreeRemoval(layout, checkoutName);
+        public void RecoverQuarantine(WorkspaceLayout layout, CheckoutDeletionIntent deletion) => disk.RecoverQuarantine(layout, deletion);
+        public string[] GitFolders(WorkspaceLayout layout) => disk.GitFolders(layout);
+        public bool IsCheckout(string path) => disk.IsCheckout(path);
+        public bool IsManagedCheckout(WorkspaceLayout layout, string path) => disk.IsManagedCheckout(layout, path);
+        public bool IsManagedWorktree(WorkspaceLayout layout, string checkoutName, string path) => disk.IsManagedWorktree(layout, checkoutName, path);
+        public string? WorktreeRemovalJournalPath(WorkspaceLayout layout, string checkoutName) => disk.WorktreeRemovalJournalPath(layout, checkoutName);
+        public CheckoutCloneProof SealClone(WorkspaceLayout layout, Guid operationId) => disk.SealClone(layout, operationId);
+        public CheckoutLinkDestination InspectLink(WorkspaceLayout layout, CheckoutLinkIntent link) => disk.InspectLink(layout, link);
+        public Task<ICheckoutQuarantine?> QuarantineAsync(WorkspaceLayout layout, string checkoutName, IReadOnlyList<string> worktrees,
+            Func<CheckoutDirectoryMove[], Task<bool>> retainAndRecheck, IReadOnlyDictionary<string, string>? inspected = null) =>
+            disk.QuarantineAsync(layout, checkoutName, worktrees, retainAndRecheck, inspected);
     }
 
     private async Task<string> PrepareAsync(CancellationToken cancellationToken)

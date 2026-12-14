@@ -11,6 +11,7 @@ using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
 using ScenarioNarrative = Epic.Designer.Contracts.ScenarioNarrative;
 using WorkspaceModel = Epic.Workspace.Domain.Workspace;
@@ -22,6 +23,41 @@ namespace Epic.ContractTests;
 /// </summary>
 public sealed class DesignerScenarioCreationTests
 {
+    /// <summary>
+    /// Generated identities need no existence check while the write lock is held.
+    /// </summary>
+    [Test]
+    [EpicRequirement("designer-atomic-scenario-create")]
+    public async Task Create_LargerGraphsDoNotAddReads(CancellationToken cancellationToken)
+    {
+        using var queries = new DesignerQueryLog();
+        await using WireFixture app = await WireFixture.StartAsync(new DesignerModule(NoDatabase.Path), configure: services =>
+        {
+            services.AddSingleton<IHostedGitSourceReader, DesignerTests.GitReader>();
+            services.AddLogging(builder => builder.AddProvider(queries).AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Information));
+        });
+        ScenarioCreationPlan seed = Plan(app, cancellationToken);
+        IDesignerScenarioCreation creation = app.Services.GetRequiredService<IDesignerScenarioCreation>();
+        int? baseline = null;
+        foreach (int count in new[] { 1, 10, 100 })
+        {
+            ScenarioStepInput[] steps = [.. Enumerable.Range(0, count).Select(i => new ScenarioStepInput($"s{i}", $"Step {i}", "Read a quote", i))];
+            ScenarioCreationPlan plan = seed with
+            {
+                Id = $"quote-{count}", RootFlow = new("root", "Quote request", steps), RequirementLinks = [],
+                Narrative = seed.Narrative with { Placement = null }
+            };
+
+            queries.Clear();
+            creation.Create(plan, Guid.NewGuid(), cancellationToken);
+            await Assert.That(queries.Predicates("DesignerScenarios")).IsNotEmpty();
+            await Assert.That(queries.Predicates("DesignerProcessSteps")).IsEmpty();
+            await Assert.That(queries.Predicates("DesignerProcessFlows")).IsEmpty();
+            baseline ??= queries.ReadCount;
+            await Assert.That(queries.ReadCount).IsEqualTo(baseline.Value);
+        }
+    }
+
     /// <summary>
     /// A preview has no saved effects and an exact retry preserves the original receipt after edits.
     /// </summary>

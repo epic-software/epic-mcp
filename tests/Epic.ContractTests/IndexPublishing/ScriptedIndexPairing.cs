@@ -1,6 +1,6 @@
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Mcp;
-using Epic.Modules.Index.Pairing;
 
 namespace Epic.ContractTests.IndexPublishing;
 
@@ -141,7 +141,7 @@ internal sealed class ScriptedIndexPairing : IIndexPairing
         AnswerAsync(Planned, (index, dossierId, publishMine), Plan);
 
     /// <inheritdoc/>
-    public Task<IndexTransfer> PublishAsync(PublishPlan plan, Action beforeHostWrite, CancellationToken cancellationToken)
+    Task<IndexTransfer> IIndexPairing.PublishAsync(PublishPlan plan, Action beforeHostWrite, CancellationToken cancellationToken)
     {
         Sent = plan;
         return AnswerAsync(Published, Scope, () => Publish(plan, beforeHostWrite));

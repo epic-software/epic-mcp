@@ -1,10 +1,13 @@
 using System.Data;
 using System.Text;
+using Epic.ContractTests.Pairing;
 using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
+using Epic.Index.Pairing;
 using Epic.Infra.Sqlite;
+using Epic.Modules.Index.Pairing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
@@ -82,6 +85,64 @@ public sealed class IndexQueryTests : IDisposable
         await Assert.That(commands.Executed.Where(command => command.Sql.Contains("\"IndexDossierSources\"", StringComparison.Ordinal))
             .Select(command => SqliteQueryPlan.Plan(path, command).Any(step => step.Contains("IndexDossierSources", StringComparison.Ordinal) && step.Contains("RevisionId=?", StringComparison.Ordinal))))
             .IsEquivalentTo(Enumerable.Repeat(true, sourceReads), CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// The local adapter must use the batch lookup when comparing an index, even with a host that only
+    /// supports individual revision reads. Both host heads are older revisions of their local dossiers.
+    /// </summary>
+    [Test]
+    public async Task Compare_DifferingHeadsUseOneLocalMembershipQuery(CancellationToken cancellationToken)
+    {
+        // Arrange
+        (string path, IndexTestStore store, Guid workspace, _) = await ArrangeActivityAsync();
+        var index = new IndexDestination(workspace, "research");
+        var local = new IndexTestApplication(store);
+        var host = new InMemoryPlace();
+        host.HasWorkspace(workspace);
+        host.HasIndex(index);
+        foreach (DossierEntry head in await local.Dossiers.ListDossiersAsync(workspace, index.ShortKey, cancellationToken))
+        {
+            DossierActivitySnapshot[] history = await store.ReadDossierActivityAsync(workspace, index.ShortKey, head.Id, null, 3, cancellationToken);
+            host.HasRevision(index, PairedPlaces.Draft(head.Id, history[^1].RevisionId, null));
+        }
+
+        var pairing = new IndexPairing(new StoragePlace(new(local.Catalogs, local.Documents, local.Dossiers)), host);
+        using var commands = new SqliteQueryPlan.Commands(path);
+
+        // Act
+        IndexComparison comparison = await pairing.CompareAsync(index, null, cancellationToken);
+
+        // Assert
+        await Assert.That(comparison.Things.Where(thing => thing.Kind == PairedKind.Dossier).Select(thing => thing.State))
+            .IsEquivalentTo([PairedState.LocalAhead, PairedState.LocalAhead]);
+        // One query lists the heads. The second checks membership for both host revisions.
+        await Assert.That(commands.Executed.Count(command => command.Sql.Contains("IndexDossierRevisions", StringComparison.Ordinal))).IsEqualTo(2);
+        await Assert.That(commands.Executed.Any(command => command.Sql.Contains("Markdown", StringComparison.Ordinal))).IsFalse();
+    }
+
+    /// <summary>
+    /// Comparing heads must not materialize page bodies or confuse a revision of another dossier with a match.
+    /// </summary>
+    [Test]
+    [Arguments(1, 1)]
+    [Arguments(100, 1)]
+    [Arguments(501, 2)]
+    public async Task Retained_RevisionsAreScopedAndReadInBatches(int count, int batches, CancellationToken cancellationToken)
+    {
+        (string path, IndexTestStore store, Guid workspace, Guid subject) = await ArrangeActivityAsync();
+        var dossiers = new IndexDossiers(store, store);
+        DossierActivitySnapshot[] history = await store.ReadDossierActivityAsync(workspace, "research", subject, null, 3, cancellationToken);
+        var saved = new DossierVersion(subject, history[^1].RevisionId);
+        DossierVersion[] versions = [saved, new(Guid.NewGuid(), saved.RevisionId),
+            .. Enumerable.Range(1, count - 1).Select(_ => new DossierVersion(subject, Guid.NewGuid()))];
+        using var commands = new SqliteQueryPlan.Commands(path);
+
+        IReadOnlySet<DossierVersion> retained = await dossiers.RetainedAsync(new(workspace, "research"), versions, cancellationToken);
+
+        await Assert.That(retained).IsEquivalentTo([saved]);
+        await Assert.That(commands.Executed.Count(command => command.Sql.Contains("IndexDossierRevisions", StringComparison.Ordinal))).IsEqualTo(batches);
+        await Assert.That(commands.Executed.Any(command => command.Sql.Contains("Markdown", StringComparison.Ordinal))).IsFalse();
     }
 
     [Test]

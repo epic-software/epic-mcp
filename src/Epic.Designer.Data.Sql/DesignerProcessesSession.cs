@@ -57,7 +57,9 @@ internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : I
         DesignerRows.FindStep(db, workspaceId, stepId);
 
     /// <inheritdoc />
-    public void Save(Scenario value) => DesignerRows.Put(db, new ScenarioRow
+    public void Save(Scenario value) => DesignerRows.Put(db, Row(value), value.WorkspaceId, value.DomainId, value.Id);
+
+    private static ScenarioRow Row(Scenario value) => new()
     {
         WorkspaceId = value.WorkspaceId,
         DomainId = value.DomainId,
@@ -71,7 +73,7 @@ internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : I
         IsGroupOverview = value.Placement?.IsGroupOverview ?? false,
         ProcessFlowId = value.ProcessFlowId,
         Version = value.Version
-    }, value.WorkspaceId, value.DomainId, value.Id);
+    };
 
     /// <inheritdoc />
     public void SavePlacement(Scenario value)
@@ -99,7 +101,9 @@ internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : I
     }
 
     /// <inheritdoc />
-    public void Save(ProcessFlow value) => DesignerRows.Put(db, new FlowRow
+    public void Save(ProcessFlow value) => DesignerRows.Put(db, Row(value), value.WorkspaceId, value.DomainId, value.Id);
+
+    private static FlowRow Row(ProcessFlow value) => new()
     {
         WorkspaceId = value.WorkspaceId,
         DomainId = value.DomainId,
@@ -108,10 +112,12 @@ internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : I
         ParentFlowId = value.ParentFlowId,
         Position = value.Position,
         StructureVersion = value.StructureVersion
-    }, value.WorkspaceId, value.DomainId, value.Id);
+    };
 
     /// <inheritdoc />
-    public void Save(ProcessStep value) => DesignerRows.Put(db, new StepRow
+    public void Save(ProcessStep value) => DesignerRows.Put(db, Row(value), value.WorkspaceId, value.Id);
+
+    private static StepRow Row(ProcessStep value) => new()
     {
         WorkspaceId = value.WorkspaceId,
         DomainId = value.DomainId,
@@ -121,7 +127,7 @@ internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : I
         Description = value.Description,
         Position = value.Position,
         RetiredAtUtc = value.RetiredAtUtc
-    }, value.WorkspaceId, value.Id);
+    };
 
     private ScenarioRow RetainedScenario(Scenario value) =>
         db.Set<ScenarioRow>().Find(value.WorkspaceId, value.DomainId, value.Id)

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 using Epic.Modules.Index.Publishing;
 using Epic.Testing;
 

@@ -14,7 +14,13 @@ internal sealed partial class DesignerProcessesSession
     public Requirement? Requirement(Guid workspaceId, string id) => CreationRequirements.Requirement(workspaceId, id);
 
     /// <inheritdoc />
-    public void Save(StepRequirement value) => CreationRequirements.Save(value);
+    public void Insert(Scenario scenario, IEnumerable<ProcessFlow> flows, IEnumerable<ProcessStep> steps, IEnumerable<StepRequirement> links)
+    {
+        db.Set<ScenarioRow>().Add(Row(scenario));
+        db.Set<FlowRow>().AddRange(flows.Select(Row));
+        db.Set<StepRow>().AddRange(steps.Select(Row));
+        db.Set<StepRequirementRow>().AddRange(links.Select(DesignerRequirementsSession.Row));
+    }
 
     /// <inheritdoc />
     public ScenarioCreationReplay? FindCreation(Guid workspaceId, string domainId, Guid idempotencyKey)

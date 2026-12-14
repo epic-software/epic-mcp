@@ -46,12 +46,12 @@ public sealed class RemoteIndexPagingTests
 
     [Test]
     [EpicRequirement("REQ-C16")]
-    public async Task CatalogAsync_AnswerInThreePages_JoinsTheEntriesInTheOrderTheyArrive(CancellationToken cancellationToken)
+    public async Task CatalogAsync_AnswerInThreePages_RestoresDisplayOrderAfterJoining(CancellationToken cancellationToken)
     {
         // Arrange
         ScriptedHost host = new ScriptedHost()
-            .Answer(200, CatalogPage("", Entry("one"), "\"c1\""))
-            .Answer(200, CatalogPage("", Entry("two"), "\"c2\""))
+            .Answer(200, CatalogPage("", Entry("two"), "\"c1\""))
+            .Answer(200, CatalogPage("", Entry("one"), "\"c2\""))
             .Answer(200, CatalogPage(Workspace, "", "null"));
         await using var index = new ConnectedIndex(host);
 
@@ -61,6 +61,24 @@ public sealed class RemoteIndexPagingTests
         // Assert
         await Assert.That(JsonSerializer.Serialize(catalog, JsonSerializerOptions.Web))
             .IsEqualTo($$"""{"workspaces":[{{Workspace}}],"indexes":[{{Entry("one")}},{{Entry("two")}}]}""");
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task SourcesAsync_IdentityOrderDiffersFromTitleOrder_SortsAfterTheLastPage(CancellationToken cancellationToken)
+    {
+        // Arrange
+        string earlier = Document.Replace("0123abcd", "4567efab", StringComparison.Ordinal).Replace("Evidence", "Alpha", StringComparison.Ordinal);
+        ScriptedHost host = new ScriptedHost()
+            .Answer(200, $$"""{"folders":[],"documents":[{{Document}}],"next":"d.0123abcd"}""")
+            .Answer(200, $$"""{"folders":[{{Folder}}],"documents":[{{earlier}}]}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexSources sources = await index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        await Assert.That(sources.Documents.Select(static document => document.Title)).IsEquivalentTo(["Alpha", "Evidence"], CollectionOrdering.Matching);
     }
 
     [Test]

@@ -2,6 +2,7 @@ using Epic.ContractTests.ConnectedMode;
 using Epic.ContractTests.IndexPublishing;
 using Epic.Index;
 using Epic.Mcp.Host;
+using Epic.Modules.Index.Pairing;
 using Epic.Testing;
 using Epic.Workspace.Data.Sql;
 using ModelContextProtocol.Protocol;
@@ -83,7 +84,7 @@ public sealed class DeniedShareTests : IDisposable
             cancellationToken, "accept", authorization: new CapabilityAuthorization("index.read,index.write"));
 
         // Act
-        CallToolResult refused = await session.CallAsync("index_publish", new { plan = TransferSamples.Plan().Text }, cancellationToken);
+        CallToolResult refused = await session.CallAsync("index_publish", new { plan = TransferSamples.Plan().ToText() }, cancellationToken);
 
         // Assert
         await Assert.That(IndexRequestDoor.ReceiptOf(refused)["message"]!.GetValue<string>()).IsEqualTo(Denied);

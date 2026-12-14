@@ -2,6 +2,7 @@ using System.Text.Json;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Pairing;
 using Epic.Index.Requests;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -152,7 +153,7 @@ public sealed class IndexPublishingSurfaceTests
         object arguments = tool switch
         {
             "index_fetch" or "index_publish_preview" => new { address = TransferSamples.IndexAddressText },
-            "index_publish" or "index_local_copy_publish" => new { plan = TransferSamples.Plan().Text },
+            "index_publish" or "index_local_copy_publish" => new { plan = TransferSamples.Plan().ToText() },
             _ => new { workspaceId = TransferSamples.Workspace, shortKey = TransferSamples.ShortKey }
         };
 
@@ -219,7 +220,7 @@ public sealed class IndexPublishingSurfaceTests
             },
             "index_fetch" => new { address = TransferSamples.IndexAddressText },
             "index_local_copy_fetch" => new { workspaceId, shortKey },
-            "index_publish" or "index_local_copy_publish" => new { plan = TransferSamples.Plan().Text },
+            "index_publish" or "index_local_copy_publish" => new { plan = TransferSamples.Plan().ToText() },
             _ => throw new InvalidOperationException($"No arguments are known for {tool}.")
         };
     }

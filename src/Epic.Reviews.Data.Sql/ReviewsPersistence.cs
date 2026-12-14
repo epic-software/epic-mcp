@@ -46,6 +46,8 @@ public static class ReviewsPersistence
         services.AddSingleton<IFlagRegistrationStorageService, SqliteFlagStorageService>();
         services.AddSingleton<IReviewQueryService, SqliteReviewQueryService>();
         services.AddSingleton<IFindingPublicationTargetReader, SqliteFindingPublicationTargetReader>();
+        services.TryAddSingleton<IPublicationIdentity, GitHubPublicationIdentity>();
+        services.TryAddSingleton<PublicationPolicy>();
         services.AddSingleton<IFindingCommentPublicationStorage, SqliteFindingCommentPublicationStorage>();
         services.AddSingleton<IFindingIssuePublicationStorage, SqliteFindingIssuePublicationStorage>();
         services.AddSingleton<IFlagDecisionStorageService, SqliteFlagDecisionStorageService>();

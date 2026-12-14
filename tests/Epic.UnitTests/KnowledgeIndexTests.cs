@@ -52,11 +52,10 @@ public sealed class KnowledgeIndexTests
     public async Task CreateFolder_NameOfTheLongestLength_CreatesTheFolder()
     {
         // Arrange
-        var index = KnowledgeIndex.Create(s_workspace, "research", "Research", "");
         var name = new string('n', Folder.MaximumNameLength);
 
         // Act
-        Folder folder = index.CreateFolder(name);
+        var folder = Folder.Admit(name);
 
         // Assert
         await Assert.That(folder.Name).IsEqualTo(name);
@@ -64,16 +63,15 @@ public sealed class KnowledgeIndexTests
 
     [Test]
     [EpicRequirement("REQ-C23")]
-    public async Task CreateFolder_NameOverTheBound_IsRefusedWithTheBoundAndAddsNoFolder()
+    public async Task CreateFolder_NameOverTheBound_IsRefusedWithTheBound()
     {
         // Arrange
-        var index = KnowledgeIndex.Create(s_workspace, "research", "Research", "");
 
         // Act
-        Func<Folder> act = () => index.CreateFolder(new string('n', Folder.MaximumNameLength + 1));
+        Func<Folder> act = () => Folder.Admit(new string('n', Folder.MaximumNameLength + 1));
 
         // Assert
         IndexRuleException refusal = (await Assert.That(act).ThrowsExactly<IndexRuleException>())!;
-        await Assert.That((refusal.Member, refusal.Message, index.Folders.Count)).IsEqualTo(("name", "Use a folder name of up to 255 characters.", 0));
+        await Assert.That((refusal.Member, refusal.Message)).IsEqualTo(("name", "Use a folder name of up to 255 characters."));
     }
 }

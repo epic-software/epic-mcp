@@ -13,7 +13,7 @@ public interface IDesignerScenarioCreationReader : IDesignerScenarioCatalogueRea
 /// <summary>
 /// Persists the scenario, its complete structure and the retry receipt in the same write.
 /// </summary>
-public interface IDesignerScenarioCreationWriter : IDesignerScenarioCreationReader, IDesignerScenarioStructureWriter
+public interface IDesignerScenarioCreationWriter : IDesignerScenarioCreationReader
 {
     /// <summary>
     /// Reads the original result for the creation key in the selected workspace and domain.
@@ -21,9 +21,9 @@ public interface IDesignerScenarioCreationWriter : IDesignerScenarioCreationRead
     ScenarioCreationReplay? FindCreation(Guid workspaceId, string domainId, Guid idempotencyKey);
 
     /// <summary>
-    /// Stores applicability for a step created by this command.
+    /// Inserts the validated graph. A duplicate identity must fail the whole creation.
     /// </summary>
-    void Save(StepRequirement value);
+    void Insert(Scenario scenario, IEnumerable<ProcessFlow> flows, IEnumerable<ProcessStep> steps, IEnumerable<StepRequirement> links);
 
     /// <summary>
     /// Retains the fingerprint and result that an exact retry can recover.

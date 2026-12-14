@@ -87,6 +87,24 @@ public sealed class DesignerProcessFlowTests
     }
 
     [Test]
+    public async Task Move_RequiresBothParentVersionsAndAdvancesEachOnce()
+    {
+        ProcessFlow old = Flow() with { StructureVersion = 2 };
+        ProcessFlow parent = Flow() with { StructureVersion = 3 };
+        ProcessFlow child = Flow(old.Id, 0);
+        ProcessFlow[] flows = [old, parent, child];
+        var edit = new ProcessFlowEdit(s_workspace, child.DomainId, child.Id, child.Name, parent.Id, 1, 0, 3, 2, [], []);
+        FlowRevision Apply(ProcessFlowEdit request) => request.Apply(id => flows.Single(flow => flow.Id == id),
+            _ => false, _ => new([], []), _ => null);
+
+        await Assert.That(() => Apply(edit with { ExpectedPreviousParentVersion = 1 })).ThrowsExactly<FlowConflictException>();
+        await Assert.That(() => Apply(edit with { ExpectedParentVersion = 2 })).ThrowsExactly<FlowConflictException>();
+        FlowRevision result = Apply(edit);
+        await Assert.That(result.Flow).IsEqualTo(child.Advance() with { ParentFlowId = parent.Id, Position = 1 });
+        await Assert.That(result.RelatedChanges).IsEquivalentTo([old.Advance(), parent.Advance()]);
+    }
+
+    [Test]
     public async Task Step_KeepsItsFlowAndCannotChangeAfterRetirement()
     {
         // Arrange

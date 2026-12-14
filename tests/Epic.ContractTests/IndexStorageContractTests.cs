@@ -6,6 +6,8 @@ using Epic.Database.Migrations.Migrations;
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
+using Epic.Testing;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -1279,6 +1281,39 @@ public sealed class IndexStorageContractTests : IDisposable
             [new("Web page", "https://example.test/page", "A passage.", new DateTimeOffset(2026, 1, 4, 0, 0, 0, TimeSpan.Zero))]);
         return new(Guid.NewGuid(), Guid.NewGuid(), null, "Dossier", "Description", "Summary",
             new(Guid.NewGuid(), "Main", "Main body", [new(statement.RevisionId, 4)]), [], [], [statement]);
+    }
+
+    /// <summary>
+    /// A summary can change title order while a remote client is walking the sources.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task SourcePages_SummaryMovesFirstDocumentPastSecond_BothAreRead(CancellationToken cancellationToken)
+    {
+        (_, IndexTestStore store) = await PrepareAsync(_directory);
+        IndexFolder folder = await store.CreateFolderAsync(s_workspace, Index, "Sources", cancellationToken);
+        await store.WriteAsync(new(s_workspace), "Could not store test documents.", session =>
+        {
+            foreach ((string id, string title) in new[] { ("00000001", "Alpha"), ("00000002", "Beta") })
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(title);
+                var document = MarkdownDocument.Create(new DocumentId(id), title + ".md", bytes.Length);
+                session.Documents.Add(Index, folder.Id, document, IndexRequestFingerprint.Digest(bytes), bytes);
+            }
+
+            return Task.FromResult(new IndexWrite<bool>(true, HasWrite: true));
+        }, cancellationToken);
+        IndexSourcesPage before = IndexListPages.Cut(await store.SourcesAsync(s_workspace, Index, cancellationToken), IndexPageRequest.Read(["1"], []));
+        var summaries = new IndexSummaries(store, new IndexDocuments(store, store));
+        IndexSummaryReservation request = await summaries.RequestSummaryAsync(s_workspace, Index, before.Documents.Single().Id, true, cancellationToken);
+        summaries.SaveSummary(request.RequestId, ["Renamed."], "Zulu");
+
+        IndexSources sources = await store.SourcesAsync(s_workspace, Index, cancellationToken);
+        await Assert.That(sources.Documents.Select(document => document.Title)).IsEquivalentTo(["Beta", "Zulu"], CollectionOrdering.Matching);
+        IndexSourcesPage after = IndexListPages.Cut(sources, IndexPageRequest.Read(["4096"], [before.Next]));
+        await Assert.That(after.Documents.Single().Title).IsEqualTo("Beta");
+        await Assert.That(after.Folders.Single().Id).IsEqualTo(folder.Id);
+        await Assert.That(after.Next).IsNull();
     }
 
     private static async Task<Guid> UploadEvidence(IndexTestStore store)

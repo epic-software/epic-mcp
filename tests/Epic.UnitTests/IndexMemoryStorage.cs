@@ -177,6 +177,12 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
     Task<IReadOnlyList<DossierEntry>> IDossierRepository.ListHeadsAsync(string shortKey, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path lists dossiers.");
 
+    Task<IReadOnlySet<DossierVersion>> IDossierRepository.RetainedAsync(string shortKey, IReadOnlyCollection<DossierVersion> versions,
+        CancellationToken cancellationToken) => Task.FromResult<IReadOnlySet<DossierVersion>>(_revisions
+            .Where(saved => saved.ShortKey == shortKey)
+            .Select(saved => new DossierVersion(saved.Revision.Entry.Id, saved.Revision.Entry.RevisionId))
+            .Where(versions.Contains).ToHashSet());
+
     Task<ISavedDossier?> IDossierRepository.FindAsync(string shortKey, Guid dossierId, Guid? revisionId, CancellationToken cancellationToken) =>
         Task.FromResult<ISavedDossier?>(_revisions
             .Where(saved => saved.ShortKey == shortKey && saved.Revision.Entry.Id == dossierId

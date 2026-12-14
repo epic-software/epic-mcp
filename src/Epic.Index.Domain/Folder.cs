@@ -43,9 +43,13 @@ public sealed class Folder
     /// <param name="name">A nonblank Windows-safe name without surrounding whitespace or a trailing period.</param>
     /// <returns>The new folder, with an identity of its own.</returns>
     /// <exception cref="IndexRuleException">The name breaks a naming rule or is longer than <see cref="MaximumNameLength"/>.</exception>
-    /// <remarks>
-    /// The caller asks the storage whether the name is in use, compared as <see cref="IndexNameKey"/> writes it, and
-    /// refuses a name that is with <see cref="KnowledgeIndex.FolderNameInUse"/>.
-    /// </remarks>
     public static Folder Admit(string name) => new(name);
+
+    /// <summary>
+    /// Direct creation reserves a new name. Uploads can instead select a retained folder.
+    /// </summary>
+    /// <param name="retainedId">The index-scoped result of looking up this name by its stored key.</param>
+    public Folder RequireAvailable(Guid? retainedId) => retainedId is null
+        ? this
+        : throw new IndexConflictException(KnowledgeIndex.FolderNameInUse);
 }

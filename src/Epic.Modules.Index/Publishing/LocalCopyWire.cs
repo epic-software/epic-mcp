@@ -1,4 +1,4 @@
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 
 namespace Epic.Modules.Index.Publishing;
 

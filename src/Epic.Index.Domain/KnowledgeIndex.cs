@@ -1,12 +1,8 @@
 namespace Epic.Index.Domain;
 
 /// <summary>
-/// Owns the title, the description and the folders of one workspace index.
+/// Owns the identity and metadata of a workspace index. Folder uniqueness is checked against retained names.
 /// </summary>
-/// <remarks>
-/// Mutations require external synchronization. Collection properties expose live views, not snapshots.
-/// This aggregate validates metadata; the storage layer must validate and retain upload bytes.
-/// </remarks>
 public sealed class KnowledgeIndex
 {
     /// <summary>
@@ -23,8 +19,6 @@ public sealed class KnowledgeIndex
     /// What a caller is told when an index already has a folder under a name, compared without case.
     /// </summary>
     public const string FolderNameInUse = "The folder name is already in use in this index.";
-
-    private readonly Dictionary<Guid, Folder> _folders = new();
 
     /// <summary>
     /// Scopes the index to the workspace that owns it.
@@ -45,11 +39,6 @@ public sealed class KnowledgeIndex
     /// Describes the material the index collects.
     /// </summary>
     public string Description { get; }
-
-    /// <summary>
-    /// The folders that were created through this instance. What an index holds is known to its store.
-    /// </summary>
-    public IReadOnlyCollection<Folder> Folders => _folders.Values;
 
     /// <summary>
     /// Establishes an index with a stable workspace-relative key.
@@ -107,24 +96,5 @@ public sealed class KnowledgeIndex
         }
 
         return index;
-    }
-
-    /// <summary>
-    /// Prevents ambiguous folder selection by reserving each name within the index.
-    /// </summary>
-    /// <param name="name">A nonblank Windows-safe name without surrounding whitespace or a trailing period.</param>
-    /// <returns>The new folder, already added to this index.</returns>
-    /// <exception cref="IndexRuleException">The name is missing, blank, contains invalid characters or uses a reserved device name.</exception>
-    /// <exception cref="IndexConflictException">The name already exists, compared without case.</exception>
-    public Folder CreateFolder(string name)
-    {
-        var folder = new Folder(name);
-        if (_folders.Values.Any(existing => IndexNameKey.Write(existing.Name) == IndexNameKey.Write(folder.Name)))
-        {
-            throw new IndexConflictException(FolderNameInUse);
-        }
-
-        _folders.Add(folder.Id, folder);
-        return folder;
     }
 }

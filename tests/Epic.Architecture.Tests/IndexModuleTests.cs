@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Xml.Linq;
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Mcp;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Composition;
@@ -28,6 +29,12 @@ public sealed class IndexModuleTests
         await Assert.That(entryAssembly.GetTypes().Where(type => typeof(IMcpModule).IsAssignableFrom(type)).Single()).IsEqualTo(typeof(IndexModule));
 
         var featureAssembly = System.Reflection.Assembly.Load("Epic.Index");
+        await Assert.That(typeof(IndexPairing).Assembly).IsEqualTo(featureAssembly);
+        await Assert.That(typeof(PublishIndex).Assembly).IsEqualTo(featureAssembly);
+        await Assert.That(typeof(IPublishConfirmation).Assembly).IsEqualTo(featureAssembly);
+        // Adapters must go through the use case to publish. The raw transfer has no public entry point.
+        await Assert.That(typeof(IIndexPairing).GetMethod("PublishAsync")).IsNull();
+        await Assert.That(typeof(IndexPairing).GetMethod("PublishAsync")).IsNull();
         await Assert.That(featureAssembly.GetTypes()).DoesNotContain(type => typeof(IMcpModule).IsAssignableFrom(type));
         await Assert.That(featureAssembly.GetReferencedAssemblies()).DoesNotContain(reference => reference.Name is "Epic.Modules.Index" or "Epic.Index.Data.Sql" or "Epic.Infra.Sqlite" or "Epic.Mcp" or "ModelContextProtocol");
     }

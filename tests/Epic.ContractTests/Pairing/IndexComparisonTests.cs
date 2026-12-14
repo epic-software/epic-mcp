@@ -1,5 +1,5 @@
 using Epic.Index;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 using Epic.Testing;
 
 namespace Epic.ContractTests.Pairing;

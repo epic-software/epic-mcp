@@ -3,9 +3,9 @@ using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Infra.Hosted.Http;
 using Epic.Mcp;
-using Epic.Modules.Index.Pairing;
 using Epic.Requests;
 
 namespace Epic.Modules.Index.Publishing;
@@ -236,7 +236,7 @@ internal static class TransferReceipts
     private static string BudgetSpent(IndexTransfer transfer, ShareBudgetExceededException budget)
     {
         const string Limit = "The limit on writes to the host was reached before everything was sent.";
-        int left = transfer.Steps.Count(step => step.Fate == TransferFate.Left && step.Reason == PairingTexts.RunStopped);
+        int left = transfer.Unattempted;
         int next = Math.Clamp(left, 1, Math.Max(1, budget.Burst));
         string wait = Wait(budget.RetryAfter + ((next - 1) * budget.Replenishment));
         return next >= left

@@ -22,7 +22,10 @@ internal sealed class RemoteIndexCatalogs(IndexApi api) : IIndexCatalogs
             // The request names no workspace and no index, so the answer is held to none.
             static _ => true,
             static page => new(page.Workspaces.Count + page.Indexes.Count, page.Next), progress, null, cancellationToken).ConfigureAwait(false);
-        return new([.. pages.SelectMany(static page => page.Workspaces)], [.. pages.SelectMany(static page => page.Indexes)]);
+        return new(
+            [.. pages.SelectMany(static page => page.Workspaces).OrderBy(static row => row.Name, StringComparer.Ordinal).ThenBy(static row => row.Id)],
+            [.. pages.SelectMany(static page => page.Indexes).OrderBy(static row => row.Title, StringComparer.Ordinal)
+                .ThenBy(static row => row.ShortKey, StringComparer.Ordinal).ThenBy(static row => row.WorkspaceId)]);
     }
 
     public Task<IndexSources> SourcesAsync(Guid workspaceId, string shortKey, CancellationToken cancellationToken) =>
@@ -35,7 +38,10 @@ internal sealed class RemoteIndexCatalogs(IndexApi api) : IIndexCatalogs
             DocumentAnswers.IsComplete,
             page => page.Folders.All(folder => folder.WorkspaceId == workspaceId && folder.IndexKey == shortKey),
             static page => new(page.Folders.Count + page.Documents.Count, page.Next), progress, null, cancellationToken).ConfigureAwait(false);
-        var sources = new IndexSources([.. pages.SelectMany(static page => page.Folders)], [.. pages.SelectMany(static page => page.Documents)]);
+        var sources = new IndexSources(
+            [.. pages.SelectMany(static page => page.Folders).OrderBy(static row => row.Name, StringComparer.Ordinal).ThenBy(static row => row.Id)],
+            [.. pages.SelectMany(static page => page.Documents).OrderBy(static row => row.Title, StringComparer.Ordinal)
+                .ThenBy(static row => row.Id, StringComparer.Ordinal)]);
         // A document names its folder and no index, and a host sends the documents before the folders. So only the
         // joined pages tell whether a document is of this index.
         HashSet<Guid> folders = [.. sources.Folders.Select(static folder => folder.Id)];

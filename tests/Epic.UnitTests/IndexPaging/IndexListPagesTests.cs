@@ -81,6 +81,28 @@ public sealed class IndexListPagesTests
 
     [Test]
     [EpicRequirement("REQ-C16")]
+    public async Task Cut_RenamedSourceAndReorderedTies_ReturnEachIdentityOnce()
+    {
+        IndexDocument first = new("0123abcd", s_folderOne, "Alpha", "", 10, "a.md");
+        IndexDocument second = new("4567efgh", s_folderOne, "Beta", "", 20, "b.md");
+        IndexSourcesPage start = IndexListPages.Cut(new IndexSources([], [first, second]), Page("1"));
+        IndexSourcesPage end = IndexListPages.Cut(new IndexSources([], [second, first with { Title = "Zulu" }]), Page("1", start.Next));
+
+        await Assert.That(start.Documents).IsEquivalentTo([first]);
+        await Assert.That(end.Documents).IsEquivalentTo([second]);
+        await Assert.That(end.Next).IsNull();
+
+        IndexEntry one = Index("research");
+        IndexEntry two = one with { WorkspaceId = s_otherWorkspace };
+        IndexCatalogPage before = IndexListPages.Cut(new IndexCatalog([], [one, two]), Page("1"));
+        IndexCatalogPage after = IndexListPages.Cut(new IndexCatalog([], [two, one]), Page("1", before.Next));
+        await Assert.That(before.Indexes).IsEquivalentTo([one]);
+        await Assert.That(after.Indexes).IsEquivalentTo([two]);
+        await Assert.That(after.Next).IsNull();
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
     public async Task Cut_DossierThatGetsAnotherTitleBetweenTwoPages_LeavesOutNoOther()
     {
         // Arrange: in the order of the titles the renamed dossier moves from the first place to the last.
@@ -177,7 +199,7 @@ public sealed class IndexListPagesTests
         // Arrange
         IndexEntry[] indexes =
         [
-            new(s_workspace, "one", "Évidence", "d"), new(s_otherWorkspace, "two", "T", "A \"quoted\" word"), new(s_workspace, "three", "😀", "")
+            new(s_workspace, "one", "Évidence", "d"), new(s_workspace, "three", "😀", ""), new(s_otherWorkspace, "two", "T", "A \"quoted\" word")
         ];
         IndexWorkspace[] workspaces = [new(s_workspace, "lab", "Laboratoire é"), new(s_otherWorkspace, "field", "Field work")];
         var catalog = new IndexCatalog(workspaces, indexes);
@@ -236,7 +258,7 @@ public sealed class IndexListPagesTests
     public async Task Cut_AfterTheLastEntry_IsAnEmptyLastPage()
     {
         // Arrange
-        var longer = new IndexCatalog([], [Index("one"), Index("two"), Index("three")]);
+        var longer = new IndexCatalog([], [Index("one"), Index("two"), Index("z")]);
         string? afterOne = IndexListPages.Cut(longer, Page("1")).Next;
         string? afterTwo = IndexListPages.Cut(longer, Page("1", afterOne)).Next;
 

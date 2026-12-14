@@ -1,6 +1,6 @@
 using System.Text;
 using Epic.Index;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 
 namespace Epic.ContractTests.Pairing;
 

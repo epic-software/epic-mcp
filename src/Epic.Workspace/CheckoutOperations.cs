@@ -180,7 +180,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
             .OrderBy(state => state.CheckoutName, StringComparer.Ordinal)];
     }
 
-    // One write decides between this request and whatever is retained for the name, on this host or another.
+    // The deciding write uses the current claim, even when cleanup required releasing the writer.
     private Reservation Reserve(Guid workspaceId, string checkoutName, CheckoutOperationKind kind,
         CancellationToken cancellationToken, WorkspaceLayout? expectedLayout = null, Action<Reservation>? onUncertain = null,
         Func<IWorkspaceCheckoutWriter, string>? admit = null)
@@ -189,7 +189,13 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         Reservation? attempted = null;
         try
         {
-            return store.Write(ReserveCore, cancellationToken);
+            // The common case still needs just one transaction. A stale claim stays in place
+            // while we wait for its filesystem lock and remove its stage outside SQLite.
+            return store.Write(writer => ReserveCore(writer, null), cancellationToken) switch
+            {
+                Reservation ready => ready,
+                Recovery pending => TakeOver(pending)
+            };
         }
         catch (WorkspaceStorageException error) when (error.OutcomeUnknown && attempted is { Joined: false })
         {
@@ -214,7 +220,30 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
             return attempted;
         }
 
-        Reservation ReserveCore(IWorkspaceCheckoutWriter writer)
+        Reservation TakeOver(Recovery pending)
+        {
+            CheckoutOperation previous = pending.Operation;
+            WorkspaceLayout? original = OriginalLayout(previous, pending.Layout);
+            using IDisposable? gate = original is null ? null : files.AcquireMutation(original, previous.CheckoutName);
+            store.Read(reader =>
+            {
+                pending.Check(reader.Operations(workspaceId), reader.Find(workspaceId)?.Workspace.Layout, clock.GetUtcNow());
+                return true;
+            }, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!CleanupStage(previous, original))
+            {
+                throw new WorkspaceWorktreeException(StagingUnavailable);
+            }
+
+            return store.Write(writer => ReserveCore(writer, pending), cancellationToken) switch
+            {
+                Reservation ready => ready,
+                Recovery => throw new WorkspaceWorktreeException(StagingUnavailable)
+            };
+        }
+
+        AdmissionResult ReserveCore(IWorkspaceCheckoutWriter writer, Recovery? cleaned)
         {
             DateTimeOffset now = clock.GetUtcNow();
             WorkspaceLayout? layout = writer.Find(workspaceId)?.Workspace.Layout;
@@ -225,6 +254,17 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
 
             CheckoutOperation[] retained = writer.Operations(workspaceId);
             string key = CheckoutOperation.NameKey(checkoutName);
+            CheckoutOperation? named = retained.FirstOrDefault(operation => operation.CheckoutNameKey == key);
+            if (cleaned is not null)
+            {
+                cleaned.Check(retained, layout, now);
+            }
+            else if (named is not null && !named.Holds(now) && (!named.HasFailed || named.Folder is not null))
+            {
+                return new Recovery(named, layout);
+            }
+
+            // Admission may mutate provider bindings. Run it only in the deciding write.
             string? subject = admit?.Invoke(writer);
             if (kind == CheckoutOperationKind.Link && retained.Any(operation => operation.Kind == kind
                 && operation.CheckoutNameKey != key && operation.Subject == subject && (operation.Holds(now) || operation.Folder is not null)))
@@ -232,7 +272,6 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
                 throw new WorkspaceWorktreeException("This provider repository already has a Link under another checkout name. Retry it using the reserved name.");
             }
 
-            CheckoutOperation? named = retained.FirstOrDefault(operation => operation.CheckoutNameKey == key);
             if (named is not null)
             {
                 CheckoutAdmission admission = named.Admit(kind, subject, now);
@@ -245,24 +284,6 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
                 {
                     return new Reservation(named, true, layout);
                 }
-            }
-
-            // Keep the old row until cleanup succeeds, including if this admission loses its commit reply.
-            if (named is not null)
-            {
-                WorkspaceLayout? original = WorkspaceLayout.TryCreate(named.Folder) ?? layout;
-                if (named.LayoutIdentity is { } retainedRoot && !MatchesLayout(original, retainedRoot))
-                {
-                    // A manual move can preserve the original directory at the currently configured path.
-                    original = MatchesLayout(layout, retainedRoot) ? layout : throw new WorkspaceWorktreeException(StagingUnavailable);
-                }
-
-                using IDisposable? takeover = original is not null && (!named.HasFailed || named.Folder is not null)
-                    ? files.AcquireMutation(original, named.CheckoutName) : null;
-                if ((!named.HasFailed || named.Folder is not null) && !CleanupStage(named, original))
-                {
-                    throw new WorkspaceWorktreeException(StagingUnavailable);
-                }
 
                 writer.Remove(named);
             }
@@ -273,8 +294,10 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
                 writer.Remove(stale);
             }
 
-            var begun = CheckoutOperation.Begin(workspaceId, checkoutName, kind, subject, scheduler.HostId, now,
-                operationId, layout?.Folder, layout is null ? null : files.LayoutIdentity(layout));
+            // Only work after admission counts against the new lease.
+            string? identity = layout is null ? null : files.LayoutIdentity(layout);
+            var begun = CheckoutOperation.Begin(workspaceId, checkoutName, kind, subject, scheduler.HostId, clock.GetUtcNow(),
+                operationId, layout?.Folder, identity);
             writer.Save(begun);
             attempted = new Reservation(begun, false, layout);
             return attempted;
@@ -442,6 +465,18 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
         }
     }
 
+    private WorkspaceLayout? OriginalLayout(CheckoutOperation operation, WorkspaceLayout? current)
+    {
+        WorkspaceLayout? original = WorkspaceLayout.TryCreate(operation.Folder) ?? current;
+        if (operation.LayoutIdentity is not { } identity || MatchesLayout(original, identity))
+        {
+            return original;
+        }
+
+        // A moved workspace can still point at the same physical directory.
+        return MatchesLayout(current, identity) ? current : throw new WorkspaceWorktreeException(StagingUnavailable);
+    }
+
     private bool MatchesLayout(WorkspaceLayout? layout, string identity)
     {
         try
@@ -522,6 +557,16 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     {
         try
         {
+            var layout = WorkspaceLayout.TryCreate(operation.Folder);
+            bool needsCleanup = operation.Kind != CheckoutOperationKind.Change && layout is not null;
+            using IDisposable? gate = needsCleanup && layout is not null && (operation.LayoutIdentity is null || MatchesLayout(layout, operation.LayoutIdentity))
+                ? files.AcquireMutation(layout, operation.CheckoutName) : null;
+            if (needsCleanup && !store.Read(reader => Retained(reader, operation) is not null, CancellationToken.None))
+            {
+                return;
+            }
+
+            bool cleaned = !needsCleanup || (gate is not null && CleanupStage(operation, layout));
             _ = store.Write(writer =>
             {
                 if (Retained(writer, operation) is not { } mine)
@@ -529,7 +574,6 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
                     return false;
                 }
 
-                bool cleaned = CleanupStage(mine, WorkspaceLayout.TryCreate(mine.Folder));
                 if (cleaned)
                 {
                     mine.ReleaseLayout();
@@ -548,7 +592,7 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
                 return true;
             }, CancellationToken.None);
         }
-        catch (WorkspaceStorageException)
+        catch (Exception error) when (error is WorkspaceStorageException or WorkspaceWorktreeException)
         {
             // The operation stays retained without renewal. Its lease runs out, and the name is free again.
         }
@@ -564,7 +608,28 @@ public sealed class CheckoutOperations(IWorkspaceCheckoutStore store, IWorkspace
     private static CheckoutOperationStatus Running(CheckoutOperationKind kind) =>
         kind == CheckoutOperationKind.Link ? CheckoutOperationStatus.Linking : CheckoutOperationStatus.Cloning;
 
-    private sealed record Reservation(CheckoutOperation Operation, bool Joined, WorkspaceLayout? Layout);
+    private closed record class AdmissionResult;
+
+    private sealed record Recovery(CheckoutOperation Operation, WorkspaceLayout? Layout) : AdmissionResult
+    {
+        /// <summary>
+        /// Prevents cleanup or replacement after a renewal, a workspace move or a competing takeover.
+        /// </summary>
+        internal void Check(CheckoutOperation[] rows, WorkspaceLayout? current, DateTimeOffset now)
+        {
+            CheckoutOperation? row = rows.FirstOrDefault(candidate => candidate.CheckoutNameKey == Operation.CheckoutNameKey);
+            if (row is null || row.Id != Operation.Id || row.HostId != Operation.HostId || row.WorkspaceId != Operation.WorkspaceId
+                || row.CheckoutName != Operation.CheckoutName || row.Subject != Operation.Subject
+                || row.Heartbeat != Operation.Heartbeat || row.Failure != Operation.Failure || row.Kind != Operation.Kind
+                || row.Folder != Operation.Folder || row.LayoutIdentity != Operation.LayoutIdentity || row.Holds(now)
+                || current?.Folder != Layout?.Folder)
+            {
+                throw new WorkspaceWorktreeException("The checkout changed during recovery. Refresh the repository list and try again.");
+            }
+        }
+    }
+
+    private sealed record Reservation(CheckoutOperation Operation, bool Joined, WorkspaceLayout? Layout) : AdmissionResult;
 }
 
 /// <summary>

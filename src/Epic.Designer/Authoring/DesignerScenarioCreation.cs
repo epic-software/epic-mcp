@@ -41,22 +41,10 @@ public sealed class DesignerScenarioCreation(IDesignerStore<IDesignerScenarioCre
             }
 
             PreparedCreation prepared = Prepare(writer, plan, cancellationToken);
-            foreach (PreparedFlow flow in prepared.Flows)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                writer.Save(flow.Value);
-                foreach (PreparedStep step in flow.Steps)
-                {
-                    writer.Save(step.Value);
-                }
-            }
-
-            writer.Save(prepared.Scenario);
-            foreach (PreparedLink link in prepared.Links)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                writer.Save(new StepRequirement(plan.WorkspaceId, link.Step.Value.Id, link.Requirement.Id, null));
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            writer.Insert(prepared.Scenario, prepared.Flows.Select(static flow => flow.Value),
+                prepared.Flows.SelectMany(static flow => flow.Steps).Select(static step => step.Value),
+                prepared.Links.Select(link => new StepRequirement(plan.WorkspaceId, link.Step.Value.Id, link.Requirement.Id, null)));
 
             ScenarioCreationReceipt receipt = prepared.Receipt();
             writer.RecordCreation(plan.WorkspaceId, plan.DomainId, idempotencyKey, new(fingerprint, receipt));

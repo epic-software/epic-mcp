@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Pairing;
 
 namespace Epic.Modules.Index.Pairing;
 
@@ -8,6 +9,9 @@ namespace Epic.Modules.Index.Pairing;
 /// <param name="storage">The Index operations over the storage.</param>
 internal sealed class StoragePlace(IndexOperations storage) : IPairedPlace
 {
+    /// <inheritdoc />
+    public IIndexRevisionLookup? RevisionLookup => storage.Dossiers as IIndexRevisionLookup;
+
     /// <inheritdoc/>
     /// <remarks>A storage that does not state what it offers, as the one on this PC, offers everything.</remarks>
     public Task RequireAsync(string operation, CancellationToken cancellationToken) =>

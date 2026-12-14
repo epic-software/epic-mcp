@@ -1,6 +1,6 @@
 using System.Globalization;
 using System.Text;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 
 namespace Epic.Modules.Index.Publishing;
 

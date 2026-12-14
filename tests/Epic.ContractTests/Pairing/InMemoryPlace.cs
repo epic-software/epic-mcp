@@ -1,7 +1,7 @@
 using System.Text.Json;
 using Epic.Index;
 using Epic.Index.Domain;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 
 namespace Epic.ContractTests.Pairing;
 
@@ -77,10 +77,18 @@ internal sealed class InMemoryPlace : IPairedPlace
     /// </summary>
     internal int CatalogReads { get; private set; }
 
+    /// <inheritdoc />
+    public IIndexRevisionLookup? RevisionLookup { get; init; }
+
     /// <summary>
     /// Gets the number of originals that callers read.
     /// </summary>
     internal int OriginalReads { get; private set; }
+
+    /// <summary>
+    /// Counts successful revision reads, including those used for source evidence.
+    /// </summary>
+    internal int DossierReads { get; private set; }
 
     /// <summary>
     /// Gets or sets what happens in the place just before a draft is read, or <see langword="null"/> for nothing.
@@ -288,6 +296,7 @@ internal sealed class InMemoryPlace : IPairedPlace
         Demand(IndexContractOperations.ReadDossier);
         StoredIndex index = Require(workspaceId, shortKey);
         DossierDraft revision = Find(index, dossierId, revisionId);
+        DossierReads++;
         DossierSource[] sources = [.. index.Documents.Where(held => revision.SourceIds.Contains(held.Document.Id)).Select(held =>
             new DossierSource(held.Document.Id, held.Document.OriginalFileName, held.Document.Size, IndexRequestFingerprint.Digest(held.Bytes)))];
         return new DossierRead(Entry(revision), revision.ExecutiveSummary,

@@ -23,9 +23,22 @@ namespace Epic.Index;
 /// <param name="clock">Supplies the instant of a revision, or uses the system clock when omitted.</param>
 /// <param name="actor">Names the account that makes the writes, or is omitted when the host knows none.</param>
 public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloads payloads, TimeProvider? clock = null,
-    IIndexActor? actor = null) : IIndexDossiers
+    IIndexActor? actor = null) : IIndexDossiers, IIndexRevisionLookup
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<DossierVersion>> RetainedAsync(IndexDestination index, IReadOnlyCollection<DossierVersion> versions,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(versions);
+        return work.ReadAsync(ScopeOf(index.WorkspaceId), async session =>
+        {
+            IndexEntry retained = await IndexCatalogs.RequireAsync(session, index.ShortKey, cancellationToken).ConfigureAwait(false);
+            return await session.Dossiers.RetainedAsync(retained.ShortKey, versions, cancellationToken).ConfigureAwait(false);
+        }, cancellationToken);
+    }
 
     /// <summary>
     /// Lists current dossier metadata without loading authored page bodies.

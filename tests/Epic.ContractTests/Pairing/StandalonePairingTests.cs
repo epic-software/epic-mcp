@@ -1,6 +1,6 @@
 using Epic.Index;
 using Epic.Index.Domain;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 
 namespace Epic.ContractTests.Pairing;
 

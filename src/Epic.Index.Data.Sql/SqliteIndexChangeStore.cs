@@ -80,22 +80,13 @@ internal sealed class SqliteIndexChangeStore(IDbContextFactory<IndexDbContext> f
             }
 
             var admit = (DocumentAdmissionDecision.Admit)decision;
-            Guid destination = admit.FolderId ?? Make(folders, shortKey, folder.Name);
-            IndexDocument staged = documents.Add(shortKey, destination, metadata, document.Digest, document.Bytes);
+            IndexDocument staged = admit.Stage(folders, documents, folder, metadata, document.Digest, document.Bytes);
 
             // The request ID is also the upload ID, so an upload through another door cannot take it afterwards.
             documents.AddReceipt(new(document.RequestId, document.Destination, metadata.Id.Value, staged.FolderId, metadata.OriginalFileName,
                 metadata.Size), request.Entry.Fingerprint);
             return new RequestStaging<IndexChangeRefusal>.Staged(IndexReceipts.DocumentAdded(document, folderMade: admit.FolderId is null));
         }, cancellationToken);
-    }
-
-    // The folder is admitted as one that is made on its own, and commits with its first document.
-    private static Guid Make(FolderRepository folders, string shortKey, string name)
-    {
-        var added = Folder.Admit(name);
-        folders.Add(shortKey, added);
-        return added.Id;
     }
 
     private IndexChange Write(Guid workspace, IndexRequest request, Func<IndexDbContext, RequestTrace> trace,

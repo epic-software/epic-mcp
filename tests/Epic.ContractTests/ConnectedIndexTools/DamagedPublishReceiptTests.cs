@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Epic.ContractTests.ConnectedMode;
 using Epic.ContractTests.IndexPublishing;
 using Epic.Index;
+using Epic.Modules.Index.Pairing;
 using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
@@ -31,7 +32,7 @@ public sealed class DamagedPublishReceiptTests
     public async Task Publish_KeptReceiptHoldsHalfOfASurrogatePair_IsRefusedAsAStorageFailure(string before, CancellationToken cancellationToken)
     {
         // Arrange
-        string plan = TransferSamples.Plan().Text;
+        string plan = TransferSamples.Plan().ToText();
         var kept = new InMemoryPublishReceipts();
         await using (IndexPublishingSession first = await IndexPublishingSession.StartAsync(new ScriptedIndexPairing(), kept, cancellationToken, "accept"))
         {

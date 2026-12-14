@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Epic.Index.Domain;
 
 namespace Epic.Index;
@@ -29,7 +30,7 @@ public static class IndexRequestFingerprint
     /// </summary>
     internal static string Dossier(DossierRevision revision)
     {
-        JsonElement draft = JsonSerializer.SerializeToElement(DossierMapping.ToDraft(revision), JsonSerializerOptions.Web);
+        JsonElement draft = JsonSerializer.SerializeToElement(PersistedDraft(revision), JsonSerializerOptions.Web);
         return DossierVersion + "/" + Write(writer => WriteCanonical(writer, draft));
     }
 
@@ -38,7 +39,7 @@ public static class IndexRequestFingerprint
     /// </summary>
     public static bool MatchesUnversionedDossier(string retainedHash, DossierRevision revision) =>
         retainedHash.Length == 64 && string.Equals(retainedHash, Digest(JsonSerializer.SerializeToUtf8Bytes(
-            DossierMapping.ToDraft(revision), JsonSerializerOptions.Web)), StringComparison.Ordinal);
+            PersistedDraft(revision), JsonSerializerOptions.Web)), StringComparison.Ordinal);
 
     /// <summary>
     /// Writes the retained upload layout including the optional executive-summary suffix.
@@ -84,6 +85,49 @@ public static class IndexRequestFingerprint
 
         return Digest(buffer.WrittenSpan);
     }
+
+    // The order here is also the original unversioned byte layout. Never serialize a wire DTO
+    // into a receipt. A display-only field added to a draft must not invalidate earlier retries.
+    private static object PersistedDraft(DossierRevision revision) => new
+    {
+        DossierId = revision.Dossier.Id,
+        revision.RevisionId,
+        revision.ExpectedRevisionId,
+        revision.Dossier.Title,
+        revision.Dossier.Description,
+        revision.Dossier.ExecutiveSummary,
+        MainPage = Page(revision.MainPage),
+        Subpages = revision.Subpages.Select(link => new RetainedLink(Page(link.Page), link.WhenToRead, link.ParentPageId)),
+        SourceIds = revision.SourceIds.Select(id => id.Value),
+        Statements = revision.Statements.Select(statement => new
+        {
+            Id = statement.StatementId,
+            statement.RevisionId,
+            Markdown = statement.Content,
+            Sources = statement.SourceReferences.Select(source => new
+            {
+                source.Title,
+                source.Publication,
+                source.PublishedOn,
+                source.Locator,
+                DocumentId = source.DocumentId?.Value,
+                source.PassageLocation,
+                source.ExactPassage,
+                source.RetrievedAt
+            })
+        })
+    };
+
+    private static object Page(DossierPage page) => new
+    {
+        page.Id,
+        page.Title,
+        Markdown = page.Content,
+        Embeds = page.StatementEmbeds.Select(embed => new { StatementRevisionId = embed.RevisionId, Offset = embed.MarkdownOffset })
+    };
+
+    private sealed record RetainedLink(object Page, string WhenToRead,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ParentPageId);
 
     // Object members are written in ordinal name order and arrays keep their order, so equal drafts hash equally.
     private static void WriteCanonical(Utf8JsonWriter writer, JsonElement value)

@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Diagnostics.Metrics;
 using Epic.Infra.Sqlite;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -12,6 +13,46 @@ namespace Epic.ContractTests;
 [Property("Requirement", "module-data-sql")]
 public sealed class SqliteUnitOfWorkTests
 {
+    /// <summary>
+    /// Each completed write reports bounded dimensions, independently of its database file or payload.
+    /// </summary>
+    [Test]
+    public async Task Write_ReportsQueueAcquisitionAndHoldSeparately()
+    {
+        using var directory = new TemporaryDirectory();
+        Factory factory = Prepare(directory.Path);
+        var work = new SqliteUnitOfWork<OperationContext>(factory, QueryTrackingBehavior.NoTracking);
+        int thread = Environment.CurrentManagedThreadId;
+        var samples = new List<(double Seconds, string Tags)>();
+        using (var listener = new MeterListener())
+        {
+            listener.InstrumentPublished = (instrument, source) =>
+            {
+                if (instrument.Meter.Name == "Epic.Infra.Sqlite" && instrument.Name == "epic.sqlite.write.duration")
+                {
+                    source.EnableMeasurementEvents(instrument);
+                }
+            };
+            listener.SetMeasurementEventCallback<double>((_, seconds, tags, _) =>
+            {
+                if (Environment.CurrentManagedThreadId == thread)
+                {
+                    samples.Add((seconds, string.Join(",", tags.ToArray().Select(pair => $"{pair.Key}={pair.Value}"))));
+                }
+            });
+            listener.Start();
+            work.Write(_ => new SqliteWrite<bool>(true, HasWrite: true), static (_, _) => null, default);
+        }
+
+        await Assert.That(samples.All(sample => sample.Seconds >= 0)).IsTrue();
+        await Assert.That(samples.Select(sample => sample.Tags)).IsEquivalentTo(
+        [
+            "context=OperationContext,phase=queue,outcome=committed",
+            "context=OperationContext,phase=acquire,outcome=committed",
+            "context=OperationContext,phase=hold,outcome=committed"
+        ], CollectionOrdering.Matching);
+    }
+
     [Test]
     public async Task ReadOnlySnapshot_KeepsBothReadsConsistentWhileAnotherConnectionWrites()
     {

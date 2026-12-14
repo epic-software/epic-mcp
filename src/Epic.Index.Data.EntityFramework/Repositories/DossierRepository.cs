@@ -37,6 +37,27 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
             .ToArrayAsync(cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<DossierVersion>> RetainedAsync(string shortKey, IReadOnlyCollection<DossierVersion> versions,
+        CancellationToken cancellationToken)
+    {
+        var requested = versions.ToHashSet();
+        var found = new HashSet<DossierVersion>();
+        // Bound provider parameter counts even for an index with many differing heads.
+        foreach (Guid[] ids in requested.Select(version => version.RevisionId).Distinct().Chunk(500))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            DossierVersion[] candidates = await db.DossierRevisions
+                .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.Dossier.IndexKey, shortKey)
+                    && ids.Contains(row.RevisionId))
+                .Select(row => new DossierVersion(row.Dossier.DossierId, row.RevisionId))
+                .ToArrayAsync(cancellationToken).ConfigureAwait(false);
+            found.UnionWith(candidates.Where(requested.Contains));
+        }
+
+        return found;
+    }
+
     /// <inheritdoc/>
     public async Task<ISavedDossier?> FindAsync(string shortKey, Guid dossierId, Guid? revisionId, CancellationToken cancellationToken)
     {

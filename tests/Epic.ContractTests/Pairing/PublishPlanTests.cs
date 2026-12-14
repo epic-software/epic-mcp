@@ -1,5 +1,6 @@
 using Epic.Index;
 using Epic.Index.Domain;
+using Epic.Index.Pairing;
 using Epic.Modules.Index.Pairing;
 using Epic.Testing;
 
@@ -46,7 +47,7 @@ public sealed class PublishPlanTests
         [
             new TransferStep(PairedKind.Index, "designs", "Technical designs", TransferFate.Done),
             new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.Done),
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Done, null, null, s_two)
         ], CollectionOrdering.Matching);
         await Assert.That(plan.WouldLeave).IsEmpty();
@@ -139,7 +140,7 @@ public sealed class PublishPlanTests
         await Assert.That(plan.WouldLeave).IsEquivalentTo(
         [
             new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left,
-                "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2."),
+                "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2.") { Folder = Reports },
             new TransferStep(PairedKind.Dossier, naming.ToString("D"), "A names the clash", TransferFate.Left,
                 "It names a source that was left: adr-0042.md."),
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "B changed in both", TransferFate.Left,
@@ -179,7 +180,7 @@ public sealed class PublishPlanTests
         await Assert.That(plan.WouldSend).IsEmpty();
         await Assert.That(plan.WouldLeave).IsEquivalentTo(
         [
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.TwoContents(8)),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.TwoContents(8)) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
                 "It names a source that was left: adr-0042.md.", onHost)
         ], CollectionOrdering.Matching);
@@ -364,13 +365,14 @@ public sealed class PublishPlanTests
         PublishPlan mine = await places.Pairing.PlanAsync(s_index, s_dossier, true, cancellationToken);
 
         // Act
-        PublishPlanReference? readWhole = PublishPlanText.Read(whole.Text);
-        PublishPlanReference? readMine = PublishPlanText.Read(mine.Text);
+        PublishPlanReference? readWhole = PublishPlanText.Read(whole.ToText());
+        PublishPlanReference? readMine = PublishPlanText.Read(mine.ToText());
 
         // Assert
+        await Assert.That(whole.Digest).IsEqualTo("D6C7C75A4C7BA20B7F4C36F611A10E2526282F93E637E6C45938A9F75E6D1DA2");
         await Assert.That(readWhole).IsEqualTo(new PublishPlanReference(s_index, null, false, whole.Digest));
         await Assert.That(readMine).IsEqualTo(new PublishPlanReference(s_index, s_dossier, true, mine.Digest));
-        await Assert.That(whole.Text).IsEqualTo($"publish-v1.plain.{whole.Digest}@epic://index/5f1c2c1e-8b0a-4f43-9f55-0f6b9d2f7a10/designs");
+        await Assert.That(whole.ToText()).IsEqualTo($"publish-v1.plain.{whole.Digest}@epic://index/5f1c2c1e-8b0a-4f43-9f55-0f6b9d2f7a10/designs");
     }
 
     /// <summary>
@@ -530,8 +532,8 @@ public sealed class PublishPlanTests
         PublishPlan plan = await places.Pairing.PlanAsync(s_index, null, false, cancellationToken);
 
         // Assert
-        await Assert.That(compared.Plan!.Text).IsEqualTo(plan.Text);
-        await Assert.That(compared.Plan.WouldSend).IsEquivalentTo(plan.WouldSend, CollectionOrdering.Matching);
+        await Assert.That(compared.Plan!.ToText()).IsEqualTo(plan.ToText());
+        await Assert.That(compared.Plan!.WouldSend).IsEquivalentTo(plan.WouldSend, CollectionOrdering.Matching);
         await Assert.That(compared.Comparison).IsSameReferenceAs(compared.Plan.Comparison);
     }
 
@@ -680,6 +682,23 @@ public sealed class PublishPlanTests
         await Assert.That((later.WouldSend.Single().PreviousRevision, later.WouldSend.Single().Revision)).IsEqualTo(((Guid?)newer, step.Revision));
         await Assert.That(later.Digest).IsNotEqualTo(plan.Digest);
         await Assert.That((plan.PublishMine, plan.WouldLeave.Count)).IsEqualTo((true, 0));
+    }
+
+    /// <summary>
+    /// The plan reuses source evidence for one comparison and verifies it again on a later call.
+    /// </summary>
+    [Test]
+    public async Task Plan_OneDossierReadsItsSourcesOncePerComparison(CancellationToken cancellationToken)
+    {
+        PairedPlaces places = WithLocalWork();
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            PublishPlan plan = await places.Pairing.PlanAsync(s_index, s_dossier, false, cancellationToken);
+            await Assert.That(plan.WouldSend.Count).IsGreaterThan(0);
+            await Assert.That(places.ThisPc.OriginalReads).IsEqualTo(0);
+            // One read for the local head and one to check that the host head is retained here.
+            await Assert.That(places.ThisPc.DossierReads).IsEqualTo(attempt * 2);
+        }
     }
 
     // An index in both places with a document and a second revision of a dossier that only this PC has.

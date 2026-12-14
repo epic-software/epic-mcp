@@ -1,7 +1,7 @@
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Infra.Hosted.Http;
 using Epic.Mcp;
-using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
 using Epic.Requests;
 

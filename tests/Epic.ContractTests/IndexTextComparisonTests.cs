@@ -549,6 +549,25 @@ public sealed class IndexTextComparisonTests : IDisposable
 
     [Test]
     [EpicRequirement("index-dossier-revisions")]
+    public async Task DossiersRetainedAsync_OnlyTheExactIndexKeyMatches()
+    {
+        // Arrange
+        await ArrangeAsync();
+        using TrailingSpaceContext db = Open();
+        var session = new IndexSession(db, s_workspace, null);
+        var version = new DossierVersion(s_dossier, s_firstRevision);
+
+        // Act
+        IReadOnlySet<DossierVersion> exact = await session.Dossiers.RetainedAsync(Key, [version], CancellationToken.None);
+        IReadOnlySet<DossierVersion> padded = await session.Dossiers.RetainedAsync(KeyWithSpace, [version], CancellationToken.None);
+
+        // Assert
+        await Assert.That(exact).IsEquivalentTo([version]);
+        await Assert.That(padded).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
     public async Task DossiersFindAsync_KeyWithSpaceAtTheEnd_FindsNoDossier()
     {
         // Arrange

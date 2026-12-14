@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 using Epic.Testing;
 using ModelContextProtocol.Protocol;
 

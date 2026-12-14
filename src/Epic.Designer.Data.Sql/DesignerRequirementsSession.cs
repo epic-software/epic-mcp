@@ -44,13 +44,18 @@ internal sealed class DesignerRequirementsSession(DesignerDbContext db) : IDesig
     }, workspaceId, value.Id);
 
     /// <inheritdoc />
-    public void Save(StepRequirement value) => DesignerRows.Put(db, new StepRequirementRow
+    public void Save(StepRequirement value) => DesignerRows.Put(db, Row(value), value.WorkspaceId, value.StepId, value.RequirementId);
+
+    /// <summary>
+    /// Shares the link layout between insert-only creation and later edits.
+    /// </summary>
+    internal static StepRequirementRow Row(StepRequirement value) => new()
     {
         WorkspaceId = value.WorkspaceId,
         StepId = value.StepId,
         RequirementId = value.RequirementId,
         UnlinkedAtUtc = value.UnlinkedAtUtc
-    }, value.WorkspaceId, value.StepId, value.RequirementId);
+    };
 
     /// <inheritdoc />
     public ProcessStep[] StepsForRequirement(Guid workspaceId, string requirementId)

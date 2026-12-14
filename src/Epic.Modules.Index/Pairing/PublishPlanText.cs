@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Pairing;
 
 namespace Epic.Modules.Index.Pairing;
 

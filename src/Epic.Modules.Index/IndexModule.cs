@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Index.Requests;
 using Epic.Infra.Hosted.SignIn;
 using Epic.Mcp;
@@ -164,7 +165,13 @@ public sealed class IndexModule : IMcpModule
                 provider.GetRequiredService<IIndexDossiers>()),
             provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress, static () => SignInScope.SentAs));
         server.Services.AddTransient<IndexReads>();
-        server.Services.TryAddSingleton<IIndexPairing>(static provider => new IndexPairing(provider.GetRequiredService<IndexStorages>()));
+        server.Services.TryAddSingleton<IIndexPairing>(static provider =>
+        {
+            IndexStorages storages = provider.GetRequiredService<IndexStorages>();
+            return new IndexPairing(new StoragePlace(storages.Local),
+                storages.Connected ? new StoragePlace(storages.For(IndexStorage.Connected)) : null,
+                storages.HostAddress, storages.SignedInAs);
+        });
         // A typed request changes the indexes on this PC, also on an installation that is connected to a host.
         RequestRegistry<IndexRequestOperations> requests = IndexRequestCatalog.Create(
             Connected ? InstallationKind.Connected : InstallationKind.Standalone);

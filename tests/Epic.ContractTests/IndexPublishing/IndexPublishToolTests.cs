@@ -3,6 +3,7 @@ using System.Threading.RateLimiting;
 using Epic.ContractTests.ConnectedMode;
 using Epic.Database.Migrations;
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -29,7 +30,7 @@ public sealed class IndexPublishToolTests
 {
     private const string Tool = "index_publish";
 
-    private static string Plan => TransferSamples.Plan().Text;
+    private static string Plan => TransferSamples.Plan().ToText();
 
     private static string KeptPlan => PublishPlanText.KeptUnder(Plan, ConnectedIndex.Settings.Address.ToString());
 

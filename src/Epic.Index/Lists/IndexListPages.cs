@@ -17,14 +17,11 @@ namespace Epic.Index.Lists;
 /// workspace in the list, and every document its folder.</para>
 /// <para>A cursor names the list and the identity of the last entry of its page. The next page starts behind that
 /// entry in the list as it is then, so an entry that was created in between shifts nothing.</para>
-/// <para>The title of a dossier can change between two pages, and in the order of the titles a dossier that moves to the
-/// end would take the cursor along past the ones that were not listed yet. So the pages of dossiers are cut in the order
-/// of their IDs, whatever order the caller gives, and the reader sorts the whole list. The entries of the other lists do
-/// not change after they were created.</para>
+/// <para>Each list is paged by immutable identity. Renaming a document, dossier or workspace between requests
+/// must never carry the cursor past an unseen entry. Readers restore display order after joining the pages.</para>
 /// <para>The caller gives lists in which no two entries have the same identity (an index: workspace and short key;
-/// a workspace, a folder, a document, a dossier: its ID), compared by ordinal, and gives them in the same order for every
-/// page of one read. The Index operations give such lists. With two entries of one identity the pages after the
-/// second start behind the first, and the list does not end.</para>
+/// a workspace, a folder, a document, a dossier: its ID), compared by ordinal. With two entries of one identity
+/// the pages after the second start behind the first, and the list does not end.</para>
 /// </remarks>
 public static class IndexListPages
 {
@@ -57,8 +54,10 @@ public static class IndexListPages
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(request);
-        var indexes = new Listed<IndexEntry>(Indexes, catalog.Indexes, static index => $"{index.WorkspaceId:D}.{index.ShortKey}");
-        var workspaces = new Listed<IndexWorkspace>(Workspaces, catalog.Workspaces, static workspace => workspace.Id.ToString("D"));
+        var indexes = new Listed<IndexEntry>(Indexes, [.. catalog.Indexes.OrderBy(static index => index.WorkspaceId)
+            .ThenBy(static index => index.ShortKey, StringComparer.Ordinal)], static index => $"{index.WorkspaceId:D}.{index.ShortKey}");
+        var workspaces = new Listed<IndexWorkspace>(Workspaces, [.. catalog.Workspaces.OrderBy(static workspace => workspace.Id)],
+            static workspace => workspace.Id.ToString("D"));
         Places places = Measure(indexes, workspaces, request, s_emptyCatalogBytes);
         return new(places.Second(workspaces), places.First(indexes), places.Next);
     }
@@ -74,8 +73,9 @@ public static class IndexListPages
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(request);
-        var documents = new Listed<IndexDocument>(Documents, sources.Documents, static document => document.Id);
-        var folders = new Listed<IndexFolder>(Folders, sources.Folders, static folder => folder.Id.ToString("D"));
+        var documents = new Listed<IndexDocument>(Documents, [.. sources.Documents.OrderBy(static document => document.Id, StringComparer.Ordinal)],
+            static document => document.Id);
+        var folders = new Listed<IndexFolder>(Folders, [.. sources.Folders.OrderBy(static folder => folder.Id)], static folder => folder.Id.ToString("D"));
         Places places = Measure(documents, folders, request, s_emptySourcesBytes);
         return new(places.Second(folders), places.First(documents), places.Next);
     }

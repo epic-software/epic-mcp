@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using Epic.Index.Pairing;
 using Epic.Modules.Index.Pairing;
 
 namespace Epic.Modules.Index.Publishing;
@@ -46,6 +47,6 @@ internal sealed record LocalCopyComparisonResult(
         IReadOnlyList<TransferStep> leave = plan?.WouldLeave ?? [];
         return new(LocalCopyIndex.From(comparison.Index), comparison.DossierId, comparison.OnThisPc, comparison.OnTheHost,
             comparison.WorkspaceOnThisPc, comparison.WorkspaceOnTheHost, [.. comparison.Things.Select(LocalCopyThing.From)],
-            send.Count > 0 ? plan?.Text : null, [.. send.Select(LocalCopyStep.From)], [.. leave.Select(LocalCopyStep.From)]);
+            send.Count > 0 ? plan?.ToText() : null, [.. send.Select(LocalCopyStep.From)], [.. leave.Select(LocalCopyStep.From)]);
     }
 }

@@ -1,6 +1,6 @@
 using Epic.Index;
 using Epic.Index.Domain;
-using Epic.Modules.Index.Pairing;
+using Epic.Index.Pairing;
 using Epic.Testing;
 
 namespace Epic.ContractTests.Pairing;
@@ -78,7 +78,7 @@ public sealed class IndexPublishTests
         [
             new TransferStep(PairedKind.Index, "designs", "Technical designs", TransferFate.Done),
             new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.Done),
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Done, null, null, s_three)
         ], CollectionOrdering.Matching);
         await Assert.That(transfer.Stopped).IsNull();
@@ -216,8 +216,8 @@ public sealed class IndexPublishTests
         await Assert.That(stopped.Steps).IsEquivalentTo(
         [
             new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.Done),
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done),
-            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Left, InMemoryPlace.Throttled),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done) { Folder = Reports },
+            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Left, InMemoryPlace.Throttled) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left, PairingTexts.RunStopped)
         ], CollectionOrdering.Matching);
         await Assert.That(rest.WouldSend.Select(step => step.Name)).IsEquivalentTo(["adr-0043.md", "Hosted MCP"], CollectionOrdering.Matching);
@@ -253,8 +253,8 @@ public sealed class IndexPublishTests
         await Assert.That(again.Steps).IsEquivalentTo(
         [
             new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.AlreadyThere),
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.AlreadyThere),
-            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Done),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.AlreadyThere) { Folder = Reports },
+            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Done) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Done, null, null, s_one)
         ], CollectionOrdering.Matching);
         IndexSources onHost = await places.Host.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
@@ -295,8 +295,8 @@ public sealed class IndexPublishTests
         await Assert.That(stopped.Steps).IsEquivalentTo(
         [
             new TransferStep(PairedKind.Folder, Reports, Reports, TransferFate.Done),
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done),
-            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Left, PairingTexts.RunStopped),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done) { Folder = Reports },
+            new TransferStep(PairedKind.Document, Second, "adr-0043.md", TransferFate.Left, PairingTexts.RunStopped) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left, PairingTexts.RunStopped)
         ], CollectionOrdering.Matching);
         await Assert.That((asked, writesOfTheHost)).IsEqualTo((3, 2));
@@ -638,7 +638,7 @@ public sealed class IndexPublishTests
         IndexTransfer transfer = await places.Pairing.PublishAsync(plan, s_allowed, cancellationToken);
 
         // Assert
-        await Assert.That(transfer.Steps).IsEquivalentTo([new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done)]);
+        await Assert.That(transfer.Steps).IsEquivalentTo([new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Done) { Folder = Reports }]);
         IndexSources onHost = await places.Host.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
         await Assert.That(onHost.Folders.Single().Name).IsEqualTo("REPORTS");
         await Assert.That(onHost.Documents.Single().FolderId).IsEqualTo(onHost.Folders.Single().Id);
@@ -663,10 +663,10 @@ public sealed class IndexPublishTests
         // Assert
         await Assert.That(transfer.Steps).IsEquivalentTo(
         [
-            new TransferStep(PairedKind.Document, Third, "adr-0043.md", TransferFate.Done),
+            new TransferStep(PairedKind.Document, Third, "adr-0043.md", TransferFate.Done) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_other.ToString("D"), "Other dossier", TransferFate.Done, null, null, s_otherRevision),
             new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left,
-                "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2."),
+                "The host has another document named adr-0042.md in folder Reports, under the ID bbbbbbb2.") { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
                 "It names a source that was left: adr-0042.md.")
         ], CollectionOrdering.Matching);
@@ -696,9 +696,9 @@ public sealed class IndexPublishTests
         // Assert
         await Assert.That(transfer.Steps).IsEquivalentTo(
         [
-            new TransferStep(PairedKind.Document, Third, "adr-0043.md", TransferFate.Done),
+            new TransferStep(PairedKind.Document, Third, "adr-0043.md", TransferFate.Done) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_other.ToString("D"), "Other dossier", TransferFate.Done, null, null, s_otherRevision),
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.TwoContents(8)),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, PairingTexts.TwoContents(8)) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
                 "It names a source that was left: adr-0042.md.")
         ], CollectionOrdering.Matching);
@@ -746,8 +746,8 @@ public sealed class IndexPublishTests
         // Assert
         await Assert.That(transfer.Steps).IsEquivalentTo(
         [
-            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, "A document with that filename already exists in this folder."),
-            new TransferStep(PairedKind.Document, Third, "adr-0043.md", TransferFate.Done),
+            new TransferStep(PairedKind.Document, First, "adr-0042.md", TransferFate.Left, "A document with that filename already exists in this folder.") { Folder = Reports },
+            new TransferStep(PairedKind.Document, Third, "adr-0043.md", TransferFate.Done) { Folder = Reports },
             new TransferStep(PairedKind.Dossier, s_dossier.ToString("D"), "Hosted MCP", TransferFate.Left,
                 "It names a source that was left: adr-0042.md."),
             new TransferStep(PairedKind.Dossier, s_other.ToString("D"), "Other dossier", TransferFate.Done, null, null, s_otherRevision)

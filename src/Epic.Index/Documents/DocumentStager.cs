@@ -60,21 +60,8 @@ internal static class DocumentStager
         {
             DocumentAdmissionDecision.Refused refused => new DocumentStaging.Refused(refused.Reason),
             DocumentAdmissionDecision.AlreadyThere there => new DocumentStaging.AlreadyThere(there.Document),
-            DocumentAdmissionDecision.Admit admit => Stage(admit)
+            DocumentAdmissionDecision.Admit admit => new DocumentStaging.Staged(
+                admit.Stage(session.Folders, session.Documents, folder, document, digest, bytes))
         };
-
-        DocumentStaging.Staged Stage(DocumentAdmissionDecision.Admit admit)
-        {
-            Guid folderId = admit.FolderId ?? Make(session, admit.Index.ShortKey, (FolderChoice.Named)folder);
-            return new(session.Documents.Add(admit.Index.ShortKey, folderId, document, digest, bytes));
-        }
-    }
-
-    // The folder is admitted as one that is made on its own, and commits with its first document.
-    private static Guid Make(IIndexSession session, string shortKey, FolderChoice.Named named)
-    {
-        var added = Folder.Admit(named.Name);
-        session.Folders.Add(shortKey, added);
-        return added.Id;
     }
 }

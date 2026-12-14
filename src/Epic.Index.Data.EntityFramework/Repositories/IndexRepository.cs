@@ -47,7 +47,7 @@ public sealed class IndexRepository(IndexDataContext db, Guid workspace) : IInde
             indexes = indexes.Where(row => allowed.Contains(row.WorkspaceId));
         }
 
-        return indexes.OrderBy(row => row.Title).ThenBy(row => row.IndexKey)
+        return indexes.OrderBy(row => row.Title).ThenBy(row => row.IndexKey).ThenBy(row => row.WorkspaceId)
             .Select(row => new IndexEntry(row.WorkspaceId, row.IndexKey, row.Title, row.Description)).ToArrayAsync(cancellationToken);
     }
 

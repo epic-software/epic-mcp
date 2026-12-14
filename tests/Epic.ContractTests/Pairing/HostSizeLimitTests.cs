@@ -1,5 +1,6 @@
 using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
+using Epic.Index.Pairing;
 using Epic.Modules.Index.Pairing;
 using Epic.Testing;
 using Epic.Workspace.Data.Sql;

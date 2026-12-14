@@ -39,6 +39,11 @@ internal sealed class DesignerQueryLog : ILoggerProvider, ILogger
     internal void Clear() => _commands.Clear();
 
     /// <summary>
+    /// Counts queries independently of the number of inserts in the same operation.
+    /// </summary>
+    internal int ReadCount => _commands.Count(command => command.Contains("SELECT ", StringComparison.Ordinal));
+
+    /// <summary>
     /// Reads the generated WHERE clauses for a selected table.
     /// </summary>
     internal string[] Predicates(string table) => _commands.Where(command => command.Contains($"FROM \"{table}\"", StringComparison.Ordinal))
