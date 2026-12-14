@@ -121,6 +121,7 @@ internal sealed class ConnectedIndexServer : IAsyncDisposable
         string database = localDatabase ?? Path.Combine(Path.GetTempPath(), Path.GetRandomFileName(), "epic.db");
         var local = new IndexTestApplication(new IndexTestStore(database, new SqliteWorkspaceCatalogQueryService(database)));
         builder.Services.AddSingleton<IIndexCatalogs>(local.Catalogs);
+        builder.Services.AddSingleton<IIndexAccess>(local.Catalogs);
         builder.Services.AddSingleton<IIndexDocuments>(local.Documents);
         builder.Services.AddSingleton(local.Summaries);
         builder.Services.AddSingleton<IIndexDossiers>(local.Dossiers);

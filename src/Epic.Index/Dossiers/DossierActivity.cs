@@ -57,6 +57,9 @@ public sealed record DossierActivityResult(DossierActivityEntry[] Revisions, int
 
 public sealed partial class IndexDossiers
 {
+    // Keep batches of long labels small even when their JSON encodes compactly.
+    private const int MaximumActivityText = 1024 * 1024;
+    private const int ChangeText = 64;
 
     // Leave room for the enclosing JSON and the continuation even when the first revision has many changes.
     private const int ActivityEnvelopeBytes = 256;
@@ -87,11 +90,18 @@ public sealed partial class IndexDossiers
         DossierActivitySnapshot[] snapshots = await store.ReadDossierActivityAsync(workspaceId, shortKey, dossierId, beforeSequence,
             DossierActivityResult.MaximumRevisions + 1, cancellationToken).ConfigureAwait(false);
         var revisions = new List<DossierActivityEntry>();
+        long text = 0;
         long bytes = ActivityEnvelopeBytes;
         foreach ((int index, DossierActivitySnapshot current) in snapshots.Take(DossierActivityResult.MaximumRevisions).Index())
         {
-            var entry = new DossierActivityEntry(current.RevisionId, current.Sequence, current.CreatedAtUtc,
-                Changes(current, snapshots.ElementAtOrDefault(index + 1)));
+            DossierActivityChange[] changes = Changes(current, snapshots.ElementAtOrDefault(index + 1));
+            text += changes.Sum(static change => ChangeText + (long)(change.Subject?.Length ?? 0));
+            if (revisions.Count > 0 && text > MaximumActivityText)
+            {
+                break;
+            }
+
+            var entry = new DossierActivityEntry(current.RevisionId, current.Sequence, current.CreatedAtUtc, changes);
             int size = DossierAnswerBounds.Bytes(entry) + 1;
             if (size > IndexListPages.MaximumPageBytes - bytes)
             {

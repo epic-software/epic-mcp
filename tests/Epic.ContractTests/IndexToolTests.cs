@@ -24,8 +24,8 @@ public sealed class IndexToolTests : IDisposable
     private const string Passage = "An exact passage.";
     private static readonly Guid s_workspace = new("40000000-0000-0000-0000-0000000000ab");
 
-    // The tools that a model may call and whose result holds text that the caller did not send in the same call. A new
-    // tool that returns such text belongs here. The others return what their caller sent, or answer the app view alone.
+    // Structured results that carry text the caller did not send. The connected model copy tools carry such text
+    // too, as JSON in a text block, and their wire contracts are exercised in IndexPublishing.
     private static readonly string[] s_framed =
     [
         "index_catalog", "index_sources", "index_document_read", "index_document_summary_read", "index_document_summary_save",
@@ -50,6 +50,7 @@ public sealed class IndexToolTests : IDisposable
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C15")]
     public async Task Tools_SeededIndex_MatchTheDeclaredOutputSchemas(CancellationToken cancellationToken)
     {
         // Arrange
@@ -117,7 +118,7 @@ public sealed class IndexToolTests : IDisposable
         await Assert.That(framed).IsEquivalentTo(s_framed);
         string[] described = [.. declared.Values.Where(tool => tool.Description!.EndsWith(ThirdPartyText.ToolDescription, StringComparison.Ordinal))
             .Select(tool => tool.Name)];
-        await Assert.That(described).IsEquivalentTo(s_framed);
+        await Assert.That(described).IsEquivalentTo([.. s_framed, "index_fetch", "index_publish_preview", "index_publish"]);
     }
 
     /// <summary>

@@ -108,6 +108,7 @@ internal sealed class IndexRequestDoor : IAsyncDisposable
         {
             services.AddSingleton<ILoggerProvider>(log);
             services.AddSingleton<IIndexCatalogs>(local.Catalogs);
+            services.AddSingleton<IIndexAccess>(local.Catalogs);
             services.AddSingleton<IIndexDocuments>(local.Documents);
             services.AddSingleton(local.Summaries);
             services.AddSingleton<IIndexDossiers>(local.Dossiers);

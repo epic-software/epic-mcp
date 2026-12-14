@@ -354,7 +354,9 @@ public sealed class WorkItemIndexTests : IDisposable
         {
             services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(database));
             services.AddIndexDataSql(database);
-            services.AddSingleton<IIndexCatalogs, IndexCatalogs>();
+            services.AddSingleton<IndexCatalogs>();
+            services.AddSingleton<IIndexCatalogs>(static provider => provider.GetRequiredService<IndexCatalogs>());
+            services.AddSingleton<IIndexAccess>(static provider => provider.GetRequiredService<IndexCatalogs>());
             services.AddSingleton<IndexSummaries>();
             services.AddSingleton<IIndexDossiers, IndexDossiers>();
             services.AddSingleton<IIndexDocuments, IndexDocuments>();

@@ -25,6 +25,7 @@ internal sealed class IndexTestApplication(IndexTestStore store)
             RegisteredTools.InvokeAsync(new IndexModule(NoDatabase.Path), services =>
             {
                 services.AddSingleton<IIndexCatalogs>(Application.Catalogs);
+                services.AddSingleton<IIndexAccess>(Application.Catalogs);
                 services.AddSingleton<IIndexDocuments>(Application.Documents);
                 services.AddSingleton(Application.Summaries);
                 services.AddSingleton<IIndexDossiers>(Application.Dossiers);

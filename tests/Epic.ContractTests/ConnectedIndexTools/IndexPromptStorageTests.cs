@@ -83,6 +83,7 @@ public sealed partial class IndexPromptStorageTests
         await using InMemoryMcpSession session = await InMemoryMcpSession.StartAsync(new IndexModule(NoDatabase.Path), services =>
         {
             services.AddSingleton<IIndexCatalogs>(local.Catalogs);
+            services.AddSingleton<IIndexAccess>(local.Catalogs);
             services.AddSingleton<IIndexDocuments>(local.Documents);
             services.AddSingleton(local.Summaries);
             services.AddSingleton<IIndexDossiers>(local.Dossiers);

@@ -203,7 +203,8 @@ public sealed class IndexPromptResourceTests : IDisposable
             builder.Logging.ClearProviders();
             IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream())
                 .WithToolBoundary();
-            builder.Services.AddSingleton<IIndexCatalogs>(app.Catalogs).AddSingleton<IIndexDocuments>(app.Documents).AddSingleton(app.Summaries).AddSingleton<IIndexDossiers>(app.Dossiers)
+            builder.Services.AddSingleton<IIndexCatalogs>(app.Catalogs).AddSingleton<IIndexAccess>(app.Catalogs)
+                .AddSingleton<IIndexDocuments>(app.Documents).AddSingleton(app.Summaries).AddSingleton<IIndexDossiers>(app.Dossiers)
                 .AddSingleton(authorization);
             new IndexModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
             IHost host = builder.Build();
