@@ -1,6 +1,6 @@
 # Store provider tokens in macOS Keychain
 
-Epic reads provider tokens from the host process environment. On macOS, you can use a launcher to read a token from Keychain and pass it to Epic. This keeps that token out of the launcher file and client configuration. For Windows and Linux, see [provider setup](provider-access.md) for using a trusted launching environment or a client credential store.
+Epic reads provider tokens from the host process environment. On macOS, you can use a launcher to read a token from Keychain and pass it to Epic. This keeps that token out of the launcher file and client configuration. For Windows and Linux, see [Codex CLI setup](provider-access.md#codex-cli-on-windows-and-linux).
 
 Start with an existing Epic stdio registration. This example uses an Azure DevOps PAT. For GitHub, use `EPIC_GITHUB_TOKEN` in the launcher and `epic-github-token` as the Keychain item name in each command. See [provider access](provider-access.md) for token scopes.
 
@@ -12,7 +12,13 @@ Start with an existing Epic stdio registration. This example uses an Azure DevOp
    security add-generic-password -a "$(id -un)" -s epic-ado-pat -w
    ```
 
-2. Open your client's existing Epic registration and note its command and arguments. Create `~/.epic/launch-mcp` in a directory only your account can write to. Replace `/absolute/path/to/original-command` with the registered command. For a packaged install, this is the path to `Epic.Mcp.Host`. For a source setup, use the existing Node executable and keep its arguments in the registration.
+2. Create a private directory for the launcher.
+
+   ```sh
+   mkdir -p "$HOME/.epic" && chmod 700 "$HOME/.epic"
+   ```
+
+3. Save this script as `~/.epic/launch-mcp`. Replace `/absolute/path/to/original-command` with the command in your existing registration, such as the packaged `Epic.Mcp.Host` or the `dotnet` executable in the example below.
 
    ```sh
    #!/bin/sh
@@ -30,13 +36,31 @@ Start with an existing Epic stdio registration. This example uses an Azure DevOp
    exec '/absolute/path/to/original-command' "$@"
    ```
 
-3. Make the launcher executable.
+4. Make the launcher executable.
 
    ```sh
    chmod 700 ~/.epic/launch-mcp
    ```
 
-4. In the same registration, replace the command with the absolute path to the launcher. Keep the server name, original arguments, and non-secret settings such as `EPIC_DATABASE`, `MCP_MODULES`, and `EPIC_PROVIDER_CREDENTIAL_SCOPES`. Remove only the stored token setting supplied by this launcher.
+5. In the same registration, replace the command with the absolute path to the launcher. Keep the server name, original arguments, and non-secret settings such as `EPIC_DATABASE`, `MCP_MODULES`, and `EPIC_PROVIDER_CREDENTIAL_SCOPES`. Remove only the stored token setting supplied by this launcher.
+
+   For example, a Codex registration for a published DLL starts with this command and argument.
+
+   ```toml
+   [mcp_servers.epic]
+   command = "/usr/local/share/dotnet/dotnet"
+   args = ["/Users/sam/Epic/Epic.Mcp.Host.dll"]
+   env = { MCP_MODULES = "reviews,workspace-catalog", EPIC_DATABASE = "/Users/sam/.epic/epic.db" }
+   ```
+
+   After putting `/usr/local/share/dotnet/dotnet` in the launcher's `exec` line, change only the command in this example.
+
+   ```toml
+   [mcp_servers.epic]
+   command = "/Users/sam/.epic/launch-mcp"
+   args = ["/Users/sam/Epic/Epic.Mcp.Host.dll"]
+   env = { MCP_MODULES = "reviews,workspace-catalog", EPIC_DATABASE = "/Users/sam/.epic/epic.db" }
+   ```
 
 If Keychain asks for access, check that the request is for the intended item and grant access for that lookup only. A persistent grant to `security` applies to the command-line tool and can also be used by other callers of that tool. [Apple's Keychain access guide](https://support.apple.com/en-euro/guide/keychain-access/kyca1243/mac)
 
@@ -57,7 +81,7 @@ Check that Keychain returns a nonempty value. This command reports whether the l
 )
 ```
 
-Restart your client. If your registration enables `workspace_catalog`, call it on that server to verify that the host opens the expected workspace catalog. To verify provider authentication, use the same server to make a read-only request for a known private resource on the provider you configured, such as a work item or pull request report.
+Restart your client and [verify provider access](provider-access.md#verify-provider-access) with a read-only request for private data.
 
 If you replace the stored token, update the same item with `-U` before the trailing `-w`, then restart your client.
 
