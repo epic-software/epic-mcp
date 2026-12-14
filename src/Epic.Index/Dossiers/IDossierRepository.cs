@@ -26,6 +26,25 @@ public interface IDossierRepository
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lists the current revision of a bounded number of the dossiers of an index behind a dossier identity, in the order
+    /// of the identities, without page bodies.
+    /// </summary>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="after">The dossier identity the list starts behind, or null to start at the first dossier.</param>
+    /// <param name="count">The most dossiers to list, at least 1.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>One entry for each dossier whose identity follows <paramref name="after"/>, at most <paramref name="count"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than 1.</exception>
+    /// <remarks>
+    /// It pages as <see cref="IIndexFolderRepository.ListAsync(string, Guid?, int, CancellationToken)"/> states. The
+    /// whole list, <see cref="ListHeadsAsync(string, CancellationToken)"/>, stays for a reader that wants it. The read
+    /// relies on every dossier having a revision, as a dossier is stored with its first revision in one unit and no
+    /// revision is removed: a dossier without one would make the answer shorter than <paramref name="count"/> and so end
+    /// the list early.
+    /// </remarks>
+    Task<IReadOnlyList<DossierEntry>> ListHeadsAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Finds a revision of a dossier in an index.
     /// </summary>
     /// <param name="shortKey">The workspace-relative index key.</param>

@@ -26,13 +26,20 @@ namespace Epic.ContractTests.ConnectedMode;
 /// adds none.</para>
 /// <para>It plays three hosts, by <see cref="Offered"/>: one that states every operation it serves, one that states a
 /// chosen few, and one from before the contract answer existed, which has no such answer.</para>
+/// <para>A host may answer a list in pages in one of two ways, and this one plays either: it cuts each page from the
+/// whole list that the Index operations give, in the order of that list, or it reads each page from its storage by key,
+/// in the order of the keys of the storage. Who reads the pages sorts the joined list in both cases.</para>
 /// </remarks>
 /// <param name="catalogs">Lists and creates the indexes and folders of the host.</param>
 /// <param name="documents">Keeps the documents of the host.</param>
 /// <param name="acceptedToken">The access token that the host accepts.</param>
 /// <param name="dossiers">Keeps the dossiers of the host. A host that states no operation on dossiers needs none.</param>
+/// <param name="pages">
+/// Reads the pages of the catalog, of the sources and of the dossiers from the storage of the host, by key. Without it,
+/// the host cuts each page from the whole list that <paramref name="catalogs"/> or <paramref name="dossiers"/> gives.
+/// </param>
 internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndexDocuments documents, string acceptedToken,
-    IIndexDossiers? dossiers = null) : HttpMessageHandler
+    IIndexDossiers? dossiers = null, IndexPagedLists? pages = null) : HttpMessageHandler
 {
     private const string Json = "application/json; charset=utf-8";
     private static readonly ModuleInvocation s_invocation = new(IndexFailures.DeniedMessage, IndexFailures.Classify);
@@ -102,12 +109,16 @@ internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndex
             ("GET", ["api", "index", "catalog"]) => await RecordAsync(writes: false, async () =>
             {
                 IndexPageRequest page = Page(request.RequestUri);
-                return IndexListPages.Cut(await catalogs.CatalogAsync(cancellationToken), page);
+                return pages is not null
+                    ? await pages.CatalogAsync(page, cancellationToken)
+                    : IndexListPages.Cut(await catalogs.CatalogAsync(cancellationToken), page);
             }),
             ("GET", ["api", "index", var workspace, var key, "sources"]) => await RecordAsync(writes: false, async () =>
             {
                 IndexPageRequest page = Page(request.RequestUri);
-                return IndexListPages.Cut(await catalogs.SourcesAsync(Id(workspace), key, cancellationToken), page);
+                return pages is not null
+                    ? await pages.SourcesAsync(Id(workspace), key, page, cancellationToken)
+                    : IndexListPages.Cut(await catalogs.SourcesAsync(Id(workspace), key, cancellationToken), page);
             }),
             ("POST", ["api", "index", var workspace]) => await RecordAsync(writes: true, () =>
             {

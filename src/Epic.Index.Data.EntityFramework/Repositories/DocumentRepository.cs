@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using Epic.Index;
 using Epic.Index.Data.EntityFramework.RowMappers;
 using Epic.Index.Data.EntityFramework.Rows;
@@ -20,6 +22,10 @@ namespace Epic.Index.Data.EntityFramework.Repositories;
 /// <param name="actor">The account that makes the rows this repository adds, or null when the host knows none.</param>
 public sealed class DocumentRepository(IndexDataContext db, Guid workspace, string? actor) : IIndexDocumentRepository
 {
+    // The metadata of a row as a list shows it, the projection of both lists, so a list reads no column it does not show.
+    private static readonly Expression<Func<IndexDocumentRow, IndexDocument>> s_listed =
+        row => new IndexDocument(row.DocumentId, row.FolderId, row.Title, row.Description, row.Size, row.OriginalFileName);
+
     /// <inheritdoc/>
     public async Task<RetainedDocument?> FindAsync(string shortKey, string documentId, CancellationToken cancellationToken) =>
         ToRetained(await Rows(shortKey, documentId).SingleOrDefaultAsync(cancellationToken).ConfigureAwait(false));
@@ -52,11 +58,24 @@ public sealed class DocumentRepository(IndexDataContext db, Guid workspace, stri
     }
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<IndexDocument>> ListAsync(string shortKey, CancellationToken cancellationToken) => await db.IndexDocuments
-        .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey))
+    public async Task<IReadOnlyList<IndexDocument>> ListAsync(string shortKey, CancellationToken cancellationToken) => await InIndex(shortKey)
         .OrderBy(row => row.Title).ThenBy(row => row.DocumentId)
-        .Select(row => new IndexDocument(row.DocumentId, row.FolderId, row.Title, row.Description,
-            row.Size, row.OriginalFileName)).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+        .Select(s_listed).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc/>
+    [SuppressMessage("Globalization", "CA1309:Use ordinal string comparison",
+        Justification = "The database compares the keys. EF Core translates this overload to a plain > and none that takes a StringComparison.")]
+    public async Task<IReadOnlyList<IndexDocument>> ListAsync(string shortKey, string? after, int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        IQueryable<IndexDocumentRow> documents = InIndex(shortKey);
+        if (after is not null)
+        {
+            documents = documents.Where(row => string.Compare(row.DocumentId, after) > 0);
+        }
+
+        return await documents.OrderBy(row => row.DocumentId).Take(count).Select(s_listed).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc/>
     public Task<DossierSource[]> ForDossierAsync(string shortKey, IReadOnlyCollection<string> documentIds, CancellationToken cancellationToken)
@@ -68,8 +87,7 @@ public sealed class DocumentRepository(IndexDataContext db, Guid workspace, stri
         }
 
         string[] ids = [.. documentIds];
-        return db.IndexDocuments
-            .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && ids.Contains(row.DocumentId))
+        return InIndex(shortKey).Where(row => ids.Contains(row.DocumentId))
             .Select(static row => new DossierSource(row.DocumentId, row.OriginalFileName, row.Size, row.Digest)).ToArrayAsync(cancellationToken);
     }
 
@@ -102,8 +120,11 @@ public sealed class DocumentRepository(IndexDataContext db, Guid workspace, stri
         db.IndexUploadReceipts.Add(DocumentRowMapper.ToReceiptRow(receipt, workspace, requestHash, actor));
     }
 
+    private IQueryable<IndexDocumentRow> InIndex(string shortKey) =>
+        db.IndexDocuments.Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey));
+
     private IQueryable<IndexDocumentRow> Rows(string shortKey, string documentId) =>
-        db.IndexDocuments.Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && row.DocumentId == documentId);
+        InIndex(shortKey).Where(row => row.DocumentId == documentId);
 
     private IQueryable<IndexUploadReceiptRow> Receipts(Guid uploadId) =>
         db.IndexUploadReceipts.Where(row => row.WorkspaceId == workspace && row.RequestId == uploadId);

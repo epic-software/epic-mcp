@@ -5,7 +5,7 @@ namespace Epic.Index;
 /// <summary>
 /// Projects the workspaces and indexes available for navigation.
 /// </summary>
-/// <param name="Workspaces">Workspaces that can hold indexes, including workspaces without an index.</param>
+/// <param name="Workspaces">Workspaces that can hold indexes, including workspaces without an index, by name.</param>
 /// <param name="Indexes">Every index of those workspaces, by title.</param>
 public sealed record IndexCatalog(IReadOnlyList<IndexWorkspace> Workspaces, IReadOnlyList<IndexEntry> Indexes);
 
@@ -22,7 +22,20 @@ public sealed record IndexSources(IReadOnlyList<IndexFolder> Folders, IReadOnlyL
 /// <param name="Id">Workspace ID.</param>
 /// <param name="Code">Short code of the workspace.</param>
 /// <param name="Name">Display name of the workspace.</param>
-public sealed record IndexWorkspace(Guid Id, string Code, string Name);
+public sealed record IndexWorkspace(Guid Id, string Code, string Name)
+{
+    /// <summary>
+    /// Orders a complete list as a local read gives it, also after a paged remote read: by name, then by ID.
+    /// </summary>
+    /// <remarks>
+    /// Texts are compared by ordinal, as <see cref="DossierEntry.InTitleOrder"/> compares them, and an ID sorts as
+    /// the text of its canonical lowercase form. A local database that compares the UTF-8 bytes of a text puts a
+    /// character outside the Basic Multilingual Plane after the characters from U+E000 to U+FFFF; this order puts it
+    /// before them.
+    /// </remarks>
+    public static IndexWorkspace[] InNameOrder(IEnumerable<IndexWorkspace> workspaces) =>
+        [.. workspaces.OrderBy(static workspace => workspace.Name, StringComparer.Ordinal).ThenBy(static workspace => workspace.Id)];
+}
 
 /// <summary>
 /// Identifies a workspace-relative index.
@@ -31,7 +44,23 @@ public sealed record IndexWorkspace(Guid Id, string Code, string Name);
 /// <param name="ShortKey">Key of the index within its workspace.</param>
 /// <param name="Title">Display title of the index.</param>
 /// <param name="Description">What the index collects; empty when none was given.</param>
-public sealed record IndexEntry(Guid WorkspaceId, string ShortKey, string Title, string Description);
+public sealed record IndexEntry(Guid WorkspaceId, string ShortKey, string Title, string Description)
+{
+    /// <summary>
+    /// Orders a complete list as a local read gives it, also after a paged remote read: by title, then by key, then by
+    /// the ID of the workspace.
+    /// </summary>
+    /// <remarks>
+    /// Texts are compared by ordinal, as <see cref="DossierEntry.InTitleOrder"/> compares them, and an ID sorts as
+    /// the text of its canonical lowercase form. A local database that compares the UTF-8 bytes of a text puts a
+    /// character outside the Basic Multilingual Plane after the characters from U+E000 to U+FFFF; this order puts it
+    /// before them. A local read orders by title and key alone, so for two indexes of one title and one key in two
+    /// workspaces only this order names which comes first.
+    /// </remarks>
+    public static IndexEntry[] InTitleOrder(IEnumerable<IndexEntry> indexes) =>
+        [.. indexes.OrderBy(static index => index.Title, StringComparer.Ordinal).ThenBy(static index => index.ShortKey, StringComparer.Ordinal)
+            .ThenBy(static index => index.WorkspaceId)];
+}
 
 /// <summary>
 /// Identifies a folder within the selected index.
@@ -40,7 +69,20 @@ public sealed record IndexEntry(Guid WorkspaceId, string ShortKey, string Title,
 /// <param name="WorkspaceId">ID of the workspace that owns the index.</param>
 /// <param name="IndexKey">Key of the index that holds the folder.</param>
 /// <param name="Name">Name of the folder, unique in the index without regard to case.</param>
-public sealed record IndexFolder(Guid Id, Guid WorkspaceId, string IndexKey, string Name);
+public sealed record IndexFolder(Guid Id, Guid WorkspaceId, string IndexKey, string Name)
+{
+    /// <summary>
+    /// Orders a complete list as a local read gives it, also after a paged remote read: by name, then by ID.
+    /// </summary>
+    /// <remarks>
+    /// Texts are compared by ordinal, as <see cref="DossierEntry.InTitleOrder"/> compares them, and an ID sorts as
+    /// the text of its canonical lowercase form. A local database that compares the UTF-8 bytes of a text puts a
+    /// character outside the Basic Multilingual Plane after the characters from U+E000 to U+FFFF; this order puts it
+    /// before them.
+    /// </remarks>
+    public static IndexFolder[] InNameOrder(IEnumerable<IndexFolder> folders) =>
+        [.. folders.OrderBy(static folder => folder.Name, StringComparer.Ordinal).ThenBy(static folder => folder.Id)];
+}
 
 /// <summary>
 /// Describes a completed upload without exposing storage details.
@@ -57,7 +99,19 @@ public sealed record IndexDocument(
     string Title,
     string Description,
     long Size,
-    string OriginalFileName);
+    string OriginalFileName)
+{
+    /// <summary>
+    /// Orders a complete list as a local read gives it, also after a paged remote read: by title, then by ID.
+    /// </summary>
+    /// <remarks>
+    /// Texts are compared by ordinal, as <see cref="DossierEntry.InTitleOrder"/> compares them. A local database that
+    /// compares the UTF-8 bytes of a text puts a character outside the Basic Multilingual Plane after the characters
+    /// from U+E000 to U+FFFF; this order puts it before them.
+    /// </remarks>
+    public static IndexDocument[] InTitleOrder(IEnumerable<IndexDocument> documents) =>
+        [.. documents.OrderBy(static document => document.Title, StringComparer.Ordinal).ThenBy(static document => document.Id, StringComparer.Ordinal)];
+}
 
 /// <summary>
 /// Identifies a pending conversation summary and its title policy.

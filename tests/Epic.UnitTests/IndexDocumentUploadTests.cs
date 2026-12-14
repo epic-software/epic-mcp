@@ -197,6 +197,10 @@ public sealed class IndexDocumentUploadTests
         Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An upload must not list folders.");
 
+        Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, Guid? after, int count,
+            CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An upload must not list folders.");
+
         void IIndexFolderRepository.Add(string shortKey, Folder folder) => throw new InvalidOperationException("An upload must not make a folder.");
 
         Task<RetainedDocument?> IIndexDocumentRepository.FindAsync(string shortKey, string documentId, CancellationToken cancellationToken)
@@ -216,6 +220,10 @@ public sealed class IndexDocumentUploadTests
         public Task<bool> IsFileNameTakenAsync(Guid folderId, string fileName, CancellationToken cancellationToken) => Task.FromResult(false);
 
         Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("An upload must not list documents.");
+
+        Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, string? after, int count,
+            CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An upload must not list documents.");
 
         public Task<DossierSource[]> ForDossierAsync(string shortKey, IReadOnlyCollection<string> documentIds, CancellationToken cancellationToken) =>

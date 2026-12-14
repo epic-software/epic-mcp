@@ -338,6 +338,38 @@ public sealed class IndexTextComparisonTests : IDisposable
     }
 
     [Test]
+    [EpicRequirement("index-domain")]
+    public async Task FoldersListAsyncPaged_KeyWithSpaceAtTheEnd_ListsNoFolder()
+    {
+        // Arrange
+        await ArrangeAsync();
+        using TrailingSpaceContext db = Open();
+
+        // Act
+        IReadOnlyList<IndexFolder> folders = await new IndexSession(db, s_workspace, null).Folders.ListAsync(KeyWithSpace, null, 10,
+            CancellationToken.None);
+
+        // Assert
+        await Assert.That(folders).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("index-domain")]
+    public async Task FoldersListAsyncPaged_ExactKey_ListsTheFolder()
+    {
+        // Arrange
+        Guid folder = await ArrangeAsync();
+        using TrailingSpaceContext db = Open();
+
+        // Act
+        IReadOnlyList<IndexFolder> folders = await new IndexSession(db, s_workspace, null).Folders.ListAsync(Key, null, 10,
+            CancellationToken.None);
+
+        // Assert
+        await Assert.That(folders).IsEquivalentTo([new IndexFolder(folder, s_workspace, Key, FolderName)], CollectionOrdering.Matching);
+    }
+
+    [Test]
     [EpicRequirement("index-upload")]
     public async Task DocumentsFindAsync_KeyWithSpaceAtTheEnd_FindsNoDocument()
     {
@@ -411,6 +443,41 @@ public sealed class IndexTextComparisonTests : IDisposable
 
         // Act
         IReadOnlyList<IndexDocument> documents = await new IndexSession(db, s_workspace, null).Documents.ListAsync(Key,
+            CancellationToken.None);
+
+        // Assert
+        await Assert.That(documents).IsEquivalentTo([
+            new IndexDocument(FirstDocument, folder, FirstTitle, "", s_firstBytes.Length, FirstFileName),
+            new IndexDocument(SecondDocument, folder, SecondTitle, "", s_secondBytes.Length, SecondFileName),
+        ], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [EpicRequirement("index-upload")]
+    public async Task DocumentsListAsyncPaged_KeyWithSpaceAtTheEnd_ListsNoDocument()
+    {
+        // Arrange
+        await ArrangeAsync();
+        using TrailingSpaceContext db = Open();
+
+        // Act
+        IReadOnlyList<IndexDocument> documents = await new IndexSession(db, s_workspace, null).Documents.ListAsync(KeyWithSpace, null, 10,
+            CancellationToken.None);
+
+        // Assert
+        await Assert.That(documents).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("index-upload")]
+    public async Task DocumentsListAsyncPaged_ExactKey_ListsBothDocuments()
+    {
+        // Arrange
+        Guid folder = await ArrangeAsync();
+        using TrailingSpaceContext db = Open();
+
+        // Act
+        IReadOnlyList<IndexDocument> documents = await new IndexSession(db, s_workspace, null).Documents.ListAsync(Key, null, 10,
             CancellationToken.None);
 
         // Assert
@@ -564,6 +631,38 @@ public sealed class IndexTextComparisonTests : IDisposable
         // Assert
         await Assert.That(exact).IsEquivalentTo([version]);
         await Assert.That(padded).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
+    public async Task DossiersListHeadsAsyncPaged_KeyWithSpaceAtTheEnd_ListsNoDossier()
+    {
+        // Arrange
+        await ArrangeAsync();
+        using TrailingSpaceContext db = Open();
+
+        // Act
+        IReadOnlyList<DossierEntry> heads = await new IndexSession(db, s_workspace, null).Dossiers.ListHeadsAsync(KeyWithSpace, null, 10,
+            CancellationToken.None);
+
+        // Assert
+        await Assert.That(heads).IsEmpty();
+    }
+
+    [Test]
+    [EpicRequirement("index-dossier-revisions")]
+    public async Task DossiersListHeadsAsyncPaged_ExactKey_ListsTheDossier()
+    {
+        // Arrange
+        await ArrangeAsync();
+        using TrailingSpaceContext db = Open();
+
+        // Act
+        IReadOnlyList<DossierEntry> heads = await new IndexSession(db, s_workspace, null).Dossiers.ListHeadsAsync(Key, null, 10,
+            CancellationToken.None);
+
+        // Assert
+        await Assert.That(heads).IsEquivalentTo([new DossierEntry(s_dossier, s_firstRevision, DossierTitle, "")], CollectionOrdering.Matching);
     }
 
     [Test]

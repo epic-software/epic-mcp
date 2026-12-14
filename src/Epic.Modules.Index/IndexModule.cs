@@ -1,4 +1,5 @@
 using Epic.Index;
+using Epic.Index.Lists;
 using Epic.Index.Pairing;
 using Epic.Index.Requests;
 using Epic.Infra.Hosted.SignIn;
@@ -138,6 +139,8 @@ public sealed class IndexModule : IMcpModule
         services.AddSingleton<IIndexDocuments>(static provider => provider.GetRequiredService<IndexDocuments>());
         services.AddSingleton<IIndexDocumentReader>(static provider => provider.GetRequiredService<IndexDocuments>());
         services.AddSingleton<IIndexDossiers, IndexDossiers>();
+        // A host that answers a list in pages reads them here. Nothing of a local installation asks for it.
+        services.AddSingleton<IndexPagedLists>();
         // What works on a port is registered only when the storage serves the port, so nothing asks for a port that is not there.
         if (_storage.Ports.HasFlag(IndexStoragePorts.Summaries))
         {

@@ -1,5 +1,7 @@
+using System.Linq.Expressions;
 using Epic.Index;
 using Epic.Index.Data.EntityFramework.RowMappers;
+using Epic.Index.Data.EntityFramework.Rows;
 using Epic.Index.Domain;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,9 +15,13 @@ namespace Epic.Index.Data.EntityFramework.Repositories;
 /// <param name="workspace">The workspace every query is bound to.</param>
 public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IIndexFolderRepository
 {
+    // A folder as callers see it, the projection of both lists.
+    private static readonly Expression<Func<IndexFolderRow, IndexFolder>> s_folder =
+        row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name);
+
     /// <inheritdoc/>
     public Task<bool> ExistsAsync(string shortKey, Guid folderId, CancellationToken cancellationToken) =>
-        db.IndexFolders.AnyAsync(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && row.FolderId == folderId, cancellationToken);
+        InIndex(shortKey).AnyAsync(row => row.FolderId == folderId, cancellationToken);
 
     /// <summary>
     /// Tells whether an index holds a folder, for a caller that holds a synchronous write.
@@ -24,7 +30,7 @@ public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IInd
     /// <param name="folderId">The identity of the folder.</param>
     /// <returns>True when the folder is retained in that index.</returns>
     public bool Exists(string shortKey, Guid folderId) =>
-        db.IndexFolders.Any(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && row.FolderId == folderId);
+        InIndex(shortKey).Any(row => row.FolderId == folderId);
 
     /// <inheritdoc/>
     public Task<Guid?> FindAsync(string shortKey, string name, CancellationToken cancellationToken) =>
@@ -39,11 +45,22 @@ public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IInd
     public Guid? Find(string shortKey, string name) => Named(shortKey, name).SingleOrDefault();
 
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<IndexFolder>> ListAsync(string shortKey, CancellationToken cancellationToken) => await db.IndexFolders
-        .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey))
+    public async Task<IReadOnlyList<IndexFolder>> ListAsync(string shortKey, CancellationToken cancellationToken) => await InIndex(shortKey)
         .OrderBy(row => row.Name).ThenBy(row => row.FolderId)
-        .Select(row => new IndexFolder(row.FolderId, row.WorkspaceId, row.IndexKey, row.Name)).ToArrayAsync(cancellationToken)
-        .ConfigureAwait(false);
+        .Select(s_folder).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<IndexFolder>> ListAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        IQueryable<IndexFolderRow> folders = InIndex(shortKey);
+        if (after is { } last)
+        {
+            folders = folders.Where(row => row.FolderId > last);
+        }
+
+        return await folders.OrderBy(row => row.FolderId).Take(count).Select(s_folder).ToArrayAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc/>
     public void Add(string shortKey, Folder folder)
@@ -52,11 +69,13 @@ public sealed class FolderRepository(IndexDataContext db, Guid workspace) : IInd
         db.IndexFolders.Add(CatalogRowMapper.ToRow(folder.Id, folder.Name, workspace, shortKey));
     }
 
+    private IQueryable<IndexFolderRow> InIndex(string shortKey) =>
+        db.IndexFolders.Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey));
+
     private IQueryable<Guid?> Named(string shortKey, string name)
     {
         string nameKey = IndexNameKey.Write(name);
-        return db.IndexFolders
-            .Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey) && IndexDataContext.SameText(row.NameKey, nameKey))
+        return InIndex(shortKey).Where(row => IndexDataContext.SameText(row.NameKey, nameKey))
             .Select(row => (Guid?)row.FolderId);
     }
 }

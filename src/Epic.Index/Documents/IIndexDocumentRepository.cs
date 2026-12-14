@@ -35,6 +35,22 @@ public interface IIndexDocumentRepository
     Task<IReadOnlyList<IndexDocument>> ListAsync(string shortKey, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lists a bounded number of the documents of an index behind a document identity, in the order of the identities,
+    /// without their bytes.
+    /// </summary>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="after">The identity the list starts behind, or null to start at the first document.</param>
+    /// <param name="count">The most documents to list, at least 1.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The documents whose identity follows <paramref name="after"/>, at most <paramref name="count"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than 1.</exception>
+    /// <remarks>
+    /// It pages as <see cref="IIndexFolderRepository.ListAsync(string, Guid?, int, CancellationToken)"/> states. The list
+    /// by title, <see cref="ListAsync(string, CancellationToken)"/>, stays for a reader that wants the whole list.
+    /// </remarks>
+    Task<IReadOnlyList<IndexDocument>> ListAsync(string shortKey, string? after, int count, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Reads what a dossier tells of the documents it names, without their bytes.
     /// </summary>
     /// <param name="shortKey">The workspace-relative index key.</param>

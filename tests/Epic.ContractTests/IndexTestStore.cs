@@ -1,6 +1,7 @@
 using Epic.Index;
 using Epic.Index.Data.Sql;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
 using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -50,6 +51,14 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
     /// <inheritdoc/>
     public Task<IndexCatalog> CatalogAsync(CancellationToken cancellationToken) =>
         UseAsync<IIndexCatalogReader, IndexCatalog>(reader => reader.CatalogAsync(cancellationToken));
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<IndexEntry>> IndexesAsync(CatalogIndexKey? after, int count, CancellationToken cancellationToken) =>
+        UseAsync<IIndexCatalogReader, IReadOnlyList<IndexEntry>>(reader => reader.IndexesAsync(after, count, cancellationToken));
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<IndexWorkspace>> WorkspacesAsync(Guid? after, int count, CancellationToken cancellationToken) =>
+        UseAsync<IIndexCatalogReader, IReadOnlyList<IndexWorkspace>>(reader => reader.WorkspacesAsync(after, count, cancellationToken));
 
     /// <inheritdoc/>
     public Task KeepAsync(PayloadReference reference, ReadOnlyMemory<byte> bytes, CancellationToken cancellationToken) =>

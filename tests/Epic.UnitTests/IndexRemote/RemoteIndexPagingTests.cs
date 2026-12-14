@@ -99,6 +99,53 @@ public sealed class RemoteIndexPagingTests
             .IsEqualTo($$"""{"folders":[{{Folder}}],"documents":[{{Document}}]}""");
     }
 
+    /// <summary>
+    /// A host may cut its pages in the order of the keys of its storage. Local Epic lists the indexes by title, then by
+    /// key, and the workspaces by name, then by ID, as a local read does.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task CatalogAsync_PagesInAnotherOrderThanALocalRead_ListsTheEntriesInTheOrderOfALocalRead(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Answer(200, CatalogPage("", $"{IndexIn("a1", "k3", "Mu")},{IndexIn("a1", "k1", "Zeta")}", "\"c1\""))
+            .Answer(200, CatalogPage($"{WorkspaceNamed("a3", "Field")},{WorkspaceNamed("a1", "Laboratory")},{WorkspaceNamed("a2", "Field")}",
+                IndexIn("a2", "k2", "Mu"), "null"));
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexCatalog catalog = await index.Catalogs.CatalogAsync(cancellationToken);
+
+        // Assert
+        await Assert.That(JsonSerializer.Serialize(catalog, JsonSerializerOptions.Web)).IsEqualTo(
+            $$"""{"workspaces":[{{WorkspaceNamed("a2", "Field")}},{{WorkspaceNamed("a3", "Field")}},{{WorkspaceNamed("a1", "Laboratory")}}],"indexes":[{{IndexIn("a2", "k2", "Mu")}},{{IndexIn("a1", "k3", "Mu")}},{{IndexIn("a1", "k1", "Zeta")}}]}""");
+    }
+
+    /// <summary>
+    /// A host may cut its pages in the order of the keys of its storage. Local Epic lists the folders by name, then by
+    /// ID, and the documents by title, then by ID, as a local read does.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task SourcesAsync_PagesInAnotherOrderThanALocalRead_ListsTheEntriesInTheOrderOfALocalRead(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost()
+            .Answer(200, $$"""{"folders":[],"documents":[{{DocumentTitled("0123abcc", "Mu")}},{{DocumentTitled("0123abca", "Zeta")}}],"next":"d.0123abca"}""")
+            .Answer(200, $$"""{"folders":[{{Folder}},{{FolderNamed("b3", "Archive")}}],"documents":[{{DocumentTitled("0123abcb", "Mu")}}]}""");
+        await using var index = new ConnectedIndex(host);
+
+        // Act
+        IndexSources sources = await index.Catalogs.SourcesAsync(s_workspace, "research", cancellationToken);
+
+        // Assert
+        await Assert.That(JsonSerializer.Serialize(sources, JsonSerializerOptions.Web)).IsEqualTo(
+            $$"""{"folders":[{{FolderNamed("b3", "Archive")}},{{Folder}}],"documents":[{{DocumentTitled("0123abcb", "Mu")}},{{DocumentTitled("0123abcc", "Mu")}},{{DocumentTitled("0123abca", "Zeta")}}]}""");
+    }
+
     [Test]
     [EpicRequirement("REQ-C16")]
     public async Task SourcesAsync_AnswerInTwoPages_AsksForBothPagesUnderTheIndex(CancellationToken cancellationToken)
@@ -492,6 +539,20 @@ public sealed class RemoteIndexPagingTests
 
     private static string Entry(string key) =>
         $$"""{"workspaceId":"40000000-0000-0000-0000-0000000000a1","shortKey":"{{key}}","title":"Research","description":"Notes"}""";
+
+    // An index of the workspace whose ID ends in the given digits.
+    private static string IndexIn(string workspace, string key, string title) =>
+        $$"""{"workspaceId":"40000000-0000-0000-0000-0000000000{{workspace}}","shortKey":"{{key}}","title":"{{title}}","description":"Notes"}""";
+
+    private static string WorkspaceNamed(string id, string name) =>
+        $$"""{"id":"40000000-0000-0000-0000-0000000000{{id}}","code":"code-{{id}}","name":"{{name}}"}""";
+
+    private static string FolderNamed(string id, string name) =>
+        $$"""{"id":"40000000-0000-0000-0000-0000000000{{id}}","workspaceId":"40000000-0000-0000-0000-0000000000a1","indexKey":"research","name":"{{name}}"}""";
+
+    // A document in the folder of Folder.
+    private static string DocumentTitled(string id, string title) =>
+        $$"""{"id":"{{id}}","folderId":"40000000-0000-0000-0000-0000000000a2","title":"{{title}}","description":"What was seen","size":10,"originalFileName":"evidence.md"}""";
 
     private static string CatalogPage(string workspaces, string indexes, string next) =>
         $$"""{"workspaces":[{{workspaces}}],"indexes":[{{indexes}}],"next":{{next}}}""";

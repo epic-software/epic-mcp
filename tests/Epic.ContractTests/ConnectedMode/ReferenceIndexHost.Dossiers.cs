@@ -33,7 +33,9 @@ internal sealed partial class ReferenceIndexHost
                 await RecordAsync(writes: false, async () =>
                 {
                     IndexPageRequest page = Page(request.RequestUri!);
-                    return IndexListPages.Cut(await Dossiers.ListDossiersAsync(Id(workspace), key, cancellationToken), page);
+                    return pages is not null
+                        ? await pages.DossiersAsync(Id(workspace), key, page, cancellationToken)
+                        : IndexListPages.Cut(await Dossiers.ListDossiersAsync(Id(workspace), key, cancellationToken), page);
                 }),
             ("GET", ["api", "index", var workspace, var key, "dossiers", var dossier]) when Offers(IndexContractOperations.ReadDossier) =>
                 await RecordAsync(writes: false, () => Dossiers.ReadDossierAsync(Id(workspace), key, Id(dossier),

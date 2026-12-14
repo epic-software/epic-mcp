@@ -11,7 +11,8 @@ namespace Epic.UnitTests;
 /// It answers what it retains and decides nothing, as a storage does. What a write stages is retained only when the
 /// write commits: a write that answers without one, or that throws, leaves the state as it was. Queries that no tested
 /// path needs refuse, so a use case that starts to need one fails the test instead of reading an answer that was never
-/// set up.
+/// set up. The paged lists answer from what it retains, in the order of <see cref="Guid.CompareTo(Guid)"/> and of an
+/// ordinal comparison of text.
 /// </remarks>
 internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IIndexRepository, IIndexFolderRepository,
     IIndexDocumentRepository, IDossierRepository, IDocumentPayloads
@@ -135,6 +136,17 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
     Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path lists folders.");
 
+    Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        Guid workspace = _indexes.GetValueOrDefault(shortKey)?.WorkspaceId ?? Guid.Empty;
+        return Task.FromResult<IReadOnlyList<IndexFolder>>([.. _folders
+            .Where(folder => folder.Value.ShortKey == shortKey && (after is not { } last || folder.Key.CompareTo(last) > 0))
+            .OrderBy(static folder => folder.Key)
+            .Take(count)
+            .Select(folder => new IndexFolder(folder.Key, workspace, shortKey, folder.Value.Name))]);
+    }
+
     void IIndexFolderRepository.Add(string shortKey, Folder folder) =>
         Stage("Folders.Add", () => AddFolder(shortKey, folder.Id, folder.Name));
 
@@ -146,6 +158,18 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
 
     Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path lists documents.");
+
+    Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, string? after, int count,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return Task.FromResult<IReadOnlyList<IndexDocument>>([.. _documents
+            .Where(document => document.Key.ShortKey == shortKey
+                && (after is null || string.CompareOrdinal(document.Key.DocumentId, after) > 0))
+            .OrderBy(static document => document.Key.DocumentId, StringComparer.Ordinal)
+            .Take(count)
+            .Select(static document => document.Value.Document)]);
+    }
 
     Task<DossierSource[]> IIndexDocumentRepository.ForDossierAsync(string shortKey, IReadOnlyCollection<string> documentIds,
         CancellationToken cancellationToken) =>
@@ -182,6 +206,18 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
             .Where(saved => saved.ShortKey == shortKey)
             .Select(saved => new DossierVersion(saved.Revision.Entry.Id, saved.Revision.Entry.RevisionId))
             .Where(versions.Contains).ToHashSet());
+
+    Task<IReadOnlyList<DossierEntry>> IDossierRepository.ListHeadsAsync(string shortKey, Guid? after, int count,
+        CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        return Task.FromResult<IReadOnlyList<DossierEntry>>([.. _revisions
+            .Where(saved => saved.ShortKey == shortKey && (after is not { } last || saved.Revision.Entry.Id.CompareTo(last) > 0))
+            .GroupBy(static saved => saved.Revision.Entry.Id)
+            .OrderBy(static dossier => dossier.Key)
+            .Take(count)
+            .Select(static dossier => dossier.MaxBy(static saved => saved.Revision.Sequence).Revision.Entry)]);
+    }
 
     Task<ISavedDossier?> IDossierRepository.FindAsync(string shortKey, Guid dossierId, Guid? revisionId, CancellationToken cancellationToken) =>
         Task.FromResult<ISavedDossier?>(_revisions

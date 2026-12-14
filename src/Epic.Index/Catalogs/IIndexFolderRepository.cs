@@ -35,6 +35,26 @@ public interface IIndexFolderRepository
     Task<IReadOnlyList<IndexFolder>> ListAsync(string shortKey, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lists a bounded number of the folders of an index behind a folder identity, in the order of the identities.
+    /// </summary>
+    /// <param name="shortKey">The workspace-relative index key.</param>
+    /// <param name="after">The identity the list starts behind, or null to start at the first folder.</param>
+    /// <param name="count">The most folders to list, at least 1.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>The folders whose identity follows <paramref name="after"/>, at most <paramref name="count"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than 1.</exception>
+    /// <remarks>
+    /// <para>
+    /// This is the contract of every paged read of the storage ports. Fewer than <paramref name="count"/> entries say
+    /// that the list ends there. The order is that of the keys as the storage compares them: the same for every call,
+    /// and not necessarily the order of another storage. A key that no entry has is not an error: the read starts
+    /// behind the place where such an entry would be.
+    /// </para>
+    /// <para>The list by name, <see cref="ListAsync(string, CancellationToken)"/>, stays for a reader that wants the whole list.</para>
+    /// </remarks>
+    Task<IReadOnlyList<IndexFolder>> ListAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Stages a new folder.
     /// </summary>
     /// <param name="shortKey">The workspace-relative key of the index that gets the folder.</param>

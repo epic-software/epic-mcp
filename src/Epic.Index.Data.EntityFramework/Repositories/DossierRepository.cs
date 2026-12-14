@@ -21,20 +21,24 @@ namespace Epic.Index.Data.EntityFramework.Repositories;
 internal sealed class DossierRepository(IndexDataContext db, Guid workspace, string? actor) : IDossierRepository
 {
     /// <inheritdoc/>
-    public async Task<IReadOnlyList<DossierEntry>> ListHeadsAsync(string shortKey, CancellationToken cancellationToken)
-    {
-        IQueryable<DossierRevisionRow> revisions = db.DossierRevisions;
+    public async Task<IReadOnlyList<DossierEntry>> ListHeadsAsync(string shortKey, CancellationToken cancellationToken) =>
+        await Heads(InIndex(shortKey)).ToArrayAsync(cancellationToken).ConfigureAwait(false);
 
-        // A join that starts at the dossier, on purpose. The newest sequence is then known per dossier, and the
-        // database seeks the head on dossier and sequence. Written from the revision through its navigation, the
-        // subquery depends on the revision itself and the database tests every revision of every dossier.
-        return await (
-            from dossier in db.Dossiers
-            join head in revisions on dossier.DossierRowId equals head.DossierRowId
-            where dossier.WorkspaceId == workspace && IndexDataContext.SameText(dossier.IndexKey, shortKey)
-                && head.Sequence == revisions.Where(revision => revision.DossierRowId == dossier.DossierRowId).Max(revision => revision.Sequence)
-            select new DossierEntry(dossier.DossierId, head.RevisionId, head.Title, head.Description))
-            .ToArrayAsync(cancellationToken).ConfigureAwait(false);
+    /// <inheritdoc/>
+    /// <remarks>
+    /// The dossiers of the page are chosen and limited first, and only their heads are joined, so the database reads
+    /// no revision of a dossier outside the page.
+    /// </remarks>
+    public async Task<IReadOnlyList<DossierEntry>> ListHeadsAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        IQueryable<DossierRow> dossiers = InIndex(shortKey);
+        if (after is { } last)
+        {
+            dossiers = dossiers.Where(row => row.DossierId > last);
+        }
+
+        return await Heads(dossiers.OrderBy(row => row.DossierId).Take(count)).ToArrayAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -243,6 +247,25 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
                 .ToListAsync(cancellationToken).ConfigureAwait(false))
             .Select(source => DossierRowMapper.ToCopy(source, row.RevisionRowId)));
         db.DossierSources.Add(DossierRowMapper.ToSourceRow(row.RevisionRowId, workspace, shortKey, successor.DocumentId));
+    }
+
+    private IQueryable<DossierRow> InIndex(string shortKey) =>
+        db.Dossiers.Where(row => row.WorkspaceId == workspace && IndexDataContext.SameText(row.IndexKey, shortKey));
+
+    // The current revision of each of the given dossiers. When the dossiers are ordered and limited, EF Core orders the
+    // joined heads the same way.
+    private IQueryable<DossierEntry> Heads(IQueryable<DossierRow> dossiers)
+    {
+        IQueryable<DossierRevisionRow> revisions = db.DossierRevisions;
+
+        // A join that starts at the dossier, on purpose. The newest sequence is then known per dossier, and the
+        // database seeks the head on dossier and sequence. Written from the revision through its navigation, the
+        // subquery depends on the revision itself and the database tests every revision of every dossier.
+        return
+            from dossier in dossiers
+            join head in revisions on dossier.DossierRowId equals head.DossierRowId
+            where head.Sequence == revisions.Where(revision => revision.DossierRowId == dossier.DossierRowId).Max(revision => revision.Sequence)
+            select new DossierEntry(dossier.DossierId, head.RevisionId, head.Title, head.Description);
     }
 
     // A saved dossier of another storage, another unit or another workspace has no rows this unit may refer to, so it
