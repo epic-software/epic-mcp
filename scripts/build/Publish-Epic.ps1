@@ -33,6 +33,9 @@ if ($Runtime -and -not $SelfContained) {
   if (-not $framework -or $framework.version -notmatch '^([0-9]+[.][0-9]+)[.][0-9]+$') {
     throw 'The packaged host must declare an ASP.NET Core runtime version.'
   }
+  if ($Matches[1] -ne '11.0') {
+    throw "Unsupported runtime requirement: $($Matches[1])."
+  }
   [IO.File]::WriteAllText((Join-Path $destination 'ASP.NET-CORE-RUNTIME'), $Matches[1] + "`n")
 }
 Write-Output ('Published Epic to ' + $destination)

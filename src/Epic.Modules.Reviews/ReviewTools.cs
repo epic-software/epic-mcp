@@ -4,6 +4,7 @@ using Epic.Mcp;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.Issues;
+using Epic.Workspace.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
@@ -34,7 +35,7 @@ namespace Epic.Modules.Reviews;
 /// <param name="actor">Names who decides a Flag.</param>
 /// <param name="authorization">Caller permission and operation-budget policy.</param>
 internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDecisionService decisions, IFindingCommentService comments,
-    IFindingIssueService issues, IDecisionActor actor, ICapabilityAuthorization authorization)
+    IFindingIssueService issues, IHostActor actor, ICapabilityAuthorization authorization)
 {
     private const string ListName = "reviews_findings_list";
     private const string DecideName = "reviews_flag_decide";
@@ -83,7 +84,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     [Description("Posts the exact Finding comment to its retained Azure DevOps or GitHub pull request. Reuse the operation key and payload after response loss. Leave placement null for a general PR comment.")]
     public partial Task<CallToolResult> PostCommentAsync(Guid workspaceId, string findingId, string revisionId, Guid operationKey,
         string body, CommentAnchorDto? placement = null, CancellationToken cancellationToken = default) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
+        ReviewsToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, ReviewsActions.Publish], () =>
             comments.PostAsync(new PostFindingComment(workspaceId, findingId, revisionId, operationKey, body, placement), cancellationToken));
 
     /// <summary>
@@ -100,7 +101,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     [Description("Verifies the repository and audience for a Finding's issue. For a retry, pass its saved repository ID and visibility so only a matching identity can be retained locally.")]
     public partial Task<CallToolResult> ReadIssueTargetAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken,
         string? expectedRepositoryId = null, RepositoryVisibility? expectedVisibility = null) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
+        ReviewsToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, ReviewsActions.Publish], () =>
             issues.GetTargetAsync(workspaceId, findingId, cancellationToken, expectedRepositoryId, expectedVisibility));
 
     /// <summary>
@@ -126,7 +127,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     [Description("Opens a GitHub issue with the exact title and text for a Finding. Pass the repository ID and visibility shown by the issue target. Reuse the operation key and payload after response loss.")]
     public partial Task<CallToolResult> OpenIssueAsync(Guid workspaceId, string findingId, string revisionId, Guid operationKey,
         string title, string body, RepositoryVisibility confirmedVisibility, string confirmedRepositoryId, CancellationToken cancellationToken = default) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Publish], () =>
+        ReviewsToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, ReviewsActions.Publish], () =>
             issues.OpenAsync(new OpenFindingIssue(workspaceId, findingId, revisionId, operationKey, title, body, confirmedVisibility, confirmedRepositoryId), cancellationToken));
 
     /// <summary>
@@ -143,7 +144,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     [Description("Lists Findings and Flags for repositories registered in the selected workspace.")]
     public partial Task<CallToolResult> ListFindingsAsync(Guid workspaceId, [Range(1, 100)] int pageSize = 50, long? findingCursor = null,
         long? flagCursor = null, CancellationToken cancellationToken = default) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceRead, ReviewsActions.Query], () =>
+        ReviewsToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, ReviewsActions.Query], () =>
             catalog.ReadAsync(new ReviewQuery(workspaceId, pageSize, findingCursor, flagCursor), cancellationToken));
 
     /// <summary>
@@ -164,7 +165,7 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
     [Description("Accepts or dismisses one raised Flag in the local review.")]
     public partial Task<CallToolResult> DecideFlagAsync(Guid workspaceId, string flagId, string expectedRevisionId, FlagVerdict verdict,
         CancellationToken cancellationToken) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceWrite, ReviewsActions.Register], () =>
+        ReviewsToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, ReviewsActions.Register], () =>
             decisions.DecideAsync(new DecideFlag(workspaceId, flagId, expectedRevisionId, verdict, actor.Name), cancellationToken));
 
     /// <summary>
@@ -178,10 +179,10 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FindingDetailResult))]
     [Description("Reads both pinned evidence revisions of one Finding in the selected workspace. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> FindFindingAsync(Guid workspaceId, string findingId, CancellationToken cancellationToken) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceRead, ReviewsActions.Read], async () =>
+        ReviewsToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, ReviewsActions.Read], async () =>
             await catalog.FindFindingAsync(workspaceId, findingId, cancellationToken) is { } detail
                 ? ToolResults.Ok(FindingDetailResult.From(detail))
-                : ToolResults.Error($"Finding '{findingId}' does not exist in the selected workspace."));
+                : ToolResults.Error(ModuleFailure.NotFound, $"Finding '{findingId}' does not exist in the selected workspace."));
 
     /// <summary>
     /// Reads the retained evidence and decision provenance of one Flag.
@@ -194,8 +195,8 @@ internal sealed partial class ReviewTools(IReviewQueryService catalog, IFlagDeci
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(FlagDetailResult))]
     [Description("Reads retained evidence and decision provenance for one Flag in the selected workspace. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> FindFlagAsync(Guid workspaceId, string flagId, CancellationToken cancellationToken) =>
-        ReviewsToolPolicy.RunAsync(authorization, [ReviewsActions.WorkspaceRead, ReviewsActions.Read], async () =>
+        ReviewsToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, ReviewsActions.Read], async () =>
             await catalog.FindFlagAsync(workspaceId, flagId, cancellationToken) is { } detail
                 ? ToolResults.Ok(FlagDetailResult.From(detail))
-                : ToolResults.Error($"Flag '{flagId}' does not exist in the selected workspace."));
+                : ToolResults.Error(ModuleFailure.NotFound, $"Flag '{flagId}' does not exist in the selected workspace."));
 }

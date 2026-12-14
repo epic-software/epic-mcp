@@ -169,6 +169,8 @@ test("review search and combined filters cover identity content location attribu
     filterReviewRows(rows, { ...filters, repositoryId: "foreign" }).length,
     0,
   )
+  assert.deepEqual(filterReviewRows(rows, { ...filters, branch: "feature/order-processing" }), rows)
+  assert.deepEqual(filterReviewRows(rows, { ...filters, branch: "feature/order" }), [])
   const edited = rows.map((row) =>
     row.id === "FND-001"
       ? {

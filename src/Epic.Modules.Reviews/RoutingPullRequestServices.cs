@@ -1,13 +1,15 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Workspace.Contracts;
 
 namespace Epic.Modules.Reviews;
 
 /// <summary>
-/// Applies one credential-free selection rule to both Reviews ports.
+/// Applies the same credential-free provider selection to Reviews reads and comment writes.
 /// </summary>
-public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRegistration> providers) : IPullRequestQueryService, IPullRequestCommentService
+public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRegistration> providers)
+    : IPullRequestQueryService, IPullRequestHeadReader, IPullRequestCommentService
 {
     /// <inheritdoc />
     public Task<IReadOnlyList<PullRequestPreviewDto>> ListActiveAsync(string origin, CancellationToken cancellationToken) =>
@@ -18,6 +20,17 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     /// <inheritdoc />
     public Task<PullRequestDetailsDto> GetDetailsAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Queries.GetDetailsAsync(origin, identity, cancellationToken);
+    /// <inheritdoc />
+    public bool SupportsOrigin(string origin) => Matching(origin) is [{ CanReadHead: true }];
+
+    /// <summary>
+    /// Reads the checkout head through the selected provider when it supports opening worktrees.
+    /// </summary>
+    public Task<WorkspaceReviewHead> ReadHeadAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken) =>
+        Select(origin, cancellationToken).Heads is { } heads
+            ? heads.ReadHeadAsync(origin, identity, cancellationToken)
+            : throw new PullRequestAccessException("This pull request provider cannot open worktrees.", PullRequestFailureKind.UnsupportedOperation);
+
     /// <summary>
     /// Checks whether a write acknowledgement identifies the requested pull request using the rules of the provider selected for the origin.
     /// </summary>
@@ -37,10 +50,13 @@ public sealed class RoutingPullRequestServices(IEnumerable<PullRequestProviderRe
     public Task DeleteAsync(string origin, CommentReferenceDto target, CancellationToken cancellationToken) =>
         Select(origin, cancellationToken).Comments.DeleteAsync(origin, target, cancellationToken);
 
+    private PullRequestProviderRegistration[] Matching(string origin) =>
+        providers.Where(provider => provider.HandlesOrigin(origin)).Take(2).ToArray();
+
     private PullRequestProviderRegistration Select(string origin, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        PullRequestProviderRegistration[] matches = providers.Where(provider => provider.HandlesOrigin(origin)).Take(2).ToArray();
+        PullRequestProviderRegistration[] matches = Matching(origin);
         return matches.Length switch
         {
             1 => matches[0],

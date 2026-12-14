@@ -105,7 +105,7 @@ for (const outcome of ["cancel", "failed", "confirmed", "unlinked"]) {
     const committed = outcome === "confirmed" || outcome === "unlinked"
     await expect(app.getByRole("combobox", { name: "Switch workspace" })).toHaveText(committed ? "Alpha" : "Zulu")
     if (committed) {
-      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/repositories")
+      await expect.poll(() => app.locator("body").evaluate(body => body.ownerDocument.location?.hash)).toBe("#/workspace/repositories/pull-requests")
       await expect(pullRequest).toHaveCount(0)
     } else await expect(pullRequest).toBeVisible()
   })
@@ -250,7 +250,9 @@ test("a workspace switch after setup keeps the Settings route", async ({ page })
   await expect(app.getByRole("heading", { name: "Settings", exact: true })).toBeVisible()
 })
 
-test("the folder picker keeps the last successful listing after a browse fails", async ({ page }) => {
+test("repository setup cannot select the last successful folder after a browse fails", {
+  tag: "@requirement:workspace-folder-browser-display",
+}, async ({ page }) => {
   await page.goto("/epic-app.html?view=workspace&setup&folderPicker")
   const app = page.frameLocator("iframe")
   await app.getByRole("button", { name: /add repository/i }).click()
@@ -260,7 +262,11 @@ test("the folder picker keeps the last successful listing after a browse fails",
   await expect(picker.getByRole("alert")).toContainText("Cannot read this folder.")
   await expect(folder).toBeVisible()
   await expect(picker.getByRole("button", { name: "Parent folder" })).toBeEnabled()
-  await picker.getByRole("button", { name: "Use this folder" }).click()
+  const select = picker.getByRole("button", { name: "Use this folder" })
+  await expect(select).toBeDisabled()
+  await picker.getByRole("textbox", { name: "Folder path" }).fill("/projects")
+  await picker.getByRole("button", { name: "Go", exact: true }).click()
+  await select.click()
   await expect(picker).toHaveCount(0)
 })
 
@@ -286,6 +292,69 @@ for (const source of ["none", "project"] as const) {
       ? [{ workspaceId: "workspace-1", context: { authority: "test", threadId: "thread-1" }, scope: "thread" }] : [])
   })
 }
+
+test("a workspace opened without linking is restored on the next Epic launch", {
+  tag: "@requirement:epic-shell-browser-recent-workspace",
+}, async ({ page }) => {
+  const options = "views=workspace,index&twoWorkspaces&workspaceDetails&rememberWorkspace"
+  await page.goto(`/epic-app.html?view=workspace&${options}&confirmLaunchLink`)
+  const app = page.frameLocator("iframe")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(picker).toHaveText("Select workspace")
+  await picker.click()
+  await app.getByRole("option", { name: "Zulu" }).click()
+  await app.getByRole("dialog", { name: "Link Zulu?" }).getByRole("button", { name: "Open without linking" }).click()
+  await expect(picker).toHaveText("Zulu")
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("fixture-recent-workspace"))).toBe("workspace-2")
+  // Each view the person has opened keeps its own header, so the marker is read from the view on screen.
+  const restored = app.getByText("Last opened", { exact: true }).filter({ visible: true })
+
+  await page.reload()
+  await expect(picker).toHaveText("Zulu")
+  await expect(restored).toHaveCount(1)
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+
+  await page.goto(`/epic-app.html?view=index&${options}`)
+  await expect(picker).toHaveText("Zulu")
+  await app.getByRole("combobox", { name: "Epic module" }).selectOption("workspace")
+  await expect(picker).toHaveText("Zulu")
+  // The host restores the last selection for the Workspace view too, so the shell names no workspace of its own.
+  await expect(restored).toHaveCount(1)
+  expect(await page.locator("body").getAttribute("data-workspace-opened")).toBeNull()
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+})
+
+test("the user can link the recently restored Workspace in place", {
+  tag: "@requirement:epic-shell-browser-recent-workspace",
+}, async ({ page }) => {
+  await page.addInitScript(() => {
+    if (window === window.top) sessionStorage.setItem("fixture-recent-workspace", "workspace-2")
+  })
+  await page.goto("/epic-app.html?view=workspace&views=workspace,index&twoWorkspaces&workspaceDetails&rememberWorkspace&confirmLaunchLink")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const picker = app.getByRole("combobox", { name: "Switch workspace" })
+  await expect(picker).toHaveText("Zulu")
+  await expect(app.getByText("Last opened", { exact: true })).toBeVisible()
+  await expect(page.locator("body")).not.toHaveAttribute("data-context-links", /./)
+  await app.getByRole("link", { name: "Settings", exact: true }).click()
+  const draft = app.getByRole("checkbox", { name: "Ask before linking" })
+  await draft.check()
+  await app.getByRole("button", { name: "Link this workspace", exact: true }).click()
+  const confirmation = app.getByRole("dialog", { name: "Link Zulu?" })
+  await expect(confirmation).toBeVisible()
+  await expect(app.getByRole("dialog", { name: "Discard drafts?" })).toHaveCount(0)
+  await confirmation.getByRole("button", { name: "Link workspace", exact: true }).click()
+  await expect(confirmation).toHaveCount(0)
+  await expect(app.getByText("Last opened", { exact: true })).toHaveCount(0)
+  await expect(picker).toHaveText("Zulu")
+  await expect(draft).toBeChecked()
+  await expect(app.getByRole("button", { name: "Save settings" })).toBeEnabled()
+  const links = await page.locator("body").evaluate(body => JSON.parse(body.dataset.contextLinks ?? "[]") as unknown[])
+  expect(links).toEqual([
+    { workspaceId: "workspace-2", context: { authority: "test", threadId: "thread-1" }, scope: "thread" },
+    { workspaceId: "workspace-2", context: { authority: "test", threadId: "thread-1" }, scope: "thread", confirmed: true },
+  ])
+})
 
 test("a refused launch link stays quiet and a user-requested link reports the refusal", {
   tag: "@requirement:epic-shell-browser-workspace-link-errors",
@@ -628,8 +697,9 @@ test("Designer refreshes scenario data and toggles the sidebar without losing th
   const navigation = app.getByRole("navigation", { name: "Scenarios" })
   const refresh = app.getByRole("button", { name: "Refresh Designer" })
   const theme = app.getByRole("banner").getByRole("button", { name: /Switch to/ })
-  const collapse = app.getByRole("button", { name: "Collapse sidebar" })
-  const expand = app.getByRole("button", { name: "Expand sidebar" })
+  const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
+  const collapse = breadcrumb.getByRole("button", { name: "Collapse sidebar" })
+  const expand = breadcrumb.getByRole("button", { name: "Expand sidebar" })
   const main = app.locator("[data-epic-page-content]")
 
   await expect(theme).toHaveAccessibleName(/Switch to (light|dark) theme/)
@@ -1429,6 +1499,16 @@ test("Designer aligns the visualization and edit button with the scenario header
   await expect(completion).toBeInViewport({ ratio: fullViewportRatio })
 })
 
+test("Index refresh rereads dossiers when the last catalog is kept", { tag: "@requirement:epic-shell-browser-index-refresh" }, async ({ page }) => {
+  await page.goto("/epic-app.html?view=index&guide&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  await expect(page.locator("html")).toHaveAttribute("data-dossier-reads", /^[1-9]/)
+  await page.evaluate(() => window.dispatchEvent(new Event("fail-index-catalog")))
+  await app.getByRole("button", { name: "Refresh Index" }).click()
+  await expect(app.getByRole("alert")).toHaveText("Index is temporarily unavailable.")
+  await expect(page.locator("html")).toHaveAttribute("data-dossiers-after-failed-catalog", "true")
+})
+
 test("a successful Index reload replaces the previous catalog error", async ({ page }) => {
   await page.goto("/epic-app.html?views=workspace,index&guide&initial=research&failFirstIndexCatalog")
   const app = page.frameLocator("iframe[title=Epic]")
@@ -1498,7 +1578,9 @@ test("Index retries the readback when the catalog omits the confirmed upload", a
   await expect(retry).toHaveCount(0)
 })
 
-test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ page }) => {
+test("Sources keeps the sidebar toggle and workspace switcher usable at 375 pixels", {
+  tag: "@requirement:epic-shell-browser-index-sidebar",
+}, async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 })
   await page.goto("/epic-app.html?views=workspace,index&guide&initial=research")
   const app = page.frameLocator("iframe")
@@ -1508,9 +1590,48 @@ test("Sources keeps the workspace switcher clickable at 375 pixels", async ({ pa
   const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
   const picker = breadcrumb.getByRole("combobox", { name: "Switch workspace" })
   await expect(breadcrumb).toHaveCount(1)
+  const collapse = breadcrumb.getByRole("button", { name: "Collapse sidebar" })
+  const expand = breadcrumb.getByRole("button", { name: "Expand sidebar" })
+  const control = await collapse.getAttribute("aria-controls")
+  expect(control).toBeTruthy()
+  const sidebar = app.locator(`[id="${control}"]`)
+  const folders = sidebar.getByRole("navigation", { name: "Source folders and documents" })
+  await expect(folders).toBeVisible()
+  await collapse.press("Enter")
+  await expect(expand).toBeFocused()
+  await expect(expand).toHaveAttribute("aria-expanded", "false")
+  await expect(sidebar).toBeHidden()
+  await expect(app.getByRole("heading", { name: "Sources" })).toBeVisible()
+  await expand.press("Space")
+  await expect(collapse).toHaveAttribute("aria-expanded", "true")
+  await expect(folders).toBeVisible()
   await picker.click()
   await app.getByRole("option", { name: "Operations" }).click()
   await expect(picker).toHaveText("Operations")
+})
+
+test("Index keeps the sidebar collapsed when opening a dossier", {
+  tag: "@requirement:epic-shell-browser-index-sidebar",
+}, async ({ page }) => {
+  await page.setViewportSize({ width: 1120, height: 820 })
+  await page.goto("/epic-app.html?guide&dossier&initial=research")
+  const app = page.frameLocator("iframe[title=Epic]")
+  const breadcrumb = app.getByRole("navigation", { name: "breadcrumb", exact: true })
+  const indexNavigation = app.getByRole("navigation", { name: "Indexes", exact: true })
+  const dossierNavigation = app.getByRole("complementary", { name: "Dossier navigation" })
+  const main = app.locator("[data-epic-page-content]")
+  await expect(indexNavigation).toBeVisible()
+  const expandedWidth = (await main.boundingBox())!.width
+  await breadcrumb.getByRole("button", { name: "Collapse sidebar" }).click()
+  await expect(indexNavigation).toBeHidden()
+  await expect.poll(async () => (await main.boundingBox())!.width).toBeGreaterThan(expandedWidth)
+  await app.getByRole("button", { name: "Research brief", exact: true }).click()
+  await expect(main.getByRole("heading", { name: "Research brief", exact: true })).toBeVisible()
+  const expand = breadcrumb.getByRole("button", { name: "Expand sidebar" })
+  await expect(expand).toHaveAttribute("aria-expanded", "false")
+  await expect(dossierNavigation).toBeHidden()
+  await expand.click()
+  await expect(dossierNavigation).toBeVisible()
 })
 
 test("Epic home clicked while the catalog loads keeps the overview and Create index in Zulu", async ({ page }) => {

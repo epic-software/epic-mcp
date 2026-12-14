@@ -18,6 +18,11 @@ internal sealed class RepositoryRow
     public required Guid OrganizationId { get; init; }
 
     /// <summary>
+    /// Retains the workspace that owns the repository even when its checkout is released.
+    /// </summary>
+    public required Guid OwnerWorkspaceId { get; init; }
+
+    /// <summary>
     /// Where the repository came from. Stored under frozen names.
     /// </summary>
     public required RepositoryOrigin Origin { get; init; }

@@ -12,6 +12,42 @@
       "suite": "browser",
       "description": "Where workspace selection is available, the picker starts the page breadcrumb in the same row. Its down chevron opens a list that shows only workspace names. A right chevron after the picker separates it from the first page crumb. The picker remains visible and disabled while a workspace link pauses page editing."
     },
+    "workspace-folder-browser-display": {
+      "suite": "browser",
+      "description": "Workspace folder settings display four labeled status badge treatments and prompt for workspace selection when the catalog has workspaces and none is selected. The folder picker enables selection only for a successful listing of the current address. A missing layout can be repaired from Settings without editing its folder."
+    },
+    "workspace-repositories-browser-overview": {
+      "suite": "browser",
+      "description": "Repositories opens Overview. A sidebar offers Overview and Pull requests when Reviews is enabled. Overview skips that sidebar when its menu would list only the current page. The breadcrumb toggle preserves its collapsed state when Details opens Changes for the chosen checkout. Worktrees show the branch, status and commit metadata together and group their Git metrics. Labeled row actions stay aligned on desktop and move below the metadata when the pane is narrow. Long branch names wrap. Overview requests outside worktree statistics only after expansion. A workspace without a folder offers Settings."
+    },
+    "workspace-repositories-browser-linking": {
+      "suite": "browser",
+      "description": "Overview synchronizes existing clones when it opens and on Refresh if workspace writes are allowed. The unlinked repository list shows each name, provider and owner with the available link action, including at narrow widths. A user can link by URL or provider listing, sees progress and a clone failure, can retry the same reserved checkout name, and can check whether a managed clone is eligible for adoption. A verified clone can be adopted. A mismatch shows its reason without offering confirmation. A temporary catalog failure keeps polling for an accepted checkout while displaying the error."
+    },
+    "workspace-repositories-browser-worktree-management": {
+      "suite": "browser",
+      "description": "A user can create a worktree and remove it. Overview explains why a locked missing entry cannot be removed and summarizes unavailable statistics for a missing entry. The remove-entry dialog loads a preview, signals changed metadata before requesting fresh approval, and returns keyboard focus to the repository heading after removal. Other worktrees stay listed. Worktree changes and repository-local work require a second confirmation. Repository deletion appears at the repository level, updates Overview and Changes, and reports the outside worktrees left on disk."
+    },
+    "workspace-repositories-browser-pull-request-worktree": {
+      "suite": "browser",
+      "description": "Pull request detail uses the full reading pane. An authorized reviewer with a managed checkout and a provider with head resolution can open a pull request in a worktree and inspect its Changes. Completion while the detail is hidden clears the pending button without navigating from the current view."
+    },
+    "epic-shell-browser-recent-workspace": {
+      "suite": "browser",
+      "description": "A workspace opened through the shared picker is remembered for unlinked launches, including when the person opens it without linking. The remembered workspace opens across Epic views, with repositories loaded when switching to Workspace. Restoring it does not create chat or project links, and the picker marks it as last opened. The person can explicitly link the restored workspace through the chat confirmation without switching workspaces or discarding drafts. Create Index suggests the restored workspace as owner and allows another available owner to be chosen without linking the chat."
+    },
+    "epic-shell-browser-index-sidebar": {
+      "suite": "browser",
+      "description": "Index uses the same sidebar and breadcrumb toggle as Designer. Closing the sidebar widens the desktop content and stays in effect when opening a dossier. Sources puts its folders and documents in the sidebar. On narrow screens the toggle handles Enter and Space, keeps focus and leaves the workspace picker usable."
+    },
+    "epic-shell-browser-index-diagram-bounds": {
+      "suite": "browser",
+      "description": "Index fits visible Mermaid strokes, markers and shadows into the viewport in narrow and desktop panes and when the host transforms the pane. Class and Sankey drawings retain a readable scale, and an off-range Gantt today marker leaves the task scale unchanged. The fitter keeps existing padding when sufficient, refits when text metrics change, stops self-triggered refits and disconnects observers when removed. A failure exposes the source and an error, and a successful retry restores the preview. Theme changes retain the source disclosure and its keyboard focus. Drawings wider than the pane offer a full-size toggle with a visible pressed state and keyboard scrolling."
+    },
+    "epic-shell-browser-index-refresh": {
+      "suite": "browser",
+      "description": "Refresh Index in the breadcrumb header retries an unavailable catalog, refreshes the dashboard and index dossier lists in place, and reloads the open Sources view and its selected document. The button keeps keyboard focus through catalog recovery and reports that it is busy until every scheduled read has settled. A recoverable catalog failure keeps the error visible and refreshes the dossier lists for the retained view. Catalog recovery reads each visible list once. Selecting a document in an already loaded Sources view reuses the loaded Sources list."
+    },
     "epic-shell-browser-workspace-link-errors": {
       "suite": "browser",
       "description": "If the host refuses the automatic launch link, the selected workspace stays open without an alert. If the host refuses a link the user requests, Epic shows the refusal."

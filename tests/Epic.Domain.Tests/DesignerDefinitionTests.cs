@@ -3,6 +3,9 @@ using Model = Epic.Designer.Domain.Domain;
 
 namespace Epic.Domain.Tests;
 
+/// <summary>
+/// Exercises Designer definition rules directly against in-memory aggregates.
+/// </summary>
 [Property("Requirement", "designer-domain-definitions")]
 public sealed class DesignerDefinitionTests
 {
@@ -68,8 +71,11 @@ public sealed class DesignerDefinitionTests
         await Assert.That((domain.Concepts.Single()).Definition).IsEqualTo("An accepted order.");
     }
 
+    /// <summary>
+    /// Rejects equal invariant uppercase keys inside their scope while preserving authored casing.
+    /// </summary>
     [Test]
-    public async Task Names_AreUniqueWithoutRegardToAsciiCaseInTheirOwnScope()
+    public async Task Names_AreUniqueByInvariantUppercaseKeyInTheirOwnScope()
     {
         // Arrange
         Model domain = Sut;
@@ -83,12 +89,16 @@ public sealed class DesignerDefinitionTests
         await Assert.That(act).ThrowsExactly<DefinitionRuleException>();
         await Assert.That(() => domain.SaveConcept(quote.Id, "order", "Text.", "ValueObject", null, "Draft", 0)).ThrowsExactly<DefinitionRuleException>();
         await Assert.That(domain.SaveConcept(order.Id, "order", "Renamed in place.", "AggregateRoot", null, "Draft", 0).Name).IsEqualTo("order");
-        // SQLite NOCASE folds ASCII only, so the aggregate keeps these two apart as well.
-        await Assert.That(Concept(domain, "ärger", null).Id).IsNotEqualTo(Concept(domain, "Ärger", null).Id);
+        Concept(domain, "ärger", null);
+        await Assert.That(() => Concept(domain, "Ärger", null)).ThrowsExactly<DefinitionRuleException>();
+        await Assert.That(Concept(domain, "Größe", null).Name).IsEqualTo("Größe");
+        await Assert.That(Concept(domain, "GRÖẞE", null).Name).IsEqualTo("GRÖẞE");
 
         domain.SaveField(order.Id, null, "Amount", "decimal", true, null, null);
         await Assert.That(() => domain.SaveField(order.Id, null, "amount", "int", false, null, null)).ThrowsExactly<DefinitionRuleException>();
         await Assert.That(domain.SaveField(quote.Id, null, "Amount", "decimal", true, null, null).Name).IsEqualTo("Amount");
+        await Assert.That(domain.SaveField(order.Id, null, "Größe", "Text", false, null, null).Name).IsEqualTo("Größe");
+        await Assert.That(domain.SaveField(order.Id, null, "GRÖẞE", "Text", false, null, null).Name).IsEqualTo("GRÖẞE");
     }
 
     [Test]

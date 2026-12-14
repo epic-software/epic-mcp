@@ -34,6 +34,7 @@ public sealed class WorkspaceToolCancellationTests
             services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
             services.AddSingleton<WorkspaceRegistration>();
             services.AddSingleton<WorkspaceContextLinks>();
+            services.AddSingleton<WorkspaceLaunch>();
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
         }, "workspace_launch", args, cancellationToken);
 
@@ -65,6 +66,7 @@ public sealed class WorkspaceToolCancellationTests
             services.AddSingleton<IRepositoryFolders, RepositoryFolderBrowser>();
             services.AddSingleton<WorkspaceRegistration>();
             services.AddSingleton<WorkspaceContextLinks>();
+            services.AddSingleton<WorkspaceLaunch>();
             services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(null));
         }, tool, new { }, request.Token);
 

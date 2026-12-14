@@ -32,7 +32,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
         RegisteredWorkspace[] workspaces = Catalog(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var firstWorkspace = workspaces.Length == 0;
-        RegisteredWorkspace? workspace = Epic.Workspace.Contracts.WorkspaceCatalogScope.ImplicitWorkspace(workspaces);
+        RegisteredWorkspace? workspace = create ? WorkspaceCatalogScope.ImplicitWorkspace(workspaces) : null;
         return canCreate && (create || firstWorkspace)
             ? new("setup", firstWorkspace, Guid.NewGuid(), workspace, workspaces)
             : new("workspace", false, null, workspace, workspaces);
@@ -95,7 +95,7 @@ public sealed class WorkspaceRegistration(IWorkspaceRegistrationStorageService s
                 checkouts.Add(repository.Id, (path, repository.ShortName));
             }
         }
-        catch (ArgumentException error)
+        catch (WorkspaceRuleException error)
         {
             throw new WorkspaceSetupException(error.Message);
         }

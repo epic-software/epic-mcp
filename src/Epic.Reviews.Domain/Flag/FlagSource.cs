@@ -37,12 +37,13 @@ public sealed record FlagSource
     {
         if (branch is not null && (string.IsNullOrWhiteSpace(branch) || branch == "HEAD"))
         {
-            throw new ArgumentException("Supply the Git branch under review or omit it when unknown.", nameof(branch));
+            throw new ReviewRuleException("Supply the Git branch under review or omit it when unknown.", nameof(branch));
         }
 
-        if (commit is not { Length: 40 or 64 } || !commit.All(Uri.IsHexDigit))
+        // A full object name is a 40-digit SHA-1 or a 64-digit SHA-256 in hexadecimal.
+        if (commit is not { Length: 40 or 64 } || !commit.All(char.IsAsciiHexDigit))
         {
-            throw new ArgumentException("Supply the full Git commit SHA under review.", nameof(commit));
+            throw new ReviewRuleException("Supply the full Git commit SHA under review.", nameof(commit));
         }
 
         Branch = branch;

@@ -1,6 +1,9 @@
 using Epic.Reviews;
 using Epic.Reviews.Contracts;
+using Epic.Reviews.Contracts.Evidence;
 using Epic.Reviews.Contracts.Findings;
+using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Reviews.Findings;
 using Epic.Workspace.Contracts;
@@ -213,7 +216,60 @@ public sealed class FindingTests
         // Assert
         ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
 
-        await Assert.That(error.InnerException).IsAssignableTo<ArgumentException>();
+        await Assert.That(error.InnerException).IsTypeOf<ReviewRuleException>();
+        await Assert.That(_storage.Calls).IsEqualTo(0);
+    }
+
+    [Test, Property("Requirement", "finding-registration-policy")]
+    [Arguments(0)]
+    [Arguments(-1)]
+    public async Task RegisterAsync_NonPositiveEvidenceSchemaVersion_ReportsValidationWithoutCallingStorage(int version)
+    {
+        // Arrange
+
+        // Act
+        Func<Task> act = () =>
+            Sut.RegisterAsync(Request with { EvidenceSchemaVersion = version }, CancellationToken.None).AsTask();
+
+        // Assert
+        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+
+        await Assert.That(error.Message).IsEqualTo("The evidence schema version must be positive.");
+        await Assert.That(((await Assert.That(error.InnerException).IsTypeOf<ReviewRuleException>())!).Member).IsEqualTo("schemaVersion");
+        await Assert.That(_storage.Calls).IsEqualTo(0);
+    }
+
+    [Test, Property("Requirement", "finding-registration-policy")]
+    public async Task RegisterAsync_PullRequestWithoutTargetRepository_ReportsValidationWithoutCallingStorage()
+    {
+        // Arrange
+        var pullRequest = new PullRequestPayload(null!, 42, null, null, null, null, "Change", "open", false, null, null, null, null, RegisteredAt);
+
+        // Act
+        Func<Task> act = () =>
+            Sut.RegisterAsync(Request with { PullRequest = pullRequest }, CancellationToken.None).AsTask();
+
+        // Assert
+        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+
+        await Assert.That(error.Message).IsEqualTo("A pull request requires a target repository.");
+        await Assert.That(_storage.Calls).IsEqualTo(0);
+    }
+
+    [Test, Property("Requirement", "finding-registration-policy")]
+    public async Task RegisterAsync_UnknownExecutionOutcome_ReportsValidationWithoutCallingStorage()
+    {
+        // Arrange
+        var evidence = new EvidencePayload(ReproductionReport: new("Run the queue test.", [new ExecutionPayload("Passed")]));
+
+        // Act
+        Func<Task> act = () =>
+            Sut.RegisterAsync(Request with { OptionalEvidence = evidence }, CancellationToken.None).AsTask();
+
+        // Assert
+        ReviewValidationException error = (await Assert.That(act).ThrowsExactly<ReviewValidationException>())!;
+
+        await Assert.That(error.Message).IsEqualTo("Invalid execution outcome.");
         await Assert.That(_storage.Calls).IsEqualTo(0);
     }
 
@@ -235,24 +291,23 @@ public sealed class FindingTests
     }
 
     [Test, Property("Requirement", "finding-registration-policy")]
-    public async Task GetAsync_UnknownIdentity_ForwardsIdentityAndReturnsNull()
+    public async Task GetAsync_UnknownIdentity_ForwardsIdentityAndReportsNotFound()
     {
         // Arrange
         using var caller = new CancellationTokenSource();
+        _storage.Find = async (id, token) =>
+        {
+            await Assert.That(id).IsEqualTo("missing-47");
+            await Assert.That(token).IsEqualTo(caller.Token);
+            return null;
+        };
 
         // Act
+        Func<Task> act = () => Sut.GetAsync("missing-47", caller.Token).AsTask();
 
         // Assert
-        _storage.Find = async (id, token) =>
-            {
-                await Assert.That(id).IsEqualTo("missing-47");
-                await Assert.That(token).IsEqualTo(caller.Token);
-                return null;
-            };
-
-        FindingResponse? result = await Sut.GetAsync("missing-47", caller.Token);
-
-        await Assert.That(result).IsNull();
+        ReviewNotFoundException failure = (await Assert.That(act).ThrowsExactly<ReviewNotFoundException>())!;
+        await Assert.That(failure.Message).Contains("missing-47");
         await Assert.That(_storage.Calls).IsEqualTo(1);
     }
 
@@ -264,7 +319,7 @@ public sealed class FindingTests
         // Arrange
 
         // Act
-        Func<Task<FindingResponse?>> act = () => Sut.GetAsync(id!, CancellationToken.None).AsTask();
+        Func<Task> act = () => Sut.GetAsync(id!, CancellationToken.None).AsTask();
 
         // Assert
         await Assert.That(act).ThrowsExactly<ReviewValidationException>();

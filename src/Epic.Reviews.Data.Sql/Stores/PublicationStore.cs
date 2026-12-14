@@ -54,7 +54,7 @@ internal sealed class PublicationStore(ReviewsDbContext db)
     /// <summary>
     /// Retains the old destination for pending or rejected claims before a verified owner transfer.
     /// </summary>
-    internal void PreserveClaimTargets(string pullRequestId, PullRequestLocatorDto target, CancellationToken cancellationToken)
+    internal void PreserveClaimTargets(Guid pullRequestId, PullRequestLocatorDto target, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var publications = db.FindingCommentPublications

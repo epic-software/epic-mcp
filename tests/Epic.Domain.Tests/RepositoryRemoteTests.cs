@@ -92,9 +92,9 @@ public sealed class RepositoryRemoteTests
         // Assert
         await Assert.That(repository.Remotes).IsEquivalentTo(new[] { first, second }, CollectionOrdering.Matching);
         await Assert.That(second.HostedTarget!.ConnectionId).IsEqualTo(connection);
-        await Assert.That(() => repository.RestoreRemote(address, connection)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => repository.RestoreRemote(address, connection, "acme/billing")).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => repository.RestoreRemote(address, null, null, s_gitHubRepository)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => repository.RestoreRemote(address, connection)).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(() => repository.RestoreRemote(address, connection, "acme/billing")).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(() => repository.RestoreRemote(address, null, null, s_gitHubRepository)).ThrowsExactly<WorkspaceRuleException>();
     }
 
     [Test]
@@ -112,8 +112,8 @@ public sealed class RepositoryRemoteTests
 
         // Assert
         await Assert.That(act).ThrowsExactly<InvalidOperationException>();
-        await Assert.That(() => repository.LinkHostedRemote(new Uri("file:///repos/billing.git"), own, "acme/billing", s_gitHubRepository)).ThrowsExactly<ArgumentException>();
-        await Assert.That(() => repository.LinkRemote(new Uri("https://user:password@example.com/billing.git"))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => repository.LinkHostedRemote(new Uri("file:///repos/billing.git"), own, "acme/billing", s_gitHubRepository)).ThrowsExactly<WorkspaceRuleException>();
+        await Assert.That(() => repository.LinkRemote(new Uri("https://user:password@example.com/billing.git"))).ThrowsExactly<WorkspaceRuleException>();
         await Assert.That(repository.Remotes).IsEmpty();
     }
 }

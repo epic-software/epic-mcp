@@ -158,7 +158,7 @@ public sealed class ReviewsWireTests
         for (var index = 1; index <= repositories; index++)
         {
             var repository = Guid.NewGuid().ToString("D");
-            db.InsertRepository(repository, organization, "Local");
+            db.InsertRepository(repository, organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository, workspace.ToString("D"), organization, $"Repository {index}", $"REPOSITORY{index}", $"C:/repo{index}");
         }
 

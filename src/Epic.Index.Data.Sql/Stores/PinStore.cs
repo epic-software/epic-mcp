@@ -70,7 +70,7 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head, Guid
     /// <param name="page">The admitted page with its unexpanded Markdown and statement placements.</param>
     /// <param name="createdAt">The save time recorded on a new revision.</param>
     /// <returns>The identity of the retained or newly staged page revision.</returns>
-    /// <exception cref="ArgumentException">The page identity belongs to another dossier in this workspace.</exception>
+    /// <exception cref="IndexRuleException">The page identity belongs to another dossier in this workspace.</exception>
     /// <remarks>
     /// An unchanged page keeps the revision pinned by the current dossier before any history is searched.
     /// The database compares Markdown, so neither lookup loads retained page bodies.
@@ -90,7 +90,7 @@ internal sealed class PinStore(IndexDbContext db, DossierRevisionRow? head, Guid
         }
         else if (owner != dossierRowId)
         {
-            throw new ArgumentException("Choose pages in this dossier.");
+            throw new IndexRuleException("Choose pages in this dossier.");
         }
         else if (UnchangedRevision(dossierRowId, pageId, page.Title, page.Content, embeds) is { } unchanged)
         {

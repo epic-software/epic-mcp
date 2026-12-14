@@ -17,8 +17,9 @@ export function createToolRead<T>() {
   }
 
   function cancel() {
-    controller?.abort()
+    const current = controller
     controller = undefined
+    current?.abort()
   }
 
   return {
@@ -28,11 +29,20 @@ export function createToolRead<T>() {
       return () => { listeners.delete(listener) }
     },
     cancel,
-    async load(read: Read<T>, options?: ReadOptions): Promise<Snapshot<T> | undefined> {
+    async load(read: Read<T>, options?: ReadOptions, scope?: AbortSignal): Promise<Snapshot<T> | undefined> {
+      if (scope?.aborted) return
       cancel()
       const current = new AbortController()
       controller = current
-      const previous = snapshot.data
+      const before = snapshot
+      const previous = before.data
+      function cancelScopedRead() {
+        if (controller !== current) return
+        cancel()
+        const settled = previous === undefined ? idle : { status: "ready" as const, data: previous }
+        publish(before.status === "loading" ? settled : before)
+      }
+      scope?.addEventListener("abort", cancelScopedRead, { once: true })
       publish({ status: "loading", data: previous })
       try {
         const data = await read(current.signal)
@@ -47,6 +57,9 @@ export function createToolRead<T>() {
         const error = failure instanceof ToolError ? failure
           : new ToolError("transport", "", errorMessage(failure, "Epic could not load data."), { cause: failure })
         publish({ status: "failed", error, data: options?.keepLastOn?.(error) ? previous : undefined })
+      } finally {
+        scope?.removeEventListener("abort", cancelScopedRead)
+        if (controller === current) controller = undefined
       }
       return snapshot
     },
@@ -72,6 +85,6 @@ export function useToolRead<T>(key: readonly unknown[] | null, read: Read<T>, op
     return store.cancel
   }, [scope, store, revision])
 
-  const refresh = () => scope === null ? Promise.resolve(undefined) : store.load(read, options)
+  const refresh = (signal?: AbortSignal) => scope === null ? Promise.resolve(undefined) : store.load(read, options, signal)
   return { ...snapshot, update: store.update, refresh, reload: () => { void refresh() } }
 }

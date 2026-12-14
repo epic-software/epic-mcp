@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { createContext, useContext, useMemo, type ReactNode } from "react"
 import type { ResourceReader } from "@epic/web-ui/diagram-renderer"
-import { createMermaidRenderer, fitMermaidSvg, parseMermaidSvg, type DiagramAppearance } from "@epic/web-ui/diagram-renderer"
+import { createMermaidRenderer, type DiagramAppearance } from "@epic/web-ui/diagram-renderer"
+import { useMermaidPreview } from "@epic/web-ui/components/mermaid-preview"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
 import type { Theme } from "@epic/web-ui/theme"
 import { Card, CardContent } from "@epic/web-ui/components/card"
@@ -41,32 +42,7 @@ function useScenarioDiagramRenderer() {
 export function ScenarioDiagram({ source }: { source: string }) {
   const render = useScenarioDiagramRenderer()
   const { theme } = useTheme()
-  const preview = useRef<HTMLDivElement>(null)
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading")
-
-  useEffect(() => {
-    const element = preview.current
-    if (!element) return
-    const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" })
-    const abort = new AbortController()
-    let stopFitting: (() => void) | undefined
-    shadow.replaceChildren()
-    setStatus("loading")
-
-    void render(source, theme, abort.signal).then(svg => {
-      if (abort.signal.aborted) return
-      const root = parseMermaidSvg(svg ?? "", "Process flow diagram")
-      shadow.replaceChildren(root)
-      stopFitting = fitMermaidSvg(root)
-      setStatus("ready")
-    }).catch(() => {
-      if (!abort.signal.aborted) setStatus("error")
-    })
-    return () => {
-      abort.abort()
-      stopFitting?.()
-    }
-  }, [render, source, theme])
+  const { preview, status } = useMermaidPreview(render, source, theme, "Process flow diagram")
 
   return <figure className="min-w-0 space-y-2">
     <Card className="w-full min-w-0 gap-0 py-0 shadow-none"

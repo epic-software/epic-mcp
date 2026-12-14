@@ -2,6 +2,7 @@ using Epic.Infra.Git;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Reviews.SchemaText;
+using Epic.Reviews;
 using Epic.Reviews.Composition;
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Comments;
@@ -58,16 +59,20 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         new(Resource, PullRequestReviewResources.RetainedName),
         new(Prompt, ReviewsPrompts.ReviewPullRequestName),
         .. PullRequestReviewTools.Features,
+        .. ReviewsToolSurface<PullRequestWorktreeTools>.Features,
         .. _appResourceUri is null ? [] : ReviewTools.Features
     ];
 
     /// <inheritdoc />
     public IReadOnlyCollection<ModuleCapability> Capabilities =>
     [
-        new(ReviewsActions.Register, FindingTools.RegisterName),
+        new(ReviewsActions.Register, FindingTools.RegisterName, Writes: true),
         new(ReviewsActions.Read, FindingTools.GetName),
         new(ReviewsActions.Query, FindingTools.QueryName)
     ];
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> ToolOnlyActions => [ReviewsActions.Publish];
 
     /// <inheritdoc />
     public void AttachToApp(string resourceUri) => _appResourceUri = resourceUri;
@@ -79,11 +84,13 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         services.AddSingleton(storage);
         services.AddReviewsCore(storage.DatabasePath);
         services.AddSingleton<IModuleActions, FindingActions>();
-        services.TryAddSingleton<IDecisionActor, HostAccountDecisionActor>();
+        services.AddHostActor();
         services.TryAddSingleton<IGitOriginQueryService, GitOriginQueryService>();
         services.TryAddSingleton<ReviewProviderDependency>();
         services.TryAddSingleton<RoutingPullRequestServices>();
         services.TryAddSingleton<IPullRequestQueryService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
+        services.TryAddSingleton<IPullRequestHeadReader>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
+        services.TryAddSingleton<PullRequestWorktrees>();
         services.TryAddSingleton<IPullRequestCommentService>(provider => provider.GetRequiredService<RoutingPullRequestServices>());
         services.TryAddSingleton<IRepositoryIssueService, RoutingRepositoryIssueService>();
         services.AddServerInstructions(Instructions);
@@ -95,6 +102,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         server.WithDescribedTools<FindingTools>(ReviewsSchemaText.Descriptions).WithDescribedTools<FlagTools>(ReviewsSchemaText.Descriptions).WithResources<FindingTools>().WithResources<PullRequestReviewResources>()
             .WithPrompts<ReviewsPrompts>();
         PullRequestReviewTools.Register(server, _appResourceUri);
+        PullRequestWorktreeTools.Register(server, _appResourceUri);
         if (_appResourceUri is not null)
         {
             ReviewTools.Register(server, _appResourceUri);

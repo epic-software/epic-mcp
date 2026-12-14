@@ -84,7 +84,7 @@ public sealed class WorkspaceHostedCommitVerifierTests
     {
         var fixture = new Fixture([s_pin]);
 
-        await Assert.That(() => fixture.VerifyAsync(commit)).ThrowsExactly<ArgumentException>().WithParameterName(nameof(commit));
+        await Assert.That(() => fixture.VerifyAsync(commit)).ThrowsExactly<ArgumentOutOfRangeException>().WithParameterName(nameof(commit));
 
         await Assert.That(fixture.Calls).IsEmpty();
     }

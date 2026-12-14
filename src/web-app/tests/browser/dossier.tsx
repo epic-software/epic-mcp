@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { DossierEditor } from "../../src/features/index/dossier-editor.tsx"
 import { DossierUpload, type DossierUploadDraft } from "../../src/features/index/dossier-upload.tsx"
+import { useIndexDossiers } from "../../src/features/index/index-dossiers.ts"
 import { DossierPanel } from "../../src/features/index/dossier-panel.tsx"
 import { newDossier, type DossierDraft, type DossierRead } from "../../src/features/index/dossier-model.ts"
 import { DossierWriteRejected, type IndexGateway } from "../../src/features/index/gateway.ts"
@@ -88,8 +89,15 @@ type DossierFixtureOptions = {
 export function Dossier(options: DossierFixtureOptions) {
   const { lostSave, concurrentSave, holdSavedRefresh } = options
   const [{ gateway, saves, advance, resumeRefresh }] = useState(() => createDossierFixture(options))
-  return <><DossierPanel sidebar={null} workspace={workspace}
-    activeIndex={index} indexes={indexes} sources={new Map()} gateway={gateway}
+  const { groups, read, remember } = useIndexDossiers(gateway.call)
+  useEffect(() => {
+    const abort = new AbortController()
+    for (const target of indexes) void read(target, abort.signal)
+    return () => abort.abort()
+  }, [read])
+  return <><DossierPanel sidebar={null} workspace={workspace} crumbs={[{ title: index.title }]} fallback={null}
+    indexes={indexes} groups={groups} readGroup={target => { void read(target, new AbortController().signal) }}
+    rememberEntry={remember} sources={new Map()} gateway={gateway}
     uploads={new Map()} onUploadChange={() => {}}
     onIndex={() => {}} onSources={() => {}} refreshSources={async () => {}} />
     {(lostSave || concurrentSave) && <button type="button" onClick={advance}>Save another revision</button>}

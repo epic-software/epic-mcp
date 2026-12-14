@@ -1,6 +1,7 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { dossierContext } from "./model-context"
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
+import type { AppBreadcrumb } from "@epic/web-ui/components/app-breadcrumbs"
 import { FileText, FolderOpen, Plus, Search } from "lucide-react"
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
@@ -11,6 +12,7 @@ import { DossierEditor, type DossierReloadResult } from "./dossier-editor"
 import { DossierReader } from "./dossier-reader"
 import type { DossierUploadDraft } from "./dossier-upload"
 import { IndexLayout } from "./index-layout"
+import type { IndexDossiers } from "./index-dossiers"
 import { newDossier, newPage, type DossierDraft, type DossierEntry, type DossierRead, type DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
 import { indexDocuments, indexKey, type IndexScope, type IndexSources, type KnowledgeIndex, type Workspace } from "./index-navigation"
@@ -23,13 +25,17 @@ function scope(index: KnowledgeIndex, dossierId: string): DossierScope {
   return { workspaceId: index.workspaceId, shortKey: index.shortKey, dossierId }
 }
 
-type IndexDossiers = { state: "loading" } | { state: "failed"; error: string } | { state: "ready"; dossiers: DossierEntry[] }
-
-export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
+export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, workspace, fallback, indexes, groups, readGroup, rememberEntry, sources, gateway, uploads, onUploadChange, uploadSignal, onIndex, onSources, refreshSources, sourceErrors, onEditingChange, onOpenChange }: {
   sidebar: ReactNode
-  workspace: Workspace
-  activeIndex?: KnowledgeIndex
+  actions?: ReactNode
+  catalogFeedback?: ReactNode
+  crumbs: AppBreadcrumb[]
+  workspace?: Workspace
+  fallback: ReactNode
   indexes: KnowledgeIndex[]
+  groups: ReadonlyMap<string, IndexDossiers>
+  readGroup: (index: IndexScope) => void
+  rememberEntry: (index: IndexScope, entry: DossierEntry) => void
   sources: ReadonlyMap<string, IndexSources>
   gateway: IndexGateway
   uploads: ReadonlyMap<string, DossierUploadDraft>
@@ -43,8 +49,6 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   onEditingChange?: (editing: boolean) => void
 }) {
   const { call } = gateway
-  const [groups, setGroups] = useState<ReadonlyMap<string, IndexDossiers>>(() => new Map())
-  const groupReads = useRef(new Map<string, AbortController>())
   const [opened, setOpened] = useState<{ index: KnowledgeIndex; view: DossierRead }>()
   const [draft, setDraft] = useState<{ index: KnowledgeIndex; value: DossierDraft; focusPageId?: string }>()
   const [editorVersion, setEditorVersion] = useState(0)
@@ -62,34 +66,6 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
   const hasOpenDossier = Boolean(opened || draft || busy)
   useEffect(() => { onOpenChange?.(hasOpenDossier); return () => onOpenChange?.(false) }, [hasOpenDossier, onOpenChange])
   useEffect(() => onEditingChange?.(editing), [editing, onEditingChange])
-
-  const readGroup = useCallback(async (index: KnowledgeIndex) => {
-    const key = indexKey(index)
-    groupReads.current.get(key)?.abort()
-    const abort = new AbortController()
-    groupReads.current.set(key, abort)
-    setGroups(current => current.get(key)?.state === "ready" ? current : new Map(current).set(key, { state: "loading" }))
-    function settle(result: IndexDossiers) {
-      if (!abort.signal.aborted) setGroups(current => new Map(current).set(key, result))
-    }
-    try {
-      const { dossiers } = await call("dossiers", { workspaceId: index.workspaceId, shortKey: index.shortKey }, abort.signal)
-      settle({ state: "ready", dossiers })
-    } catch (failure) {
-      settle({ state: "failed", error: message(failure) })
-    } finally {
-      if (groupReads.current.get(key) === abort) groupReads.current.delete(key)
-    }
-  }, [call])
-
-  useEffect(() => {
-    const reads = groupReads.current
-    for (const index of indexes) void readGroup(index)
-    return () => {
-      for (const abort of reads.values()) abort.abort()
-      reads.clear()
-    }
-  }, [indexes, readGroup])
 
   function readSources(index: KnowledgeIndex) {
     return refreshSources(index).catch(() => undefined)
@@ -166,21 +142,10 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
       remember(index, view)
     } catch (failure) {
       setError("Dossier saved. " + message(failure))
-      void readGroup(index)
+      readGroup(index)
     } finally {
       setBusy(false)
     }
-  }
-
-  function rememberEntry(index: KnowledgeIndex, saved: DossierEntry) {
-    const key = indexKey(index)
-    groupReads.current.get(key)?.abort()
-    setGroups(current => {
-      const group = current.get(key)
-      const entries = group?.state === "ready" ? group.dossiers.filter(entry => entry.id !== saved.id) : []
-      return new Map(current).set(key, { state: "ready", dossiers: [...entries, saved]
-        .sort((left, right) => left.title.localeCompare(right.title)) })
-    })
   }
 
   function remember(index: KnowledgeIndex, view: DossierRead) {
@@ -222,7 +187,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     setEditorVersion(version => version + 1)
   }
 
-  if (draft) return <IndexLayout
+  if (draft && draft.index.workspaceId === workspace?.id) return <IndexLayout
     crumbs={[{ title: draft.index.title, onSelect: () => onIndex(draft.index), disabled: true },
       { title: draft.value.title || "Create dossier" }]}>
     <section className="mx-auto max-w-4xl space-y-4 px-5 py-6">
@@ -233,7 +198,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     </section>
   </IndexLayout>
 
-  if (opened) {
+  if (opened && opened.index.workspaceId === workspace?.id) {
     const { index, view } = opened
     const { folders, documents } = indexDocuments(sources.get(indexKey(index)), index)
     const uploadKey = indexKey(index) + "/" + view.dossier.id
@@ -254,9 +219,9 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
     return total + (group?.state === "ready" ? group.dossiers.length : 0)
   }, 0)
 
-  return <IndexLayout sidebar={sidebar}
-    crumbs={[{ title: activeIndex?.title ?? "Dashboard" }]}>
-    <section aria-label={workspace.name + " dossiers"}>
+  return <IndexLayout sidebar={sidebar} actions={actions} crumbs={crumbs}>
+    {catalogFeedback}
+    {workspace ? <section aria-label={workspace.name + " dossiers"}>
       {failure && <div className="px-5 pt-4">{failure}</div>}
       {indexes.length === 0 ? <p className="px-5 py-6 text-sm text-muted-foreground">This workspace has no indexes yet.</p> : <>
         <div className="flex items-center gap-3 border-b px-5 py-3">
@@ -286,7 +251,7 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
             {!group || group.state === "loading" ? <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading dossiers…</p>
               : group.state === "failed" ? <div className="space-y-3 border-b px-5 py-4">
                 <Alert variant="destructive" role="alert"><AlertDescription>{group.error}</AlertDescription></Alert>
-                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void readGroup(index)}>Try again</Button>
+                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => readGroup(index)}>Try again</Button>
               </div> : visible.length ? <ul>{visible.map((entry) => <li key={entry.id} className="border-b">
               <Button type="button" variant="ghost" disabled={busy} onClick={() => void open(index, entry)}
                 className="h-auto w-full justify-start gap-3 rounded-none px-5 py-3.5 text-start whitespace-normal">
@@ -304,6 +269,6 @@ export function DossierPanel({ sidebar, workspace, activeIndex, indexes, sources
           </section>
         })}
       </>}
-    </section>
+    </section> : fallback}
   </IndexLayout>
 }

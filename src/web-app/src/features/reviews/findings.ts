@@ -143,6 +143,7 @@ export interface ReviewRowViewModel {
 }
 
 export interface ReviewFilters {
+  branch?: string
   query: string
   pullRequestNumber: string
   severity: string

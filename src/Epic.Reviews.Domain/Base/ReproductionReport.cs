@@ -27,7 +27,7 @@ public sealed record ReproductionReport
     /// <param name="plan">Nonblank authored plan, not proof of execution.</param>
     /// <param name="executionRuns">Null means unavailable provenance; empty means no runs retained.</param>
     /// <param name="verification">Optional referenced observations; null and empty remain distinct.</param>
-    /// <exception cref="ArgumentException">The plan is null or blank.</exception>
+    /// <exception cref="ReviewRuleException">The plan is null or blank.</exception>
     public ReproductionReport(string plan, EvidenceList<ExecutionRun>? executionRuns = null, EvidenceList<VerificationObservation>? verification = null)
     {
         Plan = DomainGuard.Text(plan, nameof(plan));

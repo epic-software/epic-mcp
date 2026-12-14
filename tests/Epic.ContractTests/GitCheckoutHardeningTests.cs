@@ -151,6 +151,13 @@ internal sealed class GitCheckoutFixture : IDisposable
     }
 
     /// <summary>
+    /// Commits with a local fixture identity independent of user signing and line-ending preferences.
+    /// </summary>
+    internal Task CommitAsync(string file, string content, CancellationToken cancellationToken) =>
+        CommitAsync(file, content, ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.com",
+            "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"], cancellationToken);
+
+    /// <summary>
     /// Creates the repository on first use and commits one file.
     /// </summary>
     internal async Task CommitAsync(string file, string content, string[] identity, CancellationToken cancellationToken)

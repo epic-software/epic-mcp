@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { pullRequestDetailFixture } from "./pull-request-detail-fixture.ts"
 import { lineTotals, pullRequestHref, pullRequestReviewState, reviewerVote } from "../src/features/reviews/pull-request-detail.ts"
-import { repositoriesHref } from "../src/features/reviews/routes.ts"
+import { repositoriesHref } from "../src/features/workspace/routes.ts"
 
 test("pull request routes preserve provider repository identities and opaque references", () => {
   const { identity } = pullRequestDetailFixture().summary

@@ -23,12 +23,35 @@ using TUnit.Core.Interfaces;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Checks Reviews tool contracts over a connected in-process MCP client and host.
+/// </summary>
 [Property("Boundary", "Contract")]
 [ParallelGroup("Reviews wire")]
 [ClassDataSource<ReviewsWireHost>(Shared = SharedType.PerTestSession)]
 public sealed class McpWireTests(ReviewsWireHost host)
 {
     private McpClient Sut => host.Fixture.Client;
+
+    /// <summary>
+    /// An incoherent evidence payload produces a classified rejection through the registered write tool.
+    /// </summary>
+    [Test, Property("Requirement", "BR-REVIEW-EVIDENCE")]
+    [Arguments("""{"codeExcerpts":[{"reference":null,"text":"retry();"}]}""")]
+    [Arguments("""{"citations":[null]}""")]
+    [Arguments("""{"reproductionReport":{"plan":"Run the queue test.","executionRuns":[{"outcome":"Passed"}]}}""")]
+    public async Task RegisterFinding_InvalidEvidence_ReportsValidationAndRejected(string evidence)
+    {
+        JsonObject request = JsonSerializer.SerializeToNode(Epic.Testing.CompositionCases.ValidArguments("reviews_finding_register")["request"], ModuleContract.Json)!.AsObject();
+        request["operationKey"] = Guid.NewGuid().ToString("D");
+        request["optionalEvidence"] = JsonNode.Parse(evidence);
+
+        CallToolResult result = await Sut.CallToolAsync("reviews_finding_register", new Dictionary<string, object?> { ["request"] = request });
+
+        await Assert.That(result.IsError).IsTrue();
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["code"]?.GetValue<string>()).IsEqualTo(ModuleErrorCodes.Validation);
+        await Assert.That(ToolResults.WriteOutcomeOf(result)).IsEqualTo(WriteOutcome.Rejected);
+    }
 
     [Test, Property("Requirement", "mcp-wire")]
     public async Task CallToolAsync_ProductionRegistration_ConstructsRequestAndProjectsResult()
@@ -47,6 +70,9 @@ public sealed class McpWireTests(ReviewsWireHost host)
 
     }
 
+    /// <summary>
+    /// Pins independent Reviews tool names and an input schema before a provider is contacted.
+    /// </summary>
     [Test, Property("Requirement", "mcp-wire")]
     public async Task ListToolsAsync_ReviewsRegistration_ExposesIndependentWireInventory()
     {
@@ -57,7 +83,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
         IOrderedEnumerable<string> actual = tools.Select(tool => tool.Name).Order(StringComparer.Ordinal);
 
         // Assert
-        await Assert.That(actual).IsEquivalentTo(new[] { "reviews_catalog", "reviews_finding_get", "reviews_finding_register", "reviews_findings_query", "reviews_flag_register", "reviews_list", "reviews_pull_request_detail", "reviews_pull_request_review" }, CollectionOrdering.Matching);
+        await Assert.That(actual).IsEquivalentTo(new[] { "reviews_catalog", "reviews_finding_get", "reviews_finding_register", "reviews_findings_query", "reviews_flag_register", "reviews_list", "reviews_pull_request_detail", "reviews_pull_request_review", "reviews_pull_request_worktree" }, CollectionOrdering.Matching);
         using var input = JsonDocument.Parse(tools.Single(tool => tool.Name == "reviews_finding_register").JsonSchema.ToString());
         await Assert.That(input.RootElement.GetProperty("type").GetString()).IsEqualTo("object");
         await Assert.That(input.RootElement.GetProperty("required").EnumerateArray().Select(value => value.GetString())).Contains("request");
@@ -170,7 +196,7 @@ public sealed class McpWireTests(ReviewsWireHost host)
         await using (EpicDbContext db = EpicDbContextFactory.Create(fixture.DatabasePath))
         {
             db.InsertWorkspace(workspace.ToString("D"), organization, "review", "Review");
-            db.InsertRepository(repository, organization, "Local");
+            db.InsertRepository(repository, organization, workspace.ToString("D"), "Local");
             db.InsertCheckout(repository, workspace.ToString("D"), organization, "Repository", "REPOSITORY", "C:/repo");
             var connection = Guid.NewGuid().ToString("D");
             db.InsertProvider(connection, organization, "GitHub", "https://example.test");
@@ -216,6 +242,71 @@ public sealed class McpWireTests(ReviewsWireHost host)
         await Assert.That(await retained.Database.SqlQueryRaw<int>("SELECT count(*) AS Value FROM WorkspacePullRequestReviews").SingleAsync()).IsEqualTo(1);
     }
 
+    /// <summary>
+    /// Pins worktree payload and the requirement for both Reviews read and checkout authorization.
+    /// </summary>
+    [Test, Property("Requirement", "pull-request-review-boundaries")]
+    [Arguments(null, true)]
+    [Arguments("reviews.read", false)]
+    [Arguments("workspace.checkout", false)]
+    public async Task CallToolAsync_OpenReviewWorktree_DemandsBothActions(string? allowedActions, bool allowed, CancellationToken cancellationToken)
+    {
+        var provider = new WorktreeProvider();
+        await using WireFixture fixture = await WireFixture.StartAsync(new Epic.Modules.Reviews.ReviewsModule(), origins: provider, configure: services =>
+        {
+            services.AddSingleton<ICapabilityAuthorization>(new Epic.Mcp.Host.CapabilityAuthorization(allowedActions));
+            services.AddSingleton<IPullRequestHeadReader>(provider);
+            services.AddSingleton<IWorkspaceWorktrees>(provider);
+            services.AddSingleton<PullRequestWorktrees>();
+        });
+
+        var arguments = new Dictionary<string, object?>
+        {
+            ["workspaceId"] = Epic.Testing.CatalogSeed.Workspace,
+            ["repositoryId"] = Epic.Testing.CatalogSeed.Repository,
+            ["identity"] = new PullRequestLocatorDto(new("github", "https://github.com/team", "17"), "number:42")
+        };
+        CallToolResult result = await fixture.Client.CallToolAsync("reviews_pull_request_worktree", arguments,
+            cancellationToken: cancellationToken);
+
+        await Assert.That(result.IsError == true).IsEqualTo(!allowed);
+        await Assert.That(provider.ProviderReads).IsEqualTo(allowed ? 1 : 0);
+        if (allowed)
+        {
+            await Epic.Testing.WebPayload.MatchAsync("reviews_pull_request_worktree", "seeded", result, cancellationToken);
+        }
+    }
+
+    private sealed class WorktreeProvider : IGitOriginQueryService, IPullRequestHeadReader, IWorkspaceWorktrees
+    {
+        /// <summary>
+        /// Counts provider access so the authorization test detects a rejected request that reached a provider.
+        /// </summary>
+        internal int ProviderReads { get; private set; }
+
+        /// <summary>
+        /// Supplies a test origin for the registered checkout.
+        /// </summary>
+        public Task<string> GetOriginAsync(string? checkoutPath, CancellationToken cancellationToken) =>
+            Task.FromResult("https://github.com/team/repository.git");
+
+        /// <summary>
+        /// Supplies a pinned fetch target without performing any external request.
+        /// </summary>
+        public Task<WorkspaceReviewHead> ReadHeadAsync(string origin, PullRequestLocatorDto identity, CancellationToken cancellationToken)
+        {
+            ProviderReads++;
+            GitObjectId.TryParse(new string('a', 40), out GitObjectId? commit);
+            return Task.FromResult(new WorkspaceReviewHead(42, origin, new Uri(origin), "refs/pull/42/head", commit!));
+        }
+
+        /// <summary>
+        /// Returns a stable opaque worktree identifier for the golden payload.
+        /// </summary>
+        public Task<WorkspaceReviewWorktree> OpenReviewAsync(Guid workspaceId, Guid repositoryId, WorkspaceReviewHead head,
+            CancellationToken cancellationToken) => Task.FromResult(new WorkspaceReviewWorktree("opaque-worktree"));
+    }
+
     private sealed class ReviewProvider : IPullRequestQueryService, IGitOriginQueryService
     {
         internal PullRequestSnapshotDto Observation { get; } = new(new("test", "team", "native"), null, "reviews/42",
@@ -233,6 +324,9 @@ public sealed class McpWireTests(ReviewsWireHost host)
         }
     }
 
+    /// <summary>
+    /// Checks the structured validation classification returned over MCP for a blank finding title.
+    /// </summary>
     [Test, Property("Requirement", "mcp-wire")]
     public async Task CallToolAsync_FindingWithEmptyTitle_ReturnsValidationError()
     {
@@ -249,10 +343,14 @@ public sealed class McpWireTests(ReviewsWireHost host)
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("empty string", StringComparison.OrdinalIgnoreCase);
+        await Assert.That(result.Meta?[ToolResults.FailureKey]?["failure"]?.GetValue<string>()).IsEqualTo(nameof(ModuleFailure.Validation));
+        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("nonblank", StringComparison.OrdinalIgnoreCase);
     }
 }
 
+/// <summary>
+/// Opens the in-process MCP and temporary SQL dependencies shared by the wire suite.
+/// </summary>
 public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
 {
     internal WireFixture Fixture { get; private set; } = null!;
@@ -267,6 +365,12 @@ public sealed class ReviewsWireHost : IAsyncInitializer, IAsyncDisposable
 /// </summary>
 internal sealed class WireFixture : IAsyncDisposable
 {
+    private sealed class FixtureWorktreeEligibility : IWorkspaceWorktreeEligibility
+    {
+        public ReviewWorktreeCheckout Resolve(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
+            new(ReviewWorktreeEligibility.Ready, Path.GetTempPath());
+    }
+
     private readonly IHost _host;
     private readonly TemporaryDirectory _storage;
     internal McpClient Client { get; private set; } = null!;
@@ -312,6 +416,7 @@ internal sealed class WireFixture : IAsyncDisposable
             builder.Services.AddSingleton<Epic.Reviews.IRepositoryPullRequestService, Epic.Reviews.RepositoryPullRequests>();
             builder.Services.AddSingleton<Epic.Reviews.IPullRequestReviewService, Epic.Reviews.PullRequestReviews>();
             builder.Services.AddSingleton<IGitOriginQueryService>(origins ?? new Epic.Infra.Git.GitOriginQueryService());
+            builder.Services.AddSingleton<IWorkspaceWorktreeEligibility, FixtureWorktreeEligibility>();
             builder.Services.AddSingleton<IPullRequestQueryService>(source ?? new Epic.Modules.Reviews.RoutingPullRequestServices([]));
         }
         else if (module is DesignerModule)

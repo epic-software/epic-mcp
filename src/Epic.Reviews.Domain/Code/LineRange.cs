@@ -21,7 +21,7 @@ public sealed record LineRange
     /// Rejects absent values without adding a format restriction.
     /// </summary>
     /// <param name="value">Nonblank authored text, retained exactly.</param>
-    /// <exception cref="ArgumentException">The value is null, empty or whitespace.</exception>
+    /// <exception cref="ReviewRuleException">The value is null, empty or whitespace.</exception>
     public LineRange(string value) => Value = DomainGuard.Text(value, nameof(value));
 
     /// <summary>

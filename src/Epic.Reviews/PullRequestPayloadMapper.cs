@@ -1,4 +1,5 @@
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 
 namespace Epic.Reviews;
@@ -13,9 +14,9 @@ public static class PullRequestPayloadMapper
     /// </summary>
     /// <param name="payload">The caller's pull request observation.</param>
     /// <returns>A validated observation with a canonical reference.</returns>
-    /// <exception cref="ArgumentException">The identity, reference or observation fields are invalid.</exception>
+    /// <exception cref="ReviewRuleException">The identity, reference or observation fields are invalid.</exception>
     public static PullRequest ToDomain(PullRequestPayload payload) => new(
-        payload.TargetRepository is { } target ? ToDomain(target) : throw new ArgumentException("A pull request requires a target repository."),
+        payload.TargetRepository is { } target ? ToDomain(target) : throw new ReviewRuleException("A pull request requires a target repository.", nameof(payload.TargetRepository)),
         payload.Number, payload.ExternalReference, payload.SourceRepository is { } source ? ToDomain(source) : null,
         payload.SourceRefName, payload.TargetRefName, payload.Title, payload.Status, payload.IsDraft, payload.CreatedBy,
         payload.CreatedAtUtc, payload.ClosedAtUtc, payload.WebUrl, payload.ObservedAtUtc);

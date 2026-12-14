@@ -15,10 +15,35 @@ $originalCI = $env:CI
 $releaseRsa = $null
 $foreignRsa = $null
 try {
+  function Assert-Failure([string]$Expected, [scriptblock]$Action) {
+    $caught = $false
+    try { & $Action }
+    catch {
+      $caught = $true
+      if ($_.Exception.Message -notmatch $Expected) { throw }
+    }
+    if (-not $caught) { throw "Expected failure: $Expected" }
+  }
+
+  function Publish-UnsupportedHost {
+    $destination = $args[$args.IndexOf('-o') + 1]
+    $config = '{"runtimeOptions":{"frameworks":[{"name":"Microsoft.AspNetCore.App","version":"12.0.0"}]}}'
+    Set-Content -LiteralPath (Join-Path $destination 'Epic.Mcp.Host.runtimeconfig.json') -Value $config
+    Set-Variable -Name LASTEXITCODE -Scope 1 -Value 0
+  }
+  $publisher = Join-Path $repository 'scripts/build/Publish-Epic.ps1'
+  $unsupported = Join-Path $root 'unsupported'
+  Assert-Failure 'Unsupported runtime requirement: 12[.]0' {
+    & $publisher -Dotnet Publish-UnsupportedHost -Runtime linux-x64 -Output ([IO.Path]::GetRelativePath($repository, $unsupported))
+  }
+  if (Test-Path -LiteralPath (Join-Path $unsupported 'ASP.NET-CORE-RUNTIME')) { throw 'Publish wrote an unsupported runtime marker.' }
+
   if (-not $PackageRoot) {
     $PackageRoot = Join-Path $root 'package'
-    $runtime = if ($IsWindows) { 'win-x64' } else { 'linux-x64' }
-    & (Join-Path $repository 'scripts/build/Publish-Epic.ps1') -Output ([IO.Path]::GetRelativePath($repository, $PackageRoot)) -Runtime $runtime
+    $runtime = if ($IsWindows) { 'win-x64' } elseif ($IsLinux) { 'linux-x64' } else { 'osx-arm64' }
+    & $publisher -Output ([IO.Path]::GetRelativePath($repository, $PackageRoot)) -Runtime $runtime
+    $marker = Get-Content -LiteralPath (Join-Path $PackageRoot 'ASP.NET-CORE-RUNTIME') -Raw
+    if ($marker.Trim() -cne '11.0') { throw 'Expected a shared ASP.NET Core Runtime 11.0 package.' }
   }
   $PackageRoot = (Resolve-Path -LiteralPath $PackageRoot).Path
   if (-not $IsWindows) {
@@ -133,15 +158,6 @@ try {
     if ((Get-Content -LiteralPath (Join-Path $installed 'marker') -Raw).Trim() -ne 'previous') { throw 'The previous binaries were lost.' }
     if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'EpicMcp/.install-lock')) { throw 'Installer leaked its lock.' }
   }
-  function Assert-Failure([string]$Expected, [scriptblock]$Action) {
-    $caught = $false
-    try { & $Action }
-    catch {
-      $caught = $true
-      if ($_.Exception.Message -notmatch $Expected) { throw }
-    }
-    if (-not $caught) { throw "Expected failure: $Expected" }
-  }
   function Assert-ManifestRefusal([string]$Expected, [string]$Hash, [string]$Tag, [string[]]$Requests) {
     $fixtureState.AssetRequests.Clear()
     $before = $fixtureState.Verified.Count
@@ -228,6 +244,14 @@ try {
       $choice = '2'
       $claude = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
       if ($claude -notmatch 'Registered Epic with Claude Code') { throw 'Claude Code did not use the first application on PATH.' }
+      $choice = '2, 1,1,3'
+      $multiple = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
+      if ([regex]::Matches($multiple, 'Codex already has an epic entry').Count -ne 1 -or
+          [regex]::Matches($multiple, 'Registered Epic with Claude Code').Count -ne 1 -or
+          $multiple -notmatch 'Manual standalone IDE setup') {
+        throw 'Multiple client setup did not continue after a client succeeded, or repeated a selection.'
+      }
+      $choice = '2'
       Set-Content -LiteralPath (Join-Path $first 'claude.cmd') -Value '@exit /b 87' -Encoding ascii
       $fallback = (& $installer 6>&1 | ForEach-Object ToString) -join "`n"
       if ($fallback -notmatch '(?m)^claude mcp add ') { throw 'Claude Code did not print manual setup after the first application failed.' }
@@ -259,6 +283,20 @@ try {
   Set-Content -LiteralPath (Join-Path $installed 'marker') -Value 'previous'
   $databaseHash = (Get-FileHash -LiteralPath $env:EPIC_DATABASE -Algorithm SHA256).Hash
   $fixtureState.Version = 'v0.0.2'
+  if (Test-Path -LiteralPath (Join-Path $PackageRoot 'ASP.NET-CORE-RUNTIME')) {
+    $originalRuntime = $env:DOTNET_ROOT_X64
+    $unavailableRuntime = New-Item -ItemType Directory -Path (Join-Path $root 'unavailable-runtime')
+    $databaseLock = [IO.File]::Open($env:EPIC_DATABASE, 'Open', 'Read', 'None')
+    try {
+      $env:DOTNET_ROOT_X64 = $unavailableRuntime.FullName
+      Assert-Failure 'Install the x64 ASP.NET Core Runtime 11' { & $installer }
+    }
+    finally {
+      $env:DOTNET_ROOT_X64 = $originalRuntime
+      $databaseLock.Dispose()
+    }
+    Assert-Preserved $databaseHash
+  }
   if ([IO.File]::ReadAllText($rolloutInstaller) -cmatch '(?m)^\$manifestPolicy = ''rollout''') {
     $validHash = $fixtureState.Hash
     $fixtureState.Hash = '0' * 64

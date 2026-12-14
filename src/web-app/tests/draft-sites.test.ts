@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs"
 import { test } from "node:test"
 import { workspaceSetupDraft } from "@epic/web-ui/contracts"
 import { stepDraftKey } from "../src/features/designer/step-draft.ts"
-import { settingsDraftKey } from "../src/features/workspace/settings-draft.ts"
+import { settingsDraftKey, workspaceSettingsDraftKey } from "../src/features/workspace/settings-draft.ts"
 
 // The lifetime matrix (tests/browser/draft-lifetimes.spec.ts) has one driver per kind of draft that a scope holds.
 // These tests tie the drivers to the source, so a site that moves onto the draft store cannot skip the matrix.
@@ -12,6 +12,7 @@ import { settingsDraftKey } from "../src/features/workspace/settings-draft.ts"
 const keyBuilders: Record<string, string> = {
   workspaceSetupDraft: workspaceSetupDraft("id"),
   settingsDraftKey: settingsDraftKey("id"),
+  workspaceSettingsDraftKey: workspaceSettingsDraftKey("workspace", "id"),
   stepDraftKey: stepDraftKey({ workspaceId: "workspace", domainId: "context" }, "id"),
 }
 /** The kind of a draft is its key up to the first colon. */

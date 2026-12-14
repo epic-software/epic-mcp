@@ -18,6 +18,10 @@ Use `./epic.ps1 test -Suite integration` for published-host changes and `-Suite 
 
 Use a Conventional Commit header for the PR title, such as `fix: preserve release metadata` or `feat(cli): add a beta option`. Epic uses the title by default when squash-merging; individual commits on the branch do not need this format. For a breaking change, use `!` before the title's colon, for example `feat(api)!: remove legacy endpoint`.
 
+## GitHub Actions
+
+When adding or updating a GitHub Action, check the upstream releases for the latest stable version supported by the workflow's runner. Pin the full commit SHA and note its version in a comment.
+
 ## Open a pull request
 
 1. Branch from `main` and keep the change focused.

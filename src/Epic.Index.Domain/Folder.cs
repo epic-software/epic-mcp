@@ -34,7 +34,7 @@ public sealed class Folder
     {
         if (id == Guid.Empty)
         {
-            throw new ArgumentException("A folder ID is required.", nameof(id));
+            throw new IndexRuleException("A folder ID is required.", nameof(id));
         }
 
         Id = id;
@@ -45,8 +45,8 @@ public sealed class Folder
     /// <summary>
     /// Restores retained identity and membership without generating replacement IDs.
     /// </summary>
-    /// <exception cref="ArgumentNullException">The name, document sequence or a document entry is null.</exception>
-    /// <exception cref="ArgumentException">The identity or name is invalid.</exception>
+    /// <exception cref="ArgumentNullException">The document sequence or a document entry is null.</exception>
+    /// <exception cref="IndexRuleException">The identity or name is invalid.</exception>
     /// <exception cref="IndexConflictException">A filename occurs more than once.</exception>
     public static Folder Restore(Guid id, string name, IEnumerable<MarkdownDocument> documents)
     {

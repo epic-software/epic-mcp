@@ -4,6 +4,9 @@ using Epic.Testing;
 
 namespace Epic.Reviews.Tests.Requirements;
 
+/// <summary>
+/// Compares compiled acceptance attributes with the canonical requirements catalog on disk.
+/// </summary>
 public sealed class RequirementCoverageTests
 {
     private static string Sut => RepositoryRoot();
@@ -25,7 +28,7 @@ public sealed class RequirementCoverageTests
         string[] canonical = catalog.RootElement.GetProperty("requirements").EnumerateObject().Select(rule => rule.Name).ToArray();
 
         // Assert
-        await Assert.That(canonical.Length).IsEqualTo(11);
+        await Assert.That(canonical.Length).IsEqualTo(12);
         MethodInfo[] methods = typeof(RequirementCoverageTests).Assembly.GetTypes()
             .Where(type => type.Namespace == "Epic.Reviews.Tests.Acceptance")
             .SelectMany(type => type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))

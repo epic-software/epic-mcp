@@ -1,6 +1,7 @@
 using Epic.Reviews.Contracts;
 using Epic.Reviews.Contracts.Git;
 using Epic.Reviews.Contracts.PullRequests;
+using Epic.Reviews.Domain;
 using Epic.Reviews.Domain.PullRequests;
 using Epic.Workspace.Contracts;
 
@@ -57,8 +58,9 @@ public interface IPullRequestReviewService
 /// <param name="store">Retains review membership with the observed pull request.</param>
 /// <param name="origins">Reads the Git origin of a checkout.</param>
 /// <param name="pullRequests">Reads pull requests from the provider of that origin.</param>
+/// <param name="heads">Reports whether the current origin has a configured head reader.</param>
 public sealed class PullRequestReviews(IWorkspaceRepositoryAssignments catalog, IPullRequestReviewStorageService store,
-    IGitOriginQueryService origins, IPullRequestQueryService pullRequests) : IPullRequestReviewService
+    IGitOriginQueryService origins, IPullRequestQueryService pullRequests, IPullRequestHeadReader? heads = null) : IPullRequestReviewService
 {
     /// <inheritdoc />
     public Task<PullRequestReviewReference[]> ListAsync(Guid workspaceId, CancellationToken cancellationToken) =>
@@ -104,7 +106,10 @@ public sealed class PullRequestReviews(IWorkspaceRepositoryAssignments catalog, 
             ResolvedThreads: evidence.ResolvedThreads,
             CommentCount: evidence.CommentCount,
             RequiredApprovals: evidence.RequiredApprovals);
-        return new RepositoryPullRequestDetail(repositoryId, checkout.RepositoryName, details);
+        return new RepositoryPullRequestDetail(repositoryId, checkout.RepositoryName, details)
+        {
+            ProviderCanOpenWorktree = heads?.SupportsOrigin(origin) == true
+        };
     }
 
     private RepositoryCheckout Resolve(Guid workspaceId, Guid repositoryId, CancellationToken cancellationToken) =>
@@ -123,7 +128,7 @@ public sealed class PullRequestReviews(IWorkspaceRepositoryAssignments catalog, 
         {
             return PullRequestMapping.ToDomain(observation);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             // The provider answered, but with facts the model cannot hold. That is its fault, not the caller's.
             throw new PullRequestAccessException("The provider returned an invalid pull request.", PullRequestFailureKind.InvalidResponse, error);

@@ -90,7 +90,7 @@ internal static class FlagRowMapper
                 decision?.FindingId is { } findingId ? new FindingId(findingId) : null,
                 decision?.Reason);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             throw new InvalidDataException("Stored Flag breaks the rules of its aggregate.", error);
         }
@@ -145,7 +145,7 @@ internal static class FlagRowMapper
             FlagHostedRepository? hosted = ReadHostedRepository(hostedRepositoryJson, commit);
             return new FlagSource(branch.Length == 0 ? null : branch, commit, hosted);
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             throw new InvalidDataException("Stored Flag has invalid source provenance.", error);
         }

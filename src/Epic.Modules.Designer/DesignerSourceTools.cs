@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -55,7 +56,7 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(ProviderList))]
     [Description("Lists the hosted Git provider endpoints registered for a workspace. Use an ID from it as providerConnectionId to register a Git source.")]
     public partial Task<CallToolResult> ListProviders(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
             new ProviderList(service.ListProviders(workspaceId, cancellationToken)));
 
     /// <summary>
@@ -68,7 +69,7 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerProvider))]
     [Description("Registers a hosted Git provider endpoint (GitHub or Azure DevOps) for the selected workspace. The provider is not contacted.")]
     public partial Task<CallToolResult> RegisterProvider(RegisterDesignerProvider request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
             service.RegisterProvider(request, cancellationToken));
 
     /// <summary>
@@ -81,7 +82,7 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(GitSourceDetail))]
     [Description("Looks up a hosted repository at its provider and registers it as a Git source for evidence, by the provider's stable repository ID. Registering it again returns the same source.")]
     public partial Task<CallToolResult> RegisterSourceAsync(RegisterGitSource request, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
             service.RegisterSourceAsync(request, cancellationToken));
 
     /// <summary>
@@ -94,7 +95,7 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(GitSourceCatalog))]
     [Description("Lists the registered Git sources of a workspace that the provider lets the caller read now. Each source is checked at its provider.")]
     public partial Task<CallToolResult> ListSourcesAsync(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
             service.ListSourcesAsync(workspaceId, cancellationToken));
 
     /// <summary>
@@ -111,7 +112,7 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
     [Description("Reads the current head commit of a branch at the provider, next to the head of the latest recorded assessment on that branch. Use the current head for code inspection and recording.")]
     public partial Task<CallToolResult> InspectSourceAsync(Guid workspaceId, Guid sourceId, string refName, IProgress<ProgressNotificationValue> progress,
         CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
             service.InspectSourceAsync(workspaceId, sourceId, refName, new DesignerToolProgress(progress), cancellationToken));
 
     /// <summary>
@@ -126,7 +127,7 @@ internal sealed partial class DesignerSourceTools(IDesignerSources service, ICap
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(DesignerSaved))]
     [Description("Links a local Workspace checkout to a registered Git source after verifying at the provider that the checkout's origin is that repository.")]
     public partial Task<CallToolResult> BindCheckoutAsync(Guid workspaceId, Guid repositoryId, Guid sourceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], async () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], async () =>
         {
             await service.BindCheckoutAsync(workspaceId, repositoryId, sourceId, cancellationToken).ConfigureAwait(false);
             return DesignerSaved.Instance;

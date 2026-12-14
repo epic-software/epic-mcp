@@ -59,7 +59,7 @@ internal static class RevisionRowMapper
                 && content.Severity.Value == row.Severity;
             return intact ? revision : throw new InvalidDataException("Stored revision differs from retained evidence.");
         }
-        catch (ArgumentException error)
+        catch (Exception error) when (error is ReviewRuleException or ArgumentException)
         {
             throw new InvalidDataException("Stored revision violates the evidence contract.", error);
         }

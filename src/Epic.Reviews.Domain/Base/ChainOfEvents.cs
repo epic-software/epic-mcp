@@ -16,7 +16,7 @@ public sealed record ChainOfEvents
     /// </summary>
     /// <param name="steps">Ordered authored steps.</param>
     /// <exception cref="ArgumentNullException">The sequence is null.</exception>
-    /// <exception cref="ArgumentException">A step is null.</exception>
+    /// <exception cref="ReviewRuleException">A step is null.</exception>
     public ChainOfEvents(IEnumerable<ChainOfEventsStep> steps)
     {
         Steps = new(steps);

@@ -65,7 +65,9 @@ public sealed class ToolBoundaryLogTests
         public static CallToolResult Classified(ILoggerFactory loggers, bool unknown)
         {
             loggers.CreateLogger("Probe").LogInformation("Inside the probe.");
-            return ToolResults.Error(new string('m', 512) + "CUT", unknown ? WriteOutcome.Unknown : WriteOutcome.Rejected, Cause);
+            return unknown
+                ? ToolResults.Error(ModuleFailure.OutcomeUnknown, new string('m', 512) + "CUT", WriteOutcome.Unknown, Cause)
+                : ToolResults.Error(ModuleFailure.Unavailable, new string('m', 512) + "CUT", WriteOutcome.Rejected, Cause);
         }
 
         [McpServerTool(Name = "probe_throws")]

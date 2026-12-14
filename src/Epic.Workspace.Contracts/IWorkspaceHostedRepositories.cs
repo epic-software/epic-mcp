@@ -9,7 +9,7 @@ namespace Epic.Workspace.Contracts;
 /// <see cref="WorkspaceProviderException.Failure"/> tells a caller's mistake from hidden content and from
 /// a provider that could not answer.
 /// </remarks>
-public interface IWorkspaceHostedRepositories
+public interface IWorkspaceHostedRepositories : IWorkspaceHostedRepositoryLookup
 {
     /// <summary>
     /// Admits a provider endpoint and returns the address to register for it.
@@ -19,24 +19,6 @@ public interface IWorkspaceHostedRepositories
     /// <returns>The canonical address. It never keeps a host the caller wrote.</returns>
     /// <exception cref="WorkspaceProviderException">The provider or the address is not supported.</exception>
     Uri NormalizeServiceUrl(string provider, Uri serviceUrl);
-
-    /// <summary>
-    /// Resolves a locator to the repository's stable identity and checks that its code can be read.
-    /// </summary>
-    /// <param name="connection">The provider connection to read through.</param>
-    /// <param name="locator">The provider's own address of the repository, such as <c>owner/repository</c>.</param>
-    /// <param name="cancellationToken">Stops the read.</param>
-    Task<ResolvedHostedRepository> ResolveAsync(WorkspaceProviderConnection connection, string locator, CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Resolves a repository by the provider's stable ID and checks that its code can still be read.
-    /// </summary>
-    /// <param name="connection">The provider connection to read through.</param>
-    /// <param name="nativeRepositoryId">The provider's own stable ID of the repository.</param>
-    /// <param name="cancellationToken">Stops the read.</param>
-    /// <returns>The repository with its current labels and locator.</returns>
-    Task<ResolvedHostedRepository> ResolveByIdAsync(WorkspaceProviderConnection connection, string nativeRepositoryId,
-        CancellationToken cancellationToken);
 
     /// <summary>
     /// Reads the commit at the head of a fully qualified branch.
@@ -62,6 +44,14 @@ public interface IWorkspaceHostedRepositories
     Task<HostedFile[]> ReadFilesAsync(WorkspaceProviderConnection connection, ResolvedHostedRepository repository, string commit,
         HostedFileRequest[] files, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Routes an admitted hosted repository URL to the provider that must verify its identity.
+/// </summary>
+/// <param name="Provider">The Workspace provider name of the URL.</param>
+/// <param name="ServiceUrl">The canonical endpoint to register in the workspace.</param>
+/// <param name="Locator">The repository locator to resolve through that endpoint.</param>
+public sealed record HostedRepositoryAddress(string Provider, Uri ServiceUrl, string Locator);
 
 /// <summary>
 /// Holds verified provider data that can be compared across display-name and locator changes.

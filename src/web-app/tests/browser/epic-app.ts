@@ -1,9 +1,12 @@
+import { repositoryOverviewTools } from "./fixtures/repository-overview"
 import { fakeHost, malformed, parsed, type Tool } from "./fixtures/fake-host"
 import { PostMessageTransport } from "@modelcontextprotocol/ext-apps/app-bridge"
 import { hostedFlagSource } from "./flag-detail-fixtures"
 import { evidence as emptyEvidence } from "./fixtures/review-data"
 import settingsPages from "../../../../tests/Payloads/settings_pages_list/seeded.json"
 import settingsValues from "../../../../tests/Payloads/settings_page_get/seeded.json"
+import folderSettings from "../../../../tests/Payloads/settings_page_get/workspace-folder.json"
+import savedFolderSettings from "../../../../tests/Payloads/settings_page_save/workspace-folder.json"
 import unbornChanges from "../../../../tests/Payloads/repository_changes_list/unborn.json"
 import workItemUnlinked from "../../../../tests/Payloads/designer_scenario_work_item_unlink/seeded.json"
 import openedIssue from "../../../../tests/Payloads/reviews_finding_issue_open/opened.json"
@@ -34,9 +37,12 @@ if (params.has("app")) {
   const standalone = params.has("dossier")
   const guideCatalog = params.has("guide")
   const uncertainUpload = params.has("uncertainUpload")
-  const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument")
+  const storedIndexSource = params.has("storedIndexSource")
+  const uploadFixture = uncertainUpload || params.has("holdUploadRefresh") || params.has("omitUploadedDocument") || storedIndexSource
   const alpha = { id: uploadFixture ? "10000000-0000-0000-0000-000000000052" : "workspace-1", name: "Alpha", code: "ALP", repositories: [] }
   const zulu = { id: "workspace-2", name: "Zulu", code: "ZUL", repositories: params.has("unbornRepository") ? [{ id: "local-repo", name: "Local" }] : [] }
+  const overviewTools = repositoryOverviewTools(params, zulu.id, id =>
+    [alpha, zulu, savedSetupWorkspace].find(workspace => workspace.id === id)?.repositories ?? [])
   const workspaceRoute = params.has("reviews")
   const workspaceSetup = params.has("setup")
   const setupWorkspaceId = "10000000-0000-0000-0000-000000000051"
@@ -218,14 +224,17 @@ if (params.has("app")) {
 
   const folder = { id: "10000000-0000-0000-0000-000000000053", workspaceId: alpha.id, indexKey: "guide", name: "Evidence" }
   const uploaded = { id: "7k3m9q2d", folderId: folder.id, title: "Evidence", description: "", originalFileName: "Evidence.md", size: 17 }
-  let uploadedSource = false
+  let uploadedSource = storedIndexSource
   let uploadedVisible = !params.has("omitUploadedDocument")
   window.addEventListener("include-uploaded-document", () => { uploadedVisible = true }, { once: true })
   const uploadRefresh = params.has("holdUploadRefresh")
     ? new Promise<void>(resolve => window.addEventListener("release-upload-catalog", () => resolve(), { once: true }))
     : undefined
   let failIndexCatalog = params.has("failFirstIndexCatalog")
-  if (failIndexCatalog) window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false }, { once: true })
+  window.addEventListener("restore-index-catalog", () => { failIndexCatalog = false })
+  window.addEventListener("fail-index-catalog", () => { failIndexCatalog = true })
+  let dossierReads = 0
+  let failedCatalog = false
   const workspaceLaunches: unknown[] = []
   const workspaceLinks: unknown[] = []
   const contextLinks: unknown[] = []
@@ -270,12 +279,36 @@ if (params.has("app")) {
     }
   }
   const release = (event: string) => new Promise<void>(resolve => window.addEventListener(event, () => resolve(), { once: true }))
+  // Like the host: the last selection is a fallback of an unlinked launch, and only when there is more than one workspace.
+  const recentWorkspace = () => params.has("rememberWorkspace") && workspaces.length > 1
+    ? workspaces.find(workspace => workspace.id === sessionStorage.getItem("fixture-recent-workspace")) : undefined
+  // After hold-dossier-list every read of a dossier list waits for release-dossier-list.
+  let heldDossierList: Promise<void> | undefined
+  window.addEventListener("hold-dossier-list", () => { heldDossierList = release("release-dossier-list") })
   const heldLink = params.has("holdWorkspaceLink") ? release("release-workspace-link") : undefined
   const heldLaunch = params.has("holdWorkspaceLaunch") ? release("release-workspace-launch") : undefined
   const heldSettings = params.has("holdSettingsSave") ? release("release-settings-save") : undefined
-  // allSettings: Settings has two pages. The values of the second page, as Epic saved them.
+  // allSettings: Settings has every page of the fixture. The values of the Azure DevOps page, as Epic saved them.
   const adoSettings = { azureDevOpsOrganizationUrl: "https://dev.azure.com/example", azureDevOpsCommentWritingStyle: "", azureDevOpsPatConfigured: true }
   window.addEventListener("change-ado-organization", () => { adoSettings.azureDevOpsOrganizationUrl = "https://dev.azure.com/updated" })
+  // A page of the workspace scope keeps its values per workspace. Every workspace starts from the fixture: no folder.
+  const workspaceFolders = new Map<string, { folder: string | null; state: string }>()
+  const folderState = params.get("folderState")
+  if (folderState === "Missing" || folderState === "Invalid") {
+    workspaceFolders.set(zulu.id, { folder: folderState === "Missing" ? "/projects/zulu" : null, state: folderState })
+  }
+  const workspaceSettingsPage = (pageId: unknown) => settingsPages.pages.find(page => page.id === pageId)?.scope === "workspace"
+  /**
+   * What the workspace argument of a settings call is refused with. A page of a workspace needs it, as Epic says.
+   * A page of the installation must come without it. Epic ignores it there, and the app's contract is to leave it out:
+   * the fake refuses it, so every settings case proves that the app sends it for a workspace page only.
+   */
+  function refusedSettingsOwner(args: Record<string, unknown> | undefined) {
+    const refusal = workspaceSettingsPage(args?.pageId)
+      ? typeof args?.workspaceId === "string" ? undefined : "This settings page belongs to a workspace. Provide workspaceId."
+      : args?.workspaceId === undefined ? undefined : "The app sent workspaceId for a settings page of the installation."
+    return refusal === undefined ? undefined : { isError: true, content: [{ type: "text" as const, text: refusal }] }
+  }
   // A page reads twice when it mounts or shows again in the development build, and only the second read counts.
   // So these switches hold for every read until the case ends them, not for one read.
   // Keep reads pending or failed until the fixture explicitly resumes them.
@@ -326,6 +359,9 @@ if (params.has("app")) {
         await heldSettingsRead
         document.documentElement.dataset.heldSettingsRead = "false"
       }
+      const refused = refusedSettingsOwner(args)
+      if (refused) return refused
+      if (workspaceSettingsPage(args?.pageId)) return { content: [], structuredContent: workspaceFolders.get(String(args?.workspaceId)) ?? folderSettings }
       return { content: [], structuredContent: args?.pageId === "connector.ado" ? adoSettings : settingsValues }
     },
     settings_page_save: async (args) => {
@@ -333,7 +369,20 @@ if (params.has("app")) {
         document.documentElement.dataset.heldSettingsSave = "true"
         await heldSettings
       }
+      const refused = refusedSettingsOwner(args)
+      if (refused) return refused
       const values = args?.values as Record<string, unknown>
+      if (workspaceSettingsPage(args?.pageId)) {
+        const owner = String(args?.workspaceId)
+        const folder = typeof values.folder === "string" ? values.folder : null
+        // Epic refuses a folder that another workspace uses, and never names that workspace.
+        if (folder !== null && [...workspaceFolders].some(([id, saved]) => id !== owner && saved.folder === folder)) return { isError: true, content: [{ type: "text",
+          text: "This folder is the same as, inside or around the folder of another workspace. Choose a folder that no workspace uses." }] }
+        // Epic returns the folder it saved with the state it found. No folder clears the setting.
+        const saved = folder === null ? folderSettings : { ...savedFolderSettings, folder }
+        workspaceFolders.set(owner, saved)
+        return { content: [], structuredContent: saved }
+      }
       // Epic returns what it saved: the organization URL without a trailing slash, with the values the page cannot edit.
       if (args?.pageId === "connector.ado") return { content: [], structuredContent: { ...adoSettings, ...values,
         azureDevOpsOrganizationUrl: String(values.azureDevOpsOrganizationUrl ?? "").replace(/\/+$/, "") } }
@@ -370,7 +419,7 @@ if (params.has("app")) {
       if (params.has("unavailableWorkspaceBinding")) {
         return { isError: true, content: [{ type: "text", text: "The existing workspace binding is not available to this Epic host." }] }
       }
-      if (params.has("confirmLaunchLink")) return { content: [], structuredContent: {
+      if (params.has("confirmLaunchLink") && args?.confirmed !== true) return { content: [], structuredContent: {
         workspaceId: null, source: null, context: workspaceContext, requiresConfirmation: true, requestedWorkspaceId: args?.workspaceId,
       } }
       const savedSetupLink = args?.workspaceId === setupWorkspaceId
@@ -399,6 +448,12 @@ if (params.has("app")) {
       return { content: [], structuredContent: {
         workspaceId: args?.workspaceId, source: "thread", context: workspaceContext, requiresConfirmation: false,
       } }
+    },
+    workspace_remember: (args) => {
+      const workspaceId = args?.workspaceId
+      if (params.has("rememberWorkspace") && typeof workspaceId === "string")
+        sessionStorage.setItem("fixture-recent-workspace", workspaceId)
+      return { content: [], structuredContent: { workspaceId } }
     },
     workspace_context_unlink: () => {
       if (workspaceRoute) return { content: [], structuredContent: {
@@ -462,7 +517,7 @@ if (params.has("app")) {
     },
     reviews_pull_request_detail: (args) => {
       if (workspaceRoute) return { content: [], structuredContent: {
-        repositoryId: "repository", repositoryName: "Repository", details: {
+        repositoryId: "repository", repositoryName: "Repository", canOpenWorktree: params.has("pullRequestWorktree"), details: {
           summary: { identity: args?.identity, title: "Retained pull request", number: 42, externalReference: null,
             createdBy: "Reporter", description: null, status: "Active", isDraft: false, webUrl: null,
             observedAtUtc: "2026-12-04T10:00:00Z", isLocal: true },
@@ -537,7 +592,11 @@ if (params.has("app")) {
           document.documentElement.dataset.deniedFlowRead = "true"
           return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }] }
         }
-        if (failFlowRead) return { isError: true, content: [{ type: "text", text: "MOD101: The process steps could not be read." }] }
+        if (failFlowRead) return {
+          isError: true,
+          _meta: { "epic/failure": { code: "MOD101", failure: "Unavailable" } },
+          content: [{ type: "text", text: "MOD101: The process steps could not be read." }],
+        }
         return { content: [], structuredContent: flows.get(args.flowId)! }
       }
     },
@@ -617,7 +676,9 @@ if (params.has("app")) {
         return malformed({ content: [], structuredContent: { indexes } })
       }
       if (failIndexCatalog) {
-        return { isError: true, content: [{ type: "text", text: "Index is temporarily unavailable." }] }
+        failedCatalog = true
+        return { isError: true, _meta: { "epic/failure": { code: "MOD101", failure: "Unavailable" } },
+          content: [{ type: "text", text: "Index is temporarily unavailable." }] }
       }
       if (catalogRelease !== undefined) {
         document.documentElement.dataset.catalogRequested = "true"
@@ -656,7 +717,11 @@ if (params.has("app")) {
       if (designerRejected) return { isError: true, content: [{ type: "text", text: "Designer access is not authorized." }] }
       if (rejectCatalogRefresh) {
         rejectCatalogRefresh = false
-        return { isError: true, content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }] }
+        return {
+          isError: true,
+          _meta: { "epic/failure": { code: "MOD101", failure: "Unavailable" } },
+          content: [{ type: "text", text: "MOD101: Workspace catalog is unavailable." }],
+        }
       }
       const domains = (!designer && !externalRegistration) || params.has("noDesignerContexts") ? []
         : args?.workspaceId === zulu.id ? [{ id: "pricing", name: "GES Pricing", purpose: "Model pricing." },
@@ -741,7 +806,10 @@ if (params.has("app")) {
         revisionId: dossier.revisionId, expectedRevisionId: dossier.revisionId, title: dossier.title, description: "", executiveSummary: "Summary",
         mainPage: { id: "main-page", title: "Main page", markdown: "Text" }, subpages: [], sourceIds: [], statements: [] } }
     },
-    index_dossier_list: () => {
+    index_dossier_list: async () => {
+      document.documentElement.dataset.dossierReads = String(++dossierReads)
+      if (failedCatalog) document.documentElement.dataset.dossiersAfterFailedCatalog = "true"
+      await heldDossierList
       return { content: [], structuredContent: { dossiers: standalone ? [dossier] : [] } }
     },
     workspace_browse_folders: args => {
@@ -771,12 +839,13 @@ if (params.has("app")) {
       if ((args?.context as typeof workspaceContext)?.threadId === workspaceContext.threadId) {
         const requested = typeof args?.workspaceId === "string" ? args.workspaceId : undefined
         const linked = params.get("linked") === "zulu" ? zulu.id : params.get("linked") === "research" ? alpha.id : undefined
-        const picked = workspaces.find(workspace => workspace.id === (requested ?? linked))
+        const recent = requested || linked ? undefined : recentWorkspace()
+        const picked = workspaces.find(workspace => workspace.id === (requested ?? linked)) ?? recent
           ?? (workspaces.length === 1 && !requested && !linked ? workspaces[0] : undefined)
         if (requested) document.body.dataset.workspaceOpened = requested
         if (params.has("implicitWorkspace") || params.has("workspaceDetails")) {
           return { content: [], structuredContent: { ...openZulu, workspace: picked, context: args?.context,
-            selectionSource: requested ? "explicit" : linked ? "thread" : null } }
+            selectionSource: requested ? "explicit" : linked ? "thread" : recent ? "recent" : null } }
         }
         return { content: [], structuredContent: workspaceEntry }
       }
@@ -784,6 +853,7 @@ if (params.has("app")) {
     designer_scenario_work_item_list: workItemTool,
     designer_scenario_work_item_link: workItemTool,
     designer_scenario_work_item_unlink: workItemTool,
+    ...overviewTools,
   } })
   bridge.onopenlink = async ({ url }) => {
     if (params.has("blockWorkItemOpen")) throw new Error("Link blocked by host.")
@@ -802,9 +872,11 @@ if (params.has("app")) {
       : params.has("missingDesignerWorkspace") || params.has("staleWorkspaceLaunch") || initial === "missing" ? "missing-workspace" : undefined
     const linked = params.get("linked") === "zulu" ? zulu.id : params.get("linked") === "research" ? alpha.id : undefined
     const unlinkedLaunch = params.get("unlinkedLaunch")
+    const recent = workspaceId || linked ? undefined : recentWorkspace()
     // Like the host, epic_open describes the Workspace entry only when it opens the Workspace view.
     const workspaceEntryOverride = launchView !== "workspace" ? undefined
       : params.has("workspaceEmpty") ? { ...openZulu, workspace: null, workspaces: [] }
+      : params.has("chooseWorkspace") ? { ...openZulu, workspace: null }
       // The server names the only workspace without a link; "project" stands for an inherited project default.
       : unlinkedLaunch !== null ? { mode: "workspace", workspace: workspaces[0], workspaces: [workspaces[0]], reviewsAvailable: false,
         canLinkWorkspaces, context: workspaceContext, selectionSource: unlinkedLaunch === "project" ? "project" : null }
@@ -812,7 +884,8 @@ if (params.has("app")) {
         // workspace_create with exactly one registered workspace names it in the setup entry.
         ...(params.has("oneWorkspaceSetup") ? { workspace: workspaces[0], workspaces: [workspaces[0]] } : {}) }
       : workspaceRoute ? { ...openZulu, reviewsAvailable: !params.has("noReviews"), context: workspaceContext, selectionSource: "thread" }
-      : workspaceId === zulu.id ? { ...openZulu, context: workspaceContext, selectionSource: "explicit" } : undefined
+      : workspaceId === zulu.id ? { ...openZulu, context: workspaceContext, selectionSource: "explicit" }
+      : recent ? { ...openZulu, workspace: recent, context: workspaceContext, selectionSource: "recent" } : undefined
     const base = { enabledModules: views, module: launchView, reviewsAvailable: workspaceRoute && !params.has("noReviews"), canLinkWorkspaces }
     const workspacesForLaunch = params.has("noCatalog") ? null : params.has("empty") ? []
       : params.has("foreignIndex") ? workspaces.slice(0, params.has("projectContext") ? 1 : 0) : workspaces
@@ -825,8 +898,8 @@ if (params.has("app")) {
       const { reviewsAvailable: _reviews, canLinkWorkspaces: _link, ...entry } = workspaceEntryOverride
       launch = { ...workspaceLaunch, ...base, workspaceEntry: entry }
     } else launch = { ...viewLaunch, ...base, workspaceContext: workspaceContext ?? null, workspaces: workspacesForLaunch,
-      workspaceId: workspaceId ?? linked ?? (workspacesForLaunch?.length === 1 ? workspacesForLaunch[0].id : null),
-      selectionSource: workspaceId ? "explicit" : linked ? params.has("projectDefault") ? "project" : "thread" : null,
+      workspaceId: workspaceId ?? linked ?? recent?.id ?? (workspacesForLaunch?.length === 1 ? workspacesForLaunch[0].id : null),
+      selectionSource: workspaceId ? "explicit" : linked ? params.has("projectDefault") ? "project" : "thread" : recent ? "recent" : null,
       catalogError: params.has("failedCatalog") ? "The Workspace database is unavailable." : null }
     await bridge.sendToolInput({ arguments: {} })
     await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch }))

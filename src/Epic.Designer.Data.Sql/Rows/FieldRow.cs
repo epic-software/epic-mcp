@@ -21,9 +21,14 @@ internal sealed class FieldRow
     public required string ConceptId { get; init; }
 
     /// <summary>
-    /// The name of the field. Unique per concept without regard to case.
+    /// The name of the field as it was authored.
     /// </summary>
     public required string Name { get; init; }
+
+    /// <summary>
+    /// The key of the name, written by <see cref="Epic.Designer.Domain.DesignerNameKey"/>. Unique per concept.
+    /// </summary>
+    public required string NameKey { get; init; }
 
     /// <summary>
     /// The authored data type of the field.

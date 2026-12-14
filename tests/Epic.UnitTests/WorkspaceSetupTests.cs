@@ -40,6 +40,28 @@ public sealed class WorkspaceSetupTests
         await Assert.That(_store.Paths).IsEmpty();
     }
 
+    /// <summary>
+    /// A name the Workspace model refuses becomes a setup failure that states the rule and nothing else.
+    /// </summary>
+    [Test]
+    [Arguments(" ", "Repository", "Supply a nonblank workspace name.")]
+    [Arguments("Two\nLines", "Repository", "Use 1 through 200 characters on one line.")]
+    [Arguments("Workspace", "nested/repo", "Use a portable checkout directory name of 1 through 100 characters.")]
+    public async Task Launch_NameBreaksAWorkspaceRule_ReportsTheRule(string workspace, string repository, string expected,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        WorkspaceRepositoryInput[] inputs = [new("/repos/api", repository, "API")];
+
+        // Act
+        Action launch = () => Sut.Launch(Guid.NewGuid(), workspace, inputs, cancellationToken);
+
+        // Assert
+        WorkspaceSetupException error = (await Assert.That(launch).ThrowsExactly<WorkspaceSetupException>())!;
+        await Assert.That(error.Message).IsEqualTo(expected);
+        await Assert.That(_store.Paths).IsEmpty();
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]

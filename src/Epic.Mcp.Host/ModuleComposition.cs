@@ -94,6 +94,14 @@ public static class ModuleComposition
                     throw new ModuleException("MOD021", "Invalid or duplicate MCP primitive.");
                 }
             }
+            foreach (string action in module.ToolOnlyActions)
+            {
+                if (string.IsNullOrWhiteSpace(action) || !actions.Add(action))
+                {
+                    throw new ModuleException("MOD021", "Invalid or duplicate tool-only capability.");
+                }
+            }
+
             foreach (ModuleCapability capability in module.Capabilities)
             {
                 if (string.IsNullOrWhiteSpace(capability.Action) || !actions.Add(capability.Action)

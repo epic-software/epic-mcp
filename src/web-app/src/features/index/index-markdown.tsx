@@ -1,47 +1,40 @@
-import { createContext, useContext, useEffect, useRef } from "react"
+import { createContext, useContext, useEffect, useState } from "react"
+import { Button } from "@epic/web-ui/components/button"
 import { Markdown } from "@epic/web-ui/components/markdown"
+import { useMermaidPreview } from "@epic/web-ui/components/mermaid-preview"
 import { useTheme } from "@epic/web-ui/components/theme-provider"
-import { parseMermaidSvg, sizeMermaidSvg, type createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
-import type { Theme } from "@epic/web-ui/theme"
+import type { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
 import { cleanMarkdown } from "./markdown-upload"
 
-type RenderDiagram = ReturnType<typeof createMermaidRenderer>
-
-export const IndexDiagramRenderer = createContext<RenderDiagram | undefined>(undefined)
+export const IndexDiagramRenderer = createContext<ReturnType<typeof createMermaidRenderer> | undefined>(undefined)
 export const IndexLinkOpener = createContext<((url: string) => Promise<void>) | undefined>(undefined)
 
-async function showDiagram(code: HTMLElement, render: RenderDiagram, theme: Theme, signal: AbortSignal) {
-  const source = code.parentElement
-  if (!source || !code.textContent?.trim()) return
+function IndexMermaidDiagram({ source }: { source: string }) {
+  const render = useContext(IndexDiagramRenderer)
+  const { theme } = useTheme()
+  const { preview, status, overflows } = useMermaidPreview(render, source, theme, "Mermaid diagram")
+  const [sourceOpen, setSourceOpen] = useState(false)
+  const [fullSize, setFullSize] = useState(false)
 
-  try {
-    const svg = await render(code.textContent, theme, signal)
-    if (signal.aborted || !source.isConnected) return
+  useEffect(() => {
+    if (status === "error") setSourceOpen(true)
+  }, [status])
 
-    const root = parseMermaidSvg(svg ?? "", "Mermaid diagram")
-    root.style.marginInline = "auto"
-
-    const figure = document.createElement("figure")
-    figure.className = "index-mermaid"
-    const preview = document.createElement("div")
-    preview.attachShadow({ mode: "open" }).append(root)
-    const details = document.createElement("details")
-    const summary = document.createElement("summary")
-    summary.textContent = "Diagram source"
-    details.append(summary)
-    figure.append(preview, details)
-    source.replaceWith(figure)
-    details.append(source)
-    sizeMermaidSvg(root)
-    signal.addEventListener("abort", () => figure.replaceWith(source), { once: true })
-  } catch {
-    if (signal.aborted) return
-    const message = document.createElement("p")
-    message.className = "index-mermaid-message"
-    message.textContent = "Mermaid preview unavailable. Diagram source is shown below."
-    source.before(message)
-    signal.addEventListener("abort", () => message.remove(), { once: true })
-  }
+  return <figure className="index-mermaid min-w-0 space-y-2">
+    {status === "error" && <p role="alert" className="text-sm text-muted-foreground">Mermaid preview unavailable.</p>}
+    <div hidden={status === "error"}>
+      {(status === "ready" && (overflows || fullSize)) && <Button type="button" className="mb-2" size="sm" variant={fullSize ? "secondary" : "outline"}
+        aria-pressed={fullSize} onClick={() => setFullSize(value => !value)}>Full size</Button>}
+      <section className={fullSize ? "max-h-[60dvh] overflow-auto rounded-md border focus-visible:ring-2 focus-visible:ring-ring" : undefined}
+        aria-label={fullSize ? "Full-size Mermaid diagram" : "Mermaid diagram preview"} tabIndex={fullSize ? 0 : undefined}>
+        <div ref={preview} data-center="" data-full-size={fullSize ? "" : undefined} />
+      </section>
+    </div>
+    <details open={sourceOpen} onToggle={event => setSourceOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-sm text-muted-foreground">Diagram source</summary>
+      <pre className="epic-source-code"><code>{source}</code></pre>
+    </details>
+  </figure>
 }
 
 export function UploadedMarkdown({ markdown, emptyMessage }: { markdown: string; emptyMessage: string }) {
@@ -49,21 +42,9 @@ export function UploadedMarkdown({ markdown, emptyMessage }: { markdown: string;
 }
 
 export function IndexMarkdown(props: { markdown: string; emptyMessage: string }) {
-  const container = useRef<HTMLDivElement>(null)
   const render = useContext(IndexDiagramRenderer)
   const openLink = useContext(IndexLinkOpener)
-  const { theme } = useTheme()
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies(props.markdown): New Markdown replaces the diagram source nodes.
-  useEffect(() => {
-    if (!render) return
-    const abort = new AbortController()
-    const diagrams = container.current?.querySelectorAll<HTMLElement>("pre > code.language-mermaid")
-    for (const code of diagrams ?? []) void showDiagram(code, render, theme, abort.signal)
-    return () => abort.abort()
-  }, [render, theme, props.markdown])
-
-  return <div ref={container} className="min-w-0 space-y-2">
-    <Markdown {...props} openLink={openLink} />
+  return <div className="min-w-0 space-y-2">
+    <Markdown {...props} openLink={openLink} MermaidDiagram={render ? IndexMermaidDiagram : undefined} />
   </div>
 }

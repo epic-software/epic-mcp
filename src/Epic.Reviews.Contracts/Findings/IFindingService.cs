@@ -29,10 +29,11 @@ public interface IFindingService
     /// </summary>
     /// <param name="id">A retained identity, or a display identity such as FND-0001.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    /// <returns>The Finding with evidence detail, or null when no visible Finding matches.</returns>
+    /// <returns>The visible Finding with evidence detail.</returns>
     /// <exception cref="ReviewValidationException">The identity is null or blank.</exception>
+    /// <exception cref="ReviewNotFoundException">No visible Finding matches the identity.</exception>
     /// <exception cref="ReviewStorageException">The store is unavailable or retained evidence fails validation.</exception>
-    ValueTask<FindingResponse?> GetAsync(string id, CancellationToken cancellationToken);
+    ValueTask<FindingResponse> GetAsync(string id, CancellationToken cancellationToken);
 
     /// <summary>
     /// Lists the most recent Findings, optionally filtered by title or description.

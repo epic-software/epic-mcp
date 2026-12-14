@@ -15,7 +15,7 @@ public sealed record ClaimAssessment
     /// Retains a nonblank authored assessment without interpreting its conclusion.
     /// </summary>
     /// <param name="text">Nonblank authored assessment; detailed schema remains open.</param>
-    /// <exception cref="ArgumentException">The assessment text is null or blank.</exception>
+    /// <exception cref="ReviewRuleException">The assessment text is null or blank.</exception>
     public ClaimAssessment(string text)
     {
         Text = DomainGuard.Text(text, nameof(text));

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Epic.Designer.Contracts;
 using Epic.Mcp;
+using Epic.Workspace.Contracts;
 using ModelContextProtocol.Extensions.Apps;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
@@ -48,7 +49,7 @@ internal sealed partial class DesignerWorkItemTools(IDesignerWorkItems service, 
     [Description("Lists existing workspace provider connections that support work-item links. Use an ID from it as providerConnectionId.")]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ListProviders(Guid workspaceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Read, DesignerActions.Read], () =>
             new WorkItemProviderList(service.ListProviders(workspaceId, cancellationToken)));
 
     /// <summary>
@@ -64,7 +65,7 @@ internal sealed partial class DesignerWorkItemTools(IDesignerWorkItems service, 
     [Description("Lists a scenario's direct work-item references with currently authorized metadata. " + ThirdPartyText.ToolDescription)]
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> ListScenarioAsync(Guid workspaceId, string domainId, string scenarioId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceRead, DesignerActions.Read], async () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Read, DesignerActions.Read], async () =>
             WorkItemLinksResult.From(await service.ReadScenarioAsync(workspaceId, domainId, scenarioId, cancellationToken).ConfigureAwait(false)));
 
     /// <summary>
@@ -83,7 +84,7 @@ internal sealed partial class DesignerWorkItemTools(IDesignerWorkItems service, 
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> LinkScenarioAsync(Guid workspaceId, string domainId, string scenarioId, Guid providerConnectionId,
         string locator, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], async () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], async () =>
             WorkItemLinkResult.From(await service.LinkScenarioAsync(workspaceId, domainId, scenarioId, providerConnectionId, locator, cancellationToken)
                 .ConfigureAwait(false)));
 
@@ -102,7 +103,7 @@ internal sealed partial class DesignerWorkItemTools(IDesignerWorkItems service, 
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     public partial Task<CallToolResult> UnlinkScenario(Guid workspaceId, string domainId, string scenarioId, Guid referenceId,
         CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
         {
             service.UnlinkScenario(workspaceId, domainId, scenarioId, referenceId, cancellationToken);
             return DesignerRemoved.Instance;
@@ -122,7 +123,7 @@ internal sealed partial class DesignerWorkItemTools(IDesignerWorkItems service, 
     [Description("Links an item by provider ID or URL to a workspace requirement, across all its step uses. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> LinkRequirementAsync(Guid workspaceId, string requirementId, Guid providerConnectionId, string locator,
         CancellationToken cancellationToken) =>
-        DesignerToolPolicy.RunAsync(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], async () =>
+        DesignerToolPolicy.RunAsync(authorization, [WorkspaceActions.Write, DesignerActions.Write], async () =>
             WorkItemLinkResult.From(await service.LinkRequirementAsync(workspaceId, requirementId, providerConnectionId, locator, cancellationToken)
                 .ConfigureAwait(false)));
 
@@ -138,7 +139,7 @@ internal sealed partial class DesignerWorkItemTools(IDesignerWorkItems service, 
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(DesignerRemoved))]
     [Description("Removes a requirement's local work-item association by its reference ID. The work item itself is not changed.")]
     public partial Task<CallToolResult> UnlinkRequirement(Guid workspaceId, string requirementId, Guid referenceId, CancellationToken cancellationToken) =>
-        DesignerToolPolicy.Run(authorization, [DesignerActions.WorkspaceWrite, DesignerActions.Write], () =>
+        DesignerToolPolicy.Run(authorization, [WorkspaceActions.Write, DesignerActions.Write], () =>
         {
             service.UnlinkRequirement(workspaceId, requirementId, referenceId, cancellationToken);
             return DesignerRemoved.Instance;

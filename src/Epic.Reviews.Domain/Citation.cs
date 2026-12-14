@@ -25,7 +25,7 @@ public sealed record Citation
     /// <param name="reference">Nonblank authored reference; the library does not fetch it.</param>
     /// <param name="description">Optional description; null and empty remain distinct.</param>
     /// <param name="captures">Null means unavailable inventory; empty means no captures retained.</param>
-    /// <exception cref="ArgumentException">The reference is null or blank.</exception>
+    /// <exception cref="ReviewRuleException">The reference is null or blank.</exception>
     public Citation(string reference, string? description = null, EvidenceList<DocumentCapture>? captures = null)
     {
         Reference = DomainGuard.Text(reference, nameof(reference));

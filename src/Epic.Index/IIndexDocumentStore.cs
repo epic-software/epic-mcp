@@ -14,8 +14,8 @@ public interface IIndexDocumentStore
     /// Check for a committed replay before mutable admission rules. A candidate document identity collision
     /// changes no rows and permits another candidate.
     /// </remarks>
-    /// <exception cref="UploadConflictException">The exact upload did not commit and cannot be admitted.</exception>
-    UploadStoreResult Upload(AdmittedUpload upload, CancellationToken cancellationToken);
+    /// <returns>The committed upload or the reason the store ruled out a commit for this exact request.</returns>
+    UploadStoreResult<UploadResult> Upload(AdmittedUpload upload, CancellationToken cancellationToken);
     /// <summary>
     /// Reads the verified bytes of a document scoped to the selected index.
     /// </summary>

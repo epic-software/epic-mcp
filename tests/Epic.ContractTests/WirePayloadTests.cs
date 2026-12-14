@@ -2,6 +2,7 @@ using System.Text.Json;
 using Epic.Designer;
 using Epic.Designer.Contracts;
 using Epic.Infra.Git;
+using Epic.Mcp;
 using Epic.Modules.Designer;
 using Epic.Testing;
 using Epic.Workspace;
@@ -12,6 +13,9 @@ using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
 
+/// <summary>
+/// Captures client-facing payloads from in-process module hosts and controlled dependencies.
+/// </summary>
 [Property("Boundary", "Contract")]
 [Property("Requirement", "frontend-wire-payloads")]
 public sealed class WirePayloadTests
@@ -31,6 +35,9 @@ public sealed class WirePayloadTests
         }
     }
 
+    /// <summary>
+    /// Captures the client payloads for a Designer scenario, its flows and their steps.
+    /// </summary>
     [Test]
     public async Task Designer_CapturesTheScenarioAndFlowWorkflow(CancellationToken cancellationToken)
     {
@@ -42,7 +49,7 @@ public sealed class WirePayloadTests
             services.AddSingleton<IWorkspaceCheckoutOriginReader, GitOriginQueryService>();
             services.AddSingleton<IWorkspaceHostedCheckoutBinding, WorkspaceHostedCheckoutBinding>();
             services.AddSingleton<IWorkspaceWorkItemProvider>(new DesignerTests.BoardProvider());
-            services.AddSingleton<IAssessmentActor>(new FixtureAssessmentActor());
+            services.AddSingleton<IHostActor>(new FixtureAssessmentActor());
         });
         await CatalogSeed.EnsureRepositoryAsync(host.DatabasePath, cancellationToken: cancellationToken);
         Guid workspace = CatalogSeed.Workspace;
@@ -141,7 +148,7 @@ public sealed class WirePayloadTests
         }
     }
 
-    private sealed class FixtureAssessmentActor : IAssessmentActor
+    private sealed class FixtureAssessmentActor : IHostActor
     {
         public string Name => "Fixture assessor";
     }

@@ -41,7 +41,8 @@ public sealed class Note
     /// <param name="body">Nonblank authored text, retained exactly.</param>
     /// <param name="createdAt">Original creation time and offset.</param>
     /// <param name="placement">Optional supplied code placement; admission is external.</param>
-    /// <exception cref="ArgumentException">A required identity or body is absent.</exception>
+    /// <exception cref="ArgumentNullException">A required identity is null.</exception>
+    /// <exception cref="ReviewRuleException">The body is absent.</exception>
     internal Note(NoteId id, FindingId findingId, string body, DateTimeOffset createdAt, CodeReference? placement = null)
         : this(id, findingId, body, createdAt, createdAt, placement) { }
 
@@ -64,7 +65,7 @@ public sealed class Note
     /// <param name="updatedAt">Editing time, no earlier than UpdatedAt.</param>
     /// <param name="placement">Independent replacement placement; null clears it.</param>
     /// <returns>Replacement communication with the same identity and creation provenance.</returns>
-    /// <exception cref="ArgumentException">The body is absent.</exception>
+    /// <exception cref="ReviewRuleException">The body is absent.</exception>
     /// <exception cref="ArgumentOutOfRangeException">Time precedes the previous edit.</exception>
     internal Note Revise(string body, DateTimeOffset updatedAt, CodeReference? placement)
     {

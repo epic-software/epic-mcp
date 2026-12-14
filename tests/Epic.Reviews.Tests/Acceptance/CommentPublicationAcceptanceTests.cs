@@ -59,7 +59,8 @@ public sealed class CommentPublicationAcceptanceTests
         Contracts.FindingDetail detail = (await scenario.FindingAsync(id))!;
         await Assert.That(detail.Comments.Single()).IsEqualTo(posted);
         await Assert.That(((await scenario.SnapshotAsync()).Findings.Items.Single()).HasPostedComment).IsTrue();
-        Epic.Reviews.Contracts.Findings.FindingResponse original = (await scenario.ExecuteAsync<IFindingService, Epic.Reviews.Contracts.Findings.FindingResponse?>((store, token) => store.GetAsync(id, token).AsTask()))!;
+        Epic.Reviews.Contracts.Findings.FindingResponse original = await scenario.ExecuteAsync<IFindingService, Epic.Reviews.Contracts.Findings.FindingResponse>(
+            (store, token) => store.GetAsync(id, token).AsTask());
         await Assert.That(original.Detail!.Notes).IsEmpty();
         await Assert.That(detail.CurrentRevision.Id).IsEqualTo("comment-revision");
     }
