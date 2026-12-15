@@ -139,10 +139,20 @@ function Summary({ title, impact, status, caption }: { title: string; impact: st
 
 function ShortText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false)
-  const long = text.length > 230 || text.split("\n").length > 4
+  const paragraph = useRef<HTMLParagraphElement>(null)
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const node = paragraph.current
+    if (!node || expanded) return
+    const measure = () => setClipped(node.scrollHeight > node.clientHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [text, expanded])
   return <div className="short-text">
-    <p className={long && !expanded ? "line-clamp-3" : undefined}>{text}</p>
-    {long && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+    <p ref={paragraph} className={expanded ? undefined : "line-clamp-3"}>{text}</p>
+    {(clipped || expanded) && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       {expanded ? "Show less" : "Show more"}
     </button>}
   </div>

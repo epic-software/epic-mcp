@@ -31,7 +31,9 @@ export function liveReviewTools(follow = false, failed = false): Record<string, 
       opened ??= performance.now()
       if (performance.now() - opened < 800) return ok(empty)
       const n = ++reads
-      if (n > 3) return ok(completed)
+      if (n > 3) return ok({ ...completed, scans: [{ ...scan, intent: { ...scan.intent,
+        question: "Can a dispatched order be cancelled when support starts a batch cancellation and a second customer requests a refund after the dispatch confirmation has reached the warehouse?"
+      } }] })
       const phase = n === 1 ? "Running" : n === 2 ? "Investigating" : "Verifying"
       return ok({ ...completed, scans: [{ ...scan, manifest: { ...scan.manifest, model: "review-latest" }, step: { sequence: n, phase, completed: n - 1 },
         timing: { running: scan.queuedAt, verifying: n === 3 ? scan.verification.result.started : null },
