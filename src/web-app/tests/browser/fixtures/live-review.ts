@@ -2,7 +2,9 @@ import completed from "../../../../../tests/Payloads/reviews_live_apply/complete
 import empty from "../../../../../tests/Payloads/reviews_live_read/empty.json"
 import type { Tool } from "./fake-host"
 
-export function liveReviewTools(): Record<string, Tool> {
+export function liveReviewTools(follow = false): Record<string, Tool> {
+  let reads = 0
+  let opened: number | undefined
   const scan = completed.scans[0]
   let queued = false
   let published = false
@@ -16,6 +18,16 @@ export function liveReviewTools(): Record<string, Tool> {
     if (command.action === "publish" && command.scanId === scan.manifest.scanId && command.digest === scan.step.projectionHash) published = true
     if (command.action === "shared") return ok({ ...empty, shared: published ? [{ finding: scan.finding, publishedAt: now }] : [] })
     if (published) return ok({ ...completed, scans: [{ ...scan, publishedAt: now, step: { ...scan.step, phase: "Published" } }] })
+    if (follow && command.action === "read") {
+      opened ??= performance.now()
+      if (performance.now() - opened < 800) return ok(empty)
+      const n = ++reads
+      if (n > 3) return ok(completed)
+      const phase = n === 1 ? "Running" : n === 2 ? "Investigating" : "Verifying"
+      return ok({ ...completed, scans: [{ ...scan, step: { sequence: n, phase, completed: n - 1 },
+        timing: { running: scan.queuedAt, verifying: n === 3 ? scan.verification.result.started : null },
+        assignments: [n > 2 ? scan.assignments[0] : null, n > 1 ? scan.assignments[1] : null], verification: null, finding: null }] })
+    }
     return ok(queued ? completed : empty)
   }
   return { reviews_live_read: reply, reviews_live_apply: reply }

@@ -112,6 +112,12 @@ public sealed class LiveReviewTests
         bool proof = flagged && outcome != "self" && !dirty;
         await Assert.That(model.Calls).IsEqualTo(flagged ? 3 : 2);
         await Assert.That(scan.Intent.Question).IsEqualTo(draft.Question!);
+        await Assert.That(scan.Timing?.Running >= scan.QueuedAt && scan.Timing?.Ended >= scan.Timing?.Running).IsTrue();
+        await Assert.That(scan.Timing?.Verifying != null).IsEqualTo(flagged);
+        if (flagged)
+        {
+            await Assert.That(scan.Timing!.Verifying >= scan.Timing.Running && scan.Timing.Verifying <= scan.Timing.Ended).IsTrue();
+        }
         await Assert.That(scan.Assignments.Count(a => a?.Verdict == "flag")).IsEqualTo(flagged ? 1 : 0);
         await Assert.That(api.Promotions).IsEqualTo(0);
         await Assert.That(api.Leaked).IsFalse();

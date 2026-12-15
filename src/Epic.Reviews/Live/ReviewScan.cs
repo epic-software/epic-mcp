@@ -41,11 +41,18 @@ public sealed record Observation(string ResponseId, string Model, DateTimeOffset
 /// <summary>A failed cleanliness check never produces a VerificationRun.</summary>
 public sealed record VerificationRun(Guid FlagId, string Branch, string Head, string Tree, string InputHash, Observation Result);
 
+/// <summary>Retain the platform clock for phases with no agent response, including cancellations.</summary>
+public sealed record ScanTiming(DateTimeOffset? Running = null, DateTimeOffset? Verifying = null, DateTimeOffset? Ended = null);
+
 /// <summary>The brief and repository mapping belong to a single workspace on this PC.</summary>
 public sealed record ReviewScan(Guid LocalWorkspace, Guid RepositoryId, ReviewAccount Account, ScanManifest Manifest,
     ReviewIntent Intent, DateTimeOffset QueuedAt, ScanStep Step, Observation?[] Assignments, VerificationRun? Verification = null,
     SharedReview? Finding = null, DateTimeOffset? PublishedAt = null, string? Notice = null)
 {
+    /// <summary>Only the local journal needs these timestamps to replay the monitor across MCP processes.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ScanTiming? Timing { get; init; }
+
     /// <summary>A Flag is the immutable first assertion of one investigator.</summary>
     public Guid FlagId(int index) => new(SHA256.HashData(Encoding.UTF8.GetBytes($"{Manifest.ScanId:D}/{index}")).AsSpan(0, 16));
 

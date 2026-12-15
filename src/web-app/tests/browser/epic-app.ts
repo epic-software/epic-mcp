@@ -865,7 +865,7 @@ if (params.has("app")) {
     designer_scenario_work_item_link: workItemTool,
     designer_scenario_work_item_unlink: workItemTool,
     ...overviewTools,
-    ...liveReviewTools(),
+    ...liveReviewTools(params.has("followReview")),
   } })
   bridge.onopenlink = async ({ url }) => {
     if (params.has("blockWorkItemOpen")) throw new Error("Link blocked by host.")

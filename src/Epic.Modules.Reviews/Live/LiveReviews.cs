@@ -211,6 +211,7 @@ internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSo
             catch (Exception)
             {
                 journal.Append(scope, latest with { Step = new(latest.Step.Sequence + 1, "Failed", latest.Step.Completed),
+                    Timing = (latest.Timing ?? new ScanTiming()) with { Ended = DateTimeOffset.UtcNow },
                     Notice = message + " The host could not acknowledge the final state." });
             }
         }
@@ -235,8 +236,19 @@ internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSo
     {
         var step = new ScanStep(scan.Step.Sequence + 1, phase, scan.Assignments.Count(a => a != null),
             scan.Finding == null ? null : ReviewScan.Hash(scan.Finding));
-        await host.WriteAsync(scan.Account, scan.Manifest.ScanId, "progress", step, token);
-        ReviewScan next = scan with { Step = step };
+        ReviewReceipt receipt = await host.WriteAsync(scan.Account, scan.Manifest.ScanId, "progress", step, token);
+        ScanTiming timing = scan.Timing ?? new ScanTiming();
+        ReviewScan next = scan with
+        {
+            Step = step,
+            Timing = phase switch
+            {
+                "Running" => timing with { Running = receipt.At },
+                "Verifying" => timing with { Verifying = receipt.At },
+                "Completed" or "Failed" or "Stopped" => timing with { Ended = receipt.At },
+                _ => timing
+            }
+        };
         journal.Append(scope, next, assignment);
         return next;
     }

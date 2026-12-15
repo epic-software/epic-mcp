@@ -25,6 +25,13 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 | Connected queue | Owner, repository and input fingerprints, branch, head, requested model, device public key, timestamps, progress and optional projection hash | The host can freeze a scan and reject conflicting retries without receiving the private brief or Flags. |
 | Connected workspace | One approved projection per scan, with owner, location, impact, target, resolved model identities, proof digest and timestamps | Other reviewers can act on the decision. Private traces and unselected observations stay on the PC. |
 
+## Reading the monitor
+
+- A visible Live review page checks for new scans on this PC every 12 seconds. While any scan is active it checks every 1.5 seconds. Moving back to the page refreshes it. Pause following freezes the display without stopping the worker.
+- Each line tracks one assignment. The steps count the start, the agent report and, when selected, the independent result. The horizontal axis shows elapsed time. The feed uses UTC. Earlier scans use their recorded provider times when server phase timestamps are absent.
+- Checked counts agent reports. Open flags exclude confirmed or refuted observations. An inconclusive result stays open. The [timeline tests](../src/web-app/tests/live-timeline.test.ts) cover both outcomes, parallel checks and a stopped worker. Selecting a feed entry or queue row opens its evidence.
+- Replay updates and the arrow keys on the chart move through recorded checkpoints. They never queue a scan. The review queue keeps its current state. Re-run opens a new brief.
+
 ## Acceptance and limits
 
 - **connected-review-execution** requires an app-only tool surface, an authenticated queue receipt, one frozen target and at most two concurrent assignments. Only a fresh independent response for the same location with evidence and a control can confirm the first Flag in assignment order. A dirty or changed checkout creates no verification row. Each promotion must match the exact preview. See [client contract tests](../tests/Epic.ContractTests/LiveReviewTests.cs) and [published host checks](../tests/Epic.Process.Tests/CompositionTests.cs).

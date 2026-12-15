@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
-import { Activity, ArrowRight, BadgeCheck, CircleCheck, FileLock2, Flag, GitBranch, LockKeyhole, Plus, RotateCcw, Square, Users } from "lucide-react"
+import { Activity, ArrowRight, BadgeCheck, ChevronRight, CircleCheck, Clock3, FileLock2, Flag, GitBranch, GitCommitHorizontal, LockKeyhole, Plus, RefreshCw, RotateCcw, Square, Users } from "lucide-react"
+import { Monitor } from "./live-monitor"
+import { checkpoints, inProgress, utc } from "./live-timeline"
 import { page, type EpicFeature, type PageContext } from "@epic/web-ui/contracts"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
@@ -27,8 +29,6 @@ function draft(repositoryId: string, scan?: Scan): Draft {
 }
 const count = (value: number, label: string) => `${value} ${label}${value === 1 ? "" : "s"}`
 const date = (value: string) => new Date(value).toLocaleString()
-const time = (value: string) => new Date(value).toLocaleTimeString()
-const active = (scan: Scan) => ["Queued", "Running", "Investigating", "Verifying"].includes(scan.step.phase)
 const same = (a: Pin, b: Pin) => a.source === b.source && a.key === b.key
 const id = (pin: Pin) => `${pin.source}/${pin.key}`
 
@@ -56,55 +56,106 @@ function Projection({ finding }: { finding: NonNullable<Scan["finding"]> }) {
   </div>
 }
 
-function Progress({ scan }: { scan: Scan }) {
-  const events = scan.assignments.flatMap((result, index) => result ? [{ result, label: `Agent ${index + 1}` }] : [])
-  if (scan.verification) events.push({ result: scan.verification.result, label: "Independent check" })
-  events.sort((a, b) => Date.parse(b.result.finished) - Date.parse(a.result.finished))
-  const flags = scan.assignments.filter(item => item?.verdict === "flag").length
-  const start = Date.parse(scan.queuedAt)
-  const span = Math.max(1000, ...events.map(e => Date.parse(e.result.finished) - start), active(scan) ? Date.now() - start : 0)
-  const x = (value: string) => 12 + Math.max(0, Math.min(1, (Date.parse(value) - start) / span)) * 566
-  const tracks = [...scan.assignments, ...(scan.verification ? [scan.verification.result] : [])]
-  return <div className="columns">
-    <section className="panel space-y-4">
-      <h2 className="row"><Activity size={18} color="var(--signal)" />Review activity</h2>
-      {scan.intent.checks.map((check, i) => <div className="row" key={check}>
-        <strong style={{ color: i ? "var(--second)" : "var(--signal)" }}>Agent {i + 1}</strong>
-        <span>{check}</span>
-        <small>{scan.assignments[i]?.model ?? (active(scan) ? scan.step.phase : "No result")}</small>
-      </div>)}
-      {scan.verification && <div className="row"><strong style={{ color: "var(--positive)" }}>Verifier</strong>
-        <span>Independent check</span><small>{scan.verification.result.model}</small></div>}
-      <svg viewBox="0 0 600 125" width="100%" role="img" aria-label="Execution intervals for the investigators and the independent check">
-        {[12, 125, 238, 351, 464, 578].map(p => <path key={p} d={`M${p} 5V111`} stroke="var(--border)" strokeDasharray="3 4" />)}
-        {tracks.map((run, i) => {
-          const y = 58 + (i - (tracks.length - 1) / 2) * 36
-          const color = i === scan.assignments.length ? "var(--positive)" : i ? "var(--second)" : "var(--signal)"
-          return <g key={scan.intent.checks[i] ?? "Independent check"}>
-            <path d={`M12 ${y}H578`} stroke="var(--border)" />
-            {run && <><path d={`M${x(run.started)} ${y}H${x(run.finished)}`} stroke={color} strokeWidth="8" strokeLinecap="round" />
-              <circle cx={x(run.finished)} cy={y} r="6" fill={color} /></>}
-          </g>
+function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, onSelect, stop, rerun, promote }: {
+  scan: Scan; scans: Scan[]; repository: string; workspace: string; paused: boolean; pause: (value: boolean) => void; busy: boolean
+  onSelect: (id: string) => void; stop: () => void; rerun: () => void; promote: () => void
+}) {
+  const [detail, setDetail] = useState<number | "run">()
+  const first = scan.assignments.findIndex(item => item?.verdict === "flag")
+  const flags = scan.assignments.flatMap((item, index) => item?.verdict === "flag" ? [{ item, index }] : [])
+  const show = (index?: number) => setDetail(index ?? "run")
+  const result = typeof detail === "number" ? scan.assignments[detail] : undefined
+  const proof = scan.verification
+  const title = scan.intent.context.find(pin => pin.source === "Designer" && pin.title.length < 60)?.title
+    ?? (scan.intent.question.length <= 56 ? scan.intent.question : repository + " review")
+  const pending = inProgress(scan)
+  return <>
+    <div className="row between scan-line">
+      <div className="eyebrow"><i />{workspace}<span>/</span>{repository}</div>
+      <select className="field history" aria-label="Scan history" value={scan.manifest.scanId} onChange={event => onSelect(event.target.value)}>
+        {scans.map((s, i) => <option key={s.manifest.scanId} value={s.manifest.scanId} title={date(s.queuedAt) + " · " + s.intent.question}>
+          Scan {scans.length - i} · {s.manifest.parentId ? "Re-run" : "Original"}
+        </option>)}
+      </select>
+    </div>
+    <div className="row between titlebar">
+      <div><h1>{title}</h1>
+        <div className="row branchline">
+          <span><GitBranch />{scan.manifest.branch}</span>
+          <span title={scan.manifest.head}><GitCommitHorizontal />{scan.manifest.head.slice(0, 7)}</span>
+          <span><LockKeyhole />Private scan</span>
+        </div>
+      </div>
+      <div className="row actions">
+        <Button variant="outline" onClick={() => show()}><Clock3 />Run details</Button>
+        {pending && <Button disabled={busy} variant="outline" onClick={stop}><Square />Stop</Button>}
+        <Button disabled={busy} className="primary" onClick={rerun}><RotateCcw />Re-run</Button>
+      </div>
+    </div>
+    <details className="brief"><summary>
+      <FileLock2 size={20} /><span><small>Frozen intent · {count(scan.intent.context.length, "source")}</small>
+        <strong>{scan.intent.question}</strong></span><ChevronRight size={17} />
+    </summary><div className="brief-body"><Brief intent={scan.intent} /></div></details>
+    <Monitor scan={scan} paused={paused} pause={pause} show={show} />
+    {scan.notice && <p className="mb-4" role="alert">{scan.notice}</p>}
+    <section aria-label="Review queue">
+      <div className="row between tabletop"><h2>Review queue</h2><small>Only promoted Findings are shared</small></div>
+      <div className="queue-list">
+        <div className="drow headings" aria-hidden="true"><span>Observation</span><span>Local outcome</span><span>Independent check</span><span /></div>
+        {!flags.length && <div className="empty-queue">{pending ? "Waiting for agent checks." : "No flags were raised."}</div>}
+        {flags.map(({item, index}) => {
+          const verified = index === first && proof
+          const found = index === first && scan.finding
+          const ruledOut = verified && verified.result.verdict === "refuted"
+          const outcome = found ? scan.publishedAt ? "Promoted" : "Confirmed Finding" : ruledOut ? "Ruled out" : "Flag"
+          return <button className="drow entry" key={item.responseId} onClick={() => show(index)}>
+            <span className="observation"><strong>{item.title}</strong><small>{item.file} · Line {item.line}</small></span>
+            <span className={"pill " + (found ? "confirmed" : ruledOut ? "refuted" : "flag")}>
+              {found ? <BadgeCheck size={14} /> : ruledOut ? <CircleCheck size={14} /> : <Flag size={14} />}{outcome}
+            </span>
+            <span className="checkline">{verified ? found ? "Confirmed" : ruledOut ? "Refuted" : "Inconclusive" :
+              index === first && scan.step.phase === "Verifying" ? "Checking" : pending && !proof ? "Pending" : "Not checked"}</span>
+            <ChevronRight className="chev" size={16} />
+          </button>
         })}
-      </svg>
-      <div className="row between"><small>Queued · {time(scan.queuedAt)}</small><small>Elapsed · {Math.round(span / 1000)}s</small></div>
-      <div className="metrics"><span><b>{scan.step.completed}/{scan.manifest.agents}</b> checked</span>
-        <span><b>{flags}</b> raised</span><span><b>{scan.finding ? 1 : 0}</b> confirmed</span></div>
+      </div>
+      {flags.length > 0 && <div className="row between actionline">
+        <span>Private evidence on this PC</span>
+        <div className="row actions">
+          <Button variant="outline" onClick={() => show(first)}>View evidence <ArrowRight /></Button>
+          {scan.finding && !scan.publishedAt && <Button disabled={busy} className="primary" onClick={promote}>Preview promotion <ArrowRight /></Button>}
+        </div>
+      </div>}
     </section>
-    <section className="panel space-y-5" aria-live="polite">
-      <div className="row between"><h2>Live updates</h2><span className="badge">{scan.step.phase}</span></div>
-      <ol className="events">
-        {scan.publishedAt && <li><b>Promoted to workspace</b><div><time>{time(scan.publishedAt)}</time></div></li>}
-        {scan.step.phase === "Verifying" && <li>Checking the first Flag independently</li>}
-        {events.map(({ result, label }) => <li key={result.responseId}>
-          <div className="row between"><strong>{label} · {result.verdict === "none" ? "No flag" : result.verdict}</strong><time>{time(result.finished)}</time></div>
-          <div className="meta">{result.title || result.model}</div></li>)}
-        <li><div className="row between"><strong>Intent frozen</strong><time>{time(scan.queuedAt)}</time></div>
-          <span className="meta">{count(scan.intent.files.length, "file")} · {count(scan.intent.context.length, "source")}</span></li>
-      </ol>
-      {scan.notice && <p role="alert">{scan.notice}</p>}
-    </section>
-  </div>
+    <Dialog open={detail !== undefined} onOpenChange={open => { if (!open) setDetail(undefined) }}>
+      <DialogContent className="reviews-dialog max-h-[88vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>{result?.title || (result ? "Agent report" : "Run details")}</DialogTitle>
+          <DialogDescription>{result ? "Private evidence on this PC" : scan.manifest.branch + " · " + scan.manifest.head}</DialogDescription>
+        </DialogHeader>
+        {result ? <div className="space-y-3 text-sm">
+          <p>{result.impact}</p>
+          <p>{result.file && result.file + " · Line " + result.line + " · "}{result.model}</p>
+          <h3 className="font-semibold">Investigator evidence</h3><p>{result.evidence || "No violation reported."}</p>
+          {result.control && <p>Control · {result.control}</p>}
+          {detail === first && proof && <>
+            <h3 className="font-semibold">Independent check · {proof.result.verdict}</h3>
+            <p>{proof.result.evidence}</p><p>Control · {proof.result.control}</p>
+            <p>{proof.result.model} · {date(proof.result.finished)}</p>
+          </>}
+          {detail !== first && result.verdict === "flag" && <p>Only the first flag in assignment order gets an independent check in this pilot.</p>}
+        </div> : <div className="space-y-4 text-sm">
+          <p>{scan.manifest.model} · Queued {date(scan.queuedAt)} · {scan.step.phase}</p>
+          <p>Initiated by {scan.account.owner}</p>
+          <Brief intent={scan.intent} />
+          <p>Each agent gets one step for starting and one for reporting. The independent result adds a third step to the selected flag. Checked counts completed agent reports.</p>
+          <ol className="space-y-2">{checkpoints(scan).map(e => <li key={e.title}><time>{utc(e.at)} UTC</time> · {e.title}<p>{e.detail}</p></li>)}</ol>
+          {scan.publishedAt && <p>Promoted {date(scan.publishedAt)}</p>}
+          <details><summary>Audit record</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify(scan, null, 2)}</pre></details>
+        </div>}
+        <DialogFooter><Button variant="outline" onClick={() => setDetail(undefined)}>Close</Button></DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </>
 }
 
 function LiveReview({ context }: { context: PageContext }) {
@@ -122,14 +173,17 @@ function LiveReview({ context }: { context: PageContext }) {
   const [error, setError] = useState("")
   const scans = state?.scans ?? []
   const scan = scans.find(s => s.manifest.scanId === selected) ?? scans[0]
-  const polling = !paused && !edit && !approve && !shared && scans.some(active)
-  const person = state?.account.owner
-
+  const following = !busy && !paused && !edit && !approve && !shared
+  const working = scans.some(inProgress)
   useEffect(() => {
-    if (busy || (person && !polling)) return
+    if (!following) return
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
+    let reading = false
     const update = async () => {
+      if (reading || document.hidden || controller.signal.aborted) return
+      clearTimeout(timer)
+      reading = true
       try {
         const next = await api("read", {}, controller.signal)
         if (!controller.signal.aborted) {
@@ -139,12 +193,19 @@ function LiveReview({ context }: { context: PageContext }) {
       } catch (reason) {
         if (!controller.signal.aborted) setError(errorMessage(reason, "Live review is unavailable."))
       } finally {
-        if (!controller.signal.aborted && polling) timer = setTimeout(() => { void update() }, 2500)
+        reading = false
+        if (!controller.signal.aborted) timer = setTimeout(() => { void update() }, working ? 1500 : 12000)
       }
     }
+    const resume = () => { if (!document.hidden) void update() }
+    document.addEventListener("visibilitychange", resume)
     void update()
-    return () => { controller.abort(); clearTimeout(timer) }
-  }, [api, busy, person, polling])
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      document.removeEventListener("visibilitychange", resume)
+    }
+  }, [api, following, working])
 
   async function act(work: () => Promise<void>) {
     setBusy(true)
@@ -175,7 +236,7 @@ function LiveReview({ context }: { context: PageContext }) {
         setPreview(result.preview ?? undefined)
       } else {
         setState(result)
-        select(input.scanId)
+        select(undefined)
         setPaused(false)
         setShared(undefined)
         close()
@@ -183,23 +244,19 @@ function LiveReview({ context }: { context: PageContext }) {
     })
   }
   const alert = error && <div role="alert" className="rounded-lg border border-destructive p-3 text-sm">{error}</div>
-  const firstFlag = scan?.assignments.findIndex(a => a?.verdict === "flag")
   const repository = state?.repositories.find(r => r.id === scan?.repositoryId)
-  return <div className="reviews-live space-y-5">
-    <div className="row between">
-      <div className="row">
-        <Button variant={shared ? "ghost" : "secondary"} onClick={() => setShared(undefined)}><Activity />Live review</Button>
-        <Button disabled={busy} variant={shared ? "secondary" : "ghost"} onClick={() => void act(async () => setShared((await api("shared")).shared ?? []))}><Users />Workspace findings</Button>
+  return <div className="reviews-live"><div className="review-wrap">
+    <div className="review-nav row between">
+      <div className="row tabs">
+        <Button aria-pressed={!shared} variant="ghost" onClick={() => { setShared(undefined); setPaused(false) }}><Activity />Live review</Button>
+        <Button aria-pressed={Boolean(shared)} disabled={busy} variant="ghost" onClick={() => void act(async () => setShared((await api("shared")).shared ?? []))}><Users />Workspace findings</Button>
       </div>
-      <div className="row">
-        {!shared && scans.length > 0 && <select className="field" aria-label="Scan history" value={scan?.manifest.scanId} onChange={event => select(event.target.value)}>
-          {scans.map(s => <option key={s.manifest.scanId} value={s.manifest.scanId}>{date(s.queuedAt)} · {s.step.phase}</option>)}
-        </select>}
-        <Button disabled={busy} variant="outline" onClick={() => void act(async () => {
+      <div className="row actions">
+        <Button disabled={busy} aria-label="Refresh" title="Refresh" variant="outline" size="icon" onClick={() => void act(async () => {
           if (shared) setShared((await api("shared")).shared ?? [])
-          else setState(await api("read"))
-        })}>Refresh</Button>
-        {!shared && <Button disabled={busy || !state?.repositories.length} onClick={() => start()}><Plus />New scan</Button>}
+          else { setState(await api("read")); setPaused(false) }
+        })}><RefreshCw /></Button>
+        {!shared && <Button variant="outline" disabled={busy || !state?.repositories.length} onClick={() => start()}><Plus />New scan</Button>}
       </div>
     </div>
     {!edit && !approve && alert}
@@ -215,43 +272,11 @@ function LiveReview({ context }: { context: PageContext }) {
       <div className="row"><LockKeyhole size={16} />Flags and evidence stay on this PC. Only you can promote a confirmed Finding.</div>
       {state && !state.repositories.length && <p>Map a repository checkout in Workspace to start a scan.</p>}
       {state && !state.available && <p>Configure the signed-in Codex CLI or API access on this PC and restart Epic to run a review.</p>}
-    </section> : <>
-      <div className="row between">
-        <div className="space-y-3"><p className="eyebrow">{workspace?.name} / {repository?.name ?? "Private review"}</p>
-          <h1>{scan.intent.question}</h1>
-          <div className="row meta"><GitBranch size={16} />{scan.manifest.branch}<code>{scan.manifest.head.slice(0, 10)}</code>
-            <span className="badge">Private scan</span></div>
-        </div>
-        <div className="row">
-          {active(scan) && <Button disabled={busy} variant="outline" onClick={() => void act(async () => setState(await api("stop", { scanId: scan.manifest.scanId })))}><Square />Stop</Button>}
-          <Button variant="outline" onClick={() => start(scan)}><RotateCcw />Re-run</Button>
-        </div>
-      </div>
-      <details className="brief panel"><summary><FileLock2 className="mr-2 inline" size={18} />Frozen intent · {count(scan.intent.context.length, "source")}</summary>
-        <div className="mt-4"><Brief intent={scan.intent} /></div>
-      </details>
-      <Progress scan={scan} />
-      <div className="row between meta"><span>{scan.account.owner} · {date(scan.queuedAt)}</span>
-        {active(scan) && <Button variant="ghost" onClick={() => setPaused(!paused)}>{paused ? "Resume updates" : "Pause updates"}</Button>}
-      </div>
-      <details className="meta"><summary>Run details</summary>
-        <pre className="whitespace-pre-wrap break-all">{JSON.stringify({ ...scan.manifest, assignments: scan.assignments, verification: scan.verification }, null, 2)}</pre>
-      </details>
-      <div className="row between"><h2>Review queue</h2><small>Evidence stays on this PC</small></div>
-      {firstFlag === -1 && <div className="panel">{active(scan) ? "Waiting for agent checks." : "No Flags were raised."}</div>}
-      {scan.assignments.map((flag, index) => flag?.verdict === "flag" && <article key={flag.responseId} className="panel space-y-3">
-        <div className="row between"><strong className="row"><Flag size={16} />{flag.title}</strong>
-          <span className="badge">{index === firstFlag && scan.finding ? scan.publishedAt ? "Promoted" : "Confirmed Finding" : "Local Flag"}</span>
-        </div>
-        <p>{flag.impact}</p><small>{flag.file} · Line {flag.line}</small>
-        <details><summary>View evidence</summary><p>{flag.evidence}</p></details>
-        {index === firstFlag && scan.verification && <div className="space-y-1">
-          <strong>Independent check · {scan.verification.result.verdict}</strong>
-          <p>{scan.verification.result.evidence}</p><p>Control · {scan.verification.result.control}</p></div>}
-        {index !== firstFlag && <small>The first Flag used this scan’s independent check.</small>}
-        {index === firstFlag && scan.finding && !scan.publishedAt && <Button onClick={() => setApprove(scan)}>Preview promotion <ArrowRight /></Button>}
-      </article>)}
-    </>}
+    </section> : <ReviewBoard key={scan.manifest.scanId} scan={scan} scans={scans} workspace={workspace?.name ?? "Workspace"}
+      repository={repository?.name ?? "Private review"} paused={paused} pause={setPaused} busy={busy}
+      onSelect={id => { select(id === scans[0]?.manifest.scanId ? undefined : id); setPaused(false) }} rerun={() => start(scan)} promote={() => setApprove(scan)}
+      stop={() => void act(async () => { setPaused(false); setState(await api("stop", { scanId: scan.manifest.scanId })) })} />}
+    </div>
     <Dialog open={Boolean(edit || approve)} onOpenChange={open => { if (!open && !busy) close() }}>
       <DialogContent className="reviews-dialog max-h-[88vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>

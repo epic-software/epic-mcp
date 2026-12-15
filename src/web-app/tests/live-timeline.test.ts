@@ -1,0 +1,34 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import completed from "../../../tests/Payloads/reviews_live_apply/completed.json" with { type: "json" }
+import { checkpoints, duration } from "../src/features/reviews/live-timeline.ts"
+
+const scan = { ...completed.scans[0], timing: undefined }
+
+test("live review counts agent reports once and keeps the unverified flag open", () => {
+  const events = checkpoints({ ...scan, assignments: [scan.assignments[0], { ...scan.assignments[1], verdict: "flag" }] })
+  assert.deepEqual(events.map(event => event.steps), [[0, 0], [1, 1], [1, 2], [2, 2], [2, 2], [3, 2]])
+  assert.deepEqual(events.map(event => event.open), [0, 0, 1, 2, 2, 1])
+  const final = events.at(-1)!
+  assert.equal(final.checked, 2)
+  assert.equal(final.confirmed, 1)
+  assert.equal(duration(final.at - events[0].at), "00:22")
+})
+
+test("a refutation closes a flag while an inconclusive check leaves it open", () => {
+  for (const verdict of ["refuted", "inconclusive"]) {
+    const verification = { ...scan.verification, result: { ...scan.verification.result, verdict } }
+    const final = checkpoints({ ...scan, verification, finding: null }).at(-1)!
+    assert.equal(final.open, verdict === "refuted" ? 0 : 1)
+    assert.equal(final.confirmed, 0)
+  }
+})
+
+test("a stopped single-agent run preserves real phase times without fabricating a result", () => {
+  const timing = { verifying: null, running: "2026-12-15T14:00:02Z", ended: "2026-12-15T14:00:05Z" }
+  const events = checkpoints({ ...scan, timing, step: { ...scan.step, phase: "Stopped", completed: 0 },
+    intent: { ...scan.intent, checks: ["One check"] }, assignments: [null], verification: null, finding: null })
+  assert.deepEqual(events.map(e => e.title), ["Scan queued", "Check started", "Scan stopped"])
+  assert.deepEqual(events.map(e => e.checked), [0, 0, 0])
+  assert.equal(duration(events.at(-1)!.at - events[0].at), "00:05")
+})

@@ -20,6 +20,7 @@ const account = shape({ workspaceId: text, owner: text })
 const scan = shape({
   localWorkspace: text, repositoryId: text, account, manifest, intent, queuedAt: text,
   step: shape({ sequence: number, phase: text, completed: number, projectionHash: optional(nullable(text)) }),
+  timing: optional(nullable(shape({ running: optional(nullable(text)), verifying: optional(nullable(text)), ended: optional(nullable(text)) }))),
   assignments: list(nullable(observation)),
   verification: optional(nullable(shape({ flagId: text, branch: text, head: text, tree: text, inputHash: text, result: observation }))),
   finding: optional(nullable(finding)), publishedAt: optional(nullable(text)), notice: optional(nullable(text)),
