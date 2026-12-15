@@ -207,6 +207,7 @@ for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111"
     const values: Record<string, string | undefined> = {
       EPIC_DATABASE: "/test/epic.db", MCP_ALLOWED_ACTIONS: "workspace.read", MCP_ALLOWED_WORKSPACES: restriction,
       EPIC_ADO_PAT: "synthetic-ado-token", EPIC_GITHUB_TOKEN: "synthetic-github-token",
+      OPENAI_API_KEY: "synthetic-model-key", EPIC_REVIEW_MODEL: "test-model", EPIC_HOSTED_URL: "https://epic.invalid",
       EPIC_PROVIDER_CREDENTIAL_SCOPES: "11111111-1111-1111-1111-111111111111=https://github.com",
     }
     const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
@@ -219,13 +220,20 @@ for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111"
       else process.env[key] = value
     }
     try {
-      const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Environment test", modules: "workspace",
-        launcher: { name: "app_open" }, Client: FakeClient, StdioClientTransport: CapturedTransport,
-        rolldown: fakeRolldown, bridgeEntry: import.meta.url })
-      try {
-        assert.deepEqual(environment, Object.fromEntries(Object.entries({ MCP_MODULES: "workspace", ...values })
-          .filter(([, value]) => value !== undefined)))
-      } finally { await launch.stop() }
+      for (const modules of ["workspace", "workspace,reviews"]) {
+        const launch = await startMcpApp({ publishedHost: "Epic.Mcp.Host.dll", title: "Environment test", modules,
+          launcher: { name: "app_open" }, Client: FakeClient, StdioClientTransport: CapturedTransport,
+          rolldown: fakeRolldown, bridgeEntry: import.meta.url })
+        try {
+          const expected = { ...values }
+          if (modules === "workspace") {
+            delete expected.OPENAI_API_KEY
+            delete expected.EPIC_REVIEW_MODEL
+          }
+          assert.deepEqual(environment, Object.fromEntries(Object.entries({ MCP_MODULES: modules, ...expected })
+            .filter(([, value]) => value !== undefined)))
+        } finally { await launch.stop() }
+      }
     } finally {
       for (const [key, value] of Object.entries(previous)) {
         if (value === undefined) delete process.env[key]
