@@ -213,6 +213,31 @@ public sealed class ConnectedBacklogTests : IDisposable
     }
 
     /// <summary>
+    /// Only an explicit pre-commit reply can make retry safe after a service outage.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG02")]
+    [Arguments("{\"code\":\"backlog.writeNotCommitted\"}", "application/json", "Unavailable")]
+    [Arguments("{\"code\":\"backlog.writeNotCommitted\"}", "text/plain", "OutcomeUnknown")]
+    [Arguments("{\"code\":\"busy\"}", "application/json", "OutcomeUnknown")]
+    [Arguments("{\"code\":\"busy\",\"code\":\"backlog.writeNotCommitted\"}", "application/json", "OutcomeUnknown")]
+    [Arguments("{", "application/json", "OutcomeUnknown")]
+    [Arguments("", "application/json", "OutcomeUnknown")]
+    public async Task ConnectedWrite_OnlyAnExplicitNonCommitCanBeRetried(string body, string mediaType, string expected,
+        CancellationToken cancellationToken)
+    {
+        ScriptedHost remote = new ScriptedHost().Answer(503, body, mediaType);
+        using var transport = new HostTransport(remote, TimeSpan.FromSeconds(10));
+        var args = new { workspaceId = Workspace, storage = "connected", change = new PlanChange(Guid.NewGuid(), "v", new("one", "New idea")) };
+
+        CallToolResult result = await Invoke(transport, "backlog_change", args, cancellationToken);
+
+        await Assert.That(ConnectedIndexServer.FailureOf(result).Kind).IsEqualTo(expected);
+        await Assert.That(remote.Requests.Count).IsEqualTo(1);
+        await Assert.That(File.Exists(Local)).IsFalse();
+    }
+
+    /// <summary>
     /// An existing workspace retains its plan when another team starts an independent review.
     /// </summary>
     [Test]

@@ -482,8 +482,11 @@ public sealed class DesignerTests
         await Assert.That((await app.Sources.InspectSourceAsync(s_workspace, source.Id, Main, Cancellation))
             .LatestRecordedScan!.ScannedHeadCommit).IsEqualTo(Head);
 
+        string reviewed = first.Requirement.DescriptionVersion.ToUpperInvariant();
         RequirementDetail latestWording = app.Requirements.EditRequirement(new(s_workspace, "REQ-01", "Record the final price.",
-            first.Requirement.DescriptionVersion), Cancellation);
+            reviewed), Cancellation);
+        await Assert.That(() => app.Requirements.EditRequirement(new(s_workspace, "REQ-01", "Older draft.", reviewed), Cancellation))
+            .ThrowsExactly<DesignerConflictException>();
         await Assert.That((await app.Evidence.RecordUpdateAsync(update, "reviewer", Cancellation)).Update).IsEqualTo(recorded.Update);
         await Assert.That(() => app.Evidence.RecordUpdateAsync(update with { Summary = "Another summary." },
             "reviewer", Cancellation)).ThrowsExactly<DesignerConflictException>();

@@ -138,3 +138,15 @@ public sealed class BacklogStorageException(string message, bool outcomeUnknown 
     /// </summary>
     public bool OutcomeUnknown { get; } = outcomeUnknown;
 }
+
+/// <summary>
+/// Distinguishes a host-confirmed failure before commit from a generic service outage.
+/// </summary>
+/// <param name="Code">The outcome the host can establish for this write.</param>
+public sealed record BacklogWriteFailure(string Code)
+{
+    /// <summary>
+    /// The host knows that this request did not commit any change.
+    /// </summary>
+    public static BacklogWriteFailure NotCommitted { get; } = new("backlog.writeNotCommitted");
+}

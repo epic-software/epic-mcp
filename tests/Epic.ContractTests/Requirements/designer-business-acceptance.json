@@ -30,7 +30,7 @@
     },
     "designer-step-requirements": {
       "suite": "contract",
-      "description": "One workspace requirement ID and description can apply to several steps. Each step has its own implementation history. Unlinking, relinking and retirement preserve history while active views reflect applicability. Linking returns the association and current wording. Authorized assessments are read through traces. Scenario trace queries only load assessments for active step requirement links. The MCP list returns a structured object with a requirements array containing each ID, description and wording version. The array is empty when there are no requirements. MCP clients receive destructive hints when editing shared wording or unlinking a requirement."
+      "description": "One workspace requirement ID and description can apply to several steps. Each step has its own implementation history. Unlinking, relinking and retirement preserve history while active views reflect applicability. Linking returns the association and current wording. Edits accept either letter case in the current hexadecimal wording version and reject stale versions. Authorized assessments are read through traces. Scenario trace queries only load assessments for active step requirement links. The MCP list returns a structured object with a requirements array containing each ID, description and wording version. The array is empty when there are no requirements. MCP clients receive destructive hints when editing shared wording or unlinking a requirement."
     },
     "designer-hosted-evidence": {
       "suite": "contract",

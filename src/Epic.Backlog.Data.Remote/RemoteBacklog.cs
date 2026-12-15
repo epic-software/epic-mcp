@@ -32,6 +32,14 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
         RespectRequiredConstructorParameters = true
     };
 
+    // A reply authorizing a retry must be unambiguous. Keep these constraints local to the failure contract.
+    private static readonly JsonSerializerOptions s_failureJson = new(s_json)
+    {
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
     /// <inheritdoc />
     public Task<BacklogCatalog> CatalogAsync(CancellationToken cancellationToken) =>
         Exchange<BacklogCatalog>(Root + "/catalog", null, catalog =>
@@ -75,6 +83,24 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
 
     private static string Path(Guid id) => id == Guid.Empty ? throw new PlanningException("A workspace is required.") : $"{Root}/workspaces/{id:D}";
 
+    private static bool DidNotCommit(HostAnswer answer)
+    {
+        if (!string.Equals(answer.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<BacklogWriteFailure>(answer.Body.Span, s_failureJson) == BacklogWriteFailure.NotCommitted;
+        }
+        catch (JsonException)
+        {
+            // An intermediary can return an unrelated or incomplete 503 after the host committed the write.
+            return false;
+        }
+    }
+
     private async Task<T> Exchange<T>(string path, object? body, Func<T, bool> matches, CancellationToken cancellationToken) where T : class
     {
         bool write = body is not null;
@@ -115,6 +141,8 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
                 throw new BacklogConflictException("The connected plan changed or this operation ID is in use. Refresh before editing.");
             case 429:
                 throw new BacklogStorageException("The host is busy. Try again later.");
+            case 503 when write && DidNotCommit(answer):
+                throw new BacklogStorageException("The host could not start or complete the change. Retry the same request.");
         }
 
         if (answer.Status is 200 or 201 && string.Equals(answer.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))

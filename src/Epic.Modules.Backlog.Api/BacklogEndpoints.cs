@@ -69,6 +69,14 @@ public static class BacklogEndpoints
             if (error is BacklogStorageException or WorkspaceStorageException or DesignerStorageException)
             {
                 onStorageFailure?.Invoke(context, error);
+                if (HttpMethods.IsPost(context.Request.Method) && error is
+                    BacklogStorageException { OutcomeUnknown: false } or
+                    WorkspaceStorageException { OutcomeUnknown: false } or
+                    DesignerStorageException { OutcomeUnknown: false })
+                {
+                    return Results.Json(BacklogWriteFailure.NotCommitted, statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             }
 

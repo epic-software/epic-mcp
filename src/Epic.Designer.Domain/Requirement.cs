@@ -36,6 +36,15 @@ public sealed record Requirement
     /// Pins the exact UTF-8 wording reviewed by an edit or implementation update.
     /// </summary>
     public static string VersionOf(string description) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(description)));
+
+    /// <summary>
+    /// Hexadecimal letter case does not change the digest of the reviewed wording.
+    /// </summary>
+    /// <param name="description">The wording currently stored.</param>
+    /// <param name="expectedVersion">The version supplied by the editor.</param>
+    /// <returns>Whether the editor reviewed the current wording.</returns>
+    public static bool MatchesVersion(string description, string expectedVersion) =>
+        string.Equals(VersionOf(description), expectedVersion, StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>

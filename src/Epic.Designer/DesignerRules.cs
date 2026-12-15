@@ -98,7 +98,7 @@ internal static class DesignerRules
     /// </summary>
     internal static void RequireWording(string expected, string wording)
     {
-        if (!string.Equals(expected, Requirement.VersionOf(wording), StringComparison.OrdinalIgnoreCase))
+        if (!Requirement.MatchesVersion(wording, expected))
         {
             throw new DesignerConflictException("The reviewed wording changed. Reload it before continuing.");
         }
