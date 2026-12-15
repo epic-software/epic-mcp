@@ -7,6 +7,7 @@ const scan = { ...completed.scans[0], timing: undefined }
 
 test("live review counts agent reports once and keeps the unverified flag open", () => {
   const events = checkpoints({ ...scan, assignments: [scan.assignments[0], { ...scan.assignments[1], verdict: "flag" }] })
+  assert.deepEqual(events.map(event => event.kind), ["queued", "started", "flagged", "flagged", "verifying", "confirmed"])
   assert.deepEqual(events.map(event => event.steps), [[0, 0], [1, 1], [1, 2], [2, 2], [2, 2], [3, 2]])
   assert.deepEqual(events.map(event => event.open), [0, 0, 1, 2, 2, 1])
   const final = events.at(-1)!
@@ -21,6 +22,7 @@ test("a refutation closes a flag while an inconclusive check leaves it open", ()
     const final = checkpoints({ ...scan, verification, finding: null }).at(-1)!
     assert.equal(final.open, verdict === "refuted" ? 0 : 1)
     assert.equal(final.confirmed, 0)
+    assert.equal(final.kind, verdict)
   }
 })
 
@@ -29,6 +31,16 @@ test("a stopped single-agent run preserves real phase times without fabricating 
   const events = checkpoints({ ...scan, timing, step: { ...scan.step, phase: "Stopped", completed: 0 },
     intent: { ...scan.intent, checks: ["One check"] }, assignments: [null], verification: null, finding: null })
   assert.deepEqual(events.map(e => e.title), ["Scan queued", "Check started", "Scan stopped"])
+  assert.deepEqual(events.map(e => e.kind), ["queued", "started", "stopped"])
   assert.deepEqual(events.map(e => e.checked), [0, 0, 0])
   assert.equal(duration(events.at(-1)!.at - events[0].at), "00:05")
+})
+
+test("failed and clean runs have distinct terminal markers without a verifier", () => {
+  for (const phase of ["Failed", "Completed"]) {
+    const events = checkpoints({ ...scan, step: { ...scan.step, phase }, verification: null, finding: null,
+      assignments: phase === "Failed" ? [null, null] : [scan.assignments[1], scan.assignments[1]] })
+    assert.equal(events.at(-1)?.kind, phase === "Failed" ? "failed" : "completed")
+    assert.equal(events.filter(e => e.kind === "reported").length, phase === "Failed" ? 0 : 2)
+  }
 })

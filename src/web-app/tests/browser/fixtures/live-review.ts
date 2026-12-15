@@ -2,7 +2,7 @@ import completed from "../../../../../tests/Payloads/reviews_live_apply/complete
 import empty from "../../../../../tests/Payloads/reviews_live_read/empty.json"
 import type { Tool } from "./fake-host"
 
-export function liveReviewTools(follow = false): Record<string, Tool> {
+export function liveReviewTools(follow = false, failed = false): Record<string, Tool> {
   let reads = 0
   let opened: number | undefined
   const scan = completed.scans[0]
@@ -18,6 +18,11 @@ export function liveReviewTools(follow = false): Record<string, Tool> {
     if (command.action === "publish" && command.scanId === scan.manifest.scanId && command.digest === scan.step.projectionHash) published = true
     if (command.action === "shared") return ok({ ...empty, shared: published ? [{ finding: scan.finding, publishedAt: now }] : [] })
     if (published) return ok({ ...completed, scans: [{ ...scan, publishedAt: now, step: { ...scan.step, phase: "Published" } }] })
+    if (failed && command.action === "read") return ok({ ...completed, scans: [{
+      ...scan, manifest: { ...scan.manifest, branch: "epic/platform-mcp" },
+      step: { sequence: 2, phase: "Failed", completed: 0 }, timing: { running: scan.queuedAt, ended: now },
+      assignments: [null, null], verification: null, finding: null, notice: "The checkout changed.",
+    }] })
     if (follow && command.action === "read") {
       opened ??= performance.now()
       if (performance.now() - opened < 800) return ok(empty)

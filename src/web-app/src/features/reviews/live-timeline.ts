@@ -1,6 +1,7 @@
 import type { Scan } from "./live-tools.ts"
 
 export type Checkpoint = {
+  kind: "queued" | "started" | "reported" | "flagged" | "verifying" | "confirmed" | "refuted" | "inconclusive" | "completed" | "stopped" | "failed"
   at: number
   title: string
   detail: string
@@ -29,43 +30,44 @@ export function checkpoints(scan: Scan): Checkpoint[] {
   const proof = scan.verification?.result
   const start = Date.parse(scan.queuedAt)
   let checked = 0, open = 0, confirmed = 0
-  function add(at: number, title: string, detail: string, assignment?: number) {
+  function add(kind: Checkpoint["kind"], at: number, title: string, detail: string, assignment?: number) {
     // Host and PC clocks can differ. Keep causal order without rewriting the audit record.
-    events.push({ at: Math.max(events.at(-1)?.at ?? start, at), title, detail, assignment,
+    events.push({ kind, at: Math.max(events.at(-1)?.at ?? start, at), title, detail, assignment,
       steps: [...steps], checked, open, confirmed })
   }
-  add(start, "Scan queued", "Epic locked the brief and pinned HEAD to " + scan.manifest.head.slice(0, 7) + ".")
+  add("queued", start, "Scan queued", "Epic locked the brief and pinned HEAD to " + scan.manifest.head.slice(0, 7) + ".")
   const running = scan.timing?.running
   if (running || results.length || ["Running", "Investigating", "Verifying"].includes(scan.step.phase)) {
     steps.fill(1)
     const at = running ? Date.parse(running) : results.length ? Math.min(...results.map(r => Date.parse(r.result.started))) : start
-    add(at, steps.length === 2 ? "Two checks started" : "Check started", scan.manifest.model + " · " + scan.intent.checks.join(" · "))
+    add("started", at, steps.length === 2 ? "Two checks started" : "Check started", scan.manifest.model + " · " + scan.intent.checks.join(" · "))
   }
   for (const { result, index } of results) {
     steps[index] = 2
     checked++
     if (result.verdict === "flag") open++
-    add(Date.parse(result.finished), "Agent " + (index + 1) + (result.verdict === "flag" ? " raised a flag" : " finished without a flag"),
+    add(result.verdict === "flag" ? "flagged" : "reported", Date.parse(result.finished), "Agent " + (index + 1) + (result.verdict === "flag" ? " raised a flag" : " finished without a flag"),
       result.title || scan.intent.checks[index], index)
   }
   if (first >= 0 && (proof || scan.timing?.verifying || scan.step.phase === "Verifying")) {
     const at = scan.timing?.verifying ?? proof?.started
     const claim = scan.assignments[first]!
-    add(at ? Date.parse(at) : events.at(-1)!.at, "Independent check started",
+    add("verifying", at ? Date.parse(at) : events.at(-1)!.at, "Independent check started",
       "Checking " + claim.file.split("/").at(-1) + " · Line " + claim.line + " on " + scan.manifest.head.slice(0, 7) + ".", first)
   }
   if (first >= 0 && proof) {
     steps[first] = 3
     if (proof.verdict !== "inconclusive") open--
     if (scan.finding) confirmed++
-    add(Date.parse(proof.finished), scan.finding ? "Finding confirmed locally" :
+    add(scan.finding ? "confirmed" : proof.verdict === "refuted" ? "refuted" : "inconclusive",
+      Date.parse(proof.finished), scan.finding ? "Finding confirmed locally" :
       proof.verdict === "refuted" ? "Flag ruled out" : "Check inconclusive", proof.impact || proof.title || proof.evidence, first)
   }
   if (["Failed", "Stopped"].includes(scan.step.phase)) {
-    add(scan.timing?.ended ? Date.parse(scan.timing.ended) : events.at(-1)!.at,
+    add(scan.step.phase === "Failed" ? "failed" : "stopped", scan.timing?.ended ? Date.parse(scan.timing.ended) : events.at(-1)!.at,
       scan.step.phase === "Failed" ? "Scan failed" : "Scan stopped", scan.notice || "The scan ended before all checks finished.")
   } else if (!proof && scan.step.phase === "Completed") {
-    add(scan.timing?.ended ? Date.parse(scan.timing.ended) : events.at(-1)!.at, "Review complete",
+    add("completed", scan.timing?.ended ? Date.parse(scan.timing.ended) : events.at(-1)!.at, "Review complete",
       open ? "Unverified flags remain private." : "No flags were raised.")
   }
   return events

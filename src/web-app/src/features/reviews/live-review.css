@@ -3,6 +3,7 @@
   --second: #7953c1;
   --positive: #00775d;
   --amber: #975800;
+  --failure: #b82847;
   --grid: #bdcfdf;
   --soft: #edf4fa;
   --muted-foreground: #465e73;
@@ -29,6 +30,7 @@
   --second: #bf9cff;
   --positive: #6cf1cd;
   --amber: #ffce78;
+  --failure: #ff8e9b;
   --grid: #304357;
   --soft: #162333;
   --muted-foreground: #a2b3c9;
@@ -184,7 +186,7 @@
 .reviews-live .metrics span { font-size: 13px; color: var(--muted-foreground); }
 .reviews-live .metrics svg, .reviews-live .confirmed { color: var(--positive); }
 .reviews-live .metrics > div:nth-child(2) svg, .reviews-live .flag { color: var(--amber); }
-.reviews-live .livebadge, .reviews-live .pill {
+.reviews-live .livebadge, .reviews-drawer .livebadge, .reviews-live .pill {
   display: inline-flex;
   align-items: center;
   justify-self: start;
@@ -195,10 +197,12 @@
   padding: 4px 11px;
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
-.reviews-live .livebadge { color: var(--positive); }
-.reviews-live .livebadge:is([data-state="Paused"], [data-state="Stopped"]), .reviews-live .refuted { color: var(--muted-foreground); }
-.reviews-live .livebadge[data-state="Failed"] { color: var(--amber); }
-.reviews-live .livebadge i { width: 6px; height: 6px; background: currentColor; }
+.reviews-live .livebadge, .reviews-drawer .livebadge { color: var(--positive); border: 0; gap: 6px; }
+.reviews-live .livebadge svg, .reviews-drawer .livebadge svg { width: 14px; height: 14px; }
+.reviews-drawer .livebadge { padding: 3px 9px; vertical-align: middle; }
+.reviews-live .livebadge:is([data-state="Paused"], [data-state="Stopped"]), .reviews-drawer .livebadge[data-state="Stopped"], .reviews-live .refuted { color: var(--muted-foreground); }
+.reviews-live .livebadge[data-state="Failed"], .reviews-drawer .livebadge[data-state="Failed"] { color: var(--failure); }
+.reviews-live .livebadge i, .reviews-drawer .livebadge i { border-radius: 50%; width: 6px; height: 6px; background: currentColor; }
 .reviews-live .stream ol {
   margin-top: 20px;
   display: flex;
@@ -239,6 +243,11 @@
   background: color-mix(in srgb, var(--positive) 12%, var(--card));
   border-color: color-mix(in srgb, var(--positive) 62%, var(--card));
   color: var(--positive);
+}
+.reviews-live .pin[data-kind="failed"] {
+  background: color-mix(in srgb, var(--failure) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--failure) 60%, var(--card));
+  color: var(--failure);
 }
 .reviews-live .stream button {
   min-width: 0;
@@ -339,6 +348,56 @@
   padding: 10px 0;
 }
 .reviews-drawer dd, .reviews-drawer section p, .reviews-drawer .pinrow span span { white-space: pre-wrap; }
+.reviews-drawer .branch-value { display: flex; align-items: baseline; gap: 7px; }
+.reviews-drawer .branch-value svg { flex: none; align-self: flex-start; margin-top: 3px; color: var(--signal); }
+.reviews-drawer .commit-sha {
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 5px;
+  padding: 2px 6px;
+  color: var(--foreground);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  font: 12px/1.5 ui-monospace, "Cascadia Mono", Consolas, monospace;
+  vertical-align: middle;
+  user-select: all;
+}
+.reviews-drawer .activity-log { margin: 14px 0 0; padding: 0; list-style: none; }
+.reviews-drawer .activity-log li {
+  --marker: var(--signal);
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  gap: 12px;
+  position: relative;
+}
+.reviews-drawer .activity-log li:not(:last-child) { padding-bottom: 18px; }
+.reviews-drawer .activity-log li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 26px;
+  bottom: 2px;
+  left: 11.5px;
+  width: 1px;
+  background: var(--grid);
+}
+.reviews-drawer .activity-log :is([data-kind="queued"], [data-kind="stopped"]) { --marker: var(--muted-foreground); }
+.reviews-drawer .activity-log :is([data-kind="flagged"], [data-kind="inconclusive"]) { --marker: var(--amber); }
+.reviews-drawer .activity-log [data-kind="verifying"] { --marker: var(--second); }
+.reviews-drawer .activity-log :is([data-kind="confirmed"], [data-kind="completed"], [data-kind="promoted"], [data-kind="reported"]) { --marker: var(--positive); }
+.reviews-drawer .activity-log [data-kind="failed"] { --marker: var(--failure); }
+.reviews-drawer .activity-marker {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--marker);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 32%, transparent);
+}
+.reviews-drawer .activity-heading { display: flex; justify-content: space-between; align-items: baseline; column-gap: 12px; }
+.reviews-drawer .activity-heading strong { font-weight: 600; }
+.reviews-drawer .activity-heading time { color: var(--muted-foreground); font: 11px/1.5 ui-monospace, Consolas, monospace; }
+.reviews-drawer .activity-log p { margin-top: 3px; font-size: 13px; line-height: 1.5; }
 .reviews-drawer .jump, .reviews-drawer .pinrow {
   display: flex;
   gap: 9px;

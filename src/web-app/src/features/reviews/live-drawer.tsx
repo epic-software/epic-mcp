@@ -1,8 +1,9 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react"
-import { ArrowRight, ChevronRight, RotateCcw } from "lucide-react"
+import { ArrowRight, ChevronRight, GitBranch, RotateCcw } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../components/ui/sheet"
-import { checkpoints, inProgress, utc } from "./live-timeline"
+import { ActivityLog, RunStatus } from "./live-activity"
+import { inProgress } from "./live-timeline"
 import type { Pin, Preview, Scan } from "./live-tools"
 
 const moment = (value: string) => new Date(value).toLocaleString("en-GB", {
@@ -46,6 +47,10 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
 }
 
+function Branch({ name }: { name: string }) {
+  return <span className="branch-value"><GitBranch size={15} aria-hidden="true" />{name}</span>
+}
+
 const backlogKinds = new Map([
   ["gate", "Gate"], ["milestone", "Milestone"], ["criterion", "Acceptance test"], ["requirement", "Requirement"],
 ])
@@ -76,8 +81,8 @@ export function Intent({ scan, parent, rerun }: {
       ["Question", intent.question],
       ...intent.checks.map((check, i): [string, string] => ["Agent " + (i + 1), check]),
       ["Scope", intent.files.join("\n")],
-      ["Branch", manifest.branch],
-      ["Commit", manifest.head],
+      ["Branch", <Branch name={manifest.branch} />],
+      ["Commit", <code className="commit-sha">{manifest.head}</code>],
       ["Parent", parent],
     ]} />
     <section>
@@ -94,9 +99,9 @@ export function RunDetails({ scan, inspect }: { scan: Scan; inspect: () => void 
   return <>
     <Facts rows={[
       ["Initiated by", <span title={scan.account.owner}>You · {moment(scan.queuedAt)}</span>],
-      ["Status", step.phase],
-      ["Branch", manifest.branch],
-      ["HEAD", manifest.head],
+      ["Status", <RunStatus phase={step.phase} />],
+      ["Branch", <Branch name={manifest.branch} />],
+      ["HEAD", <code className="commit-sha">{manifest.head}</code>],
       ...scan.intent.checks.map((_, i): [string, string] => {
         const report = scan.assignments[i]
         const status = report ? report.verdict === "flag" ? "Flag raised" : "No flag" :
@@ -107,11 +112,7 @@ export function RunDetails({ scan, inspect }: { scan: Scan; inspect: () => void 
         step.phase === "Verifying" ? "Running" : "No completed run"],
     ]} />
     <button type="button" className="jump" onClick={inspect}>Inspect immutable intent<ChevronRight size={16} /></button>
-    <section>
-      <h3>Activity · UTC</h3>
-      {checkpoints(scan).map(e => <p key={e.title}><b><time dateTime={new Date(e.at).toISOString()}>{utc(e.at)}</time> · {e.title}</b><br />{e.detail}</p>)}
-      {scan.publishedAt && <p><b>{moment(scan.publishedAt)} · Promoted</b></p>}
-    </section>
+    <ActivityLog scan={scan} />
     <details><summary>Audit record</summary>
       <p>Each agent gets one step for starting and one for reporting. The independent result adds a third step to the selected flag. Checked counts completed agent reports.</p>
       <pre>{JSON.stringify(scan, null, 2)}</pre>
@@ -143,8 +144,8 @@ export function Evidence({ scan, index, proceed }: { scan: Scan; index: number; 
       {proof.result.control && <section><h3>Control</h3><p>{proof.result.control}</p></section>}
       <Facts rows={[
         ["Verifier", proof.result.model], ["Checked", moment(proof.result.finished)],
-        ["Branch", proof.branch], ["Execution", "Clean before and after · committed files only"],
-        ["HEAD", proof.head], ["Tree", proof.tree],
+        ["Branch", <Branch name={proof.branch} />], ["Execution", "Clean before and after · committed files only"],
+        ["HEAD", <code className="commit-sha">{proof.head}</code>], ["Tree", proof.tree],
       ]} />
     </>}
     {!selected && report.verdict === "flag" && <p>Only the first flag in assignment order gets an independent check in this pilot.</p>}
@@ -162,7 +163,7 @@ export function Projection({ finding, workspace, publishedAt }: {
     <p>{finding.impact}</p>
     <Facts rows={[
       ["Destination", workspace + " · " + finding.workspaceId],
-      ["Source", finding.location], ["Branch", finding.branch], ["HEAD", finding.head],
+      ["Source", finding.location], ["Branch", <Branch name={finding.branch} />], ["HEAD", <code className="commit-sha">{finding.head}</code>],
       ["Initiated by", finding.owner], ["Investigator", finding.investigator],
       ["Verification", finding.verifier + " · " + moment(finding.verifiedAt)],
       ["Origin", "Scan " + finding.scanId], ["Proof", finding.proofHash],

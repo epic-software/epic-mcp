@@ -34,7 +34,7 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 
 ## Inspecting a review
 
-- Run details opens a right-hand sheet with agent outcomes and the UTC activity log. Inspect immutable intent shows the question, checks, files, commit and frozen source revisions. Prepare a rerun copies them into an editable draft.
+- Run details shows a UTC timeline with icons for each event. Completed and Failed have distinct icons in both the sheet and the live feed. The sheet keeps the original branch name and full, selectable commit SHA visible at narrow widths. Inspect immutable intent shows the question, checks, files, commit and frozen source revisions. Prepare a rerun copies them into an editable draft.
 - The sheet follows the selected scan even when a different scan starts. Escape closes it. Stop needs a separate confirmation so a misclick cannot cancel a worker.
 - Review evidence separates the investigator's observation from the verifier's control and checkout facts. Preview promotion shows the exact shared record. Keep private dismisses it. Approval opens the same receipt available from Workspace findings.
 - The pilot uses recorded agent models, checks and selected files in place of the prototype's example agent names, policy and scope. The audit record and enrollment details remain available in the private views.

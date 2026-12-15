@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type PointerEvent } from "react"
-import { Activity, BadgeCheck, Check, CircleCheck, Clock3, Flag, Pause, Play, RotateCcw, SkipForward } from "lucide-react"
+import { Activity, BadgeCheck, Check, CircleCheck, Clock3, Flag, Pause, Play, RotateCcw, SkipForward, X } from "lucide-react"
+import { RunStatus } from "./live-activity"
 import type { Scan } from "./live-tools"
 import { checkpoints, duration, inProgress, utc, type Checkpoint } from "./live-timeline"
 
@@ -116,12 +117,14 @@ export function Monitor({ scan, paused, pause, show }: {
       <Plot events={events} index={index} until={elapsedEnd} scan={scan} seek={seek} />
       <section className="panel stream">
         <div className="row between"><h2>Live updates</h2>
-          <span className="livebadge" data-state={state}><i />{state}</span>
+          <RunStatus phase={state} />
         </div>
         <ol aria-live="polite" aria-relevant="additions text" aria-label="Recent review events">
           {events.slice(0, index + 1).slice(-4).reverse().map((event, i) =>
             <li key={event.title}>
-              <span className={"pin" + (i === 0 ? " latest" : "")}><Check size={11} /></span>
+              <span aria-hidden="true" className={"pin" + (i === 0 ? " latest" : "")} data-kind={event.kind}>
+                {event.kind === "failed" ? <X size={11} /> : <Check size={11} />}
+              </span>
               <button type="button" onClick={() => show(event.assignment)}>
                 <span className="event-heading"><strong>{event.title}</strong><time className="mono" dateTime={new Date(event.at).toISOString()}>{utc(event.at)}</time></span>
                 <span className="event-detail">{event.detail}</span>
