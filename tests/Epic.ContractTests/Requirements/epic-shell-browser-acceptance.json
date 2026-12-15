@@ -1,5 +1,9 @@
 {
   "requirements": {
+    "connected-live-review": {
+      "suite": "browser",
+      "description": "In connected Reviews a reviewer can select a Designer scenario, inspect the resolved rule and source scope, queue two checks, view frozen intent, start a separate rerun, keep a confirmed Finding private and approve its exact projection before it appears in Workspace findings."
+    },
     "epic-shell-browser-header-navigation": {
       "suite": "browser",
       "description": "Workspace page links appear in the order Repositories, Reviews, Changes. At desktop widths the menu has 48 extra pixels of space after the logo. At narrow widths the menu sits below the logo. The shared header keeps the app selector, Settings icon and theme toggle on one row in that order on desktop and narrow screens. The Settings icon opens Workspace Settings from another app when Workspace Settings is available and identifies Settings as the current page."

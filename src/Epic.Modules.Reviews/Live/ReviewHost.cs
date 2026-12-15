@@ -1,0 +1,111 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
+using Epic.Reviews.Contracts;
+using Epic.Reviews.Live;
+
+namespace Epic.Modules.Reviews.Live;
+
+/// <summary>Each command begins with the effective account. No browser credential or caller-supplied actor is used.</summary>
+internal sealed class ReviewHost(HostConnection host, HostSettings settings)
+{
+    /// <summary>Do not mix private rows when the same account signs in to different servers.</summary>
+    internal string Scope(ReviewAccount account, Guid local) => ReviewScan.Hash(new { settings.Address.Origin, account, local });
+
+    /// <summary>Resolve the one connected workspace of the pilot deployment.</summary>
+    internal Task<ReviewAccount> AccountAsync(CancellationToken token) => SendAsync<ReviewAccount>("/catalog", null, token);
+
+    /// <summary>The shared projection is available without a checkout.</summary>
+    internal Task<PublishedReview[]> SharedAsync(ReviewAccount account, CancellationToken token) =>
+        SendAsync<PublishedReview[]>($"/workspaces/{account.WorkspaceId:D}/findings", null, token);
+
+    /// <summary>Only replay the exact same request after an ambiguous response.</summary>
+    internal async Task<ReviewReceipt> WriteAsync(ReviewAccount account, Guid scan, string suffix, object body, CancellationToken token)
+    {
+        string path = $"/workspaces/{account.WorkspaceId:D}/scans" + (suffix.Length == 0 ? "" : $"/{scan:D}/{suffix}");
+        ReviewReceipt result;
+        try
+        {
+            result = await SendAsync<ReviewReceipt>(path, body, token);
+        }
+        catch (HostUnavailableException) when (!token.IsCancellationRequested)
+        {
+            result = await SendAsync<ReviewReceipt>(path, body, token);
+        }
+
+        if (result.Owner != account.Owner || result.ScanId != scan || (body is ScanStep step && result.Step != step))
+        {
+            throw new ReviewValidationException("The receipt does not match this scan.");
+        }
+
+        return result;
+    }
+
+    private async Task<T> SendAsync<T>(string path, object? body, CancellationToken token)
+    {
+        const int Limit = 2_000_000;
+        string route = "/api/reviews/v1" + path;
+        HostAnswer answer = body is null ? await host.ReadAsync(route, "application/json", Limit, token) :
+            await host.WriteAsync(HttpMethod.Post, route, JsonSerializer.SerializeToUtf8Bytes(body, JsonSerializerOptions.Web), Limit, token);
+        if (answer.Status == 200 && answer.MediaType == "application/json" &&
+            JsonSerializer.Deserialize<T>(answer.Body.Span, JsonSerializerOptions.Web) is { } result)
+        {
+            return result;
+        }
+
+        throw new ReviewValidationException(answer.Status switch
+        {
+            403 => "Check Reviews permissions and the device and repository enrollment shown in the preview.",
+            404 => "The connected host does not offer Reviews v1 for this workspace.",
+            409 => "The scan or its approval changed. Refresh Live review.",
+            _ => $"The connected Reviews request failed ({answer.Status})."
+        });
+    }
+}
+
+/// <summary>Only the signed-in Windows account that created this device key can sign the approved projection.</summary>
+internal sealed class ReviewDevice : IDisposable
+{
+    private readonly ECDsa _key;
+
+    /// <summary>A test can supply an ephemeral key without changing the user's key store.</summary>
+    internal ReviewDevice(ECDsa key) => _key = key;
+
+    /// <summary>Save the device key in the current user's key store, outside the database.</summary>
+    internal ReviewDevice()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new ReviewValidationException("This pilot needs Windows device key storage.");
+        }
+
+        const string Name = "Epic.ConnectedReviews.v1";
+        using CngKey key = CngKey.Exists(Name) ? CngKey.Open(Name) : CngKey.Create(CngAlgorithm.ECDsaP256, Name);
+        _key = new ECDsaCng(key);
+    }
+
+    /// <summary>Publish only the verification half of the device key.</summary>
+    internal string PublicKey => Convert.ToBase64String(_key.ExportSubjectPublicKeyInfo());
+
+    /// <summary>The administrator enrolls this fingerprint against the user and repository.</summary>
+    internal string Fingerprint => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(PublicKey)));
+
+    /// <summary>A click applies only to the exact preview digest.</summary>
+    internal Approval Sign(ReviewScan scan, string? preview)
+    {
+        if (scan.Finding is not { } finding || scan.Verification?.Result.Verdict != "confirmed" ||
+            scan.Step.Phase != "Completed" || scan.Manifest.PublicKey != PublicKey ||
+            preview != scan.Step.ProjectionHash || preview != ReviewScan.Hash(finding))
+        {
+            throw new ReviewValidationException("Open a new preview of a verified private Finding on the initiating PC.");
+        }
+
+        return new(finding, Convert.ToBase64String(_key.SignData(JsonSerializer.SerializeToUtf8Bytes(finding, JsonSerializerOptions.Web), HashAlgorithmName.SHA256)));
+    }
+
+    /// <inheritdoc />
+    public void Dispose() => _key.Dispose();
+}

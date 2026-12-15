@@ -32,6 +32,7 @@ public static class ReviewsDataModel
     public static void Configure(ModelBuilder model)
     {
         ArgumentNullException.ThrowIfNull(model);
+        ScanJournal.Configure(model);
         model.ApplyConfiguration(new PullRequestConfiguration());
         model.ApplyConfiguration(new WorkspacePullRequestReviewConfiguration());
         model.ApplyConfiguration(new ContentRevisionConfiguration());

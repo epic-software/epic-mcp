@@ -1,4 +1,8 @@
 using Epic.Infra.Git;
+using Epic.Infra.Hosted.Addressing;
+using Epic.Infra.Hosted.Http;
+using Epic.Modules.Reviews.Live;
+using ModelContextProtocol.Extensions.Apps;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Modules.Reviews.SchemaText;
@@ -49,7 +53,20 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// nothing from the process and has no default.
     /// </param>
     /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
-    public ReviewsModule(string databasePath) => _databasePath = EpicDatabase.RequirePath(databasePath);
+    /// <param name="hosted">Enables the private queue only in connected mode.</param>
+    /// <param name="reviewKey">Provider access supplied by the local entry point.</param>
+    /// <param name="reviewModel">The model requested on this PC.</param>
+    public ReviewsModule(string databasePath, HostSettings? hosted = null, string? reviewKey = null, string? reviewModel = null)
+    {
+        _databasePath = EpicDatabase.RequirePath(databasePath);
+        _hosted = hosted;
+        _reviewKey = reviewKey;
+        _model = string.IsNullOrWhiteSpace(reviewModel) ? "gpt-4.1" : reviewModel;
+    }
+
+    private readonly HostSettings? _hosted;
+    private readonly string? _reviewKey;
+    private readonly string _model;
 
     /// <inheritdoc />
     public string Id => ModuleId;
@@ -69,7 +86,8 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         new(Prompt, ReviewsPrompts.ReviewPullRequestName),
         .. PullRequestReviewTools.Features,
         .. ReviewsToolSurface<PullRequestWorktreeTools>.Features,
-        .. _appResourceUri is null ? [] : ReviewTools.Features
+        .. _appResourceUri is null ? [] : ReviewTools.Features,
+        .. _hosted is null || _appResourceUri is null ? [] : ReviewsToolSurface<LiveReviewTools>.Features
     ];
 
     /// <inheritdoc />
@@ -90,6 +108,23 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     public void ConfigureServices(IServiceCollection services)
     {
         services.AddReviewsCore(_databasePath);
+        if (_hosted != null)
+        {
+            services.AddHostConnection(_hosted);
+            services.AddSingleton<ReviewHost>();
+            services.AddSingleton<ReviewSources>();
+            services.AddSingleton<ReviewCheckout>();
+            services.AddSingleton(_ => new ReviewDevice());
+            services.AddHttpClient("ReviewModel", client => client.Timeout = TimeSpan.FromMinutes(5))
+                .UseSocketsHttpHandler((handler, _) =>
+                {
+                    handler.AllowAutoRedirect = false;
+                    handler.UseCookies = false;
+                });
+            services.AddSingleton(provider => new ReviewAgent(provider.GetRequiredService<IHttpClientFactory>().CreateClient("ReviewModel"),
+                _reviewKey, _model));
+            services.AddSingleton<LiveReviews>();
+        }
         services.AddSingleton<IModuleActions, FindingActions>();
         services.AddHostActor();
         services.TryAddSingleton<IGitOriginQueryService, GitOriginQueryService>();
@@ -113,6 +148,10 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
         if (_appResourceUri is not null)
         {
             ReviewTools.Register(server, _appResourceUri);
+            if (_hosted != null)
+            {
+                ReviewsToolSurface<LiveReviewTools>.Register(server, _appResourceUri, McpUiToolVisibility.App);
+            }
         }
     }
 

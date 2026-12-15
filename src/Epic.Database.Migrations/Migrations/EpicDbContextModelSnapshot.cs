@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215100603_ScopeBacklogPlans";
+    public override string LastMigrationId => "20261215202940_ConnectedReviewScans";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1740,6 +1740,118 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("WorkspacePullRequestReviews");
             });
 
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.ScanJournal+ScanCheckpoint", b =>
+            {
+                b.Property<string>("ScanId")
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Sequence")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Queued")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Scope")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ScanId", "Sequence");
+
+                b.HasIndex("Scope", "Queued");
+
+                b.ToTable("ReviewScans");
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.ScanJournal+ScanFinding", b =>
+            {
+                b.Property<string>("FindingId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FlagId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("ScanId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("FindingId");
+
+                b.HasIndex("ScanId", "FlagId")
+                    .IsUnique();
+
+                b.ToTable("ReviewScanFindings");
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.ScanJournal+ScanFlag", b =>
+            {
+                b.Property<string>("ScanId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FlagId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<int>("Sequence")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("ScanId", "FlagId");
+
+                b.HasIndex("ScanId", "Sequence");
+
+                b.ToTable("ReviewScanFlags");
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.ScanJournal+ScanProof", b =>
+            {
+                b.Property<string>("ScanId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("FlagId")
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Actor")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Branch")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Finished")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Head")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Model")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.HasKey("ScanId", "FlagId");
+
+                b.HasIndex("ScanId")
+                    .IsUnique();
+
+                b.ToTable("ReviewVerificationRuns");
+            });
+
         modelBuilder.Entity("Epic.Workspace.Data.Sql.Rows.ProviderConnectionRow", b =>
             {
                 b.Property<string>("ConnectionId")
@@ -2658,6 +2770,33 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Epic.Reviews.Data.Sql.Rows.PullRequestRow", null)
                     .WithOne()
                     .HasForeignKey("Epic.Reviews.Data.Sql.Rows.WorkspacePullRequestReviewRow", "PullRequestId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.ScanJournal+ScanFinding", b =>
+            {
+                b.HasOne("Epic.Reviews.Data.Sql.ScanJournal+ScanProof", null)
+                    .WithOne()
+                    .HasForeignKey("Epic.Reviews.Data.Sql.ScanJournal+ScanFinding", "ScanId", "FlagId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.ScanJournal+ScanFlag", b =>
+            {
+                b.HasOne("Epic.Reviews.Data.Sql.ScanJournal+ScanCheckpoint", null)
+                    .WithMany()
+                    .HasForeignKey("ScanId", "Sequence")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Epic.Reviews.Data.Sql.ScanJournal+ScanProof", b =>
+            {
+                b.HasOne("Epic.Reviews.Data.Sql.ScanJournal+ScanFlag", null)
+                    .WithOne()
+                    .HasForeignKey("Epic.Reviews.Data.Sql.ScanJournal+ScanProof", "ScanId", "FlagId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

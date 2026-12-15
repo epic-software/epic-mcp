@@ -20,6 +20,10 @@
       "suite": "contract",
       "description": "A GitHub 403 that identifies secondary throttling in its bounded error message is unavailable even without a retry header or depleted primary quota. An anonymous GitHub 403 with no throttling signal remains hidden."
     },
+    "connected-review-execution": {
+      "suite": "contract",
+      "description": "A reviewer can select a Designer scenario before it has a flow. The picker returns a reference. Resolution captures the participant, trigger and expected outcome at that revision. Editing the scenario changes the next resolution and leaves the original pin intact."
+    },
     "designer-scenario-flows": {
       "suite": "contract",
       "description": "Each scenario retains its authored ID and narrative and may select a root flow in the same workspace and Domain. Root assignment and child position requests must supply the version and the value, including an explicit null root to clear it and a zero position. Null entries in step edits or child positions are validation errors. Nested flows and directly owned steps share a position order. A parent edit checks every submitted child version and advances only children whose positions change. Edits preserve step identity. A move checks and advances both affected parent versions once. A missing previous parent prevents the move with a flow conflict. A flow read returns direct child positions alongside the same structure version and steps."

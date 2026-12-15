@@ -29,13 +29,13 @@ public static class ModuleCatalog
 
     // Only the Index view reads from the host itself, so an installation without it keeps the resource of a standalone one.
     // The resource declares the origin as a browser writes it, the same text that the launch of the Index view hands the app.
-    internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule, string databasePath, HostSettings? hosted = null) => Array.AsReadOnly<ModuleRegistration>(
+    internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule, string databasePath, HostSettings? hosted = null, string? reviewKey = null, string? reviewModel = null) => Array.AsReadOnly<ModuleRegistration>(
     [
         new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(databasePath, enabled, defaultModule, indexConnected: hosted is not null,
             hostOrigin: enabled.Contains(IndexModule.ModuleId) ? hosted?.Address.BrowserOrigin : null)),
         new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => LocalIndexModule.Create(databasePath, hosted)),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
-        new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule(databasePath)),
+        new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule(databasePath, hosted, reviewKey, reviewModel)),
         new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule(databasePath)),
         new(BacklogModule.ModuleId, [WorkspaceModule.ModuleId], () => LocalBacklogModule.Create(databasePath, DesignerModule.AddCatalogue, hosted))
     ]);

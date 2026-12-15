@@ -17,6 +17,33 @@ public sealed class CompositionTests
 {
     private static string Sut => ServerProcess.PublishRoot;
 
+    /// <summary>Only a connected app reaches private review data and the approval command.</summary>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task LiveReview_RequiresConnectedApp(bool app)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["EPIC_HOSTED_URL"] = "https://epic.invalid",
+            ["EPIC_HOSTED_CLIENT_ID"] = "client-one",
+            ["OPENAI_API_KEY"] = null
+        };
+        await using ServerProcess server = await ServerProcess.StartAsync("reviews,workspace-catalog", Sut, settings,
+            app ? ServerProcess.AppsClient : null);
+        IList<McpClientTool> tools = await server.Client.ListToolsAsync();
+        foreach (string name in new[] { "reviews_live_read", "reviews_live_apply" })
+        {
+            McpClientTool? tool = tools.SingleOrDefault(x => x.Name == name);
+            await Assert.That(tool != null).IsEqualTo(app);
+            if (app)
+            {
+                await Assert.That(tool!.ProtocolTool.Meta!["ui"]!["visibility"]!.AsArray().Single()!.GetValue<string>()).IsEqualTo("app");
+            }
+        }
+    }
+
     public static IEnumerable<Func<(string, string[])>> Compositions() =>
     [
         () => ("", ["workspace"]),
@@ -279,6 +306,8 @@ public sealed class CompositionTests
     [Arguments("index", "")]
     [Arguments("backlog", "20000000-0000-0000-0000-0000000000a1")]
     [Arguments("backlog", "")]
+    [Arguments("reviews", "20000000-0000-0000-0000-0000000000a1")]
+    [Arguments("reviews", "")]
     public async Task Start_ConnectedWhileTheWorkspaceLimitIsSet_ExitsBeforeProtocolOutput(string module, string limit)
     {
         // Arrange

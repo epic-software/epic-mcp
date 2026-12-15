@@ -1,5 +1,7 @@
 # Connected mode for Index: where the design is kept
 
+For the owner-private review queue, verification and promotion, see [Live review](connected-live-review.md).
+
 The platform repository, `epic-platform`, holds the design, acceptance matrix, and debt register in `docs`. The roadmap is in Epic Index under workspace Epic, index Technical designs, dossier Hosted MCP.
 
 | Document in `epic-platform/docs` | What it holds |

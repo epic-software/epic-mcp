@@ -14,6 +14,8 @@ using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Designer;
+using Epic.Modules.Reviews.Live;
+using Epic.Reviews.Live;
 using Epic.Testing;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
@@ -2041,6 +2043,27 @@ public sealed class DesignerTests
         {
             await Task.Delay(10, deadline.Token);
         }
+    }
+
+    /// <summary>A scenario needs no linked flow. A later edit cannot rewrite a captured role, trigger or outcome.</summary>
+    [Test]
+    [EpicRequirement("designer-scenario-flows")]
+    [EpicRequirement("connected-review-execution")]
+    public async Task LiveReview_PinsScenarioBeforeFlow()
+    {
+        await using Fixture app = await Sut;
+        string domain = app.Definitions.SaveDomain(s_workspace, null, DomainInput(), Cancellation).Id;
+        ScenarioDetail original = app.Processes.SaveScenario(new(s_workspace, domain, "acquire", "Acquire", Narrative()), Cancellation);
+        await using ServiceProvider services = new ServiceCollection().AddSingleton(app.Definitions).AddSingleton(app.Processes).BuildServiceProvider();
+        var sources = new ReviewSources(services);
+        ContextPin choice = (await sources.ResolveAsync("Designer", s_workspace, Guid.Empty, Cancellation)).Single();
+        ContextPin pin = (await sources.ResolveAsync("Designer", s_workspace, Guid.Empty, Cancellation, [choice.Key])).Single();
+        app.Processes.SaveScenario(new(s_workspace, domain, original.Id, "Changed", Narrative() with { SuccessfulOutcome = ["Quote sent"] }, original.Version), Cancellation);
+        ContextPin next = (await sources.ResolveAsync("Designer", s_workspace, Guid.Empty, Cancellation, [choice.Key])).Single();
+        await Assert.That(choice.Text).IsEmpty();
+        await Assert.That(pin.Text).Contains("Sales").And.Contains("Customer requests a quote").And.Contains("Order placed");
+        await Assert.That(next.Text).Contains("Quote sent");
+        await Assert.That(next.Revision).IsNotEqualTo(pin.Revision);
     }
 
     private static DomainInput DomainInput() => new("Order acquisition", "Acquire customer orders.", null, null, null, "Draft");
