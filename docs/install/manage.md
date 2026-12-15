@@ -9,13 +9,15 @@ Before updating or removing Epic:
 
 If clients sharing the same executable use different databases, don't replace that executable in place. Use separate [manual archive updates](#update-a-manual-archive) so each client switches only after its database is ready.
 
-Run the [installer for the same release channel](../../ONBOARDING.md#use-the-public-installer) and pass the recorded database path (`-Database` in PowerShell, `--database` in Bash). For example, use `& $installer -Beta -Database 'D:\Epic\work.db' -Client skip` inside the PowerShell recipe or `bash -c "$installer" -- --beta --database "$HOME/data/work.db" --client skip` after downloading the Bash script. Substitute your actual path. For stable, omit only `-Beta` or `--beta`. Keep your existing client settings.
+Choose the [installer command](../../ONBOARDING.md#use-the-public-installer) for the channel you want to use. Pass the recorded database path (`-Database` in PowerShell, `--database` in Bash). For example, use `& $installer -Beta -Database 'D:\Epic\work.db' -Client skip` inside the PowerShell recipe or `bash -c "$installer" -- --beta --database "$HOME/data/work.db" --client skip` after downloading the Bash script. Substitute your actual path. For stable, omit only `-Beta` or `--beta`. Keep your existing client settings.
 
 Keep the backup path printed by the installer and the old release tag. Restart your client and ask it to list Epic workspaces. Confirm a workspace you recognize is still there.
 
 ## Update a manual archive
 
-Download and [verify](verify.md) the new archive and extract it into a **new folder**. Open a terminal in that folder. Replace the example source path below with the active database path you recorded. Choose an existing data directory outside both program folders. Each run creates a fresh destination there. For subsequent updates, use the path now in the client entry as the source.
+Download and [verify](verify.md) the new archive and extract it into a **new folder**. Open a terminal in that folder. Replace the example source path below with the active database path you recorded. Choose an existing data directory outside both program folders.
+
+Run the commands once per source database. Each run creates a fresh destination in the data directory. For subsequent updates, use the path now in the client entry as the source.
 
 **Windows · PowerShell**
 
@@ -46,7 +48,7 @@ Download and [verify](verify.md) the new archive and extract it into a **new fol
 )
 ```
 
-Only after both commands succeed, point the client at the new executable and set `EPIC_DATABASE` to the prepared copy. Confirm a known workspace is still there. Keep the original database and executable together for rollback.
+After both commands succeed, point every client that shared the source database at the new executable and set `EPIC_DATABASE` to the same prepared copy. Confirm a known workspace is still there. Keep the original database and executable together for rollback.
 
 ## Roll back
 
