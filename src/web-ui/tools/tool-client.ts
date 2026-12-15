@@ -2,6 +2,7 @@ import { ProtocolErrorCode, SdkErrorCode } from "@modelcontextprotocol/client"
 import type { App } from "@modelcontextprotocol/ext-apps"
 import { externalHttpUrl } from "../links.ts"
 import { parseToolResult, type Parser } from "../payload.ts"
+import type { LaunchAnswers } from "./launch-answers.ts"
 
 export type ToolBridge = Pick<App, "callServerTool">
 export type LinkBridge = Pick<App, "openLink">
@@ -69,7 +70,49 @@ export interface ToolClient {
   call<T>(tool: string, args: Record<string, unknown>, parse: Parser<T>, options?: { signal?: AbortSignal; timeout?: number }): Promise<T>
 }
 
+/**
+ * Answers some tool calls in place of the host, for a client that does not run the app's tool calls. Its answer is
+ * shaped like a tool result, so the parsers and the error paths of a call stay those of the host's answer. It fails
+ * with a ToolError when it cannot reach what it reads from.
+ */
+export interface ToolStandIn {
+  /** The answer to this call, or undefined when the stand-in leaves the call to the launch answers and the host. */
+  answer(tool: string, args: Record<string, unknown>, options: { signal?: AbortSignal; timeout: number }): Promise<ToolResult> | undefined
+}
+
 const clients = new WeakMap<ToolBridge, ToolClient>()
+const launchAnswers = new WeakMap<ToolBridge, LaunchAnswers>()
+const standIns = new WeakMap<ToolBridge, ToolStandIn>()
+
+/** Lets a stand-in answer the calls it takes, before the launch answers and the host. Every launch replaces the stand-in of the one before. */
+export function provideToolStandIn(bridge: ToolBridge, standIn: ToolStandIn | undefined) {
+  if (standIn) standIns.set(bridge, standIn)
+  else standIns.delete(bridge)
+}
+
+/** The stand-in that answers calls for this bridge, if the current launch provided one. */
+export function toolStandIn(bridge: ToolBridge): ToolStandIn | undefined {
+  return standIns.get(bridge)
+}
+
+async function standInAnswer(tool: string, pending: Promise<ToolResult>, signal: AbortSignal | undefined) {
+  try {
+    return await pending
+  } catch (failure) {
+    signal?.throwIfAborted()
+    if (failure instanceof ToolError) throw failure
+    throw new ToolError("transport", tool, "Epic could not reach the host.")
+  }
+}
+
+/**
+ * Remembers what the current launch already answered, for a client that does not run the app's tool calls. A request
+ * that matches an answer is served from it. Without answers every request goes to the host.
+ */
+export function provideLaunchAnswers(bridge: ToolBridge, answers: LaunchAnswers | undefined) {
+  if (answers) launchAnswers.set(bridge, answers)
+  else launchAnswers.delete(bridge)
+}
 
 export function createToolClient(bridge: ToolBridge): ToolClient {
   const existing = clients.get(bridge)
@@ -78,16 +121,21 @@ export function createToolClient(bridge: ToolBridge): ToolClient {
   const client: ToolClient = {
     async call(tool, args, parse, { signal, timeout = 60_000 } = {}) {
       signal?.throwIfAborted()
-      let result: ToolResult
-      try {
-        result = await bridge.callServerTool({ name: tool, arguments: args }, { signal, timeout })
-      } catch (failure) {
-        signal?.throwIfAborted()
-        if (failure instanceof Error && failure.name === "AbortError") throw failure
-        throw hostFailure(tool, failure, reachedServer)
-      }
+      const pending = standIns.get(bridge)?.answer(tool, args, { signal, timeout })
+      let result = pending !== undefined ? await standInAnswer(tool, pending, signal) : launchAnswers.get(bridge)?.find(tool, args)
       signal?.throwIfAborted()
-      reachedServer = true
+      // An answer of a stand-in or of the launch did not pass through the host, so it says nothing about whether the host runs a call.
+      if (!result) {
+        try {
+          result = await bridge.callServerTool({ name: tool, arguments: args }, { signal, timeout })
+        } catch (failure) {
+          signal?.throwIfAborted()
+          if (failure instanceof Error && failure.name === "AbortError") throw failure
+          throw hostFailure(tool, failure, reachedServer)
+        }
+        signal?.throwIfAborted()
+        reachedServer = true
+      }
       if (result.isError) {
         const details = failureDetails(result)
         const rejected = details.writeOutcome === "Rejected" || details.writeOutcome === "NotCommitted"

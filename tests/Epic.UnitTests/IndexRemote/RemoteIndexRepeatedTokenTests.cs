@@ -238,10 +238,11 @@ public sealed class RemoteIndexRepeatedTokenTests
     }
 
     /// <summary>
-    /// Gets the names of every operation of the Index API.
+    /// Gets the names of every operation of the Index API on Index data. A view ticket that repeats the token has a
+    /// test of its own in <c>RemoteIndexViewTicketTests</c>.
     /// </summary>
     /// <returns>The names, as a host states them.</returns>
-    public static IEnumerable<string> Operations() => IndexContractOperations.All;
+    public static IEnumerable<string> Operations() => IndexContractOperations.All.Except([IndexContractOperations.IssueViewTicket]);
 
     /// <summary>
     /// Gets the names of the operations whose answer is a record and not a text or bytes.

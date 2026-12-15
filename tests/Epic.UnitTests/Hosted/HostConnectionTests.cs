@@ -672,6 +672,108 @@ public sealed class HostConnectionTests
         await Assert.That(host.Requests).IsEmpty();
     }
 
+    /// <summary>
+    /// A POST without a body asks the host to issue something, so it is not sent again by itself after the connection
+    /// was lost: the host may have issued it already.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    public async Task PostAsync_ConnectionLostOnce_IsNotRepeated(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Fail(new HttpRequestException("The connection was reset.")).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        try
+        {
+            await connection.PostAsync(Path, Json, 1024, cancellationToken);
+        }
+        catch (HostUnavailableException)
+        {
+            // The connection that was lost is reported as for a write.
+        }
+
+        // Assert
+        await Assert.That(host.Requests.Count).IsEqualTo(1);
+    }
+
+    /// <summary>
+    /// A POST without a body is not sent again after a status that a read is repeated after.
+    /// </summary>
+    /// <param name="status">The transient status.</param>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    [Arguments(502)]
+    [Arguments(503)]
+    [Arguments(504)]
+    public async Task PostAsync_TransientStatus_IsNotRepeated(int status, CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(status).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token));
+
+        // Act
+        HostAnswer answer = await connection.PostAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, host.Requests.Count)).IsEqualTo((status, 1));
+    }
+
+    /// <summary>
+    /// A refused token is renewed for a POST without a body as for every request: the host refused the request, so it
+    /// issued nothing, and the request is sent once more with the new token and without a body.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task PostAsync_RefusedTokenThatCanBeRenewed_RepeatsOnceWithTheNewToken(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(401).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        await connection.PostAsync(Path, Json, 1024, cancellationToken);
+
+        // Assert
+        await Assert.That(host.Requests.Select(request => (request.Method, request.Token ?? "", request.Body)))
+            .IsEquivalentTo([("POST", Token, (string?)null), ("POST", Renewed, (string?)null)], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// When the renewed token is refused too, a POST without a body asks for a sign-in after the second request and is
+    /// never sent a third time.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the request when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task PostAsync_RenewedTokenRefusedToo_IsNeverSentAThirdTime(CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer(401).Answer(401).Answer(200, "{}");
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Connection(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        try
+        {
+            await connection.PostAsync(Path, Json, 1024, cancellationToken);
+        }
+        catch (HostSignInRequiredException)
+        {
+            // The person is asked to sign in again.
+        }
+
+        // Assert
+        await Assert.That(host.Requests.Select(request => request.Token ?? "")).IsEquivalentTo([Token, Renewed], CollectionOrdering.Matching);
+    }
+
     private static Task<HostAnswer> SendAsync(HostConnection connection, string method, CancellationToken cancellationToken) => method == "GET"
         ? connection.ReadAsync(Path, Json, 1024, cancellationToken)
         : connection.WriteAsync(new HttpMethod(method), Path, s_body, 1024, cancellationToken);

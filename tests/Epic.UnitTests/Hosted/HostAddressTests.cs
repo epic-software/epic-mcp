@@ -44,6 +44,73 @@ public sealed class HostAddressTests
         await Assert.That((admitted, address, problem)).IsEqualTo((false, null, expected));
     }
 
+    /// <summary>
+    /// The origin for a page is the text a browser gives as the origin of the host: lower case, an internationalized
+    /// name in punycode, and the port only when it is not 443.
+    /// </summary>
+    /// <param name="value">The configured address.</param>
+    /// <param name="expected">The origin for a page.</param>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    [Arguments("https://epic.test", "https://epic.test")]
+    [Arguments("https://EPIC.Test/", "https://epic.test")]
+    [Arguments("https://epic.test:443", "https://epic.test")]
+    [Arguments("https://epic.test:8443", "https://epic.test:8443")]
+    [Arguments("https://bücher.example", "https://xn--bcher-kva.example")]
+    [Arguments("https://BÜCHER.example:8443", "https://xn--bcher-kva.example:8443")]
+    [Arguments("https://localhost", "https://localhost")]
+    [Arguments("https://epic.example.", "https://epic.example.")]
+    public async Task BrowserOrigin_HostName_IsTheOriginABrowserWrites(string value, string expected)
+    {
+        // Arrange
+        HostAddress address = HostAddress.TryCreate(value, out HostAddress? admitted, out _) ? admitted : throw new InvalidOperationException();
+
+        // Act
+        string? actual = address.BrowserOrigin;
+
+        // Assert
+        await Assert.That(actual).IsEqualTo(expected);
+    }
+
+    /// <summary>
+    /// A host given as an IP address has no origin for a page: the connection policy of a page does not match an IP
+    /// address as a source, apart from the special case of the loopback address, so no page is pointed at it.
+    /// </summary>
+    /// <param name="value">The configured address.</param>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    [Arguments("https://[::1]")]
+    [Arguments("https://[2001:db8::1]:8443")]
+    [Arguments("https://192.0.2.1")]
+    public async Task BrowserOrigin_IpAddress_IsNone(string value)
+    {
+        // Arrange
+        HostAddress address = HostAddress.TryCreate(value, out HostAddress? admitted, out _) ? admitted : throw new InvalidOperationException();
+
+        // Act
+        string? actual = address.BrowserOrigin;
+
+        // Assert
+        await Assert.That(actual).IsNull();
+    }
+
+    /// <summary>
+    /// The name of the host as the tools give it to the person keeps an internationalized name as it was configured.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    public async Task ToString_InternationalizedName_KeepsTheName()
+    {
+        // Arrange
+        HostAddress address = HostAddress.TryCreate("https://bücher.example", out HostAddress? admitted, out _) ? admitted : throw new InvalidOperationException();
+
+        // Act
+        string actual = address.ToString();
+
+        // Assert
+        await Assert.That(actual).IsEqualTo("https://bücher.example");
+    }
+
     [Test]
     [EpicRequirement("REQ-C08")]
     [Arguments("/api/index/catalog", "https://epic.test/api/index/catalog")]

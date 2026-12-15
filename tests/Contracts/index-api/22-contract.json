@@ -24,7 +24,8 @@
         "saveDossier",
         "uploadDossierSource",
         "admitDocument",
-        "readDocumentOriginal"
+        "readDocumentOriginal",
+        "issueViewTicket"
       ]
     }
   }

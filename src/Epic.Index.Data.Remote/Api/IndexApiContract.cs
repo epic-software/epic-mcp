@@ -17,7 +17,7 @@ internal sealed partial class IndexApi
     /// </remarks>
     internal static readonly TimeSpan ContractKeptFor = TimeSpan.FromMinutes(5);
 
-    // The answer names sixteen operations today. The bound leaves room for a host that offers many more.
+    // The answer names seventeen operations today. The bound leaves room for a host that offers many more.
     private const int MaximumContractBytes = 64 * 1024;
     private const int NotFound = 404;
 

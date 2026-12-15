@@ -27,5 +27,6 @@
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <InternalsVisibleTo Include="Epic.UnitTests" />
+    <InternalsVisibleTo Include="Epic.ContractTests" />
   </ItemGroup>
 </Project>

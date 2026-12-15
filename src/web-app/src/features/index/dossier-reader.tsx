@@ -9,6 +9,7 @@ import { dossierPagesByParent, type DossierLink, type DossierPage, type DossierR
 import { DossierNavigation, type DossierSection } from "./dossier-navigation"
 import { DossierUpload, type DossierUploadDraft } from "./dossier-upload"
 import type { IndexGateway } from "./gateway"
+import { NotRead, useHostAccessEnded } from "./host-ended"
 import type { IndexDocument, IndexFolder } from "./index-navigation"
 import { IndexLayout } from "./index-layout"
 import { IndexMarkdown as Markdown, UploadedMarkdown } from "./index-markdown"
@@ -35,6 +36,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
   onUploaded: () => Promise<void>
 }) {
   const [target, setTarget] = useState<Target>()
+  const accessEnded = useHostAccessEnded()
   const pageGroups = useMemo(() => dossierPagesByParent(view.subpages), [view.subpages])
   const navigationBusy = busy || Boolean(upload?.uploading)
   const selectedPage = target?.kind === "page" ? target.link.pageId : undefined
@@ -70,7 +72,7 @@ export function DossierReader({ view, indexTitle, scope, folders, documents, gat
     </Button>}>
     <div className="@container mx-auto w-full max-w-6xl space-y-6 px-5 py-6 sm:px-6">
       <h1 className="sr-only">{view.dossier.title}</h1>
-      {error && <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>}
+      {error && (accessEnded ? <NotRead /> : <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>)}
       {sourceFeedback}
       {selectedSection === "activity" ? <DossierActivity scope={scope} gateway={gateway} />
         : selectedSection === "uploads" ? <section aria-labelledby="dossier-uploads-heading" className="space-y-4">
@@ -229,6 +231,8 @@ function DossierTarget({ target, scope, revisionId, gateway, onSource, hideTitle
       return { markdown: result.markdown }
     })
   const { page, markdown } = data ?? {}
+  const accessEnded = useHostAccessEnded()
+  if (accessEnded && !page && markdown === undefined) return <NotRead />
   if (error) return <div className="space-y-3">
     <Alert variant="destructive" role="alert"><AlertDescription>{error.message}</AlertDescription></Alert>
     <Button type="button" variant="outline" size="sm" onClick={reload}>Try again</Button>

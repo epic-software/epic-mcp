@@ -46,12 +46,17 @@ function refusedByHost(name: string, args: Call["arguments"]): Result | undefine
       ? "Summaries work for local indexes only." : "The host that this installation is connected to does not offer it.") }] }
 }
 
-/** With `takesMessages` the host offers to put a message of the app in the conversation, and accepts each one. */
-export function fakeHost({ tools, takesMessages = false }: { tools: Record<string, Tool>; takesMessages?: boolean }) {
+/**
+ * With `takesMessages` the host offers to put a message of the app in the conversation, and accepts each one. Without
+ * `runsToolCalls` the host is like a client that shows the app but offers no server tools: it refuses every call.
+ */
+export function fakeHost({ tools, takesMessages = false, runsToolCalls = true }: { tools: Record<string, Tool>; takesMessages?: boolean; runsToolCalls?: boolean }) {
   const bridge = new AppBridge(null, { name: "Epic test host", version: "1.0.0" },
-    { serverTools: {}, serverResources: {}, ...(takesMessages ? { message: { text: {} } } : {}) }, { hostContext: { theme: "light" } })
+    { ...(runsToolCalls ? { serverTools: {} } : {}), serverResources: {}, ...(takesMessages ? { message: { text: {} } } : {}) },
+    { hostContext: { theme: "light" } })
   if (takesMessages) bridge.onmessage = async () => ({})
   bridge.oncalltool = async ({ name, arguments: args }) => {
+    if (!runsToolCalls) throw new Error("IPC not available for MCP tool call")
     const handler = Object.hasOwn(tools, name) ? tools[name] : undefined
     const reply = refusedByHost(name, args) ?? await handler?.(args, name)
     if (!reply) throw new Error("Unexpected tool or arguments: " + name)

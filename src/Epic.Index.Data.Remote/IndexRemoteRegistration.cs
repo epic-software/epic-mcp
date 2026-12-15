@@ -15,7 +15,7 @@ public static class IndexRemoteRegistration
 {
     /// <summary>
     /// Adds the Index operations of the connected storage under the key <see cref="IndexStorage.Connected"/>: the
-    /// operations that a host carries out. The host settings, transport and access token source are registered by the caller, as
+    /// operations that a host carries out, and the <see cref="IIndexViewAccess"/> of the host under the same key. The host settings, transport and access token source are registered by the caller, as
     /// <see cref="HostConnectionServiceCollectionExtensions.AddHostConnection"/> does.
     /// </summary>
     /// <param name="services">The services of the local host.</param>
@@ -45,5 +45,8 @@ public static class IndexRemoteRegistration
             return new IndexOperations(new RemoteIndexCatalogs(api), new RemoteIndexDocuments(api), new RemoteIndexDossiers(api),
                 new RemoteIndexOffer(api));
         });
+        // A ticket lets the page of the app read from the host itself. It is no Index operation, so it stands beside them.
+        services.AddKeyedSingleton<IIndexViewAccess>(IndexStorage.Connected,
+            static (provider, _) => new RemoteIndexViewAccess(provider.GetRequiredService<IndexApi>()));
     }
 }

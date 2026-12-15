@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react"
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { DossierEntry } from "./dossier-model"
 import { createDossierOffer } from "./dossier-offer.ts"
 import type { IndexGateway } from "./gateway"
@@ -17,19 +17,35 @@ export function useIndexDossiers(call: IndexGateway["call"], askOnce = false) {
   const reads = useRef(new Map<string, AbortController>())
   // biome-ignore lint/correctness/useExhaustiveDependencies(call): What a storage offers is known for the gateway that was asked.
   const offer = useMemo(() => askOnce ? createDossierOffer() : undefined, [askOnce, call])
+  const shown = useRef(groups)
+  useLayoutEffect(() => { shown.current = groups })
+  /** The state of the list of the index as shown, or undefined when it was never asked for. */
+  const stateOf = useCallback((index: IndexScope) => shown.current.get(indexKey(index))?.state, [])
 
-  const read = useCallback(async (index: IndexScope, scope: AbortSignal) => {
+  /**
+   * A `quiet` read is a background re-read. It leaves a read in flight alone. For a list that is shown it shows no
+   * progress, keeps the list when it fails, is not sent when `latest` already says that another read started after it,
+   * and shows its answer only while `latest` still says so. For a list that is not shown, such as that of an index the
+   * re-read found, it settles as the foreground does, so the index ends with its list or with a failure to try again.
+   * Settles with the failure that the read met, if any.
+   */
+  const read = useCallback(async (index: IndexScope, scope: AbortSignal,
+    { quiet = false, latest = () => true }: { quiet?: boolean; latest?: () => boolean } = {}): Promise<unknown> => {
     if (scope.aborted) return
     const key = indexKey(index)
     const unavailable = (message: string) => setGroups(current => new Map(current).set(key, { state: "unavailable", message }))
     if (offer?.refusal !== undefined) return unavailable(offer.refusal)
+    if (quiet && reads.current.has(key)) return
+    const keep = quiet && shown.current.get(key)?.state === "ready"
+    if (keep && !latest()) return
     reads.current.get(key)?.abort()
     const request = new AbortController()
     reads.current.set(key, request)
     const signal = AbortSignal.any([scope, request.signal])
-    setGroups(current => current.get(key)?.state === "ready" ? current : new Map(current).set(key, { state: "loading" }))
+    // A quiet read shows no progress: a list or a failure stays shown until its answer, and an index without either shows loading already.
+    if (!quiet) setGroups(current => current.get(key)?.state === "ready" ? current : new Map(current).set(key, { state: "loading" }))
     function settle(result: IndexDossiers) {
-      if (!signal.aborted) setGroups(current => new Map(current).set(key, result))
+      if (!signal.aborted && (!keep || latest())) setGroups(current => new Map(current).set(key, result))
     }
     try {
       const list = () => call("dossiers", { workspaceId: index.workspaceId, shortKey: index.shortKey }, signal)
@@ -38,7 +54,8 @@ export function useIndexDossiers(call: IndexGateway["call"], askOnce = false) {
       else if (offer?.refusal !== undefined) unavailable(offer.refusal)
     } catch (failure) {
       if (offer?.refusal !== undefined) unavailable(offer.refusal)
-      else settle({ state: "failed", error: failure instanceof Error ? failure.message : "Could not load dossiers." })
+      else if (!keep) settle({ state: "failed", error: failure instanceof Error ? failure.message : "Could not load dossiers." })
+      return failure
     } finally {
       if (reads.current.get(key) === request) reads.current.delete(key)
     }
@@ -55,5 +72,10 @@ export function useIndexDossiers(call: IndexGateway["call"], askOnce = false) {
     })
   }, [])
 
-  return { groups, read, remember }
+  /** Shows the list of the index as failed with `message`, as a read that was not sent because it could not succeed. */
+  const fail = useCallback((index: IndexScope, message: string) => {
+    setGroups(current => new Map(current).set(indexKey(index), { state: "failed", error: message }))
+  }, [])
+
+  return { groups, read, remember, stateOf, fail }
 }

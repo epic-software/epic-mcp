@@ -1,5 +1,6 @@
 using Epic.Configuration;
 using Epic.Infra.Git;
+using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Workspace;
@@ -21,6 +22,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
 {
     private readonly string _databasePath;
     private readonly EpicAppModules _appModules;
+    private readonly string? _hostOrigin;
 
     /// <summary>
     /// Creates the Workspace module on the database it is given, with its default standalone app configuration.
@@ -47,12 +49,29 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     /// Whether the Index module offers the indexes on a host next to the local ones. The launch tells the view, so
     /// the Index view can show a page for each.
     /// </param>
-    /// <exception cref="ArgumentException">The database path is null, blank or not absolute.</exception>
-    public WorkspaceModule(string databasePath, string[] enabledAppModules, string? defaultAppModule, bool indexConnected = false)
+    /// <param name="hostOrigin">
+    /// The origin of the host that the view may read from itself, or <see langword="null"/> when it reads through
+    /// the tools only. The resource of the view declares it as the one address the view may connect to. It must be the
+    /// text that <see cref="HostAddress.BrowserOrigin"/> gives for the address it names, the same rule by which the
+    /// launch names the origin to the app: any other text, however close, is refused.
+    /// </param>
+    /// <exception cref="ArgumentException">
+    /// The database path is null, blank or not absolute, or <paramref name="hostOrigin"/> is given and is not the text
+    /// that <see cref="HostAddress.BrowserOrigin"/> gives for the address it names.
+    /// </exception>
+    public WorkspaceModule(string databasePath, string[] enabledAppModules, string? defaultAppModule, bool indexConnected = false,
+        string? hostOrigin = null)
     {
         _databasePath = EpicDatabase.RequirePath(databasePath);
         _appModules = new(enabledAppModules, defaultAppModule, indexConnected);
+        _hostOrigin = hostOrigin is null ? null : RequireOrigin(hostOrigin);
     }
+
+    // The resource puts the origin into the content security policy of the view as it is, and the page compares it with
+    // the origin that the launch names. Both come from the one rule of the host address, so only its form passes.
+    private static string RequireOrigin(string hostOrigin) => HostAddress.IsBrowserOrigin(hostOrigin)
+        ? hostOrigin
+        : throw new ArgumentException("The host origin must be the origin of a host as a browser writes it, and nothing else.", nameof(hostOrigin));
 
     private const string ToolSelectionInstructions =
         "Open Epic with epic_open; set module to workspace, index, designer or backlog for a view the person names. Read or show a work item with " +
@@ -149,7 +168,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     {
         SettingsTools.Register(server, AppUri);
         server.WithTools<WorkspaceTools>().WithTools<WorkItemTools>().WithTools<RepositoryChangesTools>().WithTools<WorkspaceRepositoryTools>().WithTools<WorkspaceContextTools>()
-            .WithResources([WorkspaceResource.Create(), WorkspaceResource.CreateDiagramRenderer()]).WithMcpApps();
+            .WithResources([WorkspaceResource.Create(_hostOrigin), WorkspaceResource.CreateDiagramRenderer()]).WithMcpApps();
     }
 
     /// <inheritdoc/>

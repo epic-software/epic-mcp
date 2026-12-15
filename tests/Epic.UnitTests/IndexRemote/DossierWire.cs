@@ -68,10 +68,12 @@ internal static class DossierWire
         new(new(Workspace, Key), Document, "Sources", "evidence.md", "Evidence", null, "IyBFdmlkZW5jZQ==");
 
     /// <summary>
-    /// Gets the names of the operations beyond the first slice.
+    /// Gets the names of the operations beyond the first slice on Index data. The view ticket is not one of them: a host
+    /// that does not state it issues no ticket and refuses nothing, which <c>RemoteIndexViewTicketTests</c> covers.
     /// </summary>
     /// <returns>The names, as a host states them.</returns>
-    public static IEnumerable<string> Operations() => IndexContractOperations.All.Except(IndexContractOperations.FirstSlice);
+    public static IEnumerable<string> Operations() =>
+        IndexContractOperations.All.Except(IndexContractOperations.FirstSlice).Except([IndexContractOperations.IssueViewTicket]);
 
     /// <summary>
     /// Gets the names of the operations beyond the first slice that write.

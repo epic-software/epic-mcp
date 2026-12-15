@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createMermaidRenderer } from "@epic/web-ui/diagram-renderer"
 import { createIndexGateway } from "./gateway"
+import { hostReadsOf } from "./host-reads"
 import { IndexDiagramRenderer, IndexLinkOpener } from "./index-markdown"
 import { IndexApp } from "./index-app"
 import { connectedIndexPages, indexHome, indexHref, indexPages, indexStorage } from "./routes"
@@ -137,10 +138,12 @@ function IndexPage({ context, route, hash }: { context: PageContext; route: Inde
   const summariesAvailable = context.services.indexSummariesAvailable
   const gateway = useMemo(() => createIndexGateway(app, storage, { connected, summariesAvailable }), [app, storage, connected, summariesAvailable])
   const renderDiagram = useMemo(() => createMermaidRenderer(app), [app])
+  // Each launch provides its own host reads, and a launch remounts the pages, so the reads of this page stay those of its launch.
+  const live = gateway.named === "connected" ? hostReadsOf(app) : undefined
   if (!scope) throw new Error("Index requires a workspace scope.")
   return <IndexDiagramRenderer.Provider value={renderDiagram}>
     <IndexLinkOpener.Provider value={gateway.openExternalLink}>
-      <IndexApp gateway={gateway} requestedWorkspaceId={scope.requestedWorkspaceId} heldWorkspaceId={scope.heldWorkspaceId}
+      <IndexApp gateway={gateway} live={live} requestedWorkspaceId={scope.requestedWorkspaceId} heldWorkspaceId={scope.heldWorkspaceId}
         discoverWorkspace={scope.discoverWorkspace} preferredWorkspaceId={scope.preferredWorkspaceId}
         preferredOwner={scope.preferredOwner} fixedOwner={scope.fixedOwner}
         workspaceUnavailable={scope.unavailable} onWorkspaces={scope.setCatalog} onDraftChange={scope.setHasDraft}

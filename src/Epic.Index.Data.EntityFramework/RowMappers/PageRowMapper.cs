@@ -24,11 +24,13 @@ internal static class PageRowMapper
     /// </summary>
     /// <param name="pageId">The identity of the page.</param>
     /// <param name="dossierRowId">The dossier that owns the page.</param>
+    /// <param name="workspaceId">The workspace of the dossier.</param>
     /// <returns>A new row.</returns>
-    internal static DossierRecordingRow ToRow(Guid pageId, Guid dossierRowId) => new()
+    internal static DossierRecordingRow ToRow(Guid pageId, Guid dossierRowId, Guid workspaceId) => new()
     {
         RecordingId = pageId,
-        DossierRowId = dossierRowId
+        DossierRowId = dossierRowId,
+        WorkspaceId = workspaceId
     };
 
     /// <summary>

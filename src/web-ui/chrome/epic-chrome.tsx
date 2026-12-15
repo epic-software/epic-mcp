@@ -6,12 +6,14 @@ import { ThemeSwitch } from "../components/theme-switch.tsx"
 import { Button } from "../components/button.tsx"
 
 /** A plain click on a home or page link calls `onNavigate` instead of changing the hash, so the shell can protect drafts first. */
-export function EpicChrome({ home, navigation, appSelector, settings, onNavigate, children }: {
+export function EpicChrome({ home, navigation, appSelector, settings, onNavigate, notice, children }: {
   home: string
   navigation: { href: string; label: string; active: boolean }[]
   appSelector?: ReactNode
   settings?: { href: string; active: boolean }
   onNavigate?: (href: string) => void
+  /** A notice about the whole app, shown between the header and every page. */
+  notice?: ReactNode
   children: ReactNode
 }) {
   return <div className="flex min-h-dvh min-w-0 flex-col bg-background text-foreground">
@@ -41,6 +43,7 @@ export function EpicChrome({ home, navigation, appSelector, settings, onNavigate
         <ThemeSwitch />
       </div>
     </header>
+    {notice && <div className="px-4 pt-3 sm:px-6">{notice}</div>}
     <main id="page-content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">{children}</main>
   </div>
 }

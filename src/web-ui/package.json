@@ -21,6 +21,8 @@
     "./scope": "./scope.ts",
     "./tools": "./tools/tool-client.ts",
     "./tool-read": "./tools/tool-read.ts",
+    "./launch-answers": "./tools/launch-answers.ts",
+    "./host-view": "./tools/host-view.ts",
     "./payload": "./payload.ts",
     "./theme.css": "./theme.css"
   },

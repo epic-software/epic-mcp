@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace Epic.Infra.Hosted.Addressing;
 
@@ -102,6 +103,35 @@ public sealed class HostAddress
             : new(target.AbsoluteUri + "?" + string.Join('&',
                 query.Select(static pair => $"{Uri.EscapeDataString(pair.Key)}={Uri.EscapeDataString(pair.Value)}")));
     }
+
+    /// <summary>
+    /// Gets the origin as a browser writes it, for a page that sends requests to this host itself.
+    /// </summary>
+    /// <value>
+    /// <c>https://</c>, the host name as .NET renders it in ASCII (<see cref="Uri.IdnHost"/>, punycode for an
+    /// internationalized name) in lower case, and <c>:</c> with the port only when it is not 443, without a trailing
+    /// slash. For ordinary names that is the text that <c>new URL(…).origin</c> gives in a browser. For a name whose
+    /// rendering by .NET differs from a browser's, the page finds that the origin it is given is not its own, refuses
+    /// it and reads through the tools. <see langword="null"/> for a host given as an IP address: the connection policy
+    /// of a page does not match an IP address as a source, so no page is pointed at it. Also
+    /// <see langword="null"/> when the text would not be read back as itself, so every origin given here is the one
+    /// that <see cref="IsBrowserOrigin(string)"/> admits.
+    /// </value>
+    public string? BrowserOrigin => Render(Origin) is { } origin && TryCreate(origin, out HostAddress? again, out _) && Render(again.Origin) == origin
+        ? origin
+        : null;
+
+    /// <summary>
+    /// Tells whether a text is the origin of a host as <see cref="BrowserOrigin"/> writes it, and nothing else.
+    /// </summary>
+    /// <param name="value">The text.</param>
+    /// <returns><see langword="true"/> when the text is an address of a host whose <see cref="BrowserOrigin"/> is that text.</returns>
+    public static bool IsBrowserOrigin(string? value) =>
+        TryCreate(value, out HostAddress? address, out _) && string.Equals(address.BrowserOrigin, value, StringComparison.Ordinal);
+
+    private static string? Render(Uri origin) => origin.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6
+        ? null
+        : $"https://{origin.IdnHost.ToLowerInvariant()}{(origin.IsDefaultPort ? "" : ":" + origin.Port.ToString(CultureInfo.InvariantCulture))}";
 
     /// <summary>
     /// Returns the origin without a trailing slash.

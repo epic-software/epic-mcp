@@ -118,6 +118,10 @@ public sealed partial class IndexApiContractTests : IDisposable
         _generated.Add(passageId, "{{passageId}}");
         await DocumentStepsBeyondTheFirstSliceAsync(host, index, documentId, passageId, cancellationToken);
         await DossierStepsAsync(host, index, inSmallPages, documentId, passageId, cancellationToken);
+        // The host chooses the ticket and its expiry, so both stand as placeholders.
+        JsonObject ticket = await StepAsync("60-issue-view-ticket", false, async () => await index.ViewAccess.IssueAsync(cancellationToken));
+        Chosen(ticket["result"]!["ticket"], "{{viewTicket}}");
+        Chosen(ticket["result"]!["expiresAt"], "{{viewTicketExpiresAt}}");
 
         // Assert
         // A cursor may hold an ID, so the longer value gets its placeholder first.

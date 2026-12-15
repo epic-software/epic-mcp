@@ -19,6 +19,11 @@ public static class IndexApiPaths
     public const string Contract = "/api/index/contract";
 
     /// <summary>
+    /// The path at which a host issues a view ticket of the signed-in person, with a POST that carries no body.
+    /// </summary>
+    public const string ViewTickets = "/api/index/view-tickets";
+
+    /// <summary>
     /// The name of the query value that holds the revision of a dossier to read.
     /// </summary>
     public const string RevisionParameter = "revision";

@@ -12,6 +12,7 @@ type SourceSnapshot = {
 export function createIndexSources(read: (index: IndexScope, signal?: AbortSignal) => Promise<IndexSources>) {
   let snapshot: SourceSnapshot = { byIndex: new Map(), pendingUploads: [], errors: new Map() }
   const generations = new Map<string, number>()
+  const reading = new Map<string, number>()
   const listeners = new Set<() => void>()
 
   function publish(next: SourceSnapshot) {
@@ -48,18 +49,27 @@ export function createIndexSources(read: (index: IndexScope, signal?: AbortSigna
     publish({ ...snapshot, pendingUploads: [...snapshot.pendingUploads, pending] })
   }
 
-  async function refresh(index: IndexScope, signal?: AbortSignal): Promise<RecoveredUpload[] | undefined> {
+  /**
+   * A `quiet` refresh is a background re-read. It starts only when no read of the index is in flight and supersedes
+   * none, a failure keeps what is shown, and its answer is shown only while `latest` says that no other read started after it.
+   */
+  async function refresh(index: IndexScope, signal?: AbortSignal,
+    { quiet = false, latest = () => true }: { quiet?: boolean; latest?: () => boolean } = {}): Promise<RecoveredUpload[] | undefined> {
     const key = indexKey(index)
-    const requested = advance(key)
-    const current = () => requested === generations.get(key) && !signal?.aborted
+    if (quiet && reading.get(key)) return
+    const requested = quiet ? generations.get(key) ?? 0 : advance(key)
+    const current = () => requested === (generations.get(key) ?? 0) && !signal?.aborted && latest()
     let sources: IndexSources
+    reading.set(key, (reading.get(key) ?? 0) + 1)
     try {
       sources = await read(index, signal)
     } catch (error) {
-      if (!current()) return
+      if (quiet || !current()) return
       const message = error instanceof Error ? error.message : "Could not load Index sources."
       publish({ ...snapshot, errors: new Map(snapshot.errors).set(key, message) })
       throw error
+    } finally {
+      reading.set(key, (reading.get(key) ?? 1) - 1)
     }
     // A write or newer read supersedes only work for the same index.
     if (!current()) return

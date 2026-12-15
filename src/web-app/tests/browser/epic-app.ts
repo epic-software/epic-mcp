@@ -345,7 +345,10 @@ if (params.has("app")) {
       repositoryId: "repository", loadError: recovered ? null : "The provider is unavailable.", pullRequests: [] }]
   }
 
-  const bridge = fakeHost({ takesMessages: params.has("messages"), tools: {
+  // noServerTools: a client that shows the app but runs none of its calls. The launch then answers the first reads of
+  // the Index dashboard, as the server does for such a client.
+  const runsToolCalls = !params.has("noServerTools")
+  const bridge = fakeHost({ takesMessages: params.has("messages"), runsToolCalls, tools: {
     settings_pages_list: () => ({ content: [], structuredContent: {
       pages: settingsPages.pages.filter(page => params.has("allSettings") || page.id === "workspace.context"),
     } }),
@@ -911,7 +914,26 @@ if (params.has("app")) {
       selectionSource: workspaceId ? "explicit" : linked ? params.has("projectDefault") ? "project" : "thread" : recent ? "recent" : null,
       catalogError: params.has("failedCatalog") ? "The Workspace database is unavailable." : null }
     await bridge.sendToolInput({ arguments: {} })
-    await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch }))
+    // launchAnswers: the launch carries the catalogs of both storages and the dossier lists of their indexes, as the
+    // server attaches them for a connected installation. Only the answers list the index "Launch brief", so a page that
+    // shows it read the answers and not the live catalog.
+    const answeredIndexes = [...indexes, { workspaceId: workspaces[0].id, shortKey: "BRIEF", title: "Launch brief", description: "" }]
+    const localIndexes = [{ workspaceId: workspaces[0].id, shortKey: "notes", title: "Own notes", description: "" }]
+    const dossierAnswers = (list: typeof indexes, storage: string) => list.map(({ workspaceId, shortKey }) => ({
+      tool: "index_dossier_list", arguments: { workspaceId, shortKey, storage }, result: { content: [], structuredContent: { dossiers: [] } } }))
+    const launchAnswers = params.has("launchAnswers") ? { "epic/launchAnswers": { readAt: "2026-12-15T10:00:00+00:00", answers: [
+      { tool: "index_catalog", arguments: { storage: "connected" }, result: { content: [], structuredContent: { workspaces, indexes: answeredIndexes } } },
+      { tool: "index_catalog", arguments: { storage: "local" }, result: { content: [], structuredContent: {
+        workspaces: workspaces.slice(0, 1), indexes: localIndexes } } },
+      ...dossierAnswers(answeredIndexes, "connected"),
+      ...dossierAnswers(localIndexes, "local"),
+    ] } } : undefined
+    // hostView: the launch lets the page read the connected indexes from the host itself, as the server does for a client
+    // that runs no calls. A case stands in for the host at https://host.example; hostViewExpires sets when the ticket ends.
+    const hostView = params.has("hostView") ? { "epic/hostView": { origin: "https://host.example", ticket: "browser_ticket_0123456789",
+      expiresAt: params.get("hostViewExpires") ?? "2999-01-01T00:00:00Z" } } : undefined
+    const meta = launchAnswers || hostView ? { _meta: { ...launchAnswers, ...hostView } } : {}
+    await bridge.sendToolResult(parsed("epic_open", { content: [], structuredContent: launch, ...meta }))
   }
   const target = frame.contentWindow!
   await bridge.connect(new PostMessageTransport(target, target))

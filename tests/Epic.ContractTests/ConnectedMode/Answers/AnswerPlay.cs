@@ -70,7 +70,8 @@ internal sealed partial record AnswerPlay(string Exchange, bool Writes, bool Ask
             s_workspace, Key, s_dossier, s_head, null, "notes.md", null, "# Notes", "Notes", null, token)),
         [IndexContractOperations.AdmitDocument] = Write("23-admit-document", static (index, token) => index.Documents.AdmitDocumentAsync(
             new(new(s_workspace, Key), "0000000a", "Sources", "admitted.md", "Passage", null,
-                IndexApiExchange.Read("23-admit-document")["request"]!["body"]!["contentBase64"]!.GetValue<string>()), token))
+                IndexApiExchange.Read("23-admit-document")["request"]!["body"]!["contentBase64"]!.GetValue<string>()), token)),
+        [IndexContractOperations.IssueViewTicket] = Read("60-issue-view-ticket", static (index, token) => index.ViewAccess.IssueAsync(token).AsTask())
     };
 
     /// <summary>
@@ -101,6 +102,10 @@ internal sealed partial record AnswerPlay(string Exchange, bool Writes, bool Ask
         "folderId" => s_generated.ToString("D"),
         "documentId" or "passageId" => DocumentId,
         "dossierSourceId" => "0123abce",
+        "viewTicket" => "view-ticket_0123456789abcdefghij",
+        // A ticket is used only while it is valid, so its expiry lies ahead of the clock of the test.
+        "viewTicketExpiresAt" => DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds())
+            .ToString("yyyy-MM-dd'T'HH:mm:sszzz", System.Globalization.CultureInfo.InvariantCulture),
         _ when placeholder.EndsWith("RevisionId", StringComparison.Ordinal) => "30000000-0000-0000-0000-000000000002",
         _ when placeholder.EndsWith("SavedAt", StringComparison.Ordinal) => "2026-12-13T12:00:00+00:00",
         _ => throw new InvalidOperationException($"Give the placeholder {placeholder} a value.")

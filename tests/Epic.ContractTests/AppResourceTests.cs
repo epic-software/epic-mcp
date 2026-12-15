@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Composition;
 using Epic.Modules.Workspace;
+using Epic.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -27,6 +28,7 @@ namespace Epic.ContractTests;
 public sealed class AppResourceTests(AppResourceHost host)
 {
     private const string RendererUri = "epic://workspace/mermaid.js";
+    private const string HostOrigin = "https://epic.test";
 
     private McpClient Sut => host.Client;
 
@@ -98,6 +100,83 @@ public sealed class AppResourceTests(AppResourceHost host)
     }
 
     /// <summary>
+    /// The view of a connected installation declares the configured host as the only address its page may connect to.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    public async Task ReadResource_ConnectedInstallation_DeclaresExactlyTheHostAsTheAddressToConnectTo(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using AppResourceHost connected = await AppResourceHost.StartAsync(includeIndex: true, hostOrigin: HostOrigin);
+
+        // Act
+        ReadResourceResult result = await connected.Client.ReadResourceAsync(WorkspaceModule.AppUri, cancellationToken: cancellationToken);
+
+        // Assert
+        TextResourceContents contents = await Assert.That(result.Contents.OfType<TextResourceContents>()).HasSingleItem();
+        await Assert.That(contents.Meta?["ui"]?["csp"]?["connectDomains"]?.ToJsonString()).IsEqualTo("""["https://epic.test"]""");
+    }
+
+    /// <summary>
+    /// The list of a connected installation declares the same address as the read, so a client that takes the policy
+    /// from the list gives the page the same one.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the list when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    public async Task ListResources_ConnectedInstallation_DeclaresTheAddressOfTheRead(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using AppResourceHost connected = await AppResourceHost.StartAsync(includeIndex: true, hostOrigin: HostOrigin);
+
+        // Act
+        IList<McpClientResource> resources = await connected.Client.ListResourcesAsync(cancellationToken: cancellationToken);
+
+        // Assert
+        McpClientResource view = await Assert.That(resources.Where(item => item.Name == "workspace_app")).HasSingleItem();
+        await Assert.That(view.ProtocolResource.Meta?["ui"]?["csp"]?["connectDomains"]?.ToJsonString()).IsEqualTo("""["https://epic.test"]""");
+    }
+
+    /// <summary>
+    /// The view of a standalone installation connects to nothing.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when the test run stops.</param>
+    [Test]
+    [EpicRequirement("mcp-app-resources")]
+    public async Task ReadResource_StandaloneInstallation_DeclaresNoAddressToConnectTo(CancellationToken cancellationToken)
+    {
+        // Arrange
+
+        // Act
+        ReadResourceResult result = await Sut.ReadResourceAsync(WorkspaceModule.AppUri, cancellationToken: cancellationToken);
+
+        // Assert
+        TextResourceContents contents = await Assert.That(result.Contents.OfType<TextResourceContents>()).HasSingleItem();
+        await Assert.That(contents.Meta?["ui"]?["csp"]?["connectDomains"]).IsNull();
+    }
+
+    /// <summary>
+    /// The URI of the view names its content and not the host, so the read of a connected installation, which declares
+    /// its host, is for the cache of its own user only, and for an hour: a cache never gives it to the user of another
+    /// installation, and a changed host is in effect within the hour.
+    /// </summary>
+    /// <param name="cancellationToken">Cancels the read when the test run stops.</param>
+    [Test]
+    [EpicRequirement("REQ-C29")]
+    public async Task ReadResource_ConnectedInstallation_IsPrivateAndFreshForAnHour(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using AppResourceHost connected = await AppResourceHost.StartAsync(includeIndex: true, hostOrigin: HostOrigin);
+
+        // Act
+        ReadResourceResult result = await connected.Client.ReadResourceAsync(WorkspaceModule.AppUri, cancellationToken: cancellationToken);
+
+        // Assert
+        await Assert.That((result.TimeToLive, result.CacheScope)).IsEqualTo(((TimeSpan?)TimeSpan.FromHours(1), (CacheScope?)CacheScope.Private));
+    }
+
+    /// <summary>
     /// Workspace and Index together serve the renderer once, under the Workspace URI both views load.
     /// </summary>
     [Test]
@@ -154,15 +233,16 @@ public sealed class AppResourceHost : IAsyncInitializer, IAsyncDisposable
     /// Starts a host for one composition and connects a client to it.
     /// </summary>
     /// <param name="includeIndex">Whether the Index module registers its resources next to Workspace.</param>
+    /// <param name="hostOrigin">The origin of the host of a connected installation, or <see langword="null"/> for a standalone one.</param>
     /// <returns>A started host that the caller disposes.</returns>
-    internal static async Task<AppResourceHost> StartAsync(bool includeIndex)
+    internal static async Task<AppResourceHost> StartAsync(bool includeIndex, string? hostOrigin = null)
     {
         var started = new AppResourceHost();
-        await started.ConnectAsync(includeIndex);
+        await started.ConnectAsync(includeIndex, hostOrigin);
         return started;
     }
 
-    private async Task ConnectAsync(bool includeIndex)
+    private async Task ConnectAsync(bool includeIndex, string? hostOrigin = null)
     {
         var input = new Pipe();
         var output = new Pipe();
@@ -170,7 +250,10 @@ public sealed class AppResourceHost : IAsyncInitializer, IAsyncDisposable
         builder.Logging.ClearProviders();
         IMcpServerBuilder mcp = builder.Services.AddMcpServer().WithStreamServerTransport(input.Reader.AsStream(), output.Writer.AsStream());
         // Reading a resource resolves no module service, so the registrations run without the modules' storage.
-        new WorkspaceModule(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);
+        WorkspaceModule workspace = hostOrigin is null
+            ? new WorkspaceModule(Epic.Testing.NoDatabase.Path)
+            : new WorkspaceModule(Epic.Testing.NoDatabase.Path, [WorkspaceModule.ModuleId, IndexModule.ModuleId], null, indexConnected: true, hostOrigin);
+        workspace.ConfigureMcp(mcp);
         if (includeIndex)
         {
             LocalIndexModule.Create(Epic.Testing.NoDatabase.Path).ConfigureMcp(mcp);

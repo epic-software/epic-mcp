@@ -147,8 +147,18 @@ public static class DossierSaveRules
 
         return ownerDossierId == dossierId
             ? new(page, IsNewPage: false, unchangedRevisionId)
-            : throw new IndexRuleException("Choose pages in this dossier.");
+            : throw PageOfAnotherDossier();
     }
+
+    /// <summary>
+    /// States the rule that a page belongs to one dossier of a workspace, as a caller is told it.
+    /// </summary>
+    /// <param name="innerException">
+    /// The rejection by a storage that restates the rule, or null when <see cref="Pin"/> decides it.
+    /// </param>
+    /// <returns>The refusal, the same from this rule and from every storage that guards it.</returns>
+    public static IndexRuleException PageOfAnotherDossier(Exception? innerException = null) =>
+        new("Choose pages in this dossier.", innerException: innerException);
 
     private static string NotInThisStorage(Guid dossierId) =>
         $"This storage has no dossier with the ID {dossierId} in this workspace. Save the draft to the storage it was read from, or leave out " +

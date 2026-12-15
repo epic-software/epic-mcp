@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json.Serialization;
 using Epic.Mcp;
+using Epic.Mcp.Launch;
 using Epic.Workspace;
 using Epic.Workspace.Contracts;
 using Microsoft.Extensions.Logging;
@@ -22,8 +23,14 @@ namespace Epic.Modules.Workspace;
 [McpServerToolType]
 internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     ICapabilityAuthorization authorization, WorkspaceContextLinks links, Epic.Workspace.WorkspaceLaunch launches, IWorkspaceCatalogQueryService catalog,
-    ILogger<WorkspaceTools> logger, EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null)
+    ILogger<WorkspaceTools> logger, EpicAppModules? appModules = null, ICapabilityAvailability? capabilities = null,
+    IEnumerable<IAppLaunchAnswers>? launchAnswers = null, TimeProvider? clock = null, IEnumerable<IAppHostView>? hostViews = null)
 {
+    // After this long the launch cancels the answers of the opening view and its access to a host. The access is not
+    // waited for any longer, also when its source ignores the cancellation. The answers end only when their source observes
+    // it, as the source of the Index module does; the launch then opens with what it has.
+    private static readonly TimeSpan s_launchAnswerBudget = TimeSpan.FromSeconds(5);
+
     private const string RememberName = "workspace_remember";
 
     /// <summary>
@@ -53,13 +60,20 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// <param name="module">View to open: workspace, index, designer or backlog. Omit it to open the host's default view; set it only when the person asked for that view.</param>
     /// <param name="context">Stable IDs of the current chat and project. Pass them when the host does not send epic/context metadata, and omit them otherwise. Never invent an ID.</param>
     /// <param name="workspaceId">ID of a workspace to open for this call only, from workspace_catalog or an earlier Workspace result. Omit it to use the chat link, project default, or last selected workspace. No link changes.</param>
+    /// <remarks>
+    /// A view other than Workspace reads its first data with tools of its own module. A client can display the app
+    /// and refuse those calls, so the result carries the answers to them in <c>_meta</c>, see
+    /// <see cref="AppLaunchAnswers"/>. In connected mode it also carries the origin of the host and a short-lived,
+    /// read-only ticket with which the app reads from the host itself, see <see cref="AppHostView"/>. The Workspace view
+    /// starts from the entry in the result itself.
+    /// </remarks>
     /// <returns>The enabled views, the view that opens and its starting data.</returns>
     [McpServerTool(Name = "epic_open", Title = "Open Epic", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(EpicOpenResult))]
     [Description("Opens Epic. Set module to workspace, index, designer or backlog to request that view. Pass stable context identities when the host does not supply epic/context metadata. An optional workspaceId selects a workspace for this opening only.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
-    public partial CallToolResult OpenEpic(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
+    public async partial ValueTask<CallToolResult> OpenEpic(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
         EpicView? module = null, HostContext? context = null, Guid? workspaceId = null)
     {
         string[] enabled = appModules?.Enabled ?? [WorkspaceModule.ModuleId];
@@ -127,14 +141,95 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
         }
 
         bool canReadWorkspaces = authorization.Allows(WorkspaceActions.Read);
-        return canReadWorkspaces
+        Guid? opened = null;
+        CallToolResult view = canReadWorkspaces
             ? Envelope.Run(authorization, [WorkspaceActions.Read], writes: false, () =>
-                OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: true, cancellationToken))
-            : OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: false, cancellationToken);
+                OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: true, out opened, cancellationToken))
+            : OpenView(requestContext, enabled, selected, context?.ToInput(), workspaceId, includeCatalog: false, out opened, cancellationToken);
+        // Only an app reads the answers, so a launch that failed or that no app displays carries none.
+        if (view.IsError != true && McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities))
+        {
+            TimeProvider time = clock ?? TimeProvider.System;
+            DateTimeOffset readAt = time.GetUtcNow();
+            // The answers and the access to the host are asked for at the same time, and both are cancelled when the one
+            // budget runs out. Only the wait for the access is bounded by the budget itself, as OpenHostViewAsync says.
+            using var budget = new CancellationTokenSource(s_launchAnswerBudget, time);
+            using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
+            Task<IReadOnlyList<AppLaunchAnswer>> answers = ReadLaunchAnswersAsync(selected, opened, reading.Token, cancellationToken);
+            Task<AppHostAccess?> hostView = OpenHostViewAsync(selected, reading.Token, cancellationToken);
+            await Task.WhenAll(answers, hostView);
+            AppLaunchAnswers.Attach(view, await answers, readAt);
+            if (await hostView is { } access)
+            {
+                AppHostView.Attach(view, access);
+            }
+        }
+
+        return view;
+    }
+
+    // The answers are an addition to a launch that already succeeded. A source that fails or takes too long costs
+    // its remaining answers and never the launch. Only the caller's own cancellation ends the call.
+    private async Task<IReadOnlyList<AppLaunchAnswer>> ReadLaunchAnswersAsync(string view, Guid? workspaceId, CancellationToken reading,
+        CancellationToken cancellationToken)
+    {
+        List<AppLaunchAnswer> answers = [];
+        try
+        {
+            foreach (IAppLaunchAnswers source in (launchAnswers ?? []).Where(source => source.View == view))
+            {
+                await foreach (AppLaunchAnswer answer in source.ReadAsync(workspaceId, reading))
+                {
+                    answers.Add(answer);
+                    if (answer.Result.IsError == true)
+                    {
+                        // The message of a failure can hold the words of a host or a caller, so only its code is logged.
+                        LaunchAnswerIsAFailure(logger, answer.Tool, answer.Result.Meta?[ToolResults.FailureKey]?["code"]?.ToString());
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            LaunchAnswersCutShort(logger, view, answers.Count);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            LaunchAnswersFailed(logger, view, answers.Count, failure.GetType().Name);
+        }
+
+        return answers;
+    }
+
+    // The access to the host is an addition too, under the same rules. A source that has none to give answers null,
+    // and one that fails or takes too long gives none. The log names the view and the kind of a failure, never its
+    // message, which could quote a host, and never a ticket.
+    private async Task<AppHostAccess?> OpenHostViewAsync(string view, CancellationToken reading, CancellationToken cancellationToken)
+    {
+        if ((hostViews ?? []).FirstOrDefault(source => source.View == view) is not { } source)
+        {
+            return null;
+        }
+
+        try
+        {
+            // A source that does not observe the cancellation still costs no more than the budget.
+            return await source.OpenAsync(reading).AsTask().WaitAsync(reading);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            HostViewCutShort(logger, view);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            HostViewFailed(logger, view, failure.GetType().Name);
+        }
+
+        return null;
     }
 
     private CallToolResult OpenView(RequestContext<CallToolRequestParams> requestContext, string[] enabled, string selected,
-        WorkspaceContextInput? context, Guid? workspaceId, bool includeCatalog, CancellationToken cancellationToken)
+        WorkspaceContextInput? context, Guid? workspaceId, bool includeCatalog, out Guid? selectedId, CancellationToken cancellationToken)
     {
         WorkspaceContextInput? workspaceContext = includeCatalog || enabled.Contains(WorkspaceModule.ModuleId)
             ? WorkspaceRequestContext.Read(requestContext, context)
@@ -152,7 +247,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             catalogError ??= error.Message;
             selection = new WorkspaceLaunchSelection.Unselected();
         }
-        (Guid? selectedId, string? source) = ProjectSelection(selection);
+        (selectedId, string? source) = ProjectSelection(selection);
         string view = selected switch { "designer" => "Designer", "backlog" => "Backlog", _ => "Index" };
         string launcher = "./epic.ps1 " + selected;
         return LaunchResult(new ViewLaunch(enabled, selected, workspaceContext, workspaces, selectedId,
@@ -240,6 +335,21 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
 
     [LoggerMessage(EventId = 3102, Level = LogLevel.Warning, Message = "The last selected workspace could not be read. The launch opens without it.")]
     private static partial void RecentSelectionUnavailable(ILogger logger, Exception cause);
+
+    [LoggerMessage(EventId = 3105, Level = LogLevel.Warning, Message = "The launch answer of {Tool} is a failure with code {Code}.")]
+    private static partial void LaunchAnswerIsAFailure(ILogger logger, string tool, string? code);
+
+    [LoggerMessage(EventId = 3106, Level = LogLevel.Warning, Message = "The answers of the {View} view took too long. The launch opens with the {Count} it has.")]
+    private static partial void LaunchAnswersCutShort(ILogger logger, string view, int count);
+
+    [LoggerMessage(EventId = 3107, Level = LogLevel.Warning, Message = "The answers of the {View} view could not be read ({Failure}). The launch opens with the {Count} it has.")]
+    private static partial void LaunchAnswersFailed(ILogger logger, string view, int count, string failure);
+
+    [LoggerMessage(EventId = 3108, Level = LogLevel.Warning, Message = "The access of the {View} view to the host took too long. The launch opens without it.")]
+    private static partial void HostViewCutShort(ILogger logger, string view);
+
+    [LoggerMessage(EventId = 3109, Level = LogLevel.Warning, Message = "The access of the {View} view to the host could not be opened ({Failure}). The launch opens without it.")]
+    private static partial void HostViewFailed(ILogger logger, string view, string failure);
 
     private WorkspaceOpening ReadWorkspace(RequestContext<CallToolRequestParams> requestContext, WorkspaceContextInput? context,
         Guid? workspaceId, CancellationToken cancellationToken)

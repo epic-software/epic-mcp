@@ -1,3 +1,4 @@
+using System.Buffers.Text;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
@@ -106,6 +107,9 @@ internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndex
         {
             ("GET", ["api", "index", "contract"]) when Offered is { } offered =>
                 await RecordAsync(writes: false, () => Task.FromResult(new IndexContract(IndexContractOperations.Version, offered, MaximumWriteBytes))),
+            // Before the creation of an index, whose address has the same form. A host that does not state it has no such address.
+            ("POST", ["api", "index", "view-tickets"]) when Offered?.Contains(IndexContractOperations.IssueViewTicket) == true =>
+                await RecordAsync(writes: false, () => Task.FromResult(IssueViewTicket())),
             ("GET", ["api", "index", "catalog"]) => await RecordAsync(writes: false, async () =>
             {
                 IndexPageRequest page = Page(request.RequestUri);
@@ -192,12 +196,24 @@ internal sealed partial class ReferenceIndexHost(IIndexCatalogs catalogs, IIndex
             : IndexPageRequest.Read([LargestPageBytes.ToString(CultureInfo.InvariantCulture)], [.. query[IndexPageRequest.AfterName]]);
     }
 
+    // A ticket of 32 random bytes in base64url, valid for an hour from now to the second, as a host issues one.
+    private static ViewTicketValues IssueViewTicket() =>
+        new(Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32)), DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds()));
+
     private static Guid Id(string value) => Guid.TryParseExact(value, "D", out Guid id)
         ? id
         : throw new IndexRuleException("An ID in the address is not a GUID.");
 
     private static T Values<T>(string? body) => JsonSerializer.Deserialize<T>(body ?? "", ModuleContract.Json)
         ?? throw new IndexRuleException("Send the values of this operation as one JSON object.");
+
+    // A class and not a record, so that no generated text form names the ticket.
+    private sealed class ViewTicketValues(string ticket, DateTimeOffset expiresAt)
+    {
+        public string Ticket { get; } = ticket;
+
+        public DateTimeOffset ExpiresAt { get; } = expiresAt;
+    }
 
     private sealed record CreateIndexValues(string ShortKey, string Title, string? Description);
 

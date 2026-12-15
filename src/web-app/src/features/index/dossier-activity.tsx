@@ -6,6 +6,7 @@ import { Button } from "@epic/web-ui/components/button"
 
 import type { DossierActivityPage, DossierChange, DossierScope } from "./dossier-model"
 import type { IndexGateway } from "./gateway"
+import { NotRead, useHostAccessEnded } from "./host-ended"
 
 const changeLabels: Record<DossierChange["kind"], string> = {
   dossierCreated: "Created dossier",
@@ -30,6 +31,7 @@ const timestamp = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", time
 export function DossierActivity({ scope, gateway }: { scope: DossierScope; gateway: IndexGateway }) {
   const { workspaceId, shortKey, dossierId } = scope
   const { call } = gateway
+  const accessEnded = useHostAccessEnded()
   const [page, setPage] = useState<DossierActivityPage>()
   const [request, setRequest] = useState<{ beforeSequence: number | null }>({ beforeSequence: null })
   const { data, status, error, reload } = useToolRead(
@@ -75,12 +77,14 @@ export function DossierActivity({ scope, gateway }: { scope: DossierScope; gatew
         </ul>
       </li>)}
     </ol> : <p className="text-sm text-muted-foreground">No revisions yet.</p>)}
+    {accessEnded && (loading || error) ? <NotRead /> : <>
     {loading && <p role="status" className="text-sm text-muted-foreground">Loading dossier activity…</p>}
     {error && <div className="space-y-3">
       <Alert variant="destructive" role="alert"><AlertDescription>{error.message}</AlertDescription></Alert>
       <Button type="button" variant="outline" size="sm" onClick={reload}>Try again</Button>
     </div>}
-    {!loading && !error && page?.nextBeforeSequence != null &&
+    </>}
+    {!loading && !error && !accessEnded && page?.nextBeforeSequence != null &&
       <Button type="button" variant="outline" size="sm" onClick={() => load(page.nextBeforeSequence)}>Load older revisions</Button>}
   </section>
 }

@@ -3,6 +3,8 @@ using Epic.Index.Lists;
 using Epic.Index.Pairing;
 using Epic.Index.Requests;
 using Epic.Mcp;
+using Epic.Mcp.Launch;
+using Epic.Modules.Index.Launch;
 using Epic.Modules.Index.Pairing;
 using Epic.Modules.Index.Publishing;
 using Epic.Modules.Index.Requests;
@@ -167,6 +169,15 @@ public sealed class IndexModule : IMcpModule
                 provider.GetRequiredService<IIndexDossiers>(), Offer: null),
             provider.GetKeyedService<IndexOperations>(IndexStorage.Connected), hostAddress, () => _host?.SignedInAs));
         server.Services.AddTransient<IndexReads>();
+        // The tool that opens the app carries these answers to a client whose app cannot call the tools itself.
+        server.Services.AddTransient<IAppLaunchAnswers, IndexLaunchAnswers>();
+        // In connected mode the same launch hands the app a ticket with which it reads from the host itself.
+        if (_host is { } connected)
+        {
+            server.Services.AddTransient<IAppHostView>(provider => new IndexHostView(connected,
+                provider.GetKeyedService<IIndexViewAccess>(IndexStorage.Connected), provider.GetRequiredService<ICapabilityAuthorization>(),
+                provider.GetRequiredService<ILogger<IndexHostView>>()));
+        }
         server.Services.TryAddSingleton<IIndexPairing>(static provider =>
         {
             IndexStorages storages = provider.GetRequiredService<IndexStorages>();

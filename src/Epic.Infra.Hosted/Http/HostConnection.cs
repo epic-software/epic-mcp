@@ -10,8 +10,8 @@ namespace Epic.Infra.Hosted.Http;
 /// <remarks>
 /// <para>The access token goes to the configured host and nowhere else: every address comes from
 /// <see cref="HostAddress.Resolve(string)"/>, and no redirect is followed. The token appears in no exception of this class.</para>
-/// <para>A read is sent once more after a failure that an immediate repeat can cure. A write is never repeated by
-/// itself, with one exception: the host carried nothing out for a request that it answered with 401, so after a
+/// <para>A read is sent once more after a failure that an immediate repeat can cure. A write, and a request that asks the
+/// host to issue something, is never repeated by itself, with one exception: the host carried nothing out for a request that it answered with 401, so after a
 /// renewed token that request is sent once more, whether it reads or writes. Each of the two repeats happens once
 /// for one request at most, so a read is sent three times at most and a write twice: a renewed token gives a read no
 /// second repeat for a failure of the first kind. Status 401 counts as soon as it arrives: its body is not read, so
@@ -118,6 +118,24 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
         return SendAsync(new(method, settings.Address.Resolve(path), JsonMediaType, json, maximumAnswerBytes), cancellationToken);
     }
 
+    /// <summary>
+    /// Asks the host to issue something with a POST that carries no body, and expects an answer of the media type that
+    /// it asks for.
+    /// </summary>
+    /// <remarks>
+    /// The host makes something for every such request, so it is not repeated after a failure, as a write is not. The
+    /// one repeat after a 401 is made, because the host carried nothing out for that request.
+    /// </remarks>
+    /// <param name="path">The absolute path, with escaped segments.</param>
+    /// <param name="accept">The media type to ask for.</param>
+    /// <param name="maximumAnswerBytes">The largest body to accept.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The answer, whatever its status.</returns>
+    /// <exception cref="HostSignInRequiredException">There is no sign-in that the host accepts.</exception>
+    /// <exception cref="HostUnavailableException">There is no usable answer.</exception>
+    public Task<HostAnswer> PostAsync(string path, string accept, int maximumAnswerBytes, CancellationToken cancellationToken) =>
+        SendAsync(new(HttpMethod.Post, settings.Address.Resolve(path), accept, null, maximumAnswerBytes), cancellationToken);
+
     private const string JsonMediaType = "application/json";
 
     private async Task<HostAnswer> SendAsync(Exchange exchange, CancellationToken cancellationToken)
@@ -128,7 +146,7 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
 
         // Each of the two repeats is allowed once for the whole request, whatever the order they come in. A renewed
         // token gives a read no second repeat for a transient failure, so a request is sent three times at most.
-        bool mayRepeat = exchange.Json is null;
+        bool mayRepeat = exchange.Method == HttpMethod.Get;
         bool mayRenew = true;
         while (true)
         {

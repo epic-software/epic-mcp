@@ -96,8 +96,8 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
     /// <inheritdoc/>
     public Task<Guid?> FindPageOwnerAsync(Guid pageId, CancellationToken cancellationToken) => (
         from pageRow in db.DossierRecordings
+        where pageRow.WorkspaceId == workspace && pageRow.RecordingId == pageId
         join dossierRow in db.Dossiers on pageRow.DossierRowId equals dossierRow.DossierRowId
-        where pageRow.RecordingId == pageId && dossierRow.WorkspaceId == workspace
         select (Guid?)dossierRow.DossierId).SingleOrDefaultAsync(cancellationToken);
 
     /// <inheritdoc/>
@@ -217,7 +217,7 @@ internal sealed class DossierRepository(IndexDataContext db, Guid workspace, str
         {
             if (pin.IsNewPage)
             {
-                db.DossierRecordings.Add(PageRowMapper.ToRow(pin.Page.Id, dossierRowId));
+                db.DossierRecordings.Add(PageRowMapper.ToRow(pin.Page.Id, dossierRowId, workspace));
             }
 
             if (pin.RetainedRevisionId is { } retained)

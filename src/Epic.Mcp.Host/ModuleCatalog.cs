@@ -27,9 +27,12 @@ public static class ModuleCatalog
     /// <returns>The registrations of the release, with the default app configuration of a standalone installation.</returns>
     public static IReadOnlyList<ModuleRegistration> Registrations(string databasePath) => ForApp(["workspace"], null, databasePath);
 
+    // Only the Index view reads from the host itself, so an installation without it keeps the resource of a standalone one.
+    // The resource declares the origin as a browser writes it, the same text that the launch of the Index view hands the app.
     internal static IReadOnlyList<ModuleRegistration> ForApp(string[] enabled, string? defaultModule, string databasePath, HostSettings? hosted = null) => Array.AsReadOnly<ModuleRegistration>(
     [
-        new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(databasePath, enabled, defaultModule, indexConnected: hosted is not null)),
+        new(WorkspaceModule.ModuleId, [], () => new WorkspaceModule(databasePath, enabled, defaultModule, indexConnected: hosted is not null,
+            hostOrigin: enabled.Contains(IndexModule.ModuleId) ? hosted?.Address.BrowserOrigin : null)),
         new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => LocalIndexModule.Create(databasePath, hosted)),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
         new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule(databasePath)),

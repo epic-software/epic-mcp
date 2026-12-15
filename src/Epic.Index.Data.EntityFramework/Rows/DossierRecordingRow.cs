@@ -14,4 +14,9 @@ internal sealed class DossierRecordingRow
     /// The dossier that owns the page.
     /// </summary>
     public required Guid DossierRowId { get; init; }
+
+    /// <summary>
+    /// The workspace of the dossier that owns the page.
+    /// </summary>
+    public required Guid WorkspaceId { get; init; }
 }

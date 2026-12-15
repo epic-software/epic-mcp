@@ -964,7 +964,7 @@ public sealed class IndexTextComparisonTests : IDisposable
         }
 
         /// <inheritdoc/>
-        protected override void StagePayload(Guid workspaceId, string shortKey, string documentId, ReadOnlyMemory<byte> bytes) =>
+        protected internal override void StagePayload(Guid workspaceId, string shortKey, string documentId, ReadOnlyMemory<byte> bytes) =>
             DocumentPayloadTable.Stage(this, workspaceId, shortKey, documentId, bytes);
     }
 }

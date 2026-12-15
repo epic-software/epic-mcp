@@ -91,6 +91,12 @@ public static class IndexContractOperations
     public const string ReadDocumentOriginal = "readDocumentOriginal";
 
     /// <summary>
+    /// Issues a short-lived, read-only ticket with which the page of the Epic app reads the indexes of the signed-in
+    /// person from the view surface of the host. A host that does not state it issues none, and that is no failure.
+    /// </summary>
+    public const string IssueViewTicket = "issueViewTicket";
+
+    /// <summary>
     /// The six operations of the first slice, which a host without an answer of its own is taken to offer.
     /// </summary>
     public static IReadOnlyList<string> FirstSlice { get; } = [Catalog, Sources, CreateIndex, CreateFolder, Upload, ReadDocument];
@@ -101,6 +107,6 @@ public static class IndexContractOperations
     public static IReadOnlyList<string> All { get; } =
     [
         Catalog, Sources, CreateIndex, CreateFolder, Upload, ReadDocument, ListDossiers, ReadDossier, ReadDossierPage, ReadDossierSource,
-        ReadDossierDraft, ReadDossierActivity, SaveDossier, UploadDossierSource, AdmitDocument, ReadDocumentOriginal
+        ReadDossierDraft, ReadDossierActivity, SaveDossier, UploadDossierSource, AdmitDocument, ReadDocumentOriginal, IssueViewTicket
     ];
 }

@@ -10,6 +10,7 @@ import { Input } from "@epic/web-ui/components/input"
 import { saveDossier } from "./dossier-save"
 import { DossierEditor, type DossierReloadResult } from "./dossier-editor"
 import { DossierReader } from "./dossier-reader"
+import { NotRead, useHostAccessEnded } from "./host-ended"
 import type { DossierUploadDraft } from "./dossier-upload"
 import { IndexLayout } from "./index-layout"
 import type { IndexDossiers } from "./index-dossiers"
@@ -56,6 +57,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
   const [query, setQuery] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
+  const accessEnded = useHostAccessEnded()
 
   const editing = Boolean(draft)
   useModelContext("detail", dossierContext(draft ? {
@@ -74,7 +76,7 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
 
   function sourceFeedback(index: KnowledgeIndex) {
     const failure = sourceErrors?.get(indexKey(index))
-    return failure && <div className="space-y-2">
+    return failure && !accessEnded && <div className="space-y-2">
       <Alert variant="destructive" role="alert"><AlertDescription>{failure}</AlertDescription></Alert>
       <Button type="button" variant="outline" onClick={() => void readSources(index)}>Retry sources</Button>
     </div>
@@ -226,8 +228,8 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
     </section>
   </IndexLayout>
 
-  const failure = error &&
-    <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>
+  const failure = error && (accessEnded ? <NotRead />
+    : <Alert variant="destructive" role="alert"><AlertDescription>{error}</AlertDescription></Alert>)
 
   const term = query.trim().toLowerCase()
   const count = indexes.reduce((total, index) => {
@@ -265,7 +267,8 @@ export function DossierPanel({ sidebar, actions, crumbs, catalogFeedback, worksp
                   onClick={() => create(index)}><Plus aria-hidden /> Create dossier</Button>
               </div>
             </div>
-            {!group || group.state === "loading" ? <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading dossiers…</p>
+            {accessEnded && group?.state !== "ready" && group?.state !== "unavailable" ? <NotRead className="px-5 py-4 text-sm text-muted-foreground" />
+              : !group || group.state === "loading" ? <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading dossiers…</p>
               : group.state === "failed" ? <div className="space-y-3 border-b px-5 py-4">
                 <Alert variant="destructive" role="alert"><AlertDescription>{group.error}</AlertDescription></Alert>
                 <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => readGroup(index)}>Try again</Button>

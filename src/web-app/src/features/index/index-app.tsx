@@ -1,8 +1,9 @@
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { indexPageContext } from "./model-context"
 import { createToolRead, useToolRead } from "@epic/web-ui/tool-read"
+import { ToolError } from "@epic/web-ui/tools"
 import { DraftMarker, useDraftSignal, usePageHome, useReportedDraft, useViewOnScreen } from "@epic/web-ui/chrome/leave-guard"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react"
 import { BookOpen, ChevronRight, FileText, Folder, FolderPlus, LayoutDashboard, ListChecks, Plus, RefreshCw, Upload } from "lucide-react"
 
 import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
@@ -16,6 +17,9 @@ import { Textarea } from "@epic/web-ui/components/textarea"
 
 import { indexDestination, indexKey, indexView, indexWorkspace, sourceView, type IndexCatalog, type IndexDocument, type IndexLocation, type IndexScope } from "./index-navigation"
 import type { IndexGateway } from "./gateway"
+import { hostViewEndedCode, hostViewEndedMessage, hostViewFailedCode, hostViewThrottledCode, type HostReads } from "./host-reads"
+import { createLiveReads, inBatches, liveListTargets } from "./live-reads"
+import { HostAccessEnded, NotRead } from "./host-ended"
 import { createIndexSources } from "./index-sources"
 import { indexHref } from "./routes"
 import { useDeferredPage } from "../../lib/deferred-page"
@@ -46,21 +50,24 @@ type ReadVisit = {
 
 type SourcesVisit = { key: string; abort: AbortController; started: boolean }
 
-function DocumentReader({ document, markdown, error }: { document: IndexDocument; markdown?: string; error?: string }) {
+function DocumentReader({ document, markdown, error, ended }: { document: IndexDocument; markdown?: string; error?: string; ended: boolean }) {
   return <article aria-label={document.title}>
     <header className="mb-7 border-b pb-4">
       <h1 className="text-2xl font-semibold tracking-tight">{document.title}</h1>
       <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><FileText className="size-4" aria-hidden />{document.originalFileName}</p>
       <div className="mt-2 empty:hidden"><LocalCopyMark kind="document" id={document.id} /></div>
     </header>
-    {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
+    {ended && markdown === undefined ? <NotRead />
+      : error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>
       : markdown === undefined ? <p role="status" className="text-sm text-muted-foreground">Loading Markdown…</p>
       : <UploadedMarkdown markdown={markdown} emptyMessage="This document is empty." />}
   </article>
 }
 
-export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, discoverWorkspace, preferredWorkspaceId, preferredOwner, fixedOwner, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace, onOpenIndex }: {
+export function IndexApp({ gateway, live, requestedWorkspaceId, heldWorkspaceId, discoverWorkspace, preferredWorkspaceId, preferredOwner, fixedOwner, workspaceUnavailable, route, hash, onRoute, onWorkspaces, onDraftChange, onCreatedWorkspace, onOpenIndex }: {
   gateway: IndexGateway
+  /** The host reads that answer this storage's lists, when the client does not run the app's calls. The lists then follow the host. */
+  live?: Pick<HostReads, "ended" | "onEnded">
   requestedWorkspaceId?: string
   heldWorkspaceId?: string
   discoverWorkspace: boolean
@@ -86,10 +93,13 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
   const sourcesVisit = useRef<SourcesVisit>(null)
   const [refreshing, setRefreshing] = useState(false)
   // A host may not offer dossiers. Its pages find out with one read, and after a refusal they ask for no more lists.
-  const { groups, read: readDossiers, remember: rememberDossier } = useIndexDossiers(callIndex, gateway.named === "connected")
+  const { groups, read: readDossiers, remember: rememberDossier, stateOf: dossierState, fail: failDossiers } = useIndexDossiers(callIndex, gateway.named === "connected")
 
+  // Every read that the person or a navigation starts makes the answer of a background re-read from before it stale.
+  const liveReads = useMemo(() => createLiveReads(), [])
   const catalogRead = useToolRead(["index_catalog"], signal => callIndex("catalog", {}, signal), {
-    keepLastOn: error => error.kind === "transport" || error.code === "MOD101" || error.code === "MOD107",
+    keepLastOn: error => error.kind === "transport" || error.code === "MOD101" || error.code === "MOD107"
+      || error.code === hostViewEndedCode || error.code === hostViewThrottledCode || error.code === hostViewFailedCode,
   })
   const { data: catalog, error: catalogError, update: updateRead } = catalogRead
   const loadError = catalogError?.message
@@ -239,39 +249,55 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
 
   async function readSourceView(target: IndexScope) {
     const scope = sourcesVisit.current
-    if (!scope || readVisit.current?.refreshing) return
+    if (!scope || readVisit.current?.refreshing || live?.ended()) return
+    liveReads.foreground()
     await refreshSources(target, scope.abort.signal).catch(() => undefined)
   }
 
-  const loadDossierLists = useCallback((scope: ReadVisit, targets: readonly IndexScope[], force: boolean) => {
+  const loadDossierLists = useCallback(async (scope: ReadVisit, targets: readonly IndexScope[], force: boolean) => {
     const keys = JSON.stringify(targets.map(indexKey))
-    if (!force && scope.dossierKeys === keys) return []
+    if (!force && scope.dossierKeys === keys) return
     scope.dossierKeys = keys
-    return targets.map(target => readDossiers(target, scope.abort.signal))
-  }, [readDossiers])
+    // After the access to the host has ended no list can be read; the page says so once.
+    if (live?.ended()) return
+    liveReads.foreground()
+    // At most four lists are read at once. The host allows a person a limited number of requests a minute: once it
+    // says there were too many, the lists not yet asked for are not sent and show that failure, with its retry.
+    let throttled: string | undefined
+    await inBatches(targets, 4, async target => {
+      if (scope.abort.signal.aborted) return
+      if (throttled !== undefined) return failDossiers(target, throttled)
+      const failure = await readDossiers(target, scope.abort.signal)
+      if (failure instanceof ToolError && failure.code === hostViewThrottledCode) throttled = failure.message
+    })
+  }, [failDossiers, live, liveReads, readDossiers])
 
   const loadDocument = useCallback((scope: ReadVisit, target: IndexScope, document: IndexDocument, force: boolean) => {
-    if (scope.abort.signal.aborted || (!force && scope.documentId === document.id)) return
+    if (scope.abort.signal.aborted || (!force && scope.documentId === document.id) || live?.ended()) return
     scope.documentId = document.id
+    // No background re-read reads a document, so this read makes none of their answers stale.
     return documentStore.load(signal => callIndex("read", {
       workspaceId: target.workspaceId, shortKey: target.shortKey, documentId: document.id,
     }, signal), undefined, scope.abort.signal)
-  }, [callIndex, documentStore])
+  }, [callIndex, documentStore, live])
 
   const loadSources = useCallback(async (scope: ReadVisit, target: IndexScope, force: boolean) => {
+    if (live?.ended()) return
     const key = indexKey(target)
     if (!force) {
       const visit = sourcesVisit.current
       if (!visit || visit.key !== key || visit.started || scope.sourcesKey === key) return
       visit.started = true
+      liveReads.foreground()
       await refreshSources(target, visit.abort.signal).catch(() => undefined)
       return
     }
     scope.sourcesKey = key
+    liveReads.foreground()
     await refreshSources(target, scope.abort.signal).catch(() => undefined)
     const visit = sourcesVisit.current
     if (!scope.abort.signal.aborted && visit?.key === key) visit.started = true
-  }, [refreshSources])
+  }, [live, liveReads, refreshSources])
 
   useEffect(() => {
     const scope = readVisit.current
@@ -284,7 +310,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
         void loadSources(scope, sourcesIndex, false)
         if (activeDocument) void loadDocument(scope, sourcesIndex, activeDocument, false)
       } else if (showDossierLists) {
-        void Promise.allSettled(loadDossierLists(scope, dossierIndexes, false))
+        void loadDossierLists(scope, dossierIndexes, false)
       }
     })
     return () => { obsolete = true }
@@ -292,13 +318,16 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
 
   function retryDossiers(target: IndexScope) {
     const scope = readVisit.current
-    if (scope && !scope.refreshing) void readDossiers(target, scope.abort.signal)
+    if (!scope || scope.refreshing) return
+    liveReads.foreground()
+    void readDossiers(target, scope.abort.signal)
   }
 
   // A fetch or a publish can change what this storage holds of an index. The first one makes the index there, and a
   // catalog that was read before it does not have that index yet.
   function rereadIndex(target: IndexScope) {
     if (!catalog?.indexes.some(item => indexKey(item) === indexKey(target))) {
+      liveReads.foreground()
       catalogRead.reload()
       return
     }
@@ -331,9 +360,12 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
     if (!scope || scope.refreshing || toolbarBusy || catalogRead.status === "loading") return
     scope.refreshing = true
     setRefreshing(true)
+    liveReads.refreshed()
     try {
       const snapshot = await catalogRead.refresh(scope.abort.signal)
       if (scope.abort.signal.aborted || !snapshot?.data) return
+      // After the access to the host has ended no read can succeed, and the page says so once.
+      if (live?.ended()) return
       const { data } = snapshot
       const owner = indexWorkspace(data.workspaces, shownRequest, shown.discoverWorkspace, preferredWorkspaceId)
       const target = indexView(data, location, owner?.id)
@@ -345,13 +377,85 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
         const { activeDocument: document } = sourceView(target.index, location, currentSources)
         if (document) await loadDocument(scope, target.index, document, true)
       } else {
-        await Promise.allSettled(loadDossierLists(scope, target.dossierIndexes, true))
+        await loadDossierLists(scope, target.dossierIndexes, true)
       }
     } finally {
       scope.refreshing = false
       if (readVisit.current === scope) setRefreshing(false)
     }
   }
+  // Host reads are current, so while this page is in view it re-reads in the background: the catalog, and then on the
+  // dashboard and on an index the dossier lists it shows, or on the sources of an index that index's sources list (not
+  // the open document). With more than 20 indexes shown it reads only the lists that were never asked for, at most 20, so
+  // a re-read stays within the requests a minute that the host allows a person; new and removed indexes still appear, and
+  // the other lists follow on Refresh or navigation. It re-reads every minute, and when the window regains focus or comes
+  // into view, at most once in 30 seconds after the last re-read or Refresh. A re-read keeps what is shown until its answer arrives and
+  // shows no progress, leaves a read in flight alone, and shows its answer only when no other read started after it. A
+  // failure keeps what is shown too, and only the end of the access is reported, because then no later re-read can succeed.
+  const [liveEnded, setLiveEnded] = useState("")
+  // The host reads say when any read meets the end of the access, so the page says so at once, whichever read met it.
+  useEffect(() => {
+    if (!live) return
+    const end = () => setLiveEnded(hostViewEndedMessage)
+    const stop = live.onEnded(end)
+    if (live.ended()) end()
+    return stop
+  }, [live])
+  const liveReading = useRef(false)
+  const rereadLive = useEffectEvent(async () => {
+    const scope = readVisit.current
+    if (!live || liveReading.current || !scope || scope.refreshing || toolbarBusy || catalogRead.status === "loading") return
+    if (live.ended()) {
+      setLiveEnded(hostViewEndedMessage)
+      return
+    }
+    const started = liveReads.begin()
+    if (started === undefined) return
+    const latest = () => liveReads.latest(started) && !scope.abort.signal.aborted && !scope.refreshing
+    liveReading.current = true
+    try {
+      const data = await callIndex("catalog", {}, scope.abort.signal)
+      if (!latest()) return
+      updateRead(data)
+      const owner = indexWorkspace(data.workspaces, shownRequest, shown.discoverWorkspace, preferredWorkspaceId)
+      const target = indexView(data, location, owner?.id)
+      if (location.view === "sources") {
+        if (target.index) await sourceState.refresh(target.index, scope.abort.signal, { quiet: true, latest }).catch(() => undefined)
+        return
+      }
+      scope.dossierKeys = JSON.stringify(target.dossierIndexes.map(indexKey))
+      // A list that is shown is not read again once another read started (the read itself checks `latest`); an index
+      // without a list still gets one.
+      await inBatches(liveListTargets(target.dossierIndexes, dossierState), 4,
+        index => readDossiers(index, scope.abort.signal, { quiet: true, latest }))
+    } catch {
+      // A failed re-read keeps what is shown. The end of the access reaches the page through the host reads.
+    } finally {
+      liveReading.current = false
+    }
+  })
+  useEffect(() => {
+    if (!live || liveEnded) return
+    let inView = true
+    const reread = () => { if (inView && document.visibilityState === "visible") void rereadLive() }
+    // A widget that is scrolled out of the conversation, such as one of an earlier answer, does not read.
+    const observer = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+      const visible = entries.some(entry => entry.isIntersecting)
+      const entering = visible && !inView
+      inView = visible
+      if (entering) reread()
+    }) : undefined
+    observer?.observe(document.body)
+    const timer = setInterval(reread, 60_000)
+    window.addEventListener("focus", reread)
+    document.addEventListener("visibilitychange", reread)
+    return () => {
+      clearInterval(timer)
+      observer?.disconnect()
+      window.removeEventListener("focus", reread)
+      document.removeEventListener("visibilitychange", reread)
+    }
+  }, [live, liveEnded])
   // While its own refresh runs the button stays focusable and only reports that it is busy, so keyboard focus is not lost.
   // The dossier reader and editor have no refresh: they show one opened revision or an unsaved draft, and reopening reads again.
   const refreshAction = <>
@@ -362,8 +466,8 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
     </Button>
     {refreshing && <p role="status" className="sr-only">Refreshing Index…</p>}
   </>
-  const catalogFeedback = loadError && <div className="p-5">
-    <Alert variant="destructive" role="alert"><AlertDescription>{loadError}</AlertDescription></Alert>
+  const catalogFeedback = (liveEnded || loadError) && <div className="p-5">
+    <Alert variant="destructive" role="alert"><AlertDescription>{liveEnded || loadError}</AlertDescription></Alert>
   </div>
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -507,13 +611,15 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
         </>}
       </>
 
-  const fallback = !catalog ? !loadError && <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
+  const fallback = !catalog ? !loadError && !liveEnded && <p role="status" className="p-5 text-sm text-muted-foreground">Loading Index…</p>
         : index ? <>
-          {activeSourceError && <div className="space-y-3 px-5 py-4">
-            <Alert variant="destructive" role="alert"><AlertDescription>{activeSourceError}</AlertDescription></Alert>
-            <Button type="button" variant="outline" size="sm" onClick={() => void readSourceView(index)}>Try again</Button>
-          </div>}
-          {!indexSources && !activeSourceError && <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading sources…</p>}
+          {liveEnded ? !indexSources && <NotRead className="px-5 py-4 text-sm text-muted-foreground" /> : <>
+            {activeSourceError && <div className="space-y-3 px-5 py-4">
+              <Alert variant="destructive" role="alert"><AlertDescription>{activeSourceError}</AlertDescription></Alert>
+              <Button type="button" variant="outline" size="sm" onClick={() => void readSourceView(index)}>Try again</Button>
+            </div>}
+            {!indexSources && !activeSourceError && <p role="status" className="px-5 py-4 text-sm text-muted-foreground">Loading sources…</p>}
+          </>}
           <div className="min-w-0 px-5 py-6">
             {uploadNotice && <p role="status" className="mb-4 text-sm text-muted-foreground">{uploadNotice}</p>}
             {pendingUploads.some(upload => indexKey(upload.result.receipt.destination) === indexKey(index)) &&
@@ -521,7 +627,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
                 setBusy(true)
                 try { await refreshUpload(index) } finally { setBusy(false) }
               }}>Refresh uploaded document</Button>}
-            {activeDocument ? <DocumentReader document={activeDocument} markdown={documentRead.data?.markdown} error={documentRead.error?.message} />
+            {activeDocument ? <DocumentReader document={activeDocument} markdown={documentRead.data?.markdown} error={documentRead.error?.message} ended={Boolean(liveEnded)} />
               : <section>
                 <h1 className="text-lg font-semibold">Sources</h1>
                 {index.description && <p className="mt-1 text-sm text-muted-foreground">{index.description}</p>}
@@ -540,7 +646,7 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
         </div>
 
   const indexDossiers = index && groups.get(indexKey(index))
-  return <LocalCopy storage={gateway.named} location={location} index={index} workspace={workspace} sources={indexSources}
+  return <HostAccessEnded value={Boolean(liveEnded)}><LocalCopy storage={gateway.named} location={location} index={index} workspace={workspace} sources={indexSources}
     dossiers={indexDossiers?.state === "ready" ? indexDossiers.dossiers : undefined} busy={toolbarBusy} onChanged={rereadIndex}
     onOpenIndex={onOpenIndex}>
     <DraftMarker label="Index" dirty={hasDraft} />
@@ -605,5 +711,5 @@ export function IndexApp({ gateway, requestedWorkspaceId, heldWorkspaceId, disco
         </form>
       </DialogContent>
     </Dialog>
-  </LocalCopy>
+  </LocalCopy></HostAccessEnded>
 }

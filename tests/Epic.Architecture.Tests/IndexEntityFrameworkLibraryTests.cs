@@ -62,7 +62,8 @@ public sealed class IndexEntityFrameworkLibraryTests
     }
 
     /// <summary>
-    /// Requires that the library publishes operations, the base context and the model, and keeps its rows, their
+    /// Requires that the library publishes operations, the base context, the model and the names of the index of the
+    /// owners of pages, which a storage recognises in the errors of its database, and keeps its rows, their
     /// configurations, row mappers and stored formats internal.
     /// </summary>
     [Test]
@@ -84,6 +85,7 @@ public sealed class IndexEntityFrameworkLibraryTests
             "IndexRepository",
             "IndexSession",
             "IndexStorageModel",
+            "PageOwnerIndex",
             "SummaryRequest",
             "SummaryRequestStore",
         ], CollectionOrdering.Matching);

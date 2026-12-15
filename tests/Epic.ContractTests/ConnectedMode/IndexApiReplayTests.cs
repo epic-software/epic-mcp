@@ -39,6 +39,7 @@ public sealed class IndexApiReplayTests : IDisposable
     [Arguments("dossiers")]
     [Arguments("original bytes and dossiers")]
     [Arguments("admission")]
+    [Arguments("view tickets")]
     [Arguments("everything")]
     public async Task Fixtures_OfTheOperationsThatAHostStates_AreAnsweredAsTheFilesHold(string parts, CancellationToken cancellationToken)
     {
@@ -82,6 +83,7 @@ public sealed class IndexApiReplayTests : IDisposable
         "dossiers" => [.. IndexContractOperations.All.Except([IndexContractOperations.AdmitDocument, IndexContractOperations.ReadDocumentOriginal])],
         "original bytes and dossiers" => [.. IndexContractOperations.All.Except([IndexContractOperations.AdmitDocument])],
         "admission" => [.. IndexContractOperations.FirstSlice, IndexContractOperations.AdmitDocument],
+        "view tickets" => [.. IndexContractOperations.FirstSlice, IndexContractOperations.IssueViewTicket],
         "everything" => IndexContractOperations.All,
         _ => throw new InvalidOperationException($"No host is known with {parts}.")
     };
@@ -106,6 +108,7 @@ public sealed class IndexApiReplayTests : IDisposable
     private static string OperationOf(string method, string path) => (method, path.Split('/')[3..]) switch
     {
         ("GET", ["catalog"]) => IndexContractOperations.Catalog,
+        ("POST", ["view-tickets"]) => IndexContractOperations.IssueViewTicket,
         ("POST", [_]) => IndexContractOperations.CreateIndex,
         ("POST", [_, _, "folders"]) => IndexContractOperations.CreateFolder,
         ("GET", [_, _, "sources"]) => IndexContractOperations.Sources,

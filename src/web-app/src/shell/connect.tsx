@@ -4,15 +4,38 @@ import { useApp } from "@modelcontextprotocol/ext-apps/react"
 
 import { ModelContextProvider } from "@epic/web-ui/components/model-context"
 import { ThemeProvider } from "@epic/web-ui/components/theme-provider"
+import { Alert, AlertDescription } from "@epic/web-ui/components/alert"
 import { Button } from "@epic/web-ui/components/button"
 import { viewIds } from "@epic/web-ui/router"
 import { createScope, type Scope } from "@epic/web-ui/scope"
 import { EpicShell } from "./epic-shell"
 import { readEpicLaunch, toolError, type EpicLaunch } from "./launch"
+import { provideLaunchReads, type LaunchReads } from "./launch-reads"
 import { createShellScopes, type ShellScopes } from "./scopes"
 
+type Launch = LaunchReads & { entry: EpicLaunch; revision: number; scopes: ShellScopes }
+
+function ReadTime({ at }: { at: string }) {
+  return <time dateTime={at}>{new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</time>
+}
+
+/** Only a client that does not run the app's calls gets a notice, and only when the launch gave the app another way to read. */
+function clientNotice({ answersReadAt, readsHost }: Pick<Launch, "answersReadAt" | "readsHost">) {
+  if (readsHost) return <Alert role="status"><AlertDescription>
+    This client does not offer Epic its tools. Epic reads connected indexes from the host itself.
+    {answersReadAt !== undefined && <> Local indexes show what Epic read at <ReadTime at={answersReadAt} />.</>}
+    {" "}Changes need a request in the chat.
+  </AlertDescription></Alert>
+  if (answersReadAt === undefined) return undefined
+  return <Alert role="status"><AlertDescription>
+    This client does not offer Epic its tools, so Epic cannot load data itself. The opening page shows what Epic read
+    at <ReadTime at={answersReadAt} />.
+    Other pages and newer data need a request in the chat.
+  </AlertDescription></Alert>
+}
+
 export function ConnectEpic() {
-  const [launch, setLaunch] = useState<{ entry: EpicLaunch; revision: number; scopes: ShellScopes }>()
+  const [launch, setLaunch] = useState<Launch>()
   const launchScope = useRef<Scope>(undefined)
   const [launchError, setLaunchError] = useState("")
   const [host, setHost] = useState<McpUiHostContext>()
@@ -24,6 +47,8 @@ export function ConnectEpic() {
     strict: true,
     onAppCreated(app) {
       app.addEventListener("toolresult", result => {
+        const reads = provideLaunchReads(app, result._meta)
+
         const entry = !result.isError && readEpicLaunch(result.structuredContent)
         // A launch from the host replaces the shell, so it ends everything the previous launch held.
         launchScope.current?.end()
@@ -37,7 +62,7 @@ export function ConnectEpic() {
         // The scopes below the launch are made here too. No render makes a scope, so neither StrictMode
         // nor a retry after a render error can leave a second set behind.
         const scopes = createShellScopes(scope, viewIds)
-        setLaunch(current => ({ entry, revision: (current?.revision ?? 0) + 1, scopes }))
+        setLaunch(current => ({ ...reads, entry, revision: (current?.revision ?? 0) + 1, scopes }))
         setLaunchError("")
       })
     },
@@ -81,6 +106,7 @@ export function ConnectEpic() {
 
   return <ThemeProvider hostTheme={host?.theme}><ModelContextProvider app={app}>
     <EpicShell key={launch.revision} launch={launch.entry} scopes={launch.scopes} bridge={app}
-      displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>} />
+      displayControl={<>{display}{displayError && <p role="status">{displayError}</p>}</>}
+      notice={clientNotice(launch)} />
   </ModelContextProvider></ThemeProvider>
 }

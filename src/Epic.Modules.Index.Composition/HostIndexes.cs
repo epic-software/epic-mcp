@@ -23,6 +23,9 @@ internal sealed class HostIndexes(HostSettings settings) : IIndexHostProvider
     public string Address { get; } = settings.Address.ToString();
 
     /// <inheritdoc/>
+    public string? PageOrigin { get; } = settings.Address.BrowserOrigin;
+
+    /// <inheritdoc/>
     public IDisposable BeginOperation() => SignInScope.Begin();
 
     /// <inheritdoc/>

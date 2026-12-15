@@ -20,23 +20,25 @@ import { settingsHref } from "../features/workspace/routes"
 import { createWorkspaceTools } from "../features/workspace/workspace-tools"
 import { useWorkspaceLaunch } from "./workspace-launch"
 
-export function EpicShell({ launch, scopes, bridge, displayControl }: {
+export function EpicShell({ launch, scopes, bridge, displayControl, notice }: {
   launch: EpicLaunch
   /** The scopes of this launch. The handler of the launch result made them, and the handlers below end and replace them. */
   scopes: ShellScopes
   bridge: EpicBridge
   displayControl?: ReactNode
+  /** A notice about the whole app, such as a client that does not let Epic load data. */
+  notice?: ReactNode
 }) {
   const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable, connected: launch.indexConnected }),
     [launch.enabledModules, launch.reviewsAvailable, launch.indexConnected])
   if (!launch.module || !views.length) return <p className="p-6" role="status">
     No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, <code>backlog</code>, or a comma-separated combination, then restart Epic.
   </p>
-  return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={launch.module} views={views} displayControl={displayControl} />
+  return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={launch.module} views={views} displayControl={displayControl} notice={notice} />
 }
 
-function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl }: {
-  launch: EpicLaunch; scopes: ShellScopes; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; displayControl?: ReactNode
+function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl, notice }: {
+  launch: EpicLaunch; scopes: ShellScopes; bridge: EpicBridge; initialView: ViewId; views: EpicView[]; displayControl?: ReactNode; notice?: ReactNode
 }) {
   const routes = useEpicRoutes(initialView, views)
   // A new page in the same view starts at the top. A module switch leaves the scroll position alone.
@@ -139,7 +141,7 @@ function OpenedEpic({ launch, scopes, bridge, initialView, views, displayControl
     <PageHeaderControls.Provider value={<WorkspaceControls workspace={workspace} linkContext={linkContext} canLinkWorkspaces={launch.canLinkWorkspaces}
       selection={selection} blocked={blocked} showWorkspaceLinks={showWorkspaceLinks} displayControl={displayControl} />}>
     <EpicChrome home={routes.active.home} navigation={navigation} settings={settings}
-      appSelector={<AppSelector views={views} active={routes.active.id} selectView={routes.select} />} onNavigate={leavePage}>
+      appSelector={<AppSelector views={views} active={routes.active.id} selectView={routes.select} />} onNavigate={leavePage} notice={notice}>
       {views.map(view => {
         const active = view.id === routes.active.id
         const hash = active ? routes.pageHash : routes.routes[view.id]
