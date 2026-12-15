@@ -131,6 +131,7 @@ Select which optional modules to load with the comma-separated `MCP_MODULES` var
 | `reviews` | PR reviews, Flags, and Findings. Requires `workspace-catalog`. |
 | `index` | Knowledge indexes, documents, and dossiers. |
 | `workspace-catalog` | Workspace and repository discovery. |
+| `backlog` | [Proposals and milestone planning](backlog.md), including gates, shared requirements and evidence. |
 | `designer` | Context definitions, scenarios, process flows, requirements, and implementation evidence. |
 
 The installer’s printed registration enables `reviews,index,workspace-catalog`. Add `designer` only if the selected package includes it and you want to test it. Use the app switcher to change views. Clients can request a view with `epic_open`, or set `MCP_DEFAULT_MODULE` to select the initial view. Use `epic_open` with `module: index` to open Index.
@@ -197,7 +198,7 @@ In the Epic app, read suggestions from `repository_commits_list` under `structur
 After `./epic.ps1 setup` creates the named launcher, open the workspace in PowerShell:
 
 ```powershell
-./epic.ps1 workspace  # Alternatively: ./epic.ps1 index or ./epic.ps1 designer
+./epic.ps1 workspace  # Also available with index, designer or backlog
 ```
 
 For a standalone source publish without a named launcher, point it at the published directory and its prepared database:

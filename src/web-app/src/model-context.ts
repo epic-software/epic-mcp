@@ -9,12 +9,13 @@ function workspaceItem(workspace: Named, selectionSource?: WorkspaceSelectionSou
 
 // Which Epic module the person is in, and the workspace it works on. Index names its own workspace on its page.
 export function epicModuleContext({ module, workspace, setup, selectionSource }: {
-  module: "workspace" | "index" | "designer" | null
+  module: "workspace" | "index" | "designer" | "backlog" | null
   workspace?: Named
   setup?: boolean
   selectionSource?: WorkspaceSelectionSource
 }): ModelContextPart | undefined {
   if (!module) return undefined
+  if (module === "backlog") return { view: "Backlog" }
   if (module === "index") return { view: "Index" }
   return {
     view: module === "designer" ? "Designer" : setup ? "Workspace setup" : "Workspace",

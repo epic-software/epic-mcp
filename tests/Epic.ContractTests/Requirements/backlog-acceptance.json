@@ -1,0 +1,52 @@
+{
+  "requirements": {
+    "backlog-scenario": {
+      "suite": "process",
+      "description": "A shared requirement authored in Backlog appears in Designer. An existing business scenario can be linked and unlinked before any flow or step exists."
+    },
+    "backlog-review": {
+      "suite": "domain",
+      "description": "Implementation cannot substitute for verification. Expired and superseded proof stays in history. A repeated test code has independent gate results. Only a named gate may be waived with a reason. Reopening and approving the same gate again requires a fresh milestone review."
+    },
+    "backlog-integrity": {
+      "suite": "domain",
+      "description": "Reject circular dependencies, unfinished prerequisite work on completion, premature blockers, missing mapping provenance and mappings whose removal would orphan tests."
+    },
+    "backlog-connected-planning": {
+      "suite": "browser",
+      "description": "Backlog opens the connected workspace first. After an uncertain change the draft is held for an identical retry. Switching storage keeps private and shared items separate, including when both workspaces have the same ID. Back and Forward keep an open draft in its original storage until the user chooses to discard it."
+    },
+    "REQ-BLG01": {
+      "suite": "contract",
+      "description": "The signed-in host owns its catalogue, wording, observations, scoped decisions and named baselines. Exact replay returns the same receipt. Stale edits and conflicting replays fail. Acceptance requires verified obligations and finished blockers. Changed wording invalidates dependent evidence and approvals."
+    },
+    "REQ-BLG02": {
+      "suite": "contract",
+      "description": "Refused actions, unsupported hosts and invalid receipts do not write locally. Connected writes require permission to share. A malformed success leaves the outcome unknown."
+    },
+    "backlog-boundaries": {
+      "suite": "architecture",
+      "description": "Backlog depends on the Workspace and Designer contracts. Its application has no adapter dependencies. Its SQL adapter owns plan persistence without referencing another feature's SQL implementation."
+    },
+    "backlog-registration": {
+      "suite": "unit",
+      "description": "The built-in module catalogue registers Backlog after Designer. Selection enables Workspace without requiring Designer or Index."
+    },
+    "backlog-module-selection": {
+      "suite": "contract",
+      "description": "MCP names and advertised views include backlog. The launcher refuses unknown views and lists enabled views in order. All nested tool records have descriptions. Index and Backlog expose separate local pages only on a connected installation. Explicit launch respects view order and the configured default. Index and Backlog refuse a local workspace restriction in connected mode and give the sign-in command when no credential is available."
+    },
+    "backlog-summary": {
+      "suite": "web",
+      "description": "Count a shared requirement once, preserve verification per gate, count stale proof as open, and separate additions, removals and changed terms in a milestone comparison."
+    },
+    "backlog-wire": {
+      "suite": "contract",
+      "description": "All five planning tools have a connected response captured from the host and parsed with the same functions as the app. A response must identify its storage, workspace and submitted operation before the app treats an edit as saved."
+    },
+    "backlog-published": {
+      "suite": "published",
+      "description": "The published app persists proposals, milestone gates, Designer requirement mappings, evidence and decisions through the real MCP bridge and reloads them from a prepared database. A required mapping keeps a verified gate blocked until its own evidence is verified. A signed-out connected launch shows the host sign-in command and requires explicit local selection."
+    }
+  }
+}

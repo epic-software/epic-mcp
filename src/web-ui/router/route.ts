@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react"
 
-export const viewIds = ["workspace", "index", "designer"] as const
+export const viewIds = ["workspace", "index", "designer", "backlog"] as const
 export type ViewId = typeof viewIds[number]
 
 export function isViewId(value: unknown): value is ViewId {

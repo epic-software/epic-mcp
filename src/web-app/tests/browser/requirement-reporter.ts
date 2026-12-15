@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import type { FullConfig, Reporter, Suite } from "@playwright/test/reporter"
 
 const prefix = "@requirement:"
-const catalogs = ["designer-business-acceptance.json", "epic-shell-browser-acceptance.json"]
+const catalogs = ["backlog-acceptance.json", "designer-business-acceptance.json", "epic-shell-browser-acceptance.json"]
 
 export default class BrowserRequirementReporter implements Reporter {
   private errors: string[] = []

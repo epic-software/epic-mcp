@@ -1,0 +1,130 @@
+using System.Text.Json.Serialization;
+using Epic.Backlog.Domain;
+using Epic.Designer.Contracts;
+
+namespace Epic.Backlog;
+
+/// <summary>
+/// Keeps the same workspace IDs on different installations distinct.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<BacklogStorage>))]
+public enum BacklogStorage
+{
+    /// <summary>
+    /// Shared storage of the signed-in host.
+    /// </summary>
+    [JsonStringEnumMemberName("connected")]
+    Connected,
+
+    /// <summary>
+    /// Private storage on the current installation.
+    /// </summary>
+    [JsonStringEnumMemberName("local")]
+    Local
+}
+
+/// <summary>
+/// Limits discovery to the workspace identity the picker needs.
+/// </summary>
+public sealed record BacklogWorkspace(Guid Id, string Code, string Name);
+
+/// <summary>
+/// The host lists its own workspaces. A local registration never grants access to one.
+/// </summary>
+public sealed record BacklogCatalog(BacklogWorkspace[] Workspaces);
+
+/// <summary>
+/// References a scenario by its authored identity, even when it has no process flow.
+/// </summary>
+public sealed record ScenarioChoice(string DomainId, string DomainName, string ScenarioId, string Title);
+
+/// <summary>
+/// A single review snapshot. Version covers both planning revisions and the current requirement wording.
+/// </summary>
+public sealed record BacklogView(Guid WorkspaceId, string Version, Plan Plan, RequirementDetail[] Requirements,
+    ScenarioChoice[] Scenarios, Progress[] Progress, Readiness[] Readiness, Baseline[] CurrentScope);
+
+/// <summary>
+/// A named capture of the live obligations of one milestone.
+/// </summary>
+public sealed record CaptureBaseline(string MilestoneId, string Name);
+
+/// <summary>
+/// Exactly one aggregate change, protected by the version that the editor started from.
+/// </summary>
+public sealed record PlanChange(Guid OperationId, string ExpectedVersion, BacklogItem? Item = null, Milestone? Milestone = null,
+    Gate? Gate = null, AcceptanceTest? Test = null, Observation? Evidence = null, ScenarioLink? Scenario = null,
+    CaptureBaseline? Baseline = null);
+
+/// <summary>
+/// A separate permission and operation protect acceptance, rejection and waivers.
+/// </summary>
+public sealed record ReviewDecision(Guid OperationId, string ExpectedVersion, string MilestoneId, string ExpectedScope,
+    string Outcome, string Reason, string? GateId = null);
+
+/// <summary>
+/// Omitting the wording version permits creation or exact reuse only.
+/// </summary>
+public sealed record RequirementChange(string Id, string Description, string? ExpectedVersion = null);
+
+/// <summary>
+/// The durable identity of a successful planning edit, also returned for exact retries.
+/// </summary>
+public sealed record PlanReceipt(Guid WorkspaceId, Guid OperationId, long Revision);
+
+/// <summary>
+/// The public application boundary shared by an installation and its remote adapter. Attribution belongs to the executing host.
+/// </summary>
+public interface IBacklogOperations
+{
+    /// <summary>
+    /// Lists only workspaces visible to the caller.
+    /// </summary>
+    Task<BacklogCatalog> CatalogAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Reads the current plan and assessment together.
+    /// </summary>
+    Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Applies a scoped change once.
+    /// </summary>
+    Task<PlanReceipt> SaveAsync(Guid workspaceId, PlanChange change, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Records a human decision against a reviewed snapshot.
+    /// </summary>
+    Task<PlanReceipt> DecideAsync(Guid workspaceId, ReviewDecision decision, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Authors shared wording independently of a process step.
+    /// </summary>
+    Task<RequirementDetail> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Signals a scoped conflict, including operation identities reused for different content.
+/// </summary>
+public sealed class BacklogConflictException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// Hides the difference between a missing workspace and one outside the caller's catalogue.
+/// </summary>
+public sealed class BacklogNotFoundException() : Exception("The requested Backlog workspace is unavailable.");
+
+/// <summary>
+/// Keeps a refused hosted read distinct from an empty plan.
+/// </summary>
+public sealed class BacklogAccessException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// Reports whether a failed exchange could have committed.
+/// </summary>
+public sealed class BacklogStorageException(string message, bool outcomeUnknown = false, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>
+    /// Requires reconciliation rather than a new edit.
+    /// </summary>
+    public bool OutcomeUnknown { get; } = outcomeUnknown;
+}

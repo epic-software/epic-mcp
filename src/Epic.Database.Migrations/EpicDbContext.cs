@@ -1,3 +1,4 @@
+using Epic.Backlog.Data.Sql;
 using Epic.Designer.Data.Sql;
 using Epic.Index.Data.Sql;
 using Epic.Infra.Sqlite;
@@ -23,6 +24,7 @@ public sealed class EpicDbContext(DbContextOptions<EpicDbContext> options) : DbC
     protected override void OnModelCreating(ModelBuilder model)
     {
         WorkspaceDataModel.Configure(model);
+        BacklogPersistence.Configure(model, WorkspaceDataModel.WorkspaceKey);
         ReviewsDataModel.Configure(model);
         IndexDataModel.Configure(model);
         SettingsDataModel.Configure(model);

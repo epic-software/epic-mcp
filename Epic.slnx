@@ -15,6 +15,16 @@
     <Project Path="src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
     <Project Path="src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
   </Folder>
+  <Folder Name="/src/modules/backlog/">
+    <Project Path="src/Epic.Modules.Backlog.Api/Epic.Modules.Backlog.Api.csproj" />
+    <Project Path="src/Epic.Backlog.Domain/Epic.Backlog.Domain.csproj" />
+    <Project Path="src/Epic.Backlog/Epic.Backlog.csproj" />
+    <Project Path="src/Epic.Backlog.Data.EntityFramework/Epic.Backlog.Data.EntityFramework.csproj" />
+    <Project Path="src/Epic.Backlog.Data.Sql/Epic.Backlog.Data.Sql.csproj" />
+    <Project Path="src/Epic.Backlog.Data.Remote/Epic.Backlog.Data.Remote.csproj" />
+    <Project Path="src/Epic.Modules.Backlog/Epic.Modules.Backlog.csproj" />
+    <Project Path="src/Epic.Modules.Backlog.Composition/Epic.Modules.Backlog.Composition.csproj" />
+  </Folder>
   <Folder Name="/src/modules/index/">
     <Project Path="src/Epic.Index/Epic.Index.csproj" />
     <Project Path="src/Epic.Index.Domain/Epic.Index.Domain.csproj" />

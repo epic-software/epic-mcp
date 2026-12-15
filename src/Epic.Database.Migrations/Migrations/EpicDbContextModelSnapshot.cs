@@ -14,12 +14,49 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261214210252_PageDossiersByIndex";
+    public override string LastMigrationId => "20261214235333_CreateBacklog";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
 #pragma warning disable 612, 618
         modelBuilder.HasAnnotation("ProductVersion", "11.0.0");
+
+        modelBuilder.Entity("Epic.Backlog.Data.EntityFramework.BacklogRevision", b =>
+            {
+                b.Property<string>("WorkspaceId")
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("Sequence")
+                    .HasColumnType("INTEGER");
+
+                b.Property<string>("Actor")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Fingerprint")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("OperationId")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("Payload")
+                    .IsRequired()
+                    .HasColumnType("TEXT");
+
+                b.Property<long>("RecordedAt")
+                    .HasColumnType("INTEGER");
+
+                b.HasKey("WorkspaceId", "Sequence");
+
+                b.HasIndex("WorkspaceId", "OperationId")
+                    .IsUnique();
+
+                b.ToTable("BacklogRevisions");
+            });
 
         modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.BaselineRow", b =>
             {
@@ -2099,6 +2136,15 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("Workspaces");
+            });
+
+        modelBuilder.Entity("Epic.Backlog.Data.EntityFramework.BacklogRevision", b =>
+            {
+                b.HasOne("Epic.Workspace.Data.Sql.Rows.WorkspaceRow", null)
+                    .WithMany()
+                    .HasForeignKey("WorkspaceId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Epic.Designer.Data.Sql.Rows.BaselineRow", b =>

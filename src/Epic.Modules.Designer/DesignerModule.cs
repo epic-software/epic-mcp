@@ -87,10 +87,23 @@ public sealed class DesignerModule : IMcpModule
         services.AddSingleton<IDesignerProcesses, DesignerProcesses>();
         services.AddSingleton<IDesignerScenarioCreation, DesignerScenarioCreation>();
         services.AddSingleton<IDesignerRequirements, DesignerRequirements>();
+        services.TryAddSingleton<IRequirementCatalogue, DesignerRequirements>();
         services.AddSingleton<IDesignerSources, DesignerSources>();
         services.AddSingleton<IDesignerEvidence, DesignerEvidence>();
         services.AddSingleton<IDesignerWorkItems, DesignerWorkItems>();
         services.AddSingleton<IDesignerTraces, DesignerTraces>();
+    }
+
+    /// <summary>
+    /// Lets the composition root supply the catalogue when no Designer UI has been selected.
+    /// </summary>
+    public static void AddCatalogue(IServiceCollection services, string databasePath)
+    {
+        if (!services.Any(service => service.ServiceType == typeof(IRequirementCatalogue)))
+        {
+            services.AddRequirementPersistence(databasePath);
+            services.AddSingleton<IRequirementCatalogue, DesignerRequirements>();
+        }
     }
 
     /// <inheritdoc />

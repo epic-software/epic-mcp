@@ -274,9 +274,11 @@ public sealed class CompositionTests
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C24")]
-    [Arguments("20000000-0000-0000-0000-0000000000a1")]
-    [Arguments("")]
-    public async Task Start_ConnectedWhileTheWorkspaceLimitIsSet_ExitsBeforeProtocolOutput(string limit)
+    [Arguments("index", "20000000-0000-0000-0000-0000000000a1")]
+    [Arguments("index", "")]
+    [Arguments("backlog", "20000000-0000-0000-0000-0000000000a1")]
+    [Arguments("backlog", "")]
+    public async Task Start_ConnectedWhileTheWorkspaceLimitIsSet_ExitsBeforeProtocolOutput(string module, string limit)
     {
         // Arrange
         var settings = new Dictionary<string, string?>
@@ -287,7 +289,7 @@ public sealed class CompositionTests
         };
 
         // Act
-        (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync("index", Sut, settings);
+        (int exitCode, string error, string output) = await ServerProcess.FailedStartAsync(module, Sut, settings);
 
         // Assert
         await Assert.That((exitCode, output)).IsEqualTo((1, ""));
@@ -312,7 +314,7 @@ public sealed class CompositionTests
     }
 
     /// <summary>
-    /// Connected to a host and not signed in: the published program starts, offers the same Index tools, and a tool
+    /// Connected to a host and not signed in: the published program starts, offers the same module tools, and a tool
     /// of the slice names the command that signs in. The address is one that no machine answers. The test runs the
     /// program with the .NET host, so the command starts with dotnet and the full path of the program's file. The path
     /// and the shell that the message names depend on the folder of the checkout, and <see cref="SignInInstruction"/>
@@ -320,15 +322,17 @@ public sealed class CompositionTests
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C11")]
-    public async Task Start_ConnectedToAHostAndNotSignedIn_OffersTheIndexToolsAndNamesTheSignInCommand(CancellationToken cancellationToken)
+    [Arguments("index", "index_catalog")]
+    [Arguments("backlog", "backlog_catalog")]
+    public async Task Start_ConnectedToAHostAndNotSignedIn_OffersTheToolsAndNamesTheSignInCommand(string module, string tool, CancellationToken cancellationToken)
     {
         // Arrange
-        await using ServerProcess standalone = await ServerProcess.StartAsync("index", Sut);
-        await using ServerProcess connected = await ServerProcess.StartAsync("index", Sut,
+        await using ServerProcess standalone = await ServerProcess.StartAsync(module, Sut);
+        await using ServerProcess connected = await ServerProcess.StartAsync(module, Sut,
             new() { ["EPIC_HOSTED_URL"] = "https://epic.invalid", ["EPIC_HOSTED_CLIENT_ID"] = "client-one" });
 
         // Act
-        CallToolResult result = await connected.Client.CallToolAsync("index_catalog", cancellationToken: cancellationToken);
+        CallToolResult result = await connected.Client.CallToolAsync(tool, cancellationToken: cancellationToken);
 
         // Assert
         string[] standaloneTools = [.. (await standalone.Client.ListToolsAsync(cancellationToken: cancellationToken)).Select(tool => tool.Name).Order()];

@@ -16,7 +16,7 @@ public sealed class ApplicationHost : IAsyncInitializer, IAsyncDisposable
         Directory.CreateDirectory(PreparedPackages.WorkRoot);
         string gitConfig = Path.Combine(PreparedPackages.WorkRoot, Guid.NewGuid() + ".gitconfig");
         await File.WriteAllTextAsync(gitConfig, "");
-        Server = await ServerProcess.StartAsync("workspace,workspace-catalog,reviews,index,designer", extra: new()
+        Server = await ServerProcess.StartAsync("workspace,workspace-catalog,reviews,index,designer,backlog", extra: new()
         {
             ["MCP_DEFAULT_MODULE"] = "designer",
             ["GIT_CONFIG_GLOBAL"] = gitConfig,

@@ -130,7 +130,7 @@ public sealed class ModuleCompositionTests
         IEnumerable<string> actual = ModuleCatalog.Registrations(Epic.Testing.NoDatabase.Path).Select(registration => registration.Id);
 
         // Assert
-        await Assert.That(actual).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews", "designer" }, CollectionOrdering.Matching);
+        await Assert.That(actual).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews", "designer", "backlog" }, CollectionOrdering.Matching);
     }
 
     private static IMcpModule Make(string id, List<string> calls)

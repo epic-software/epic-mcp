@@ -1,0 +1,164 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Epic.Backlog.Domain;
+using Epic.Designer.Contracts;
+using Epic.Workspace.Contracts;
+
+namespace Epic.Backlog;
+
+/// <summary>
+/// A single admitted revision. Only observations and decisions created by the domain can be stored.
+/// </summary>
+public sealed record Revision(BacklogItem? Item = null, Milestone? Milestone = null, Gate? Gate = null,
+    AcceptanceTest? Test = null, ScenarioLink? Scenario = null, Evidence? Evidence = null, Baseline? Baseline = null, Decision? Decision = null);
+
+/// <summary>
+/// Keeps the original operation and attribution for reconciliation after a lost response.
+/// </summary>
+public sealed record WriteIdentity(Guid WorkspaceId, Guid OperationId, string Fingerprint, string Actor, DateTimeOffset RecordedAt);
+
+/// <summary>
+/// A writer must check replay and evaluate the edit while it holds the workspace revision stable.
+/// </summary>
+public interface IPlanStore
+{
+    /// <summary>
+    /// Reads the latest plan for the requested workspace only.
+    /// </summary>
+    Plan Read(Guid workspaceId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Commits the accepted revision and its operation receipt together.
+    /// </summary>
+    PlanReceipt Append(WriteIdentity identity, Func<Plan, Revision> admit, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Runs on the installation that owns the plan. A platform host supplies caller-scoped workspace and catalogue ports.
+/// </summary>
+public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryService workspaces, IRequirementCatalogue requirements,
+    TimeProvider clock, Func<string> currentActor, IDesignerDefinitions? definitions = null, IDesignerProcesses? processes = null,
+    string installation = "connected") : IBacklogOperations
+{
+    /// <inheritdoc />
+    public Task<BacklogCatalog> CatalogAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new BacklogCatalog([.. workspaces.ListWorkspaces(cancellationToken: cancellationToken)
+            .Select(w => new BacklogWorkspace(w.Id, w.Code, w.Name))]));
+
+    /// <inheritdoc />
+    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken)
+    {
+        RequireWorkspace(workspaceId, cancellationToken);
+        Plan plan = store.Read(workspaceId, cancellationToken);
+        RequirementDetail[] list = requirements.ListRequirements(workspaceId, cancellationToken);
+        var assessment = new Assessment(plan, Wording(list), clock.GetUtcNow());
+        ScenarioChoice[] choices = definitions is null || processes is null ? [] :
+            [.. definitions.ListDomains(workspaceId, cancellationToken).SelectMany(domain =>
+                processes.ListScenarios(workspaceId, domain.Id, cancellationToken)
+                    .Select(s => new ScenarioChoice(domain.Id, domain.Name, s.Id, s.Title)))];
+        return Task.FromResult(new BacklogView(workspaceId, Version(workspaceId, plan, list), plan, list, choices,
+            assessment.Progress(), assessment.Evaluate(),
+            [.. plan.Milestones.Select(m => assessment.Capture(m.Id, "Current scope", currentActor()))]));
+    }
+
+    /// <inheritdoc />
+    public Task<RequirementDetail> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken)
+    {
+        RequireWorkspace(workspaceId, cancellationToken);
+        return Task.FromResult(requirements.SaveRequirement(workspaceId, requirement.Id, requirement.Description,
+            requirement.ExpectedVersion, cancellationToken));
+    }
+
+    /// <inheritdoc />
+    public Task<PlanReceipt> SaveAsync(Guid workspaceId, PlanChange change, CancellationToken cancellationToken)
+    {
+        object?[] fields = [change.Item, change.Milestone, change.Gate, change.Test, change.Scenario, change.Evidence, change.Baseline];
+        if (fields.Count(v => v is not null) != 1)
+        {
+            throw new PlanningException("Submit exactly one item, milestone, gate, test, scenario link, observation or baseline.");
+        }
+
+        return Append(workspaceId, change.OperationId, change.ExpectedVersion, change, (plan, catalogue, write) =>
+        {
+            if (change.Scenario is { } scenario)
+            {
+                string domainId = Planning.Id(scenario.DomainId);
+                string scenarioId = Planning.Id(scenario.ScenarioId);
+                if (!catalogue.ContainsKey(Planning.Id(scenario.RequirementId)) || processes is null ||
+                    scenario.Linked && !processes.ListScenarios(workspaceId, domainId, cancellationToken).Any(s => s.Id == scenarioId) ||
+                    !scenario.Linked && !plan.Scenarios.Contains(scenario with { Linked = true }))
+                {
+                    throw new PlanningException("Select an available scenario and a requirement of this workspace.");
+                }
+
+                return new(Scenario: scenario);
+            }
+
+            return change switch
+            {
+                { Item: { } item } => new(Item: plan.Admit(item, catalogue)),
+                { Milestone: { } milestone } => new(Milestone: plan.Admit(milestone)),
+                { Gate: { } gate } => new(Gate: plan.Admit(gate, catalogue)),
+                { Test: { } test } => new(Test: plan.Admit(test)),
+                { Evidence: { } observation } => new(Evidence: plan.Record(observation, catalogue, write.Actor, write.RecordedAt)),
+                { Baseline: { } baseline } => new(Baseline: new Assessment(plan, catalogue, write.RecordedAt)
+                    .Capture(baseline.MilestoneId, baseline.Name, write.Actor)),
+                _ => throw new PlanningException("A change is required.")
+            };
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<PlanReceipt> DecideAsync(Guid workspaceId, ReviewDecision decision, CancellationToken cancellationToken) =>
+        Append(workspaceId, decision.OperationId, decision.ExpectedVersion, decision, (plan, catalogue, write) =>
+            new(Decision: new Assessment(plan, catalogue, write.RecordedAt).Decide(decision.MilestoneId, decision.GateId,
+                decision.Outcome, decision.Reason, decision.ExpectedScope, write.Actor)), cancellationToken);
+
+    private Task<PlanReceipt> Append<T>(Guid workspaceId, Guid operationId, string expected, T request,
+        Func<Plan, IReadOnlyDictionary<string, string>, WriteIdentity, Revision> admit, CancellationToken token)
+    {
+        RequireWorkspace(workspaceId, token);
+        if (operationId == Guid.Empty || string.IsNullOrWhiteSpace(expected))
+        {
+            throw new PlanningException("Supply an operation ID and the version returned by the latest read.");
+        }
+
+        string fingerprint = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, JsonSerializerOptions.Web)));
+        var write = new WriteIdentity(workspaceId, operationId, fingerprint, Planning.Text(currentActor(), "Actor", 500), clock.GetUtcNow());
+        return Task.FromResult(store.Append(write, plan =>
+        {
+            RequirementDetail[] list = requirements.ListRequirements(workspaceId, token);
+            if (expected != Version(workspaceId, plan, list))
+            {
+                throw new BacklogConflictException("The plan or requirement wording changed. Refresh and review the current version.");
+            }
+
+            return admit(plan, Wording(list), write);
+        }, token));
+    }
+
+    private void RequireWorkspace(Guid id, CancellationToken token)
+    {
+        if (id == Guid.Empty || workspaces.FindWorkspace(id, token) is null)
+        {
+            throw new BacklogNotFoundException();
+        }
+    }
+
+    private static Dictionary<string, string> Wording(RequirementDetail[] list) =>
+        list.ToDictionary(r => r.Id, r => r.Description, StringComparer.Ordinal);
+
+    private string Version(Guid workspaceId, Plan plan, RequirementDetail[] list)
+    {
+        StringBuilder input = new StringBuilder(installation).Append('\0').Append(currentActor()).Append('\0')
+            .Append(workspaceId.ToString("D")).Append('/').Append(plan.Revision.ToString(CultureInfo.InvariantCulture));
+        foreach (RequirementDetail row in list.OrderBy(r => r.Id, StringComparer.Ordinal))
+        {
+            input.Append('\0').Append(row.Id).Append('\0').Append(row.DescriptionVersion);
+        }
+
+        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(input.ToString())));
+    }
+}

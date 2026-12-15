@@ -10,6 +10,8 @@
     <ProjectReference Include="../Epic.Modules.Index/Epic.Modules.Index.csproj" />
     <ProjectReference Include="../Epic.Modules.Index.Composition/Epic.Modules.Index.Composition.csproj" />
     <ProjectReference Include="../Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />
+    <ProjectReference Include="../Epic.Modules.Backlog.Composition/Epic.Modules.Backlog.Composition.csproj" />
+    <ProjectReference Include="../Epic.Modules.Backlog/Epic.Modules.Backlog.csproj" />
     <ProjectReference Include="../Epic.Modules.Designer/Epic.Modules.Designer.csproj" />
     <ProjectReference Include="../Epic.Modules.Reviews/Epic.Modules.Reviews.csproj" />
 

@@ -2,6 +2,7 @@
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <ProjectReference Include="../../src/Epic.Modules.Backlog.Api/Epic.Modules.Backlog.Api.csproj" />
     <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <Compile Include="../Fixtures/NoDatabase.cs" Link="Fixtures/NoDatabase.cs" />
     <ProjectReference Include="../../src/Epic.Modules.WorkspaceCatalog/Epic.Modules.WorkspaceCatalog.csproj" />

@@ -43,7 +43,7 @@ public sealed class WorkspaceToolSurfaceTests
         IReadOnlyList<Tool> actual = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
 
         // Assert
-        await Assert.That(Choices(actual, "epic_open", "module")).IsEquivalentTo(new[] { "workspace", "index", "designer" }, CollectionOrdering.Matching);
+        await Assert.That(Choices(actual, "epic_open", "module")).IsEquivalentTo(new[] { "workspace", "index", "designer", "backlog" }, CollectionOrdering.Matching);
         foreach (var tool in new[] { "workspace_context_link", "workspace_context_link_app", "workspace_context_unlink" })
         {
             await Assert.That(Choices(actual, tool, "scope")).IsEquivalentTo(new[] { "thread", "project" }, CollectionOrdering.Matching);

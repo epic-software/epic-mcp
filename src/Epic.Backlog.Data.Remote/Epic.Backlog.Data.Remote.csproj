@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Backlog/Epic.Backlog.csproj" />
+    <ProjectReference Include="../Epic.Infra.Hosted/Epic.Infra.Hosted.csproj" />
+  </ItemGroup>
+</Project>

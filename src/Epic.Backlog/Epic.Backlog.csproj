@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../Epic.Backlog.Domain/Epic.Backlog.Domain.csproj" />
+    <ProjectReference Include="../Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />
+    <ProjectReference Include="../Epic.Designer.Contracts/Epic.Designer.Contracts.csproj" />
+  </ItemGroup>
+</Project>

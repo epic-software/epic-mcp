@@ -1,5 +1,6 @@
 using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp.Hosting;
+using Epic.Modules.Backlog;
 using Epic.Modules.Index;
 using Epic.Workspace.Contracts;
 
@@ -22,13 +23,13 @@ internal static class HostedMode
     /// <param name="modules">The identifiers of the modules that the server composes.</param>
     /// <returns>The validated settings, or <see langword="null"/> when no host is configured: standalone mode.</returns>
     /// <exception cref="ModuleException">
-    /// The settings cannot be used, as for <see cref="Read"/>, or a host is configured for a server with the Index
+    /// The settings cannot be used, as for <see cref="Read"/>, or a host is configured for a server with the Index or Backlog
     /// module while <see cref="WorkspaceAccess.EnvironmentVariable"/> is set, also to an empty value. That limit names
-    /// local workspaces, and the host serves its own, so it cannot narrow what the connected indexes reach. Local Epic then
+    /// local workspaces, and the host serves its own, so it cannot narrow what the host serves. Local Epic then
     /// does not start rather than serve more than the operator allowed.
     /// </exception>
     /// <remarks>
-    /// Only the Index module reaches the host, so a server without it starts with the limit. The commands that sign in
+    /// A server without either connected module starts with the limit. The commands that sign in
     /// and out read the settings with <see cref="Read"/>, which ignores the limit: a terminal can hold settings that
     /// belong to something else.
     /// </remarks>
@@ -36,7 +37,7 @@ internal static class HostedMode
         IReadOnlyCollection<string> modules)
     {
         HostSettings? settings = Read(readEnvironmentVariable, program);
-        return settings is not null && modules.Contains(IndexModule.ModuleId)
+        return settings is not null && (modules.Contains(IndexModule.ModuleId) || modules.Contains(BacklogModule.ModuleId))
             && readEnvironmentVariable(WorkspaceAccess.EnvironmentVariable) is not null
             ? throw new ModuleException("MOD003",
                 $"Local Epic does not start in connected mode while {WorkspaceAccess.EnvironmentVariable} is set, even to an empty value: the limit "

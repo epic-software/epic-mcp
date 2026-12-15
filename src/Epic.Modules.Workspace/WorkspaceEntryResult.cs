@@ -22,8 +22,8 @@ namespace Epic.Modules.Workspace;
 /// <param name="IndexConnected">Whether Index offers the indexes on a host next to the local indexes.</param>
 /// <param name="IndexSummariesAvailable">Whether the local storage serves document summaries.</param>
 internal sealed record EpicOpenResult(
-    [property: Description("Views this Epic host enables, from workspace, index and designer.")] IReadOnlyList<string> EnabledModules,
-    [property: Description("The view that opens: workspace, index or designer; null when no view is enabled.")] string? Module,
+    [property: Description("Views this Epic host enables, from workspace, index, designer and backlog.")] IReadOnlyList<string> EnabledModules,
+    [property: Description("The view that opens: workspace, index, designer or backlog; null when no view is enabled.")] string? Module,
     [property: Description("What the Workspace view opens when module is workspace; null for the other views.")] WorkspaceTools.WorkspaceEntryPayload? WorkspaceEntry = null,
     [property: Description("Why Workspace could not open, when the view opens anyway so the person can switch to another module; null otherwise.")] string? WorkspaceError = null,
     [property: Description("Host context the view keeps for a later switch to Workspace; null when there is none.")] HostContext? WorkspaceContext = null,
@@ -148,5 +148,10 @@ internal enum EpicView
     /// The Designer view with scenarios.
     /// </summary>
     [JsonStringEnumMemberName("designer")]
-    Designer
+    Designer,
+    /// <summary>
+    /// Future work and milestone reviews.
+    /// </summary>
+    [JsonStringEnumMemberName("backlog")]
+    Backlog
 }

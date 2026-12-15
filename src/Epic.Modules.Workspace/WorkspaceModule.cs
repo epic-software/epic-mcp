@@ -55,7 +55,7 @@ public sealed partial class WorkspaceModule : IMcpModule, IMcpAppHost
     }
 
     private const string ToolSelectionInstructions =
-        "Open Epic with epic_open; set module to workspace, index or designer for a view the person names. Read or show a work item with " +
+        "Open Epic with epic_open; set module to workspace, index, designer or backlog for a view the person names. Read or show a work item with " +
         WorkItemTools.ReadName + ". Call workspace_create only when the person asks for a new workspace. Pass the thread and project " +
         "identities you know through context or epic/context metadata, and never invent one. When the person chooses a workspace in a chat " +
         "that has none, link it with workspace_context_link. Do not link a workspace that the chat inherits from its project. A " +

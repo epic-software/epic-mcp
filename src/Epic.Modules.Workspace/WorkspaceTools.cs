@@ -50,13 +50,13 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     /// </summary>
     /// <param name="requestContext">The current request; its metadata may carry the host context.</param>
     /// <param name="cancellationToken">Cancels the workspace and link reads.</param>
-    /// <param name="module">View to open: workspace, index or designer. Omit it to open the host's default view; set it only when the person asked for that view.</param>
+    /// <param name="module">View to open: workspace, index, designer or backlog. Omit it to open the host's default view; set it only when the person asked for that view.</param>
     /// <param name="context">Stable IDs of the current chat and project. Pass them when the host does not send epic/context metadata, and omit them otherwise. Never invent an ID.</param>
     /// <param name="workspaceId">ID of a workspace to open for this call only, from workspace_catalog or an earlier Workspace result. Omit it to use the chat link, project default, or last selected workspace. No link changes.</param>
     /// <returns>The enabled views, the view that opens and its starting data.</returns>
     [McpServerTool(Name = "epic_open", Title = "Open Epic", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false,
         UseStructuredContent = true, OutputSchemaType = typeof(EpicOpenResult))]
-    [Description("Opens Epic. Set module to workspace, index, or designer to request that view. Pass stable context identities when the host does not supply epic/context metadata. An optional workspaceId selects a workspace for this opening only.")]
+    [Description("Opens Epic. Set module to workspace, index, designer or backlog to request that view. Pass stable context identities when the host does not supply epic/context metadata. An optional workspaceId selects a workspace for this opening only.")]
     [McpAppUi(ResourceUri = Uri, Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpMeta("openai/ui", JsonValue = """{"entrypoints":[{"type":"thread"}]}""")]
     public partial CallToolResult OpenEpic(RequestContext<CallToolRequestParams> requestContext, CancellationToken cancellationToken,
@@ -68,6 +68,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             EpicView.Workspace => WorkspaceModule.ModuleId,
             EpicView.Index => "index",
             EpicView.Designer => "designer",
+            EpicView.Backlog => "backlog",
             _ => null
         };
         string? selected = enabled.FirstOrDefault(id => id == requested)
@@ -122,7 +123,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
         if (selected is null)
         {
             return LaunchResult(new NoViewLaunch(enabled),
-                "No Epic app modules are enabled. Set MCP_MODULES to enable workspace, index, designer, or a comma-separated combination, then restart Epic.");
+                "No Epic app modules are enabled. Set MCP_MODULES to enable workspace, index, designer, backlog or a comma-separated combination, then restart Epic.");
         }
 
         bool canReadWorkspaces = authorization.Allows(WorkspaceActions.Read);
@@ -152,9 +153,8 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
             selection = new WorkspaceLaunchSelection.Unselected();
         }
         (Guid? selectedId, string? source) = ProjectSelection(selection);
-        bool designer = selected == "designer";
-        string view = designer ? "Designer" : "Index";
-        string launcher = designer ? "./epic.ps1 designer" : "./epic.ps1 index";
+        string view = selected switch { "designer" => "Designer", "backlog" => "Backlog", _ => "Index" };
+        string launcher = "./epic.ps1 " + selected;
         return LaunchResult(new ViewLaunch(enabled, selected, workspaceContext, workspaces, selectedId,
             source, catalogError), McpAppDisplay.IsAvailable(requestContext.Server.ClientCapabilities)
             ? $"Epic {view} is open."
@@ -334,7 +334,7 @@ internal sealed partial class WorkspaceTools(WorkspaceRegistration registration,
     private sealed record WorkspaceLaunch(string[] EnabledModules, WorkspaceEntryPayload WorkspaceEntry)
         : EpicLaunch(EnabledModules, WorkspaceModule.ModuleId);
 
-    // Index or Designer opens with the linked selection and, under workspace.read, the access-filtered catalog.
+    // Index, Designer or Backlog opens with the linked selection and, under workspace.read, the access-filtered catalog.
     private sealed record ViewLaunch(string[] EnabledModules, string Module, WorkspaceContextInput? WorkspaceContext,
         WorkspaceLaunchIdentity[]? Workspaces, Guid? WorkspaceId, string? SelectionSource, string? CatalogError)
         : EpicLaunch(EnabledModules, Module);

@@ -8,7 +8,7 @@ import { pageNavigation, resolvePage, type EpicView } from "../src/shell/routes.
 // The Index view as the registry composes it: what a connected installation adds comes first, so its addresses resolve first.
 function composedIndexView(connected: boolean): EpicView {
   return { id: "index", title: "Index", home: "#/index", features: [
-    { view: "index", requires: "connectedIndex", enabled: connected, pages: connectedIndexPages(() => null) },
+    { view: "index", requires: "connected", enabled: connected, pages: connectedIndexPages(() => null) },
     { view: "index", title: "Index", home: "#/index", enabled: true, pages: indexPages(() => null) },
   ] }
 }
@@ -148,10 +148,10 @@ test("an address of the local storage opens a local page, also for an index whos
   }
 
   assert.deepEqual(opened("#/index"), { location: { view: "home" }, requires: undefined, enabled: true })
-  assert.deepEqual(opened("#/index/local"), { location: { view: "home" }, requires: "connectedIndex", enabled: true })
+  assert.deepEqual(opened("#/index/local"), { location: { view: "home" }, requires: "connected", enabled: true })
   // The index "sources" of workspace "team" in the local storage, not the sources of an index "team" in a workspace "local".
   assert.deepEqual(opened("#/index/local/team/sources"),
-    { location: { view: "index", workspaceId: "team", shortKey: "sources" }, requires: "connectedIndex", enabled: true })
+    { location: { view: "index", workspaceId: "team", shortKey: "sources" }, requires: "connected", enabled: true })
   assert.deepEqual(opened("#/index/team/research"),
     { location: { view: "index", workspaceId: "team", shortKey: "research" }, requires: undefined, enabled: true })
   // An installation without a host has no local page apart from its own pages, and says what is missing.

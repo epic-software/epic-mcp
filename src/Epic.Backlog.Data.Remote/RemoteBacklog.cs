@@ -1,0 +1,129 @@
+using System.Text.Json;
+using Epic.Backlog.Domain;
+using Epic.Designer.Contracts;
+using Epic.Infra.Hosted.Http;
+using Epic.Infra.Hosted.SignIn;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Epic.Backlog.Data.Remote;
+
+/// <summary>
+/// Binds the connected operations to the same signed-in transport as Index. No local store participates.
+/// </summary>
+public static class BacklogRemoteRegistration
+{
+    /// <summary>
+    /// Keeps connected operations separate from the local application even when both hold the same workspace.
+    /// </summary>
+    public static void AddBacklogDataRemote(this IServiceCollection services) =>
+        services.AddKeyedSingleton<IBacklogOperations, RemoteBacklog>(BacklogStorage.Connected);
+}
+
+/// <summary>
+/// Reads and writes one version of the Backlog contract over the configured host connection.
+/// </summary>
+internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
+{
+    private const int MaximumBytes = 16 * 1024 * 1024;
+    private const string Root = "/api/backlog/v1";
+    private const string Unconfirmed = "The host did not confirm the change. Read the same connected workspace before retrying with the original operation ID.";
+    private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web)
+    {
+        RespectNullableAnnotations = true,
+        RespectRequiredConstructorParameters = true
+    };
+
+    /// <inheritdoc />
+    public Task<BacklogCatalog> CatalogAsync(CancellationToken cancellationToken) =>
+        Exchange<BacklogCatalog>(Root + "/catalog", null, catalog =>
+            catalog.Workspaces.All(w => w is not null && w.Id != Guid.Empty && !string.IsNullOrWhiteSpace(w.Name)) &&
+            catalog.Workspaces.DistinctBy(w => w.Id).Count() == catalog.Workspaces.Length, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken) =>
+        Exchange<BacklogView>(Path(workspaceId), null, view => view.WorkspaceId == workspaceId && !string.IsNullOrWhiteSpace(view.Version)
+            && view.Plan.Revision >= 0 && Valid(view.Plan.Items) && Valid(view.Plan.Milestones) && Valid(view.Plan.Gates)
+            && Valid(view.Plan.Tests) && Valid(view.Plan.Evidence) && Valid(view.Plan.Scenarios) && Valid(view.Plan.Baselines)
+            && Valid(view.Plan.Decisions) && Valid(view.Requirements) && Valid(view.Readiness) && Valid(view.Progress)
+            && Valid(view.Scenarios) && Valid(view.CurrentScope), cancellationToken);
+
+    private static bool Valid<T>(T[] items) => Array.TrueForAll(items, item => item is not null);
+
+    /// <inheritdoc />
+    public Task<PlanReceipt> SaveAsync(Guid workspaceId, PlanChange change, CancellationToken cancellationToken) =>
+        Write(workspaceId, "changes", change.OperationId, change, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<PlanReceipt> DecideAsync(Guid workspaceId, ReviewDecision decision, CancellationToken cancellationToken) =>
+        Write(workspaceId, "decisions", decision.OperationId, decision, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<RequirementDetail> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken) =>
+        Exchange<RequirementDetail>(Path(workspaceId) + "/requirements", requirement,
+            result => string.Equals(result.Id, requirement.Id?.Trim(), StringComparison.OrdinalIgnoreCase) && result.Description == requirement.Description?.Trim()
+                && !string.IsNullOrWhiteSpace(result.DescriptionVersion), cancellationToken);
+
+    private Task<PlanReceipt> Write(Guid workspaceId, string action, Guid operationId, object request, CancellationToken cancellationToken) =>
+        Exchange<PlanReceipt>(Path(workspaceId) + "/" + action, request, receipt =>
+            receipt.WorkspaceId == workspaceId && receipt.OperationId == operationId && receipt.Revision > 0, cancellationToken);
+
+    private static string Path(Guid id) => id == Guid.Empty ? throw new PlanningException("A workspace is required.") : $"{Root}/workspaces/{id:D}";
+
+    private async Task<T> Exchange<T>(string path, object? body, Func<T, bool> matches, CancellationToken cancellationToken) where T : class
+    {
+        bool write = body is not null;
+        HostAnswer answer;
+        try
+        {
+            answer = body is null
+                ? await host.ReadAsync(path, "application/json", MaximumBytes, cancellationToken).ConfigureAwait(false)
+                : await host.WriteAsync(HttpMethod.Post, path, JsonSerializer.SerializeToUtf8Bytes(body, s_json), MaximumBytes, cancellationToken).ConfigureAwait(false);
+        }
+        catch (HostSignInRequiredException error)
+        {
+            throw new BacklogAccessException(error.Message, error);
+        }
+        catch (HostUnavailableException error)
+        {
+            bool unknown = write && error.RequestMayHaveArrived;
+            throw new BacklogStorageException(unknown ? Unconfirmed : "The connected Backlog is unavailable. Check your connection and sign-in.", unknown, error);
+        }
+        catch (OperationCanceledException error) when (write && cancellationToken.IsCancellationRequested)
+        {
+            throw new BacklogStorageException(Unconfirmed, true, error);
+        }
+
+        switch (answer.Status)
+        {
+            case 400 or 422:
+                throw new PlanningException("The host rejected the planning data. Check the required fields and linked records.");
+            case 403:
+                throw new BacklogAccessException("Access to the connected Backlog was refused.");
+            case 404 when path.EndsWith("/catalog", StringComparison.Ordinal):
+                throw new BacklogStorageException("This host does not offer Backlog API v1. Choose local storage to work on this PC.");
+            case 404:
+                throw new BacklogNotFoundException();
+            case 409 or 412:
+                throw new BacklogConflictException("The connected plan changed or this operation ID is in use. Refresh before editing.");
+            case 429:
+                throw new BacklogStorageException("The host is busy. Try again later.");
+        }
+
+        if (answer.Status is 200 or 201 && string.Equals(answer.MediaType, "application/json", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                if (JsonSerializer.Deserialize<T>(answer.Body.Span, s_json) is { } result && matches(result))
+                {
+                    return result;
+                }
+            }
+            catch (JsonException error)
+            {
+                throw new BacklogStorageException(write ? Unconfirmed : "The connected Backlog response was invalid.", write, error);
+            }
+        }
+
+        throw new BacklogStorageException(write ? Unconfirmed : "The connected Backlog did not return the requested data.", write);
+    }
+}

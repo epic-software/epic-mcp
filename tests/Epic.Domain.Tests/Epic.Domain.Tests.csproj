@@ -2,6 +2,7 @@
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <ProjectReference Include="../../src/Epic.Backlog.Domain/Epic.Backlog.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Contracts/Epic.Workspace.Contracts.csproj" />

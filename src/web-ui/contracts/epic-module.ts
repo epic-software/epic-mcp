@@ -112,10 +112,10 @@ export interface ResolvedPage {
 }
 
 /**
- * A host capability a feature needs. The shell maps each one to its availability. `connectedIndex` holds in an
+ * A host capability a feature needs. The shell maps each one to its availability. `connected` holds in an
  * installation that is connected to a host, where Index has the indexes on the host next to the ones on this PC.
  */
-export type FeatureRequirement = "reviews" | "connectedIndex"
+export type FeatureRequirement = "reviews" | "connected"
 
 export interface EpicFeature {
   view: ViewId

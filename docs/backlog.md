@@ -1,0 +1,91 @@
+# Backlog
+
+Use Backlog for proposals, planned work and milestone reviews. Each workspace has its own plan. A proposal only needs a title. Schedule it when the team knows the outcome, owner and acceptance criteria.
+
+## Open the module
+
+- Add `backlog` to `MCP_MODULES` and restart Epic. Use `epic_open` with `module` set to `backlog`, or select Backlog in the app switcher.
+- Include `designer` to work with local business scenarios. Backlog can author shared requirements independently.
+- Prepare the database with the matching build. The new `CreateBacklog` migration adds a workspace-owned revision table. It leaves existing Designer and Index records in place.
+- For a source build, choose an unused publish directory and a database path. The example creates an isolated installation. Register a workspace through Workspace before planning locally.
+
+```powershell
+$build = 'artifacts/planning'
+$db = Join-Path $PWD 'artifacts/planning.db'
+./epic.ps1 publish -Output $build
+./epic.ps1 database -Build $build -Database $db
+$env:MCP_MODULES = 'workspace,index,designer,backlog'
+./epic.ps1 backlog -Build $build -Database $db
+```
+
+## Plan a release
+
+- Use **New proposal** for an idea. **Follow-up** also tracks actions, questions, findings, commitments and implementation work. An unscheduled item belongs to the inbox.
+- Define the outcome and target date under **New milestone**. Add gates with a measurable criterion. Mark advisory gates optional.
+- Author or reuse wording under **Requirements**. Open a gate to link the requirement. Cite the source of an explicit mapping. Explain the rationale for derived or proposed mappings. Only mark a mapping required when its verification must block the gate.
+- Use **Manage scenarios** on a requirement to link it to a Designer business scenario. This works before the scenario has a flow. Step applicability remains in Designer.
+- Schedule an acceptance test on its gate. Reuse its test code on other gates with separate occurrence IDs. Each occurrence has its own pass criterion and history.
+- Open a milestone and **Capture baseline** to compare agreed obligations against the current plan. Adding an idea alone leaves the agreement unchanged.
+- Open a gate, test or linked requirement to **Record evidence**. Record implementation and verification independently. Keep the environment and source with the result. Add a revision or expiry date where relevant.
+- Review blockers before recording a decision. A gate needs direct verification, all required supporting checks and completed blocking work. A milestone needs at least one required gate, approval or waiver of every required gate, accepted predecessor milestones and completed milestone blockers.
+- Only individual gates can be waived. Each decision retains the reason, actor and reviewed scope. Changed wording or criteria, expired proof and changed scope can require a new review. Reopening a gate and accepting it again requires fresh milestone sign-off. Earlier observations and decisions stay visible.
+
+The donut counts each requirement once in the selected scope. The bar on a gate counts only that gate's mappings. A mixed result is partial unless it includes a failure or stale evidence. Failed, stale and unchecked results count as open. Verification, readiness and a person's decision answer separate questions.
+
+## Connected storage
+
+- Configure `EPIC_HOSTED_URL` and `EPIC_HOSTED_CLIENT_ID` as for [connected Index](connected-mode-technical-design.md). The sign-in command uses the existing Index challenge on that host. Run the exact command returned by Epic if it needs a sign-in.
+- **Connected backlog** opens first. The host supplies its own workspace catalogue, requirements, scenarios and decisions. **Local backlog** is private to the installation. Choosing a local workspace with the same ID never synchronizes plans.
+- A failed host request leaves the connected page in error. Select local explicitly to work offline. A local workspace allow-list cannot constrain the host, so the server refuses a connected launch with `MCP_ALLOWED_WORKSPACES` set.
+- Read before editing. A plan edit sends the reviewed version and a new UUID. An identical retry returns the original receipt. Reusing the ID for another edit or actor conflicts. After an uncertain response retain the request and reconcile on the same host. Requirement edits use Designer wording versions. Read the current wording to reconcile an uncertain requirement edit.
+- The model sees stored text as third-party data. The person making a decision must supply its outcome and reason. Grant decision permission separately from ordinary authoring.
+
+| Tool | Purpose | Additional permission |
+| --- | --- | --- |
+| `backlog_catalog` | Discover one storage's visible workspaces | Base read permissions |
+| `backlog_read` | Read current scope, evidence, decisions and blockers | Designer read when enabled locally |
+| `backlog_change` | Save exactly one record or capture | Write permissions |
+| `backlog_requirement_save` | Create or edit shared wording | Write permissions and Designer write when enabled locally |
+| `backlog_decide` | Record an acceptance, rejection, waiver or reopening | Write permissions and `backlog.decide` |
+
+- Base permissions are `workspace.read` and `backlog.read`. All writes add `workspace.write` and `backlog.write`. All connected writes add `backlog.share`. Local plan operations also require `designer.read` when Designer is enabled.
+- When the Designer module is disabled, local Backlog still has access to the shared wording catalogue under Backlog permissions. Treat these permissions as access to that wording. Scenario selection requires the scenario provider.
+
+## Platform integration
+
+The PC release ships the client. A platform deployment must include the [API project](../src/Epic.Modules.Backlog.Api/BacklogEndpoints.cs). An existing Index endpoint alone cannot store plans. The local MCP process does not expose host routes.
+
+```mermaid
+flowchart LR
+  View[Backlog view] --> Tools[MCP tools]
+  Tools -->|connected| Client[HostConnection]
+  Client -->|HTTPS| API[Platform Backlog API]
+  API --> Shared[Host application service]
+  Shared --> Ports[Caller scoped Workspace and Designer ports]
+  Shared --> Store[Host plan store]
+  Tools -->|local| Local[Local application service]
+  Local --> SQLite[SQLite plan store]
+  Local --> Catalogue[Local Workspace and Designer ports]
+```
+
+- Register the platform's authenticated account resolver with `services.AddBacklogApi(subject)`. The delegate accepts the request service provider and returns a stable subject ID. Use a caller-scoped `IWorkspaceCatalogQueryService` for membership, an `IRequirementCatalogue` for shared wording and an `IPlanStore` for durable plan edits. Register `IDesignerDefinitions` and `IDesignerProcesses` together for scenarios.
+- Map `app.MapBacklogApi()` behind the existing platform authentication middleware. Define policies for `backlog.read`, `backlog.write`, `backlog.decide`, `designer.read` and `designer.write`. Enforce workspace-specific edit and decision rights in the host policies. A client-side grant alone is insufficient.
+- For EF storage use `BacklogLedger.Configure` in the platform model. Deploy a provider-specific migration with workspace ownership. Serialize admission and append inside one writer transaction, translate duplicate sequence races into conflicts and preserve uncertain commit outcomes. The SQLite implementation is the executable example.
+- The route group is `/api/backlog/v1`. Read `GET /catalog` and `GET /workspaces/{workspaceId}`. Post a `PlanChange`, `RequirementChange` or `ReviewDecision` to the workspace's `/changes`, `/requirements` or `/decisions` path. The API returns the application records. The MCP client adds storage, host and the text notice.
+- The [loopback contract test](../tests/Epic.ContractTests/ConnectedMode/ConnectedBacklogTests.cs) runs the actual API and remote adapter with independent databases, a test identity and real HTTP. It does not exercise a live platform deployment.
+
+## Limits to consider
+
+- Backlog links track intent. They do not update a provider issue or infer deployed behavior from a commit. Evidence quality still needs human review.
+- Review data is append-only. Avoid secrets in evidence and keep large files in their source system. The first version reconstructs a workspace history on reads and has a 16 MiB connected response limit. Large histories will need projections and paged evidence.
+- The workspace version includes shared wording. Unrelated wording edits can invalidate an open draft. Refresh and compare before reapplying a conflict.
+- A waiver retains its blockers for audit. There is no separate approver workflow or automatic waiver expiry. Restrict decision rights on shared hosts.
+- There is no implicit HTML import, automatic publishing or two-way synchronization. Exports reflect the filtered list.
+
+## Sources
+
+- [Readiness and scope rules](../src/Epic.Backlog.Domain/Readiness.cs)
+- [Application contract](../src/Epic.Backlog/BacklogOperations.cs)
+- [SQLite adapter](../src/Epic.Backlog.Data.Sql/BacklogPersistence.cs)
+- [Connected client](../src/Epic.Backlog.Data.Remote/RemoteBacklog.cs)
+- [Acceptance catalogue](../tests/Epic.ContractTests/Requirements/backlog-acceptance.json)

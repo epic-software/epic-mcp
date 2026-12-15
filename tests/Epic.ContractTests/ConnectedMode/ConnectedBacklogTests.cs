@@ -1,0 +1,210 @@
+using System.Text.Json;
+using Epic.Backlog;
+using Epic.Backlog.Data.Sql;
+using Epic.Backlog.Domain;
+using Epic.Designer.Contracts;
+using Epic.Infra.Hosted.Http;
+using Epic.Mcp;
+using Epic.Mcp.Host;
+using Epic.Modules.Backlog;
+using Epic.Modules.Backlog.Api;
+using Epic.Modules.Backlog.Composition;
+using Epic.Modules.Designer;
+using Epic.Testing;
+using Epic.Workspace.Contracts;
+using Epic.Workspace.Data.Sql;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using ModelContextProtocol.Protocol;
+
+namespace Epic.ContractTests.ConnectedMode;
+
+/// <summary>
+/// Exercises the actual host routes through the installed MCP tools, with independent databases sharing a workspace ID.
+/// </summary>
+[Property("Boundary", "Contract")]
+public sealed class ConnectedBacklogTests : IDisposable
+{
+    private readonly TemporaryDirectory _directory = new();
+    private static Guid Workspace => CatalogSeed.Workspace;
+    private string Local => Path.Combine(_directory.Path, "private.db");
+
+    /// <inheritdoc />
+    public void Dispose() => _directory.Dispose();
+
+    /// <summary>
+    /// A signed-in change, replay and judgement all stay on the selected installation.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG01")]
+    public async Task ConnectedTools_KeepPlansSeparateAndPreserveReviewHistory(CancellationToken cancellationToken)
+    {
+        string shared = Path.Combine(_directory.Path, "shared.db");
+        await Prepare(shared, cancellationToken);
+        await Prepare(Local, cancellationToken);
+        await using WebApplication host = Server(shared);
+        await host.StartAsync(cancellationToken);
+        using var transport = new HostTransport(new Loopback(new Uri(host.Urls.Single())), TimeSpan.FromSeconds(30));
+        Task<CallToolResult> Call(string tool, object args) => Invoke(transport, tool, args, cancellationToken);
+        async Task<BacklogView> Read(string storage = "connected") =>
+            Data<BacklogView>(await Call("backlog_read", new { storage, workspaceId = Workspace }));
+        Task<CallToolResult> Change(PlanChange change) =>
+            Call("backlog_change", new { storage = "connected", workspaceId = Workspace, change });
+
+        CallToolResult catalog = await Call("backlog_catalog", new { });
+        await WebPayload.MatchAsync("backlog_catalog", "connected", catalog, cancellationToken);
+        await Assert.That(Data<BacklogCatalog>(catalog).Workspaces.Single().Id).IsEqualTo(Workspace);
+        await Assert.That(catalog.StructuredContent!.Value.GetProperty("storage").GetString()).IsEqualTo("connected");
+        BacklogView start = await Read();
+        var first = new PlanChange(new Guid("10000000-0000-0000-0000-000000000022"), start.Version, Milestone: new("m1", "Pilot"));
+        CallToolResult changed = await Change(first);
+        await WebPayload.MatchAsync("backlog_change", "connected", changed, cancellationToken);
+        PlanReceipt saved = Data<PlanReceipt>(changed);
+        await Assert.That(Data<PlanReceipt>(await Change(first))).IsEqualTo(saved);
+        await Assert.That(ConnectedIndexServer.FailureOf(await Change(first with { OperationId = Guid.NewGuid() })).Kind).IsEqualTo("Conflict");
+        await Assert.That(ConnectedIndexServer.FailureOf(await Change(first with { Milestone = new("m2", "Release") })).Kind).IsEqualTo("Conflict");
+
+        var target = new { storage = "connected", workspaceId = Workspace, requirement = new RequirementChange("r1", "Retain the export") };
+        CallToolResult authored = await Call("backlog_requirement_save", target);
+        await WebPayload.MatchAsync("backlog_requirement_save", "connected", authored, cancellationToken);
+        RequirementDetail requirement = Data<RequirementDetail>(authored);
+        await Assert.That(requirement.Id).IsEqualTo("R1");
+        async Task Save(Func<string, PlanChange> edit) => _ = Data<PlanReceipt>(await Change(edit((await Read()).Version)));
+        await Save(v => new(Guid.NewGuid(), v, Gate: new("g1", "m1", "Review", "Export opens",
+            [new("R1", "Explicit", true, "Agreement")])));
+        await Save(v => new(Guid.NewGuid(), v, Test: new("t1", "g1", "Open export", "All rows present", "R1")));
+        await Save(v => new(Guid.NewGuid(), v, Baseline: new("m1", "Agreed")));
+        await Save(v => new(Guid.NewGuid(), v, Item: new("i1", "Check format", "Action", "Planned",
+            MilestoneId: "m1", GateId: "g1", Blocking: true)));
+        foreach ((string kind, string id) in new[] { ("Gate", "g1"), ("Requirement", "R1"), ("Test", "t1") })
+        {
+            await Save(v => new(Guid.NewGuid(), v, Evidence: new(id, "g1", kind, id, "Verification", "Verified", "Passed", "Run log", "Pilot")));
+        }
+
+        async Task<CallToolResult> Accept(string? gateId)
+        {
+            BacklogView view = await Read();
+            var decision = new ReviewDecision(Guid.NewGuid(), view.Version, "m1", view.Readiness.Single(r => r.GateId == gateId).Scope,
+                "Accepted", "Pilot approved", gateId);
+            return await Call("backlog_decide", new { storage = "connected", workspaceId = Workspace, decision });
+        }
+
+        await Assert.That(ConnectedIndexServer.FailureOf(await Accept("g1")).Kind).IsEqualTo("Validation");
+        BacklogItem item = (await Read()).Plan.Items.Single();
+        await Save(v => new(Guid.NewGuid(), v, Item: item with { State = "Completed" }));
+        _ = Data<PlanReceipt>(await Accept("g1"));
+        CallToolResult approval = await Accept(null);
+        await WebPayload.MatchAsync("backlog_decide", "connected", approval, cancellationToken,
+            value => WebPayload.Normalize(value, new Dictionary<string, string>
+            {
+                [Data<PlanReceipt>(approval).OperationId.ToString("D")] = "10000000-0000-0000-0000-000000000023"
+            }));
+        CallToolResult snapshot = await Call("backlog_read", new { storage = "connected", workspaceId = Workspace });
+        BacklogView approved = Data<BacklogView>(snapshot);
+        await WebPayload.MatchAsync("backlog_read", "connected", snapshot, cancellationToken,
+            value => WebPayload.Normalize(value, new Dictionary<string, string> { [approved.Version] = "version" }));
+        await Assert.That(approved.Readiness.All(r => r.State == "Accepted")).IsTrue();
+        await Assert.That(approved.Plan.Decisions.Last().Actor).IsEqualTo("reviewer");
+        await Assert.That(approved.Plan.Baselines.Single().Scope.Length < approved.CurrentScope.Single().Scope.Length).IsTrue();
+
+        _ = Data<RequirementDetail>(await Call("backlog_requirement_save", new
+        {
+            storage = "connected",
+            workspaceId = Workspace,
+            requirement = new RequirementChange("R1", "Retain the full export", requirement.DescriptionVersion)
+        }));
+        BacklogView revised = await Read();
+        await Assert.That(revised.Readiness.All(r => r.State == "Blocked")).IsTrue();
+        await Assert.That(revised.Progress.Count(r => r.Verification == "Stale")).IsEqualTo(2);
+        BacklogView local = await Read("local");
+        await Assert.That((local.Plan.Revision, local.Requirements.Length)).IsEqualTo((0L, 0));
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A missing host feature, denied share and mismatched receipt must never become a local edit.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG02")]
+    public async Task ConnectedFailures_RefuseFallbackAndKeepUnknownOutcomes(CancellationToken cancellationToken)
+    {
+        ScriptedHost remote = new ScriptedHost().Answer(404).Answer(403).Answer(200, "{}");
+        using var transport = new HostTransport(remote, TimeSpan.FromSeconds(10));
+        var args = new { workspaceId = Workspace, storage = "connected", change = new PlanChange(Guid.NewGuid(), "v", new("one", "New idea")) };
+        CallToolResult absent = await Invoke(transport, "backlog_catalog", new { }, cancellationToken);
+        CallToolResult denied = await Invoke(transport, "backlog_change", args, cancellationToken, "workspace.read,workspace.write,backlog.read,backlog.write");
+        CallToolResult refused = await Invoke(transport, "backlog_change", args, cancellationToken);
+        CallToolResult damaged = await Invoke(transport, "backlog_change", args, cancellationToken);
+        await Assert.That(ConnectedIndexServer.FailureOf(absent).Kind).IsEqualTo("Unavailable");
+        await Assert.That(ConnectedIndexServer.FailureOf(denied).Kind).IsEqualTo("Forbidden");
+        await Assert.That(ConnectedIndexServer.FailureOf(refused).Kind).IsEqualTo("Forbidden");
+        await Assert.That(ConnectedIndexServer.FailureOf(damaged).Kind).IsEqualTo("OutcomeUnknown");
+        await Assert.That(remote.Requests.Count).IsEqualTo(3);
+        await Assert.That(File.Exists(Local)).IsFalse();
+    }
+
+    private static async Task Prepare(string path, CancellationToken token)
+    {
+        await TestDatabase.CreateAsync(path, token);
+        await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: token);
+    }
+
+    private Task<CallToolResult> Invoke(HostTransport transport, string name, object args, CancellationToken token, string? allowed = null)
+    {
+        BacklogModule module = LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue, ConnectedIndex.Settings);
+        return RegisteredTools.InvokeAsync(module, services =>
+        {
+            ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
+            services.AddSingleton<ICapabilityAuthorization>(new CapabilityAuthorization(allowed));
+            services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(Local));
+            module.ConfigureServices(services);
+        }, name, args, token);
+    }
+
+    private static T Data<T>(CallToolResult result) =>
+        result.StructuredContent is { } json ? json.GetProperty("data").Deserialize<T>(ModuleContract.Json)!
+            : throw new InvalidOperationException(ConnectedIndexServer.MessageOf(result));
+
+    private static WebApplication Server(string path)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<IWorkspaceCatalogQueryService>(new SqliteWorkspaceCatalogQueryService(path));
+        builder.Services.AddSingleton(TimeProvider.System);
+        DesignerModule.AddCatalogue(builder.Services, path);
+        builder.Services.AddBacklogPersistence(path);
+        builder.Services.AddBacklogApi(_ => "reviewer");
+        builder.Services.AddAuthorization(options =>
+        {
+            foreach (string policy in new[] { "backlog.read", "backlog.write", "backlog.decide", "designer.read", "designer.write" })
+            {
+                options.AddPolicy(policy, p => p.RequireAssertion(c => c.Resource is Microsoft.AspNetCore.Http.HttpContext http &&
+                    http.Request.Headers.Authorization == "Bearer " + ConnectedIndex.Token));
+            }
+        });
+        WebApplication app = builder.Build();
+        app.UseAuthorization();
+        app.MapBacklogApi();
+        return app;
+    }
+
+    private sealed class Loopback(Uri origin) : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Uri requested = request.RequestUri!;
+            request.RequestUri = new Uri(origin, requested.PathAndQuery);
+            try
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+            finally
+            {
+                request.RequestUri = requested;
+            }
+        }
+    }
+}

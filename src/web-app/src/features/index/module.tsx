@@ -6,7 +6,8 @@ import { IndexApp } from "./index-app"
 import { connectedIndexPages, indexHome, indexHref, indexPages, indexStorage } from "./routes"
 import { indexWorkspace, type IndexLocation, type IndexStorage, type KnowledgeIndex } from "./index-navigation"
 import type { EpicFeature, PageContext, WorkspaceIdentity } from "@epic/web-ui/contracts"
-import { hashHistoryPosition, href, navigateHash, revisitHash } from "@epic/web-ui/router"
+import { href, navigateHash } from "@epic/web-ui/router"
+import { useStorageRoute } from "../../lib/use-storage-route"
 import { RegisterViewPicker } from "../../lib/view-picker"
 import { forgetOpened, LocalCopyServicesProvider, openedWorkspace } from "./local-copy/local-copy-services"
 
@@ -37,51 +38,8 @@ function ConnectedIndexScope({ context, children }: { context: PageContext; chil
   return <ConnectedInstallation.Provider value><LocalCopyServicesProvider context={context}>{children}</LocalCopyServicesProvider></ConnectedInstallation.Provider>
 }
 
-/**
- * Each storage has its own workspaces, selection and drafts, so the scope starts again when the pages show another storage.
- * The address names the storage to show, and a page link to the other storage asks before it discards a draft. Back and
- * Forward bring such an address without a link. The scope then keeps the storage it shows and asks the same question
- * through the page guard: without a draft the pages follow the address at once. While the person decides, the browser
- * revisits the draft's original entry. If the person discards, it revisits the requested entry, leaving Back and
- * Forward available in their original order.
- */
 function IndexWorkspaceScope({ context, hash, children }: { context: PageContext; hash: string; children: ReactNode }) {
-  const named = indexStorage(hash)
-  const [shown, setShown] = useState(() => ({ storage: named, hash, position: hashHistoryPosition() }))
-  const position = context.active ? hashHistoryPosition() : shown.position
-  if (named === shown.storage && (hash !== shown.hash || position !== shown.position)) {
-    setShown({ storage: named, hash, position })
-  }
-  const returning = useRef<{ restored: boolean; resume?: () => void }>(undefined)
-  const leavePage = useRef(context.leavePage)
-  useLayoutEffect(() => { leavePage.current = context.leavePage })
-  useLayoutEffect(() => {
-    if (!context.active) return
-    if (named === shown.storage) {
-      const traversal = returning.current
-      if (traversal) {
-        returning.current = undefined
-        traversal.restored = true
-        traversal.resume?.()
-      }
-      return
-    }
-
-    let released = false
-    let traversal: typeof returning.current
-    leavePage.current(() => {
-      released = true
-      if (!traversal) setShown({ storage: named, hash, position })
-      else if (traversal.restored) revisitHash(hash, position)
-      // The person can confirm before the browser finishes restoring the draft's entry.
-      else traversal.resume = () => revisitHash(hash, position)
-    }, shown.hash)
-    if (!released) {
-      traversal = { restored: false }
-      returning.current = traversal
-      revisitHash(shown.hash, shown.position)
-    }
-  }, [context.active, named, hash, position, shown.storage, shown.hash, shown.position])
+  const shown = useStorageRoute(context, hash, indexStorage(hash))
   return <IndexStorageScope key={shown.storage ?? "own"} context={context} storage={shown.storage} opened={shown.hash}>{children}</IndexStorageScope>
 }
 
@@ -200,6 +158,6 @@ export const indexFeature: EpicFeature = {
 
 /** What a connected installation adds to Index: the indexes on the host and the indexes on this PC each get an entry in the top navigation. */
 export const connectedIndexFeature: EpicFeature = {
-  view: "index", requires: "connectedIndex", Scope: ConnectedIndexScope,
+  view: "index", requires: "connected", Scope: ConnectedIndexScope,
   pages: connectedIndexPages(render),
 }

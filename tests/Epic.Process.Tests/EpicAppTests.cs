@@ -17,6 +17,7 @@ public sealed class EpicAppTests(ApplicationHost host)
     [Arguments("workspace", "workspace")]
     [Arguments("index", "index")]
     [Arguments("designer", "designer")]
+    [Arguments("backlog", "backlog")]
     [EpicRequirement("designer-module-selection")]
     public async Task OpenEpic_OpensTheRequestedOrDefaultViewInSwitcherOrder(string? requested, string expected, CancellationToken cancellationToken)
     {
@@ -30,7 +31,7 @@ public sealed class EpicAppTests(ApplicationHost host)
         JsonElement entry = result.StructuredContent!.Value;
         await Assert.That(entry.GetProperty("module").GetString()).IsEqualTo(expected);
         await Assert.That(entry.GetProperty("enabledModules").EnumerateArray().Select(id => id.GetString()!))
-            .IsEquivalentTo(["workspace", "index", "designer"], CollectionOrdering.Matching);
+            .IsEquivalentTo(["workspace", "index", "designer", "backlog"], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -45,7 +46,7 @@ public sealed class EpicAppTests(ApplicationHost host)
 
         // Assert
         await Assert.That(result.IsError).IsTrue();
-        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("'module' must be one of: workspace, index, designer.", StringComparison.Ordinal);
+        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).Contains("'module' must be one of: workspace, index, designer, backlog.", StringComparison.Ordinal);
     }
 
     [Test]

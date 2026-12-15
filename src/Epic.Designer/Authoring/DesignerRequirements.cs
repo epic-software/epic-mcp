@@ -8,13 +8,39 @@ namespace Epic.Designer;
 /// Owns shared wording and its applicability to steps.
 /// </summary>
 public sealed class DesignerRequirements(IDesignerStore<IDesignerRequirementReader, IDesignerRequirementWriter> store,
-    IWorkspaceCatalogQueryService catalog, TimeProvider clock) : IDesignerRequirements
+    IWorkspaceCatalogQueryService catalog, TimeProvider clock) : IDesignerRequirements, IRequirementCatalogue
 {
     /// <inheritdoc />
     public RequirementDetail[] ListRequirements(Guid workspaceId, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
         return store.Read(reader => reader.Requirements(workspaceId).Select(DesignerViews.Map).ToArray(), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public RequirementDetail SaveRequirement(Guid workspaceId, string id, string description, string? expectedVersion, CancellationToken cancellationToken)
+    {
+        if (expectedVersion is not null)
+        {
+            return EditRequirement(new(workspaceId, id, description, expectedVersion), cancellationToken);
+        }
+
+        DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
+        return DesignerRules.Validate(() => store.Write(writer =>
+        {
+            var requirement = new Requirement(id, description);
+            Requirement? retained = writer.Requirement(workspaceId, requirement.Id);
+            if (retained is null)
+            {
+                writer.Save(workspaceId, requirement);
+            }
+            else if (retained.Description != requirement.Description)
+            {
+                throw new DesignerConflictException("This requirement ID already has different wording.");
+            }
+
+            return DesignerViews.Map(requirement);
+        }, cancellationToken));
     }
 
     /// <inheritdoc />

@@ -46,7 +46,7 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
   })
   const env: Record<string, string> = { MCP_MODULES: modules }
   for (const key of ["EPIC_DATABASE", "MCP_DEFAULT_MODULE", "MCP_ALLOWED_ACTIONS", "MCP_ALLOWED_WORKSPACES", "EPIC_ADO_PAT", "EPIC_GITHUB_TOKEN",
-    "EPIC_PROVIDER_CREDENTIAL_SCOPES"]) {
+    "EPIC_PROVIDER_CREDENTIAL_SCOPES", "EPIC_HOSTED_URL", "EPIC_HOSTED_CLIENT_ID"]) {
     const value = process.env[key]
     if (value !== undefined) env[key] = value
   }

@@ -1,3 +1,4 @@
+import { backlogParsers } from "../src/features/backlog/gateway.ts"
 import { designerParsers } from "../src/features/designer/designer-payloads.ts"
 import { indexToolParsers } from "../src/features/index/gateway.ts"
 import { localCopyParsers } from "../src/features/index/local-copy/local-copy-tools.ts"
@@ -10,6 +11,7 @@ import { workspaceLinkParsers } from "../src/shell/workspace-links.ts"
 type Registry = Record<string, (value: unknown, path: string) => unknown>
 
 export const callers: Record<string, Registry> = {
+  "features/backlog/gateway.ts": backlogParsers,
   "features/designer/designer-gateway.ts": designerParsers,
   "features/index/gateway.ts": indexToolParsers,
   "features/index/local-copy/local-copy-tools.ts": localCopyParsers,

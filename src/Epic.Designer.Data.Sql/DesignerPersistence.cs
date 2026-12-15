@@ -17,17 +17,25 @@ public static class DesignerPersistence
     /// </summary>
     public static void AddDesignerPersistence(this IServiceCollection services, string path)
     {
-        services.AddDbContextFactory<DesignerDbContext>(options => EpicDatabase.Configure(options, path));
-        services.AddSingleton<DesignerUnitOfWork>();
+        services.AddRequirementPersistence(path);
         Register<IDesignerDefinitionReader, IDesignerDefinitionWriter>(services, db => new DesignerDefinitionsSession(db));
         Register<IDesignerProcessReader, IDesignerProcessWriter>(services, db => new DesignerProcessesSession(db));
         Register<IDesignerScenarioCreationReader, IDesignerScenarioCreationWriter>(services, db => new DesignerProcessesSession(db));
-        Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
         Register<IDesignerSourceReader, IDesignerSourceWriter>(services, db => new DesignerSourcesSession(db));
         Register<IDesignerEvidenceReader, IDesignerEvidenceWriter>(services, db => new DesignerEvidenceSession(db));
         Register<IDesignerWorkItemReader, IDesignerWorkItemWriter>(services, db => new DesignerWorkItemSession(db));
         services.AddSingleton<IDesignerReadStore<IDesignerTraceReader>>(provider =>
             new SqliteDesignerReadStore<IDesignerTraceReader>(provider.GetRequiredService<DesignerUnitOfWork>(), db => new DesignerTraceSession(db)));
+    }
+
+    /// <summary>
+    /// Enables shared workspace wording without activating Designer tools or provider integrations.
+    /// </summary>
+    public static void AddRequirementPersistence(this IServiceCollection services, string path)
+    {
+        services.AddDbContextFactory<DesignerDbContext>(options => EpicDatabase.Configure(options, path));
+        services.AddSingleton<DesignerUnitOfWork>();
+        Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
     }
 
     /// <summary>

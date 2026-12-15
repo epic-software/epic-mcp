@@ -27,10 +27,10 @@ export function EpicShell({ launch, scopes, bridge, displayControl }: {
   bridge: EpicBridge
   displayControl?: ReactNode
 }) {
-  const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable, connectedIndex: launch.indexConnected }),
+  const views = useMemo(() => enabledViews(launch.enabledModules, { reviews: launch.reviewsAvailable, connected: launch.indexConnected }),
     [launch.enabledModules, launch.reviewsAvailable, launch.indexConnected])
   if (!launch.module || !views.length) return <p className="p-6" role="status">
-    No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, or a comma-separated combination, then restart Epic.
+    No Epic app modules are enabled. Set <code>MCP_MODULES</code> to enable <code>workspace</code>, <code>index</code>, <code>designer</code>, <code>backlog</code>, or a comma-separated combination, then restart Epic.
   </p>
   return <OpenedEpic launch={launch} scopes={scopes} bridge={bridge} initialView={launch.module} views={views} displayControl={displayControl} />
 }
@@ -192,7 +192,7 @@ function FeatureScopes({ features, context, hash, resolution, children }: {
 // What a person does to get the pages of a feature whose requirement the host does not meet.
 const requirementSteps: Record<FeatureRequirement, string> = {
   reviews: "Enable the Reviews module",
-  connectedIndex: "Connect Epic to a host",
+  connected: "Connect Epic to a host",
 }
 
 function RenderView({ view, resolution: resolved, context }: { view: EpicView; resolution?: Resolution; context: PageContext }) {

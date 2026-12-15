@@ -1,6 +1,8 @@
 using Epic.Infra.Hosted.Addressing;
 using Epic.Mcp;
 using Epic.Mcp.Hosting;
+using Epic.Modules.Backlog;
+using Epic.Modules.Backlog.Composition;
 using Epic.Modules.Designer;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Composition;
@@ -31,6 +33,7 @@ public static class ModuleCatalog
         new(IndexModule.ModuleId, [WorkspaceModule.ModuleId], () => LocalIndexModule.Create(databasePath, hosted)),
         new(WorkspaceCatalogModule.ModuleId, [WorkspaceModule.ModuleId], () => new WorkspaceCatalogModule()),
         new(ReviewsModule.ModuleId, [WorkspaceModule.ModuleId, WorkspaceCatalogModule.ModuleId], () => new ReviewsModule(databasePath)),
-        new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule(databasePath))
+        new(DesignerModule.ModuleId, [WorkspaceModule.ModuleId], () => new DesignerModule(databasePath)),
+        new(BacklogModule.ModuleId, [WorkspaceModule.ModuleId], () => LocalBacklogModule.Create(databasePath, DesignerModule.AddCatalogue, hosted))
     ]);
 }

@@ -27,6 +27,7 @@ public sealed partial class CompositionToolSurfaceTests
         ["reviews"] = ["reviews"],
         ["index"] = ["index"],
         ["designer"] = ["designer"],
+        ["backlog"] = ["backlog"],
         ["workspace-catalog"] = ["workspace"]
     };
 
