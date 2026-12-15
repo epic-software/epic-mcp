@@ -71,15 +71,27 @@ internal sealed partial class IndexLocalCopyTools(IIndexPairing pairing, IIndexA
     /// <param name="shortKey">Key of the index within the workspace, in both places.</param>
     /// <param name="dossierId">ID of one dossier to compare with the sources it names. Omit or pass null for the whole index.</param>
     /// <param name="publishMine">For one dossier that changed in both places: plan the local version as the next revision on the host. It needs dossierId.</param>
+    /// <param name="forFetch">Skip publish planning when the view only needs to check whether the local workspace exists.</param>
     /// <param name="cancellationToken">Cancels the reads.</param>
     /// <returns>Each thing in scope with its state, and what a publish would send and leave.</returns>
     [McpServerTool(Name = CompareName, Title = "Compare a local copy with the host", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(LocalCopyComparisonResult))]
     [Description("For the Epic view: compares an index on this PC with the index of the same workspace and short key on the host, and says what a publish would send and what it would leave. Changes nothing in either place.")]
-    public partial ValueTask<CallToolResult> Compare(Guid workspaceId, string shortKey, Guid? dossierId = null, bool publishMine = false,
+    public partial ValueTask<CallToolResult> Compare(Guid workspaceId, string shortKey, Guid? dossierId = null, bool publishMine = false, bool forFetch = false,
         CancellationToken cancellationToken = default) =>
         IndexToolEnvelope.Instance.RunAsync(authorization, [IndexActions.Read], writes: false, async () =>
-            LocalCopyComparisonResult.From(await pairing.CompareWithPlanAsync(new(workspaceId, shortKey), dossierId, publishMine, cancellationToken)));
+        {
+            if (forFetch && publishMine)
+            {
+                throw new IndexRuleException("A fetch cannot plan a publish.", nameof(publishMine));
+            }
+
+            var index = new IndexDestination(workspaceId, shortKey);
+            ComparedPlan result = forFetch
+                ? new(await pairing.CompareAsync(index, dossierId, cancellationToken), null)
+                : await pairing.CompareWithPlanAsync(index, dossierId, publishMine, cancellationToken);
+            return LocalCopyComparisonResult.From(result);
+        });
 
     /// <summary>
     /// Brings what is only on the host into the copy of an index on this PC.

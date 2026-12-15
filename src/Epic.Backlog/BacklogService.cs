@@ -56,7 +56,7 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
         var assessment = new Assessment(plan, Wording(list), clock.GetUtcNow());
         ScenarioChoice[] choices = definitions is null || processes is null ? [] :
             [.. definitions.ListDomains(workspaceId, cancellationToken).SelectMany(domain =>
-                processes.ListScenarios(workspaceId, domain.Id, cancellationToken)
+                processes.ListScenarioChoices(workspaceId, domain.Id, cancellationToken)
                     .Select(s => new ScenarioChoice(domain.Id, domain.Name, s.Id, s.Title)))];
         return Task.FromResult(new BacklogView(workspaceId, Version(workspaceId, plan, list), plan, list, choices,
             assessment.Progress(), assessment.Evaluate(),
@@ -64,11 +64,17 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
     }
 
     /// <inheritdoc />
-    public Task<RequirementDetail> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken)
+    public Task<RequirementReceipt> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken)
     {
         RequireWorkspace(workspaceId, cancellationToken);
-        return Task.FromResult(requirements.SaveRequirement(workspaceId, requirement.Id, requirement.Description,
-            requirement.ExpectedVersion, cancellationToken));
+        if (requirement.OperationId == Guid.Empty)
+        {
+            throw new PlanningException("Supply an operation ID for the requirement save.");
+        }
+
+        RequirementDetail saved = requirements.SaveRequirement(workspaceId, requirement.Id, requirement.Description,
+            requirement.ExpectedVersion, cancellationToken);
+        return Task.FromResult(new RequirementReceipt(workspaceId, requirement.OperationId, requirement.Id, saved));
     }
 
     /// <inheritdoc />
@@ -87,7 +93,7 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
                 string domainId = Planning.Id(scenario.DomainId);
                 string scenarioId = Planning.Id(scenario.ScenarioId);
                 if (!catalogue.ContainsKey(Planning.Id(scenario.RequirementId)) || processes is null ||
-                    scenario.Linked && !processes.ListScenarios(workspaceId, domainId, cancellationToken).Any(s => s.Id == scenarioId) ||
+                    scenario.Linked && !processes.ListScenarioChoices(workspaceId, domainId, cancellationToken).Any(s => s.Id == scenarioId) ||
                     !scenario.Linked && !plan.Scenarios.Contains(scenario with { Linked = true }))
                 {
                     throw new PlanningException("Select an available scenario and a requirement of this workspace.");

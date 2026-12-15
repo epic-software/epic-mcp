@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using Epic.Index.Domain;
-using Epic.Index.Lists;
 
 namespace Epic.Index;
 
@@ -14,8 +13,6 @@ public static class DossierAnswerBounds
     /// The most bytes in a dossier record, including the JSON written by the host.
     /// </summary>
     public const int MaximumRecordBytes = (int)MarkdownDocument.MaximumSize + 1024;
-
-    private const int MaximumDisplayCharacters = 2048;
 
     /// <summary>
     /// Checks the edit draft and rendered views before saving an admitted composition.
@@ -57,38 +54,6 @@ public static class DossierAnswerBounds
             DossierPage.RequirePlacedText(embeds.Sum(embed => (long)claims[embed.StatementRevisionId].Markdown.Length), nameof(statements));
             return RenderPage(new(page.Id, Guid.Empty, page.Title, page.Markdown, embeds), statements);
         }
-    }
-
-    /// <summary>
-    /// Keeps a historical title or description readable in a list without losing its revision or cursor.
-    /// </summary>
-    internal static DossierEntry ListEntry(DossierEntry entry)
-    {
-        // Reserve room for the list envelope and its continuation, including an escaped cursor.
-        const int envelope = 1024;
-        const int largestEntry = IndexListPages.MaximumPageBytes - envelope;
-        if ((long)entry.Title.Length + entry.Description.Length <= (largestEntry - envelope) / 6 || Bytes(entry) <= largestEntry)
-        {
-            return entry;
-        }
-
-        return entry with { Title = DisplayText(entry.Title), Description = DisplayText(entry.Description) };
-    }
-
-    internal static string DisplayText(string text)
-    {
-        if (text.Length <= MaximumDisplayCharacters)
-        {
-            return text;
-        }
-
-        int length = MaximumDisplayCharacters - 1;
-        if (char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length]))
-        {
-            length--;
-        }
-
-        return text[..length] + "…";
     }
 
     internal static int Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web).Length;

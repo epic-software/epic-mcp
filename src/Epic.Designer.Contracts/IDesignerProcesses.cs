@@ -1,6 +1,11 @@
 namespace Epic.Designer.Contracts;
 
 /// <summary>
+/// Identifies a link target independently of the scenario's authored narrative.
+/// </summary>
+public sealed record ScenarioReference(string Id, string Title);
+
+/// <summary>
 /// Defines the Designer operations for processes.
 /// </summary>
 public interface IDesignerProcesses
@@ -9,6 +14,11 @@ public interface IDesignerProcesses
     /// Lists scenarios for a workspace and domain.
     /// </summary>
     ScenarioDetail[] ListScenarios(Guid workspaceId, string domainId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Lets callers choose a link target even when its narrative cannot be read.
+    /// </summary>
+    ScenarioReference[] ListScenarioChoices(Guid workspaceId, string domainId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Saves authored scenario content at the supplied version.

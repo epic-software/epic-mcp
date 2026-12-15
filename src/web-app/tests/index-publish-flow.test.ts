@@ -14,7 +14,7 @@ function publishing({ comparisons, results, request = index }: {
   request?: CompareRequest
 }) {
   const compare = answering<[CompareRequest, AbortSignal?], IndexComparison>(...comparisons)
-  const publish = answering<[string, boolean?], IndexTransfer>(...results)
+  const publish = answering<[CompareRequest, string, boolean], IndexTransfer>(...results)
   const settled = { count: 0 }
   const flow = createPublishFlow({ compare: compare.answer, publish: publish.answer }, request, () => { settled.count++ })
   return { flow, compares: compare.calls, publishes: publish.calls, settled }
@@ -36,7 +36,7 @@ test("a publish shows its list first and sends nothing before the person confirm
   assert.equal(settled.count, 0)
 
   await flow.publish()
-  assert.deepEqual(publishes, [["plan-1"]])
+  assert.deepEqual(publishes, [[index, "plan-1", false]])
   assert.deepEqual(flow.getSnapshot(), { phase: "done", result })
   assert.equal(settled.count, 1)
 })
@@ -53,13 +53,13 @@ test("the question of the server waits for a yes of its own, and that yes sends 
 
   await flow.publish()
   assert.deepEqual(flow.getSnapshot(), { phase: "asking", comparison: planned("plan-1"), question: "Publish 1 dossier to the host?", nothingSent: true })
-  assert.deepEqual(publishes, [["plan-1"]])
+  assert.deepEqual(publishes, [[index, "plan-1", false]])
   // Nothing was sent, so the page has nothing to compare again. Another click on Publish is no yes to the question either.
   await flow.publish()
   assert.deepEqual([publishes.length, settled.count], [1, 0])
 
   await flow.confirm()
-  assert.deepEqual(publishes, [["plan-1"], ["plan-1", true]])
+  assert.deepEqual(publishes, [[index, "plan-1", false], [index, "plan-1", true]])
   assert.deepEqual(flow.getSnapshot(), { phase: "done", result })
 })
 
@@ -81,7 +81,7 @@ test("a person who leaves the question unanswered sends nothing, also not with a
   await asked.flow.publish()
   assert.equal(asked.flow.cancel(), true)
   await asked.flow.confirm()
-  assert.deepEqual(asked.publishes, [["plan-1"]])
+  assert.deepEqual(asked.publishes, [[index, "plan-1", false]])
 
   const listed = publishing({ comparisons: [planned("plan-1"), planned("plan-2")], results: [transfer()] })
   await listed.flow.start()
@@ -100,7 +100,7 @@ test("a plan that changed while the question was open brings the new list, which
   assert.deepEqual([reviewed(flow).comparison.plan, reviewed(flow).replaced], ["plan-2", true])
 
   await flow.publish()
-  assert.deepEqual(publishes, [["plan-1"], ["plan-1", true], ["plan-2"]])
+  assert.deepEqual(publishes, [[index, "plan-1", false], [index, "plan-1", true], [index, "plan-2", false]])
   assert.equal(flow.getSnapshot().phase, "asking")
 })
 
@@ -117,12 +117,12 @@ test("a plan that no longer matches brings the new list, and only that list can 
   assert.equal(state.comparison.plan, "plan-2")
   assert.equal(state.replaced, true)
   assert.match(publishNotice(state) ?? "", /nothing was sent/)
-  assert.deepEqual(publishes, [["plan-1"]])
+  assert.deepEqual(publishes, [[index, "plan-1", false]])
   assert.equal(compares.length, 2)
   assert.equal(settled.count, 1)
 
   await flow.publish()
-  assert.deepEqual(publishes, [["plan-1"], ["plan-2"]])
+  assert.deepEqual(publishes, [[index, "plan-1", false], [index, "plan-2", false]])
 })
 
 test("a publish that was refused keeps its list and says why", async () => {

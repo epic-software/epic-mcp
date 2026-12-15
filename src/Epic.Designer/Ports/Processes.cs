@@ -1,3 +1,4 @@
+using Epic.Designer.Contracts;
 using Epic.Designer.Domain;
 
 namespace Epic.Designer;
@@ -28,6 +29,11 @@ public interface IDesignerProcessReader : IDesignerScenarioCatalogueReader, IDes
     /// Lists authored scenarios within their scope, in catalogue order.
     /// </summary>
     Scenario[] Scenarios(Guid workspaceId, string domainId);
+
+    /// <summary>
+    /// Selects only link identities and titles so choosing a scenario needs no narrative.
+    /// </summary>
+    ScenarioReference[] ScenarioChoices(Guid workspaceId, string domainId);
 
     /// <summary>
     /// Reads the hierarchy of a workspace and domain.

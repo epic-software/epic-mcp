@@ -105,6 +105,18 @@ public sealed class DesignerProcessFlowTests
     }
 
     [Test]
+    public async Task Move_ConflictsWhenThePreviousParentIsMissing()
+    {
+        ProcessFlow parent = Sut;
+        ProcessFlow child = Flow(Guid.NewGuid(), 0);
+        var edit = new ProcessFlowEdit(s_workspace, child.DomainId, child.Id, child.Name, parent.Id, 0,
+            child.StructureVersion, parent.StructureVersion, 0, [], []);
+
+        await Assert.That(() => edit.Apply(Find(parent, child), _ => false, _ => new([], []), _ => null))
+            .ThrowsExactly<FlowConflictException>();
+    }
+
+    [Test]
     public async Task Step_KeepsItsFlowAndCannotChangeAfterRetirement()
     {
         // Arrange

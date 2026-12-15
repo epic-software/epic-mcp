@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test"
 import { publishedApp } from "./published-app"
 
-test("connected launch requires sign-in and leaves local plans available by explicit choice", async ({ page }, testInfo) => {
+test("connected launch requires sign-in and leaves local plans available by explicit choice", { tag: "@requirement:backlog-published" }, async ({ page }, testInfo) => {
   const launch = await publishedApp("backlog", "Connected Backlog", testInfo, true)
   try {
     await page.goto(launch.url)
@@ -14,7 +14,7 @@ test("connected launch requires sign-in and leaves local plans available by expl
   } finally { await launch.stop() }
 })
 
-test("the published Backlog keeps a proposal, a gated milestone and evidence across launches", async ({ page }, testInfo) => {
+test("the published Backlog keeps a proposal, a gated milestone and evidence across launches", { tag: "@requirement:backlog-published" }, async ({ page }, testInfo) => {
   const launch = await publishedApp("backlog", "Published Backlog", testInfo)
   try {
     page.setDefaultTimeout(12000)

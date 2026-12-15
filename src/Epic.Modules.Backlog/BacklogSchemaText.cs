@@ -44,6 +44,12 @@ internal static class BacklogSchemaText
         { (RequirementDetail value) => value.Description, "Current shared wording." },
         { (RequirementDetail value) => value.DescriptionVersion, "Expected version for wording edits." },
 
+        { (RequirementReceipt value) => value.WorkspaceId, "Workspace where the wording was saved." },
+        { (RequirementReceipt value) => value.OperationId, "Submitted operation UUID." },
+        { (RequirementReceipt value) => value.SubmittedId, "Requirement ID as supplied before canonicalization." },
+        { (RequirementReceipt value) => value.Requirement, "Saved wording and canonical requirement identity." },
+
+        { (RequirementChange value) => value.OperationId, "New UUID to correlate this wording save with its reply." },
         { (RequirementChange value) => value.Id, "Stable shared requirement ID." },
         { (RequirementChange value) => value.Description, "Wording shared with every Designer step using this requirement." },
         { (RequirementChange value) => value.ExpectedVersion, "Previous descriptionVersion when editing, otherwise omit." },

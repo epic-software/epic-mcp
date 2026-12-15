@@ -28,7 +28,7 @@ test("an index whose workspace is on this PC is fetched at once", async () => {
   const result = transfer({ steps: [step("index", "guide"), step("document", "one")] })
   const { flow, compares, fetches, fetched, settled } = fetching({ comparisons: [comparison({ onThisPc: false })], results: [result] })
   await flow.start()
-  assert.deepEqual(compares.map(([request]) => request), [index])
+  assert.deepEqual(compares.map(([request]) => request), [{ ...index, forFetch: true }])
   assert.deepEqual(fetches, [[index]])
   assert.deepEqual(fetched, [{ result, holdsIndex: true }])
   assert.deepEqual(flow.getSnapshot(), { phase: "done", result, holdsIndex: true })

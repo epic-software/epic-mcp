@@ -119,7 +119,16 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
     // The bytes as they were uploaded, under the ID the document has here, so that a dossier names it there as it does here.
     private async Task<TransferStep> SendDocumentAsync(TransferStep step, string folder, ThingDetails? details, string? approvedDigest)
     {
-        byte[] bytes = await local.ReadOriginalAsync(Workspace, Key, step.Id, cancellationToken);
+        byte[] bytes;
+        try
+        {
+            bytes = await local.ReadOriginalAsync(Workspace, Key, step.Id, cancellationToken);
+        }
+        catch (IndexNotFoundException)
+        {
+            return Changed(step);
+        }
+
         if (approvedDigest is null || !string.Equals(approvedDigest, IndexRequestFingerprint.Digest(bytes), StringComparison.Ordinal))
         {
             return Changed(step);
@@ -144,7 +153,16 @@ internal sealed class IndexPublish(IPairedPlace local, IPairedPlace host, Publis
 
     private async Task<TransferStep> SendDossierAsync(TransferStep step, PairedThing? thing)
     {
-        DossierDraft draft = await local.EditDossierAsync(Workspace, Key, Guid.Parse(step.Id), cancellationToken);
+        DossierDraft draft;
+        try
+        {
+            draft = await local.EditDossierAsync(Workspace, Key, Guid.Parse(step.Id), cancellationToken);
+        }
+        catch (IndexNotFoundException)
+        {
+            return Changed(step);
+        }
+
         if (thing?.DossierDigest is not { } approved || PublishPlanner.ForHost(thing, draft) is not { } sent
             || sent.RevisionId != step.Revision || sent.ExpectedRevisionId != step.PreviousRevision
             || !string.Equals(approved, IndexRequestFingerprint.OutgoingDraft(sent), StringComparison.Ordinal))

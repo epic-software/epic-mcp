@@ -430,6 +430,34 @@ public sealed class IndexFetchTests
     }
 
     /// <summary>
+    /// A source must survive a retry even when the dossier itself cannot be fetched without a choice.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C26")]
+    public async Task Fetch_UnresolvedDossier_StillChecksItsPinnedOriginal(CancellationToken cancellationToken)
+    {
+        var places = new PairedPlaces();
+        places.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_two, null));
+        places.Host.HasDocument(s_index, First, Reports, "adr-0042.md", PairedPlaces.Bytes("AB"));
+        places.Host.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_three, null, "Hosted MCP", First));
+        places.Host.ServesOriginalAs(First, PairedPlaces.Bytes("BA"));
+        places.Host.Offered = [.. IndexContractOperations.All.Where(operation => operation != IndexContractOperations.ReadDossierDraft)];
+
+        IndexTransfer first = await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+
+        await Assert.That(PairedPlaces.Step(first.Steps, PairedKind.Document, "adr-0042.md").Reason).IsEqualTo(PairingTexts.DifferentSource);
+        await Assert.That(PairedPlaces.Step(first.Steps, PairedKind.Dossier, "Hosted MCP").Reason).IsEqualTo(PairingTexts.ChangedInBoth);
+        IndexSources local = await places.ThisPc.SourcesAsync(PairedPlaces.Workspace, "designs", cancellationToken);
+        await Assert.That(local.Documents).IsEmpty();
+
+        places.Host.ServesOriginalAs(First, null);
+        await places.Pairing.FetchAsync(s_index, null, false, cancellationToken);
+        byte[] admitted = await places.ThisPc.ReadOriginalAsync(PairedPlaces.Workspace, "designs", First, cancellationToken);
+        await Assert.That(admitted).IsEquivalentTo(PairedPlaces.Bytes("AB"), CollectionOrdering.Matching);
+        await Assert.That(places.ThisPc.RevisionsOf(s_index, s_dossier)).IsEquivalentTo([s_two]);
+    }
+
+    /// <summary>
     /// The document can be here from an earlier run that went wrong. A dossier that appears on the host later is still
     /// not brought to it.
     /// </summary>

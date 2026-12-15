@@ -11,6 +11,21 @@ namespace Epic.UnitTests.KeptReceipts;
 public sealed class RequestMadeReadTests
 {
     /// <summary>
+    /// Optional text is omitted on write. A value of any other type signals damage.
+    /// </summary>
+    [Test]
+    [Arguments("name", "[]")]
+    [Arguments("previousRevision", "42")]
+    [Arguments("revision", "false")]
+    [Arguments("reason", "null")]
+    public async Task Read_NonTextEffectMember_FailsAsInvalidJson(string member, string value)
+    {
+        string kept = $$"""{"effects":[{"kind":"revised","address":"epic://notes/1","{{member}}":{{value}}}],"difference":"x"}""";
+
+        await Assert.That(() => RequestMade.Read(kept)).ThrowsExactly<JsonException>();
+    }
+
+    /// <summary>
     /// A string that holds half of a surrogate pair as an escape is valid JSON and no text. Wherever it stands in a
     /// kept receipt, the read fails as invalid JSON does, and the failure of the decoder is its cause.
     /// </summary>

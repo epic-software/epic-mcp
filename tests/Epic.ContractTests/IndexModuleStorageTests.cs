@@ -1,5 +1,6 @@
 using Epic.Index;
 using Epic.Index.Data.Sql;
+using Epic.Index.Lists;
 using Epic.Index.Pairing;
 using Epic.Mcp;
 using Epic.Mcp.Host;
@@ -31,6 +32,29 @@ public sealed class IndexModuleStorageTests
         [IndexTools.ReadSummaryName, IndexTools.SaveSummaryName, IndexTools.RequestSummaryName, IndexTools.SummaryStatusName];
 
     private static readonly string[] s_requestTools = [IndexRequestTools.ReadName, IndexRequestTools.ChangeName];
+
+    /// <summary>
+    /// A storage provider can keep a single unit of work when paging requires only its read contract.
+    /// </summary>
+    [Test]
+    [EpicRequirement("index-module")]
+    public async Task ConfigureServices_OnlyTheStoragePorts_PagesThroughTheRegisteredUnitOfWork(CancellationToken cancellationToken)
+    {
+        using var directory = new TemporaryDirectory();
+        string database = Path.Combine(directory.Path, "epic.db");
+        IndexTestApplication local = await IndexRequestDoor.CreateWorldAsync(database, s_workspace, cancellationToken);
+        await local.Catalogs.CreateIndexAsync(s_workspace, "arch", "Architecture decisions", "", cancellationToken);
+        var services = new ServiceCollection();
+        Compose(OnlyThePortsOfTheIndexes(database), services, database);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        IndexPagedLists lists = provider.GetRequiredService<IndexPagedLists>();
+        IndexSourcesPage page = await lists.SourcesAsync(s_workspace, "arch", IndexPageRequest.Read(["4096"], []), cancellationToken);
+
+        await Assert.That(provider.GetRequiredService<IIndexReader>()).IsSameReferenceAs(provider.GetRequiredService<IIndexUnitOfWork>());
+        await Assert.That(page.Documents).IsEmpty();
+        await Assert.That(page.Next).IsNull();
+    }
 
     [Test]
     public async Task ConfigureServices_StorageSuppliedByHost_RegistersThatStorageAndNoSqliteStore()

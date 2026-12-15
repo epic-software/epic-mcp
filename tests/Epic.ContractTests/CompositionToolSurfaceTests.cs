@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Mcp.Hosting;
+using Epic.Testing;
 using ModelContextProtocol.Protocol;
 
 namespace Epic.ContractTests;
@@ -37,6 +38,7 @@ public sealed partial class CompositionToolSurfaceTests
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
+    [EpicRequirement("backlog-module-selection")]
     public async Task Problems_FullComposition_ReportsNothing(CancellationToken cancellationToken)
     {
         // Arrange
@@ -56,6 +58,7 @@ public sealed partial class CompositionToolSurfaceTests
     /// </summary>
     /// <param name="cancellationToken">Cancels the listing when the test run stops.</param>
     [Test]
+    [EpicRequirement("backlog-module-selection")]
     public async Task ListAsync_FullComposition_ListsEveryToolOnceUnderItsOwnName(CancellationToken cancellationToken)
     {
         // Arrange
@@ -77,6 +80,7 @@ public sealed partial class CompositionToolSurfaceTests
     /// declares it.
     /// </summary>
     [Test]
+    [EpicRequirement("backlog-module-selection")]
     public async Task Names_FullComposition_FollowTheNamingRule()
     {
         // Arrange

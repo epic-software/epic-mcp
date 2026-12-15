@@ -26,6 +26,58 @@ public sealed class IndexListPagesReadersTests
         : one.WorkspaceId.CompareTo(other.WorkspaceId) is var byWorkspace and not 0 ? byWorkspace
         : string.CompareOrdinal(one.ShortKey, other.ShortKey));
 
+    /// <summary>
+    /// A legacy preview must stay readable, preserve continuation and fail admission as a new index.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    [EpicRequirement("REQ-C23")]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Catalog_OversizedLegacyText_PreservesIdentityAndRejectsCopyingThePreview(bool longTitle)
+    {
+        string prefix = new('a', 2046);
+        string text = prefix + "😀" + new string('é', 800_000);
+        IndexEntry first = new(s_workspace, "one", longTitle ? text : "Title", longTitle ? "Description" : text);
+        IndexEntry next = Index("two");
+        var catalog = new IndexCatalog([], [first, next]);
+        StoredList<CatalogIndexKey?, IndexEntry> indexes = Indexes(first, next);
+        StoredList<Guid?, IndexWorkspace> workspaces = Workspaces();
+
+        IndexCatalogPage whole = IndexListPages.Cut(catalog, Page("1"));
+        IndexCatalogPage read = await IndexListPages.CutAsync(indexes.ReadAsync, workspaces.ReadAsync, Page("1"), CancellationToken.None);
+
+        await Assert.That(Bytes(read) <= IndexListPages.MaximumPageBytes).IsTrue();
+        await Assert.That(Json(read)).IsEqualTo(Json(whole));
+        await Assert.That(read.Next).IsEqualTo($"i.{s_workspace:D}.one");
+        IndexEntry preview = await Assert.That(read.Indexes).HasSingleItem();
+        await Assert.That(preview).IsEqualTo(longTitle ? first with { Title = prefix + "…" } : first with { Description = prefix + "…" });
+        Action copy = () => KnowledgeIndex.Create(preview.WorkspaceId, preview.ShortKey, preview.Title, preview.Description);
+        await Assert.That(copy).ThrowsExactly<IndexRuleException>();
+
+        IndexPageRequest after = Page("1", read.Next);
+        IndexCatalogPage rest = await IndexListPages.CutAsync(indexes.ReadAsync, workspaces.ReadAsync, after, CancellationToken.None);
+        await Assert.That(rest.Indexes).IsEquivalentTo([next]);
+        await Assert.That(rest.Next).IsNull();
+        await Assert.That(Json(rest)).IsEqualTo(Json(IndexListPages.Cut(catalog, after)));
+    }
+
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    public async Task Catalog_LegacyMetadataThatFitsThePage_IsReturnedWholeEvenForASmallRequest()
+    {
+        IndexEntry entry = Index("one") with { Description = new string('a', 800_000) };
+        var catalog = new IndexCatalog([], [entry]);
+        StoredList<CatalogIndexKey?, IndexEntry> indexes = Indexes(entry);
+        StoredList<Guid?, IndexWorkspace> workspaces = Workspaces();
+
+        IndexCatalogPage whole = IndexListPages.Cut(catalog, Page("1"));
+        IndexCatalogPage read = await IndexListPages.CutAsync(indexes.ReadAsync, workspaces.ReadAsync, Page("1"), CancellationToken.None);
+
+        await Assert.That(whole.Indexes).IsEquivalentTo([entry]);
+        await Assert.That(read.Indexes).IsEquivalentTo([entry]);
+    }
+
     [Test]
     [EpicRequirement("REQ-C16")]
     public async Task CutAsync_CatalogInPagesOfOneByte_GivesOneEntryAPageInReaderOrderAndTheIndexesBeforeTheWorkspaces()
@@ -40,6 +92,62 @@ public sealed class IndexListPagesReadersTests
 
         // Assert
         await Assert.That(pages).IsEquivalentTo(["one||more", "two||more", "|lab|more", "|field|end"], CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A preview must not merge folders with a shared prefix or match a stored filename.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    [EpicRequirement("REQ-C23")]
+    public async Task Sources_OversizedNamesAndMetadata_PreserveDistinctIdentitiesAcrossPages()
+    {
+        string prefix = new('é', 800_000);
+        IndexFolder[] folders = [new(s_folderOne, s_workspace, "one", prefix + "a"), new(s_folderTwo, s_workspace, "one", prefix + "b")];
+        IndexDocument[] documents =
+        [
+            new("0123abca", s_folderOne, "First", "", 4, prefix + "a.md"),
+            new("0123abcb", s_folderOne, "Second", "", 8, prefix + "b.md"),
+            new("0123abcc", s_folderTwo, prefix, "", 12, "plain.md"),
+            new("0123abcd", s_folderTwo, "Complete", prefix, 16, "other.md")
+        ];
+        var sources = new IndexSources(folders, documents);
+        StoredList<string?, IndexDocument> documentReader = Documents(documents);
+        StoredList<Guid?, IndexFolder> folderReader = Folders(folders);
+        List<IndexDocument> listedDocuments = [];
+        List<IndexFolder> listedFolders = [];
+        string? after = null;
+        for (int i = 0; i < documents.Length + folders.Length; i++)
+        {
+            IndexPageRequest request = Page("1", after);
+            IndexSourcesPage whole = IndexListPages.Cut(sources, request);
+            IndexSourcesPage read = await IndexListPages.CutAsync(documentReader.ReadAsync, folderReader.ReadAsync, request, CancellationToken.None);
+
+            await Assert.That(Bytes(read) <= IndexListPages.MaximumPageBytes).IsTrue();
+            await Assert.That(Json(read)).IsEqualTo(Json(whole));
+            listedDocuments.AddRange(read.Documents);
+            listedFolders.AddRange(read.Folders);
+            after = read.Next;
+        }
+
+        await Assert.That(after).IsNull();
+        await Assert.That(listedFolders.Select(folder => folder.Id)).IsEquivalentTo([s_folderOne, s_folderTwo], CollectionOrdering.Matching);
+        await Assert.That(listedFolders.Select(folder => IndexNameKey.Write(folder.Name)).Distinct().Count()).IsEqualTo(2);
+        foreach (IndexFolder folder in listedFolders)
+        {
+            Action create = () => Folder.Admit(folder.Name);
+            await Assert.That(create).ThrowsExactly<IndexRuleException>();
+        }
+
+        await Assert.That(listedDocuments.Select(doc => (doc.Id, doc.FolderId, doc.Size)))
+            .IsEquivalentTo(documents.Select(doc => (doc.Id, doc.FolderId, doc.Size)), CollectionOrdering.Matching);
+        await Assert.That(listedDocuments[0].OriginalFileName).IsNotEqualTo(listedDocuments[1].OriginalFileName);
+        foreach (IndexDocument document in listedDocuments)
+        {
+            Action copy = () => MarkdownDocument.Admit(new DocumentId(document.Id), document.OriginalFileName,
+                document.Size, document.Title, document.Description);
+            await Assert.That(copy).ThrowsExactly<IndexRuleException>();
+        }
     }
 
     [Test]

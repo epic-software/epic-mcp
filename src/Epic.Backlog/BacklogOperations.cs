@@ -65,7 +65,12 @@ public sealed record ReviewDecision(Guid OperationId, string ExpectedVersion, st
 /// <summary>
 /// Omitting the wording version permits creation or exact reuse only.
 /// </summary>
-public sealed record RequirementChange(string Id, string Description, string? ExpectedVersion = null);
+public sealed record RequirementChange(Guid OperationId, string Id, string Description, string? ExpectedVersion = null);
+
+/// <summary>
+/// Preserves the submitted identity because clients can apply different Unicode casing rules than Designer.
+/// </summary>
+public sealed record RequirementReceipt(Guid WorkspaceId, Guid OperationId, string SubmittedId, RequirementDetail Requirement);
 
 /// <summary>
 /// The durable identity of a successful planning edit, also returned for exact retries.
@@ -100,7 +105,7 @@ public interface IBacklogOperations
     /// <summary>
     /// Authors shared wording independently of a process step.
     /// </summary>
-    Task<RequirementDetail> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken);
+    Task<RequirementReceipt> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken);
 }
 
 /// <summary>

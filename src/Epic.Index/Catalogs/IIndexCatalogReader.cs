@@ -25,7 +25,7 @@ public interface IIndexCatalogReader
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than 1.</exception>
     /// <remarks>
     /// It lists only what <see cref="CatalogAsync"/> lists, and pages as
-    /// <see cref="IIndexFolderRepository.ListAsync(string, Guid?, int, CancellationToken)"/> states.
+    /// <see cref="IIndexFolderQueries.ListAsync(string, Guid?, int, CancellationToken)"/> states.
     /// </remarks>
     Task<IReadOnlyList<IndexEntry>> IndexesAsync(CatalogIndexKey? after, int count, CancellationToken cancellationToken);
 
@@ -39,7 +39,7 @@ public interface IIndexCatalogReader
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than 1.</exception>
     /// <remarks>
     /// It lists only what <see cref="CatalogAsync"/> lists, and pages as
-    /// <see cref="IIndexFolderRepository.ListAsync(string, Guid?, int, CancellationToken)"/> states.
+    /// <see cref="IIndexFolderQueries.ListAsync(string, Guid?, int, CancellationToken)"/> states.
     /// </remarks>
     Task<IReadOnlyList<IndexWorkspace>> WorkspacesAsync(Guid? after, int count, CancellationToken cancellationToken);
 }

@@ -1,4 +1,6 @@
+using Epic.Designer.Contracts;
 using Epic.Infra.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -35,6 +37,13 @@ public static class DesignerPersistence
     {
         services.AddDbContextFactory<DesignerDbContext>(options => EpicDatabase.Configure(options, path));
         services.AddSingleton<DesignerUnitOfWork>();
+        services.AddSingleton<VerifyRequirementCatalogue>(provider => async cancellationToken =>
+        {
+            IDbContextFactory<DesignerDbContext> factory = provider.GetRequiredService<IDbContextFactory<DesignerDbContext>>();
+            await using DesignerDbContext context = await factory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+            await context.Database.OpenConnectionAsync(cancellationToken).ConfigureAwait(false);
+            await SqliteSchemaValidationService.VerifyColumnsAsync(context, ["DesignerRequirements"], cancellationToken).ConfigureAwait(false);
+        });
         Register<IDesignerRequirementReader, IDesignerRequirementWriter>(services, db => new DesignerRequirementsSession(db));
     }
 
@@ -44,7 +53,7 @@ public static class DesignerPersistence
     public static ValueTask VerifySchemaAsync(string path, ILogger? logger, CancellationToken cancellationToken) =>
         SqliteSchemaValidationService.ReportFailureAsync(async () =>
         {
-            var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<DesignerDbContext>();
+            var options = new DbContextOptionsBuilder<DesignerDbContext>();
             EpicDatabase.Configure(options, path);
             await using var context = new DesignerDbContext(options.Options);
             await SqliteSchemaValidationService.VerifyAsync(context, RequiredMigration, cancellationToken).ConfigureAwait(false);

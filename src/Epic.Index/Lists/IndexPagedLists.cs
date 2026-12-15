@@ -25,7 +25,7 @@ namespace Epic.Index.Lists;
 /// <param name="work">Runs a read on the indexes of one workspace.</param>
 /// <param name="catalog">Reads the indexes and the workspaces the caller may see.</param>
 /// <param name="actor">Names the account of the caller, when the composing process knows one.</param>
-public sealed class IndexPagedLists(IIndexUnitOfWork work, IIndexCatalogReader catalog, IIndexActor? actor = null)
+public sealed class IndexPagedLists(IIndexReader work, IIndexCatalogReader catalog, IIndexActor? actor = null)
 {
     /// <summary>
     /// Reads one page of the indexes and their workspaces.

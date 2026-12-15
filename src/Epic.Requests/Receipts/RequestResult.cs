@@ -10,6 +10,11 @@ namespace Epic.Requests;
 public sealed record RequestEffect(string Kind, string Address, string? PreviousRevision = null, string? Revision = null)
 {
     /// <summary>
+    /// Distinguishes a child with no address of its own from other children at the same address.
+    /// </summary>
+    public string? Name { get; init; }
+
+    /// <summary>
     /// Gets why a thing was left as it is, for an effect that names a thing the request did not change, or why it is
     /// not known whether the request changed it. Otherwise <see langword="null"/>.
     /// </summary>

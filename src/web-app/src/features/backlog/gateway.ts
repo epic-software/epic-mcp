@@ -1,5 +1,5 @@
 import { flag, list, nullable, number, oneOf, PayloadMismatch, shape, text, type Parser } from "@epic/web-ui/payload"
-import { createToolClient, type ToolBridge } from "@epic/web-ui/tools"
+import { createToolClient, ToolError, type ToolBridge } from "@epic/web-ui/tools"
 
 const note = nullable(text)
 const ids = nullable(list(text))
@@ -34,7 +34,7 @@ function response<T>(data: Parser<T>) { return shape({ storage, host: note, data
 export const backlogParsers = {
   backlog_catalog: response(shape({ workspaces: list(workspace) })),
   backlog_read: response(view),
-  backlog_requirement_save: response(requirement),
+  backlog_requirement_save: response(shape({ workspaceId: text, operationId: text, submittedId: text, requirement })),
   backlog_change: response(receipt),
   backlog_decide: response(receipt),
 }
@@ -49,9 +49,14 @@ export type Progress = ReturnType<typeof progress>
 type Change = { item: Work } | { milestone: Milestone } | { gate: Gate } | { test: Test }
   | { scenario: ReturnType<typeof link> } | { evidence: ReturnType<typeof observation> }
   | { baseline: { milestoneId: string; name: string } }
+type RequirementEdit = { id: string; description: string; expectedVersion: string | null }
 export type Mutation = { operationId: string; expectedVersion: string } & (Change |
   { decision: Pick<ReturnType<typeof decision>, "milestoneId" | "gateId" | "outcome" | "reason"> & { expectedScope: string } }
-  | { requirement: { id: string; description: string; expectedVersion: string | null } })
+  | { requirement: RequirementEdit })
+
+export function refused(failure: unknown) {
+  return failure instanceof ToolError && (failure.writeOutcome === "NotCommitted" || failure.writeOutcome === "Rejected")
+}
 
 export function backlogGateway(bridge: ToolBridge, selected: Storage) {
   const client = createToolClient(bridge)
@@ -61,22 +66,48 @@ export function backlogGateway(bridge: ToolBridge, selected: Storage) {
     if (result.storage !== selected) throw new PayloadMismatch("Backlog returned a different storage.")
     return result
   }
+  async function read(workspaceId: string, signal?: AbortSignal) {
+    const result = await call("backlog_read", { workspaceId }, signal)
+    if (result.data.workspaceId !== workspaceId || !result.data.version) throw new PayloadMismatch("Backlog returned a different workspace or no version.")
+    return result.data
+  }
+
+  // Wording versions change on save. Replaying a committed edit with its old version would conflict.
+  async function wordingSaved(workspaceId: string, edit: RequirementEdit) {
+    let current: View
+    try {
+      current = await read(workspaceId)
+    } catch {
+      throw new PayloadMismatch("The saved wording could not be checked. Check it again before retrying.")
+    }
+    const row = current.requirements.find(r => r.id === edit.id)
+    if (row?.description === edit.description && row.descriptionVersion) return true
+    if (row?.descriptionVersion !== edit.expectedVersion) {
+      throw new PayloadMismatch("The requirement changed. Close and refresh before editing it again.")
+    }
+    return false
+  }
+
   return {
     catalog: (signal: AbortSignal) => call("backlog_catalog", {}, signal),
-    async read(workspaceId: string, signal: AbortSignal) {
-      const result = await call("backlog_read", { workspaceId }, signal)
-      if (result.data.workspaceId !== workspaceId || !result.data.version) throw new PayloadMismatch("Backlog returned a different workspace or no version.")
-      return result.data
-    },
-    async save(workspaceId: string, edit: Mutation) {
+    read,
+    async save(workspaceId: string, edit: Mutation, retry = false) {
+      const { operationId, expectedVersion } = edit
       if ("requirement" in edit) {
-        const { data } = await call("backlog_requirement_save", { workspaceId, requirement: edit.requirement })
-        if (data.id !== edit.requirement.id.toUpperCase() || data.description !== edit.requirement.description || !data.descriptionVersion) {
-          throw new PayloadMismatch("The requirement save was not confirmed.")
+        const wording = edit.requirement
+        if (retry && wording.expectedVersion && await wordingSaved(workspaceId, wording)) return
+        try {
+          const { data } = await call("backlog_requirement_save", { workspaceId, requirement: { ...wording, operationId } })
+          const saved = data.requirement
+          if (data.workspaceId !== workspaceId || data.operationId !== operationId || data.submittedId !== wording.id ||
+            !saved.id || saved.description !== wording.description || !saved.descriptionVersion) {
+            throw new PayloadMismatch("The requirement save was not confirmed.")
+          }
+        } catch (failure) {
+          if (refused(failure) || !wording.expectedVersion || !await wordingSaved(workspaceId, wording)) throw failure
         }
         return
       }
-      const { operationId, expectedVersion } = edit
       const result = "decision" in edit
         ? await call("backlog_decide", { workspaceId, decision: { ...edit.decision, operationId, expectedVersion } })
         : await call("backlog_change", { workspaceId, change: edit })

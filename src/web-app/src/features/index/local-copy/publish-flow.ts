@@ -69,7 +69,7 @@ export function createPublishFlow(tools: Pick<LocalCopyTools, "compare" | "publi
     const mine = ++run
     state.set({ phase: "publishing", comparison })
     try {
-      const result = await (confirmed ? tools.publish(plan, true) : tools.publish(plan))
+      const result = await tools.publish(request, plan, confirmed)
       if (result.requiresConfirmation) {
         // This attempt sent nothing. Each time the server asks, the person reads its question and answers it: no earlier yes counts.
         if (mine !== run) return

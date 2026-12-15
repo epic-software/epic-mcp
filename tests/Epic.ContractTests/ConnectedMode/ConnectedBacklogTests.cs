@@ -2,8 +2,10 @@ using System.Text.Json;
 using Epic.Backlog;
 using Epic.Backlog.Data.Sql;
 using Epic.Backlog.Domain;
+using Epic.Database.Migrations;
 using Epic.Designer.Contracts;
 using Epic.Infra.Hosted.Http;
+using Epic.Infra.Sqlite;
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Modules.Backlog;
@@ -15,6 +17,7 @@ using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
@@ -35,10 +38,33 @@ public sealed class ConnectedBacklogTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     /// <summary>
+    /// Private plans need the shared catalogue even when Designer is absent from the module selection.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-catalogue-startup")]
+    public async Task BacklogAlone_RequiresTheMappedWordingColumns(CancellationToken cancellationToken)
+    {
+        await Prepare(Local, cancellationToken);
+        BacklogModule module = LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue);
+        var services = new ServiceCollection();
+        module.ConfigureServices(services);
+        await using ServiceProvider provider = services.BuildServiceProvider();
+        await module.InitializeAsync(provider, cancellationToken);
+
+        await using (EpicDbContext database = EpicDbContextFactory.Create(Local))
+        {
+            await database.Database.ExecuteSqlRawAsync("ALTER TABLE DesignerRequirements RENAME COLUMN Description TO Missing", cancellationToken);
+        }
+
+        await Assert.That(() => module.InitializeAsync(provider, cancellationToken).AsTask()).ThrowsExactly<SqliteSchemaException>();
+    }
+
+    /// <summary>
     /// A signed-in change, replay and judgement all stay on the selected installation.
     /// </summary>
     [Test]
     [EpicRequirement("REQ-BLG01")]
+    [EpicRequirement("backlog-wire")]
     public async Task ConnectedTools_KeepPlansSeparateAndPreserveReviewHistory(CancellationToken cancellationToken)
     {
         string shared = Path.Combine(_directory.Path, "shared.db");
@@ -66,10 +92,13 @@ public sealed class ConnectedBacklogTests : IDisposable
         await Assert.That(ConnectedIndexServer.FailureOf(await Change(first with { OperationId = Guid.NewGuid() })).Kind).IsEqualTo("Conflict");
         await Assert.That(ConnectedIndexServer.FailureOf(await Change(first with { Milestone = new("m2", "Release") })).Kind).IsEqualTo("Conflict");
 
-        var target = new { storage = "connected", workspaceId = Workspace, requirement = new RequirementChange("r1", "Retain the export") };
+        var wording = new RequirementChange(new Guid("10000000-0000-0000-0000-000000000024"), "r1", "Retain the export");
+        var target = new { storage = "connected", workspaceId = Workspace, requirement = wording };
         CallToolResult authored = await Call("backlog_requirement_save", target);
         await WebPayload.MatchAsync("backlog_requirement_save", "connected", authored, cancellationToken);
-        RequirementDetail requirement = Data<RequirementDetail>(authored);
+        RequirementReceipt receipt = Data<RequirementReceipt>(authored);
+        await Assert.That((receipt.WorkspaceId, receipt.OperationId, receipt.SubmittedId)).IsEqualTo((Workspace, wording.OperationId, wording.Id));
+        RequirementDetail requirement = receipt.Requirement;
         await Assert.That(requirement.Id).IsEqualTo("R1");
         async Task Save(Func<string, PlanChange> edit) => _ = Data<PlanReceipt>(await Change(edit((await Read()).Version)));
         await Save(v => new(Guid.NewGuid(), v, Gate: new("g1", "m1", "Review", "Export opens",
@@ -109,18 +138,51 @@ public sealed class ConnectedBacklogTests : IDisposable
         await Assert.That(approved.Plan.Decisions.Last().Actor).IsEqualTo("reviewer");
         await Assert.That(approved.Plan.Baselines.Single().Scope.Length < approved.CurrentScope.Single().Scope.Length).IsTrue();
 
-        _ = Data<RequirementDetail>(await Call("backlog_requirement_save", new
+        _ = Data<RequirementReceipt>(await Call("backlog_requirement_save", new
         {
             storage = "connected",
             workspaceId = Workspace,
-            requirement = new RequirementChange("R1", "Retain the full export", requirement.DescriptionVersion)
+            requirement = new RequirementChange(Guid.NewGuid(), "R1", "Retain the full export", requirement.DescriptionVersion)
         }));
         BacklogView revised = await Read();
         await Assert.That(revised.Readiness.All(r => r.State == "Blocked")).IsTrue();
         await Assert.That(revised.Progress.Count(r => r.Verification == "Stale")).IsEqualTo(2);
         BacklogView local = await Read("local");
         await Assert.That((local.Plan.Revision, local.Requirements.Length)).IsEqualTo((0L, 0));
+        var unicode = new RequirementChange(Guid.NewGuid(), "straße", "Keep the original address");
+        RequirementReceipt savedAddress = Data<RequirementReceipt>(await Call("backlog_requirement_save", target with { requirement = unicode }));
+        await Assert.That((savedAddress.SubmittedId, savedAddress.Requirement.Id)).IsEqualTo(("straße", "STRAßE"));
         await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A matching canonical ID does not prove that the reply belongs to this edit.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG02")]
+    [EpicRequirement("backlog-wire")]
+    public async Task RequirementSave_RefusesReceiptsForAnotherEdit(CancellationToken cancellationToken)
+    {
+        var request = new RequirementChange(Guid.NewGuid(), "straße", "Keep the address");
+        var receipt = new RequirementReceipt(Workspace, request.OperationId, request.Id, new("STRAßE", request.Description, "v2"));
+        var remote = new ScriptedHost();
+        foreach (RequirementReceipt mismatch in new[]
+        {
+            receipt with { WorkspaceId = Guid.NewGuid() },
+            receipt with { OperationId = Guid.NewGuid() },
+            receipt with { SubmittedId = "STRASSE" }
+        })
+        {
+            remote.Answer(200, JsonSerializer.Serialize(mismatch, JsonSerializerOptions.Web));
+        }
+
+        using var transport = new HostTransport(remote, TimeSpan.FromSeconds(10));
+        var args = new { workspaceId = Workspace, storage = "connected", requirement = request };
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            CallToolResult result = await Invoke(transport, "backlog_requirement_save", args, cancellationToken);
+            await Assert.That(ConnectedIndexServer.FailureOf(result).Kind).IsEqualTo("OutcomeUnknown");
+        }
     }
 
     /// <summary>

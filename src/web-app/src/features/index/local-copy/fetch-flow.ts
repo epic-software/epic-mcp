@@ -70,7 +70,7 @@ export function createFetchFlow({ tools, request, join, onSettled, onFetched }: 
     comparing = reading
     state.set({ phase: "comparing" })
     try {
-      const comparison = await tools.compare({ workspaceId: request.workspaceId, shortKey: request.shortKey }, reading.signal)
+      const comparison = await tools.compare({ workspaceId: request.workspaceId, shortKey: request.shortKey, forFetch: true }, reading.signal)
       if (mine !== run) return
       onThisPc = comparison.onThisPc
       if (comparison.workspaceOnThisPc) await fetch()

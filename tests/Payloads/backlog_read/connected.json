@@ -135,19 +135,19 @@
           "scope": [
             {
               "key": "Milestone/m1",
-              "text": "Pilot\n\n\n"
+              "text": "Title: Pilot"
             },
             {
               "key": "Gate/g1",
-              "text": "Review\nExport opens\nTrue"
+              "text": "Title: Review\nCriterion: Export opens\nRequired: True"
             },
             {
               "key": "Requirement/2/g1/R1",
-              "text": "Retain the export\nExplicit\nTrue\nAgreement\n"
+              "text": "Wording: Retain the export\nBasis: Explicit\nRequired: True\nSource: Agreement"
             },
             {
               "key": "Test/t1",
-              "text": "g1\nOpen export\n\nAll rows present\nR1\nTrue"
+              "text": "Gate: g1\nTitle: Open export\nCriterion: All rows present\nRequirement: R1\nRequired: True"
             }
           ],
           "actor": "reviewer",
@@ -160,7 +160,7 @@
           "gateId": "g1",
           "outcome": "Accepted",
           "reason": "Pilot approved",
-          "scope": "08040d700682096950a438edb1784d02316f90deece2198633a40084582d3704",
+          "scope": "b6888a60c6dca56d68014db42b4f003e7d6888cec6bcd9ca347d8bf03e36c3c9",
           "actor": "reviewer",
           "recordedAt": "2026-01-01T00:00:00+00:00"
         },
@@ -169,7 +169,7 @@
           "gateId": null,
           "outcome": "Accepted",
           "reason": "Pilot approved",
-          "scope": "2e0a638b3cad1170854386a9304925593506febf96eff815453956e6cc0c3d72",
+          "scope": "d14d1cf61c0803c8c6c6eb297143c0e2ec33d7ac0dfd16b8fdd6bdee3c50b84a",
           "actor": "reviewer",
           "recordedAt": "2026-01-01T00:00:00+00:00"
         }
@@ -212,14 +212,14 @@
         "gateId": "g1",
         "state": "Accepted",
         "blockers": [],
-        "scope": "08040d700682096950a438edb1784d02316f90deece2198633a40084582d3704"
+        "scope": "b6888a60c6dca56d68014db42b4f003e7d6888cec6bcd9ca347d8bf03e36c3c9"
       },
       {
         "milestoneId": "m1",
         "gateId": null,
         "state": "Accepted",
         "blockers": [],
-        "scope": "2e0a638b3cad1170854386a9304925593506febf96eff815453956e6cc0c3d72"
+        "scope": "d14d1cf61c0803c8c6c6eb297143c0e2ec33d7ac0dfd16b8fdd6bdee3c50b84a"
       }
     ],
     "currentScope": [
@@ -229,23 +229,23 @@
         "scope": [
           {
             "key": "Milestone/m1",
-            "text": "Pilot\n\n\n"
+            "text": "Title: Pilot"
           },
           {
             "key": "Gate/g1",
-            "text": "Review\nExport opens\nTrue"
+            "text": "Title: Review\nCriterion: Export opens\nRequired: True"
           },
           {
             "key": "Requirement/2/g1/R1",
-            "text": "Retain the export\nExplicit\nTrue\nAgreement\n"
+            "text": "Wording: Retain the export\nBasis: Explicit\nRequired: True\nSource: Agreement"
           },
           {
             "key": "Test/t1",
-            "text": "g1\nOpen export\n\nAll rows present\nR1\nTrue"
+            "text": "Gate: g1\nTitle: Open export\nCriterion: All rows present\nRequirement: R1\nRequired: True"
           },
           {
             "key": "Work/i1",
-            "text": "Check format\n\n\ng1\nTrue\n"
+            "text": "Title: Check format\nGate: g1\nBlocking: True"
           }
         ],
         "actor": "reviewer",

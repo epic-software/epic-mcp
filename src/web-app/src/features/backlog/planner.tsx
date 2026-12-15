@@ -21,7 +21,7 @@ const columns = {
 const action = { milestone: "New milestone", gate: "New gate", requirement: "New requirement", test: "New test", evidence: "Record evidence", item: "New item" }
 const selectClass = "h-9 max-w-full rounded-md border border-input bg-background px-2 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring"
 
-type Props = { data: View; destination: string; pending: boolean; save: (edit: Mutation) => Promise<void>; reload: () => void }
+type Props = { data: View; destination: string; pending: boolean; save: (edit: Mutation, retry: boolean) => Promise<void>; reload: () => void }
 
 export function Planner(props: Props) {
   const { data, destination, pending } = props

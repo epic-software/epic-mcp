@@ -37,8 +37,9 @@ internal static class NeededOperations
     /// </summary>
     /// <param name="documents">Whether the fetch needs any originals.</param>
     /// <param name="dossiers">Whether the fetch needs any drafts.</param>
+    /// <param name="evidence">Whether incoming documents need to be checked against pinned dossier sources.</param>
     /// <returns>The necessary reads, including pinned source evidence for incoming documents.</returns>
-    internal static IReadOnlyList<string> OfFetch(bool documents, bool dossiers)
+    internal static IReadOnlyList<string> OfFetch(bool documents, bool dossiers, bool evidence)
     {
         List<string> needed = [];
         if (documents)
@@ -49,10 +50,11 @@ internal static class NeededOperations
         if (dossiers)
         {
             needed.Add(IndexContractOperations.ReadDossierDraft);
-            if (documents)
-            {
-                needed.Add(IndexContractOperations.ReadDossier);
-            }
+        }
+
+        if (evidence)
+        {
+            needed.Add(IndexContractOperations.ReadDossier);
         }
 
         return needed;

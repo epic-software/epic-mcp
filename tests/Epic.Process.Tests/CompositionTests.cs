@@ -274,6 +274,7 @@ public sealed class CompositionTests
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C24")]
+    [EpicRequirement("backlog-launch")]
     [Arguments("index", "20000000-0000-0000-0000-0000000000a1")]
     [Arguments("index", "")]
     [Arguments("backlog", "20000000-0000-0000-0000-0000000000a1")]
@@ -322,6 +323,7 @@ public sealed class CompositionTests
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C11")]
+    [EpicRequirement("backlog-launch")]
     [Arguments("index", "index_catalog")]
     [Arguments("backlog", "backlog_catalog")]
     public async Task Start_ConnectedToAHostAndNotSignedIn_OffersTheToolsAndNamesTheSignInCommand(string module, string tool, CancellationToken cancellationToken)

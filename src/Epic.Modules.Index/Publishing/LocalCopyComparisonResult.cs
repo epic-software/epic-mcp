@@ -45,8 +45,10 @@ internal sealed record LocalCopyComparisonResult(
         (IndexComparison comparison, PublishPlan? plan) = compared;
         IReadOnlyList<TransferStep> send = plan?.WouldSend ?? [];
         IReadOnlyList<TransferStep> leave = plan?.WouldLeave ?? [];
+        var outgoing = send.Select(step => (step.Kind, step.Id)).ToHashSet();
         return new(LocalCopyIndex.From(comparison.Index), comparison.DossierId, comparison.OnThisPc, comparison.OnTheHost,
-            comparison.WorkspaceOnThisPc, comparison.WorkspaceOnTheHost, [.. comparison.Things.Select(LocalCopyThing.From)],
+            comparison.WorkspaceOnThisPc, comparison.WorkspaceOnTheHost,
+            [.. comparison.Things.Select(thing => LocalCopyThing.From(thing, outgoing.Contains((thing.Kind, thing.Id))))],
             send.Count > 0 ? plan?.ToText() : null, [.. send.Select(LocalCopyStep.From)], [.. leave.Select(LocalCopyStep.From)]);
     }
 }

@@ -202,9 +202,7 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
             request.Headers.IfNoneMatch.Add(held);
         }
 
-        // Status 401 says by itself that the host carried nothing out and that the token is refused. Its body is not
-        // read: one that is too large or that breaks off would make a missing answer of a refusal, and for a write an
-        // outcome that nobody knows.
+        // 401 and 413 settle the request by themselves. A 429 can also state a more precise write outcome.
         return await transport.ExchangeAsync(request, exchange.MaximumAnswerBytes,
             static (response, body) => new HostAnswer((int)response.StatusCode, response.Content.Headers.ContentType?.MediaType, body)
             {
@@ -213,7 +211,7 @@ public sealed class HostConnection(HostSettings settings, HostTransport transpor
                 RetryAfter = response.Headers.RetryAfter?.Delta,
                 EntityTag = response.Headers.ETag is { IsWeak: false } tag ? tag.Tag : null
             },
-            cancellationToken, statusWithoutBody: Unauthorized).ConfigureAwait(false);
+            cancellationToken, omitBody: static status => status is Unauthorized or 413, optionalBodyStatus: 429).ConfigureAwait(false);
     }
 
     private sealed record Exchange(HttpMethod Method, Uri Target, string Accept, ReadOnlyMemory<byte>? Json, int MaximumAnswerBytes,

@@ -19,9 +19,7 @@ public sealed class IndexFetchToolTests
     private const string AnswerLost = "The answer to the last write was lost, so what it wrote may or may not be stored. Nothing was tried after it.";
 
     /// <summary>
-    /// A fetch that stored something is applied. The receipt names the index, each document and each dossier with its
-    /// address, its revisions and the reason of a thing that was left. It counts the folders in the one line that says
-    /// what changed, because a folder has no address.
+    /// Folder names distinguish the children of an index that share its address.
     /// </summary>
     /// <param name="cancellationToken">Cancels the call when the test run stops.</param>
     [Test]
@@ -54,6 +52,7 @@ public sealed class IndexFetchToolTests
               "type": "index.fetch", "version": 1, "requestId": "{{requestId}}", "outcome": "applied",
               "effects": [
                 { "kind": "fetched_index", "address": "{{TransferSamples.IndexAddressText}}" },
+                { "kind": "fetched_folder", "address": "{{TransferSamples.IndexAddressText}}", "name": "Decisions" },
                 { "kind": "fetched_document", "address": "{{TransferSamples.IndexAddressText}}/documents/a1b2c3d4" },
                 { "kind": "already_there_document", "address": "{{TransferSamples.IndexAddressText}}/documents/e5f6a7b8" },
                 {

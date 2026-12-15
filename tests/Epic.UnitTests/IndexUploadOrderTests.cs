@@ -113,12 +113,13 @@ public sealed class IndexUploadOrderTests
 
     [Test]
     [EpicRequirement("index-upload")]
+    [EpicRequirement("REQ-C14")]
     public async Task AdmitDocumentAsync_SameBytesUnderTheSameId_AnswersTheDocumentThereWithoutKeepingBytesOrWriting()
     {
         // Arrange
         _storage.AddIndex(new(WorkspaceId, ShortKey, "Research", ""));
         var retained = new IndexDocument(DocumentIdText, FolderId, "Kept title", "Kept description", ContentSize, "Kept.md");
-        _storage.AddDocument(ShortKey, new RetainedDocument(retained, ContentDigest));
+        RetainCopy(retained, ContentDigest);
 
         // Act
         AdmitDocumentResult result = await Sut.AdmitDocumentAsync(Copy(), CancellationToken.None);
@@ -131,12 +132,13 @@ public sealed class IndexUploadOrderTests
 
     [Test]
     [EpicRequirement("index-upload")]
+    [EpicRequirement("REQ-C14")]
     public async Task AdmitDocumentAsync_AnotherDigestUnderTheSameId_IsRefusedAsAnIdentityConflictWithoutKeepingBytesOrWriting()
     {
         // Arrange
         WithIndexAndFolder();
         var retained = new IndexDocument(DocumentIdText, FolderId, "Evidence", "", ContentSize, FileName);
-        _storage.AddDocument(ShortKey, new RetainedDocument(retained, OtherDigest));
+        RetainCopy(retained, OtherDigest);
 
         // Act
         Func<Task> act = () => Sut.AdmitDocumentAsync(Copy(), CancellationToken.None);
@@ -245,12 +247,13 @@ public sealed class IndexUploadOrderTests
 
     [Test]
     [EpicRequirement("index-upload")]
+    [EpicRequirement("REQ-C14")]
     public async Task AdmitDocumentAsync_SameBytesCommittedUnderTheIdBetweenTheReadAndTheWrite_AnswersTheDocumentThereWithoutStagingOrCommitting()
     {
         // Arrange
         WithIndexAndFolder();
         var retained = new IndexDocument(DocumentIdText, FolderId, "Kept title", "Kept description", ContentSize, "Kept.md");
-        _storage.BeforeNextWrite = () => _storage.AddDocument(ShortKey, new RetainedDocument(retained, ContentDigest));
+        _storage.BeforeNextWrite = () => RetainCopy(retained, ContentDigest);
 
         // Act
         AdmitDocumentResult result = await Sut.AdmitDocumentAsync(Copy(), CancellationToken.None);
@@ -263,12 +266,13 @@ public sealed class IndexUploadOrderTests
 
     [Test]
     [EpicRequirement("index-upload")]
+    [EpicRequirement("REQ-C14")]
     public async Task AdmitDocumentAsync_AnotherDigestCommittedUnderTheIdBetweenTheReadAndTheWrite_IsAnIdentityConflictWithoutStagingOrCommitting()
     {
         // Arrange
         WithIndexAndFolder();
         var retained = new IndexDocument(DocumentIdText, FolderId, "Evidence", "", ContentSize, FileName);
-        _storage.BeforeNextWrite = () => _storage.AddDocument(ShortKey, new RetainedDocument(retained, OtherDigest));
+        _storage.BeforeNextWrite = () => RetainCopy(retained, OtherDigest);
 
         // Act
         Func<Task> act = () => Sut.AdmitDocumentAsync(Copy(), CancellationToken.None);
@@ -286,6 +290,12 @@ public sealed class IndexUploadOrderTests
 
     private static AdmitDocumentCommand Copy() => new(Destination, DocumentIdText, "Evidence", FileName, null, null,
         Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(Content)));
+
+    private void RetainCopy(IndexDocument document, string digest)
+    {
+        _storage.AddDocument(ShortKey, new RetainedDocument(document, digest));
+        _storage.FailOnFolderRead = true;
+    }
 
     private void WithIndexAndFolder()
     {

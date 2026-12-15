@@ -3,10 +3,10 @@ using Epic.Index.Domain;
 namespace Epic.Index;
 
 /// <summary>
-/// Finds and keeps the folders of the indexes of one unit of work.
+/// Queries folders in the workspace snapshot.
 /// </summary>
 /// <remarks>A name is compared as <see cref="IndexNameKey"/> writes it, so without regard to case.</remarks>
-public interface IIndexFolderRepository
+public interface IIndexFolderQueries
 {
     /// <summary>
     /// Tells whether an index holds a folder.
@@ -53,7 +53,13 @@ public interface IIndexFolderRepository
     /// <para>The list by name, <see cref="ListAsync(string, CancellationToken)"/>, stays for a reader that wants the whole list.</para>
     /// </remarks>
     Task<IReadOnlyList<IndexFolder>> ListAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken);
+}
 
+/// <summary>
+/// Stages folders after the caller has checked the name.
+/// </summary>
+public interface IIndexFolderRepository : IIndexFolderQueries
+{
     /// <summary>
     /// Stages a new folder.
     /// </summary>

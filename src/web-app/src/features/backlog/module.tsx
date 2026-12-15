@@ -58,7 +58,8 @@ function StoragePage({ storage, context }: { storage: Storage; context: PageCont
         if (id === current?.id) return
         const ctx = latest.current
         const shared = storage === "local" && ctx.workspaces?.find(w => w.id === id)
-        if (shared) void ctx.selectWorkspace(shared)
+        if (storage === "local" && id === ctx.workspace?.id) ctx.leavePage(() => setPicked(undefined))
+        else if (shared) void ctx.selectWorkspace(shared)
         else ctx.leavePage(() => setPicked({ id, preferred }))
       } } : undefined,
     })
@@ -77,7 +78,7 @@ function StoragePage({ storage, context }: { storage: Storage; context: PageCont
         <h2 className="font-semibold">{storage === "connected" ? "Connected backlog unavailable" : "Local backlog unavailable"}</h2>
         <p>{error.message}</p><Button variant="outline" onClick={catalog.error ? catalog.reload : read.reload}>Retry</Button>
       </div> : current && read.data ? <Planner key={current.id} data={read.data} destination={destination + " · " + current.name}
-        pending={loading} save={edit => context.holdWorkspaceSelection(gateway.save(current.id, edit))}
+        pending={loading} save={(edit, retry) => context.holdWorkspaceSelection(gateway.save(current.id, edit, retry))}
         reload={read.reload} /> : <p role="status" className="rounded-xl border p-8 text-center text-sm text-muted-foreground">
         {!workspaces || current ? "Loading backlog…" : workspaces.length ? "Select an available workspace above."
           : storage === "connected" ? "No shared workspaces are available for this account." : "Create a workspace in Epic to start planning."}

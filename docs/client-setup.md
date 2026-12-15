@@ -156,7 +156,7 @@ These tools return text and are offered to the model only. The Index view does t
 
 Epic asks you before a publish sends anything. A model can publish only through a client that supports elicitation; otherwise `index_publish` is refused, and you can publish from the Index view, which asks in its own dialog. A plan is refused when either place changed since the preview, or somebody signed in again on this PC, also when that happened while the question was open: preview again.
 
-A fetch or a publish that stopped before its end answers with a receipt that names what was stored. Its members `retry` and `next` give one advice. `refresh` means that the two places may have changed: fetch again, or run a new preview, which shows what is still to send and asks you again. `wait` means that nothing was stored, so the same call can be made later. The message says how long to wait when a limit stopped it. At most 20 things can be sent to a host in a row, so a larger publish goes in parts, each with a preview and a question of its own.
+A fetch or a publish that stopped before its end answers with a receipt that names what was stored. Its members `retry` and `next` give one advice. `refresh` means that the two places may have changed: fetch again, or run a new preview, which shows what is still to send and asks you again. `wait` means that nothing was stored, so the same call can be made later. The message says how long to wait when a limit stopped it. Your approval covers the whole plan. The host write budget allows a burst of 20 and restores one permit every three seconds. If the budget runs out partway through, wait as directed, then preview and approve the remaining work.
 
 An installation without a host lists the six tools and refuses them.
 

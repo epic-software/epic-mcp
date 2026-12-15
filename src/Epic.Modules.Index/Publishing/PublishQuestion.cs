@@ -57,7 +57,8 @@ internal static class PublishQuestion
             question.Append(' ').Append(Along);
         }
 
-        if (plan.PublishMine && plan.WouldSend.Any(step => step.Kind == PairedKind.Dossier))
+        if (plan.Comparison.Things.Any(thing => thing is { Kind: PairedKind.Dossier, State: PairedState.ChangedInBoth }
+            && sent.Contains((thing.Kind, thing.Id))))
         {
             question.Append(" The local version of a dossier that changed in both places becomes its newest revision on the host.");
         }

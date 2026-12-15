@@ -40,7 +40,7 @@ internal sealed class IndexTestStore(string path, IWorkspaceCatalogQueryService 
     }
 
     /// <inheritdoc/>
-    public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken) =>
+    public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexReadSession, Task<T>> read, CancellationToken cancellationToken) =>
         UseAsync<IIndexUnitOfWork, T>(work => work.ReadAsync(scope, read, cancellationToken));
 
     /// <inheritdoc/>

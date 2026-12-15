@@ -62,13 +62,13 @@ function answers(request: IndexScope & { dossierId?: string }, result: { index: 
 export function createLocalCopyTools(bridge: ToolBridge): LocalCopyTools {
   const { call } = workspaceToolClient(bridge, localCopyParsers)
   return {
-    compare: ({ workspaceId, shortKey, dossierId, publishMine }, signal) => call("index_local_copy_compare",
-      { workspaceId, shortKey, ...(dossierId ? { dossierId } : {}), ...(publishMine ? { publishMine: true } : {}) },
+    compare: ({ workspaceId, shortKey, dossierId, publishMine, forFetch }, signal) => call("index_local_copy_compare",
+      { workspaceId, shortKey, ...(dossierId ? { dossierId } : {}), ...(publishMine ? { publishMine: true } : {}), ...(forFetch ? { forFetch: true } : {}) },
       signal, result => answers({ workspaceId, shortKey, dossierId }, result), compareTimeout),
     fetch: ({ workspaceId, shortKey, dossierId, takeHost }) => call("index_local_copy_fetch",
       { workspaceId, shortKey, ...(dossierId ? { dossierId } : {}), ...(takeHost ? { takeHost: true } : {}) },
       undefined, result => answers({ workspaceId, shortKey, dossierId }, result), transferTimeout),
-    publish: (plan, confirmed) => call("index_local_copy_publish", { plan, ...(confirmed ? { confirmed: true } : {}) },
-      undefined, undefined, transferTimeout),
+    publish: (request, plan, confirmed) => call("index_local_copy_publish", { plan, ...(confirmed ? { confirmed: true } : {}) },
+      undefined, result => answers(request, result), transferTimeout),
   }
 }

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Epic.Backlog.Domain;
-using Epic.Designer.Contracts;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Hosted.SignIn;
 using Microsoft.Extensions.DependencyInjection;
@@ -58,10 +57,12 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
         Write(workspaceId, "decisions", decision.OperationId, decision, cancellationToken);
 
     /// <inheritdoc />
-    public Task<RequirementDetail> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken) =>
-        Exchange<RequirementDetail>(Path(workspaceId) + "/requirements", requirement,
-            result => string.Equals(result.Id, requirement.Id?.Trim(), StringComparison.OrdinalIgnoreCase) && result.Description == requirement.Description?.Trim()
-                && !string.IsNullOrWhiteSpace(result.DescriptionVersion), cancellationToken);
+    public Task<RequirementReceipt> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken) =>
+        Exchange<RequirementReceipt>(Path(workspaceId) + "/requirements", requirement, receipt =>
+            receipt.WorkspaceId == workspaceId && receipt.OperationId == requirement.OperationId && receipt.SubmittedId == requirement.Id
+            && string.Equals(receipt.Requirement.Id, requirement.Id?.Trim(), StringComparison.OrdinalIgnoreCase)
+            && receipt.Requirement.Description == requirement.Description?.Trim()
+            && !string.IsNullOrWhiteSpace(receipt.Requirement.DescriptionVersion), cancellationToken);
 
     private Task<PlanReceipt> Write(Guid workspaceId, string action, Guid operationId, object request, CancellationToken cancellationToken) =>
         Exchange<PlanReceipt>(Path(workspaceId) + "/" + action, request, receipt =>
