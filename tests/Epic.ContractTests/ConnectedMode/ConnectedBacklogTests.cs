@@ -18,6 +18,8 @@ using Epic.Workspace.Data.Sql;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
@@ -205,6 +207,76 @@ public sealed class ConnectedBacklogTests : IDisposable
         await Assert.That(ConnectedIndexServer.FailureOf(damaged).Kind).IsEqualTo("OutcomeUnknown");
         await Assert.That(remote.Requests.Count).IsEqualTo(3);
         await Assert.That(File.Exists(Local)).IsFalse();
+    }
+
+    /// <summary>
+    /// An existing workspace retains its plan when another team starts an independent review.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-multiple-plans")]
+    public async Task UpgradeAndCreate_KeepSeparateHistoriesInOneWorkspace(CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(_directory.Path, "existing.db");
+        await TestDatabase.CreateAsync(path, cancellationToken);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            await db.GetService<IMigrator>().MigrateAsync("KeepEachPageInOneDossier", cancellationToken);
+            await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: cancellationToken);
+            string payload = """{"milestone":{"id":"m1","title":"Pilot"}}""";
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO BacklogRevisions (WorkspaceId, Sequence, OperationId, Fingerprint, Actor, RecordedAt, Payload)
+                VALUES ({Workspace.ToString("D")}, 1, {Guid.NewGuid().ToString("D")}, 'original', 'planner', 0, {payload})
+                """, cancellationToken);
+            await db.Database.MigrateAsync(cancellationToken);
+        }
+
+        await using WebApplication host = Server(path);
+        await host.StartAsync(cancellationToken);
+        using var transport = new HostTransport(new Loopback(new Uri(host.Urls.Single())), TimeSpan.FromSeconds(30));
+        Task<CallToolResult> Read(Guid? backlogId = null) =>
+            Invoke(transport, "backlog_read", new { storage = "connected", workspaceId = Workspace, backlogId }, cancellationToken);
+        Task<CallToolResult> Change(PlanChange change) =>
+            Invoke(transport, "backlog_change", new { storage = "connected", workspaceId = Workspace, change }, cancellationToken);
+
+        BacklogView original = Data<BacklogView>(await Read());
+        await Assert.That(original.Plan.Milestones.Single().Title).IsEqualTo("Pilot");
+        await Assert.That(original.Plan.Revision).IsEqualTo(1L);
+        var second = Guid.NewGuid();
+        var create = new PlanChange(second, original.Version, BacklogId: original.BacklogId, CreateBacklog: "  Mobile  ");
+        PlanReceipt receipt = Data<PlanReceipt>(await Change(create));
+        await Assert.That(receipt.BacklogId).IsEqualTo(second);
+        BacklogView empty = Data<BacklogView>(await Read(second));
+        await Assert.That(empty.Backlogs.Single(b => b.Id == second).Name).IsEqualTo("Mobile");
+        await Assert.That(empty.Plan.Milestones.Length).IsEqualTo(0);
+        await Assert.That(empty.Version).IsNotEqualTo(original.Version);
+        await Assert.That(ConnectedIndexServer.FailureOf(await Read(Guid.NewGuid())).Kind).IsEqualTo("NotFound");
+        await Assert.That(ConnectedIndexServer.FailureOf(await Change(create with
+        {
+            OperationId = Guid.NewGuid(), CreateBacklog = "MOBILE"
+        })).Kind).IsEqualTo("Validation");
+        var save = new PlanChange(Guid.NewGuid(), empty.Version, BacklogId: second, Milestone: new("m1", "Launch"));
+        await Assert.That(ConnectedIndexServer.FailureOf(await Change(save with { BacklogId = original.BacklogId })).Kind).IsEqualTo("Conflict");
+        _ = Data<PlanReceipt>(await Change(save));
+        await Assert.That(ConnectedIndexServer.FailureOf(await Change(save with
+        {
+            BacklogId = original.BacklogId, ExpectedVersion = original.Version
+        })).Kind).IsEqualTo("Conflict");
+
+        BacklogView launch = Data<BacklogView>(await Read(second));
+        var review = new ReviewDecision(Guid.NewGuid(), launch.Version, "m1", launch.Readiness.Single().Scope,
+            "Rejected", "More work needed", BacklogId: second);
+        _ = Data<PlanReceipt>(await Invoke(transport, "backlog_decide",
+            new { storage = "connected", workspaceId = Workspace, decision = review }, cancellationToken));
+        _ = Data<PlanReceipt>(await Change(new(Guid.NewGuid(), original.Version, BacklogId: original.BacklogId, RenameBacklog: "Desktop")));
+        await Assert.That(Data<PlanReceipt>(await Change(create))).IsEqualTo(receipt);
+        BacklogView desktop = Data<BacklogView>(await Read());
+        await Assert.That(desktop.Backlogs.First().Name).IsEqualTo("Desktop");
+        await Assert.That(desktop.Plan.Decisions.Length).IsEqualTo(0);
+        await Assert.That(desktop.Plan.Milestones.Single().Title).IsEqualTo("Pilot");
+        BacklogView mobile = Data<BacklogView>(await Read(second));
+        await Assert.That(mobile.Plan.Milestones.Single().Title).IsEqualTo("Launch");
+        await Assert.That(mobile.Plan.Decisions.Single().Outcome).IsEqualTo("Rejected");
+        await host.StopAsync(cancellationToken);
     }
 
     private static async Task Prepare(string path, CancellationToken token)

@@ -14,7 +14,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261215045928_KeepEachPageInOneDossier";
+    public override string LastMigrationId => "20261215100603_ScopeBacklogPlans";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,12 +26,19 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("WorkspaceId")
                     .HasColumnType("TEXT");
 
+                b.Property<string>("BacklogId")
+                    .HasColumnType("TEXT");
+
                 b.Property<long>("Sequence")
                     .HasColumnType("INTEGER");
 
                 b.Property<string>("Actor")
                     .IsRequired()
                     .HasMaxLength(500)
+                    .HasColumnType("TEXT");
+
+                b.Property<string>("BacklogName")
+                    .HasMaxLength(100)
                     .HasColumnType("TEXT");
 
                 b.Property<string>("Fingerprint")
@@ -50,7 +57,7 @@ partial class EpicDbContextModelSnapshot : ModelSnapshot
                 b.Property<long>("RecordedAt")
                     .HasColumnType("INTEGER");
 
-                b.HasKey("WorkspaceId", "Sequence");
+                b.HasKey("WorkspaceId", "BacklogId", "Sequence");
 
                 b.HasIndex("WorkspaceId", "OperationId")
                     .IsUnique();

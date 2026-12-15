@@ -68,25 +68,26 @@ internal sealed partial class BacklogTools(BacklogStores stores, ICapabilityAuth
     /// </summary>
     /// <param name="storage">Storage returned by backlog_catalog.</param>
     /// <param name="workspaceId">Workspace ID from that catalogue.</param>
+    /// <param name="backlogId">Omit to open the original backlog and list all names. Pass an ID from backlogs to open that plan.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpServerTool(Name = ReadName, Title = "Review a backlog", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(BacklogResult<BacklogView>))]
-    [Description("Reads proposals, milestones, gates, tests, shared requirements, scenarios, progress and readiness. " + ThirdPartyText.ToolDescription)]
-    public partial Task<CallToolResult> Read(BacklogStorage storage, Guid workspaceId, CancellationToken cancellationToken) =>
-        Run(storage, ReadName, service => service.ReadAsync(workspaceId, cancellationToken));
+    [Description("Lists workspace backlogs and reads the selected plan, including proposals, milestones, gates, tests, shared requirements, scenarios, progress and readiness. " + ThirdPartyText.ToolDescription)]
+    public partial Task<CallToolResult> Read(BacklogStorage storage, Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null) =>
+        Run(storage, ReadName, service => service.ReadAsync(workspaceId, cancellationToken, backlogId));
 
     /// <summary>
     /// Keeps retries tied to the exact edit that was reviewed.
     /// </summary>
     /// <param name="storage">Explicit local or connected destination from backlog_read.</param>
     /// <param name="workspaceId">Workspace ID from the same read.</param>
-    /// <param name="change">Supply exactly one record, the expectedVersion from backlog_read and a new operationId UUID. Reuse it only for identical retries.</param>
+    /// <param name="change">Supply one record, backlogId, the expectedVersion from backlog_read and a new operationId UUID. Reuse it only for identical retries.</param>
     /// <param name="cancellationToken">Cancels this call.</param>
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpServerTool(Name = ChangeName, Title = "Change a backlog", ReadOnly = false, Destructive = true, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(BacklogResult<PlanReceipt>))]
-    [Description("Saves a complete item, milestone, gate, acceptance test, scenario link, observation or named baseline. " + ThirdPartyText.ToolDescription)]
+    [Description("Creates or renames a backlog, or saves a complete item, milestone, gate, acceptance test, scenario link, observation or named baseline. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> Change(BacklogStorage storage, Guid workspaceId, PlanChange change, CancellationToken cancellationToken) =>
         Run(storage, ChangeName, service => service.SaveAsync(workspaceId, change, cancellationToken));
 
@@ -95,7 +96,7 @@ internal sealed partial class BacklogTools(BacklogStores stores, ICapabilityAuth
     /// </summary>
     /// <param name="storage">Explicit local or connected destination from backlog_read.</param>
     /// <param name="workspaceId">Workspace ID from the same read.</param>
-    /// <param name="decision">Use a fresh operationId UUID, the latest version and readiness scope, plus the person's outcome and reason.</param>
+    /// <param name="decision">Use backlogId, a fresh operationId UUID, the latest version and readiness scope, plus the person's outcome and reason.</param>
     /// <param name="cancellationToken">Cancels this call.</param>
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpServerTool(Name = DecideName, Title = "Record a milestone or gate decision", ReadOnly = false, Destructive = false, Idempotent = true,

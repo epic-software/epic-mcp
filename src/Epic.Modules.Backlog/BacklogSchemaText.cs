@@ -27,6 +27,10 @@ internal static class BacklogSchemaText
         { (BacklogWorkspace value) => value.Name, "Workspace name." },
 
         { (BacklogView value) => value.WorkspaceId, "Selected workspace ID." },
+        { (BacklogView value) => value.BacklogId, "ID of the returned plan. Keep it with its version for changes and decisions." },
+        { (BacklogView value) => value.Backlogs, "Backlogs in this workspace, original first." },
+        { (BacklogChoice value) => value.Id, "Backlog ID to pass to backlog_read." },
+        { (BacklogChoice value) => value.Name, "Distinct name in this workspace." },
         { (BacklogView value) => value.Version, "Opaque expectedVersion for the next edit, bound to this caller." },
         { (BacklogView value) => value.Plan, "Current records and retained history." },
         { (BacklogView value) => value.Requirements, "Shared requirement wording and versions." },
@@ -56,6 +60,7 @@ internal static class BacklogSchemaText
 
         { (PlanReceipt value) => value.WorkspaceId, "Workspace where the edit was stored." },
         { (PlanReceipt value) => value.OperationId, "Submitted operation UUID." },
+        { (PlanReceipt value) => value.BacklogId, "Backlog that received this change, including the new ID after creation." },
         { (PlanReceipt value) => value.Revision, "Committed revision, unchanged on replay." },
 
         { (Plan value) => value.Revision, "Last stored sequence number." },
@@ -68,6 +73,9 @@ internal static class BacklogSchemaText
         { (Plan value) => value.Baselines, "Named snapshots of scope." },
         { (Plan value) => value.Decisions, "Decision history in recording order." },
 
+        { (PlanChange value) => value.BacklogId, "Selected backlog ID from the same read as expectedVersion." },
+        { (PlanChange value) => value.CreateBacklog, "Distinct name up to 100 characters. Creates an empty plan with operationId as its ID." },
+        { (PlanChange value) => value.RenameBacklog, "New distinct name for this backlog, up to 100 characters." },
         { (PlanChange value) => value.Item, "One proposal or work item." },
         { (PlanChange value) => value.Milestone, "One planned outcome." },
         { (PlanChange value) => value.Gate, "One complete gate including its requirement mappings." },
@@ -78,6 +86,7 @@ internal static class BacklogSchemaText
         { (PlanChange value) => value.OperationId, "New UUID for each change, preserved for an exact retry." },
         { (PlanChange value) => value.ExpectedVersion, "Version from the most recent backlog_read." },
 
+        { (ReviewDecision value) => value.BacklogId, "Backlog ID from the reviewed snapshot." },
         { (ReviewDecision value) => value.ExpectedScope, "Scope token from readiness for this gate or milestone." },
         { (ReviewDecision value) => value.Outcome, "Accepted, Rejected, Reopened or, for a gate only, Waived." },
         { (ReviewDecision value) => value.OperationId, "New UUID for each change, preserved for an exact retry." },

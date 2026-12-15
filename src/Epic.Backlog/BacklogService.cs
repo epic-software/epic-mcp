@@ -12,12 +12,18 @@ namespace Epic.Backlog;
 /// A single admitted revision. Only observations and decisions created by the domain can be stored.
 /// </summary>
 public sealed record Revision(BacklogItem? Item = null, Milestone? Milestone = null, Gate? Gate = null,
-    AcceptanceTest? Test = null, ScenarioLink? Scenario = null, Evidence? Evidence = null, Baseline? Baseline = null, Decision? Decision = null);
+    AcceptanceTest? Test = null, ScenarioLink? Scenario = null, Evidence? Evidence = null, Baseline? Baseline = null, Decision? Decision = null,
+    string? BacklogName = null, bool CreatesBacklog = false);
+
+/// <summary>
+/// Names and the selected history belong to the same workspace snapshot.
+/// </summary>
+public sealed record PlanSnapshot(Plan Plan, BacklogChoice[] Backlogs);
 
 /// <summary>
 /// Keeps the original operation and attribution for reconciliation after a lost response.
 /// </summary>
-public sealed record WriteIdentity(Guid WorkspaceId, Guid OperationId, string Fingerprint, string Actor, DateTimeOffset RecordedAt);
+public sealed record WriteIdentity(Guid WorkspaceId, Guid OperationId, string Fingerprint, string Actor, DateTimeOffset RecordedAt, Guid BacklogId);
 
 /// <summary>
 /// A writer must check replay and evaluate the edit while it holds the workspace revision stable.
@@ -27,12 +33,12 @@ public interface IPlanStore
     /// <summary>
     /// Reads the latest plan for the requested workspace only.
     /// </summary>
-    Plan Read(Guid workspaceId, CancellationToken cancellationToken);
+    PlanSnapshot Read(Guid workspaceId, Guid backlogId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Commits the accepted revision and its operation receipt together.
     /// </summary>
-    PlanReceipt Append(WriteIdentity identity, Func<Plan, Revision> admit, CancellationToken cancellationToken);
+    PlanReceipt Append(WriteIdentity identity, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -48,19 +54,20 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
             .Select(w => new BacklogWorkspace(w.Id, w.Code, w.Name))]));
 
     /// <inheritdoc />
-    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken)
+    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null)
     {
         RequireWorkspace(workspaceId, cancellationToken);
-        Plan plan = store.Read(workspaceId, cancellationToken);
+        Guid selected = backlogId ?? workspaceId;
+        (Plan plan, BacklogChoice[] backlogs) = store.Read(workspaceId, selected, cancellationToken);
         RequirementDetail[] list = requirements.ListRequirements(workspaceId, cancellationToken);
         var assessment = new Assessment(plan, Wording(list), clock.GetUtcNow());
         ScenarioChoice[] choices = definitions is null || processes is null ? [] :
             [.. definitions.ListDomains(workspaceId, cancellationToken).SelectMany(domain =>
                 processes.ListScenarioChoices(workspaceId, domain.Id, cancellationToken)
                     .Select(s => new ScenarioChoice(domain.Id, domain.Name, s.Id, s.Title)))];
-        return Task.FromResult(new BacklogView(workspaceId, Version(workspaceId, plan, list), plan, list, choices,
+        return Task.FromResult(new BacklogView(workspaceId, Version(workspaceId, selected, plan, list), plan, list, choices,
             assessment.Progress(), assessment.Evaluate(),
-            [.. plan.Milestones.Select(m => assessment.Capture(m.Id, "Current scope", currentActor()))]));
+            [.. plan.Milestones.Select(m => assessment.Capture(m.Id, "Current scope", currentActor()))], selected, backlogs));
     }
 
     /// <inheritdoc />
@@ -80,14 +87,28 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
     /// <inheritdoc />
     public Task<PlanReceipt> SaveAsync(Guid workspaceId, PlanChange change, CancellationToken cancellationToken)
     {
-        object?[] fields = [change.Item, change.Milestone, change.Gate, change.Test, change.Scenario, change.Evidence, change.Baseline];
+        object?[] fields = [change.Item, change.Milestone, change.Gate, change.Test, change.Scenario, change.Evidence,
+            change.Baseline, change.CreateBacklog, change.RenameBacklog];
         if (fields.Count(v => v is not null) != 1)
         {
-            throw new PlanningException("Submit exactly one item, milestone, gate, test, scenario link, observation or baseline.");
+            throw new PlanningException("Submit exactly one item, milestone, gate, test, scenario link, observation, baseline, backlog creation or rename.");
         }
 
-        return Append(workspaceId, change.OperationId, change.ExpectedVersion, change, (plan, catalogue, write) =>
+        return Append(workspaceId, change.BacklogId ?? workspaceId, change.OperationId, change.ExpectedVersion, change, (snapshot, catalogue, write) =>
         {
+            if ((change.CreateBacklog ?? change.RenameBacklog) is { } name)
+            {
+                bool create = change.CreateBacklog is not null;
+                if (create && snapshot.Backlogs.Any(b => b.Id == write.OperationId))
+                {
+                    throw new BacklogConflictException("Choose a new operation ID for this backlog.");
+                }
+
+                return new(BacklogName: BacklogChoice.ValidateName(name, snapshot.Backlogs, create ? null : write.BacklogId),
+                    CreatesBacklog: create);
+            }
+
+            Plan plan = snapshot.Plan;
             if (change.Scenario is { } scenario)
             {
                 string domainId = Planning.Id(scenario.DomainId);
@@ -118,12 +139,12 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
 
     /// <inheritdoc />
     public Task<PlanReceipt> DecideAsync(Guid workspaceId, ReviewDecision decision, CancellationToken cancellationToken) =>
-        Append(workspaceId, decision.OperationId, decision.ExpectedVersion, decision, (plan, catalogue, write) =>
-            new(Decision: new Assessment(plan, catalogue, write.RecordedAt).Decide(decision.MilestoneId, decision.GateId,
+        Append(workspaceId, decision.BacklogId ?? workspaceId, decision.OperationId, decision.ExpectedVersion, decision, (snapshot, catalogue, write) =>
+            new(Decision: new Assessment(snapshot.Plan, catalogue, write.RecordedAt).Decide(decision.MilestoneId, decision.GateId,
                 decision.Outcome, decision.Reason, decision.ExpectedScope, write.Actor)), cancellationToken);
 
-    private Task<PlanReceipt> Append<T>(Guid workspaceId, Guid operationId, string expected, T request,
-        Func<Plan, IReadOnlyDictionary<string, string>, WriteIdentity, Revision> admit, CancellationToken token)
+    private Task<PlanReceipt> Append<T>(Guid workspaceId, Guid backlogId, Guid operationId, string expected, T request,
+        Func<PlanSnapshot, IReadOnlyDictionary<string, string>, WriteIdentity, Revision> admit, CancellationToken token)
     {
         RequireWorkspace(workspaceId, token);
         if (operationId == Guid.Empty || string.IsNullOrWhiteSpace(expected))
@@ -132,16 +153,16 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
         }
 
         string fingerprint = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(request, JsonSerializerOptions.Web)));
-        var write = new WriteIdentity(workspaceId, operationId, fingerprint, Planning.Text(currentActor(), "Actor", 500), clock.GetUtcNow());
-        return Task.FromResult(store.Append(write, plan =>
+        var write = new WriteIdentity(workspaceId, operationId, fingerprint, Planning.Text(currentActor(), "Actor", 500), clock.GetUtcNow(), backlogId);
+        return Task.FromResult(store.Append(write, snapshot =>
         {
             RequirementDetail[] list = requirements.ListRequirements(workspaceId, token);
-            if (expected != Version(workspaceId, plan, list))
+            if (expected != Version(workspaceId, backlogId, snapshot.Plan, list))
             {
                 throw new BacklogConflictException("The plan or requirement wording changed. Refresh and review the current version.");
             }
 
-            return admit(plan, Wording(list), write);
+            return admit(snapshot, Wording(list), write);
         }, token));
     }
 
@@ -156,10 +177,15 @@ public sealed class BacklogService(IPlanStore store, IWorkspaceCatalogQueryServi
     private static Dictionary<string, string> Wording(RequirementDetail[] list) =>
         list.ToDictionary(r => r.Id, r => r.Description, StringComparer.Ordinal);
 
-    private string Version(Guid workspaceId, Plan plan, RequirementDetail[] list)
+    private string Version(Guid workspaceId, Guid backlogId, Plan plan, RequirementDetail[] list)
     {
         StringBuilder input = new StringBuilder(installation).Append('\0').Append(currentActor()).Append('\0')
             .Append(workspaceId.ToString("D")).Append('/').Append(plan.Revision.ToString(CultureInfo.InvariantCulture));
+        if (backlogId != workspaceId)
+        {
+            input.Append('/').Append(backlogId.ToString("D"));
+        }
+
         foreach (RequirementDetail row in list.OrderBy(r => r.Id, StringComparer.Ordinal))
         {
             input.Append('\0').Append(row.Id).Append('\0').Append(row.DescriptionVersion);

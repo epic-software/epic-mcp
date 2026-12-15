@@ -25,7 +25,7 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
 {
     private const int MaximumBytes = 16 * 1024 * 1024;
     private const string Root = "/api/backlog/v1";
-    private const string Unconfirmed = "The host did not confirm the change. Read the same connected workspace before retrying with the original operation ID.";
+    private const string Unconfirmed = "The host did not confirm the change. Read the same connected backlog before retrying with the original operation ID.";
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web)
     {
         RespectNullableAnnotations = true,
@@ -39,8 +39,12 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
             catalog.Workspaces.DistinctBy(w => w.Id).Count() == catalog.Workspaces.Length, cancellationToken);
 
     /// <inheritdoc />
-    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken) =>
-        Exchange<BacklogView>(Path(workspaceId), null, view => view.WorkspaceId == workspaceId && !string.IsNullOrWhiteSpace(view.Version)
+    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null) =>
+        Exchange<BacklogView>(Path(workspaceId) + (backlogId is null ? "" : $"/backlogs/{backlogId:D}"), null,
+            view => view.WorkspaceId == workspaceId && !string.IsNullOrWhiteSpace(view.Version)
+            && view.BacklogId == (backlogId ?? workspaceId) && view.Backlogs.Any(b => b?.Id == view.BacklogId)
+            && view.Backlogs.All(b => b is not null && b.Id != Guid.Empty && !string.IsNullOrWhiteSpace(b.Name))
+            && view.Backlogs.DistinctBy(b => b.Id).Count() == view.Backlogs.Length
             && view.Plan.Revision >= 0 && Valid(view.Plan.Items) && Valid(view.Plan.Milestones) && Valid(view.Plan.Gates)
             && Valid(view.Plan.Tests) && Valid(view.Plan.Evidence) && Valid(view.Plan.Scenarios) && Valid(view.Plan.Baselines)
             && Valid(view.Plan.Decisions) && Valid(view.Requirements) && Valid(view.Readiness) && Valid(view.Progress)
@@ -50,11 +54,12 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
 
     /// <inheritdoc />
     public Task<PlanReceipt> SaveAsync(Guid workspaceId, PlanChange change, CancellationToken cancellationToken) =>
-        Write(workspaceId, "changes", change.OperationId, change, cancellationToken);
+        Write(workspaceId, change.CreateBacklog is null ? change.BacklogId ?? workspaceId : change.OperationId,
+            "changes", change.OperationId, change, cancellationToken);
 
     /// <inheritdoc />
     public Task<PlanReceipt> DecideAsync(Guid workspaceId, ReviewDecision decision, CancellationToken cancellationToken) =>
-        Write(workspaceId, "decisions", decision.OperationId, decision, cancellationToken);
+        Write(workspaceId, decision.BacklogId ?? workspaceId, "decisions", decision.OperationId, decision, cancellationToken);
 
     /// <inheritdoc />
     public Task<RequirementReceipt> RequirementAsync(Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken) =>
@@ -64,9 +69,9 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
             && receipt.Requirement.Description == requirement.Description?.Trim()
             && !string.IsNullOrWhiteSpace(receipt.Requirement.DescriptionVersion), cancellationToken);
 
-    private Task<PlanReceipt> Write(Guid workspaceId, string action, Guid operationId, object request, CancellationToken cancellationToken) =>
+    private Task<PlanReceipt> Write(Guid workspaceId, Guid backlogId, string action, Guid operationId, object request, CancellationToken cancellationToken) =>
         Exchange<PlanReceipt>(Path(workspaceId) + "/" + action, request, receipt =>
-            receipt.WorkspaceId == workspaceId && receipt.OperationId == operationId && receipt.Revision > 0, cancellationToken);
+            receipt.WorkspaceId == workspaceId && receipt.BacklogId == backlogId && receipt.OperationId == operationId && receipt.Revision > 0, cancellationToken);
 
     private static string Path(Guid id) => id == Guid.Empty ? throw new PlanningException("A workspace is required.") : $"{Root}/workspaces/{id:D}";
 

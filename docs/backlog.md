@@ -1,12 +1,12 @@
 # Backlog
 
-Use Backlog for proposals, planned work and milestone reviews. Each workspace has its own plan. A proposal only needs a title. Schedule it when the team knows the outcome, owner and acceptance criteria.
+Use Backlog for proposals, planned work and milestone reviews. A workspace can hold several named backlogs. A proposal only needs a title. Schedule it when the team knows the outcome, owner and acceptance criteria.
 
 ## Open the module
 
 - Add `backlog` to `MCP_MODULES` and restart Epic. Use `epic_open` with `module` set to `backlog`, or select Backlog in the app switcher.
 - Include `designer` to work with local business scenarios. Backlog can author shared requirements independently.
-- Prepare the database with the matching build. The new `CreateBacklog` migration adds a workspace-owned revision table. It leaves existing Designer and Index records in place.
+- Prepare the database with the matching build. The `ScopeBacklogPlans` migration keeps earlier revisions on the original backlog. Back up the database before upgrading. Restore the backup if you need to roll back.
 - For a source build, choose an unused publish directory and a database path. The example creates an isolated installation. Register a workspace through Workspace before planning locally.
 
 ```powershell
@@ -17,6 +17,13 @@ $db = Join-Path $PWD 'artifacts/planning.db'
 $env:MCP_MODULES = 'workspace,index,designer,backlog'
 ./epic.ps1 backlog -Build $build -Database $db
 ```
+
+## Choose a backlog
+
+- Select a workspace, then choose its backlog by name. **New backlog** opens an empty plan. **Rename backlog** keeps its ID, history and links.
+- A new workspace starts with **Main**. Names must be unique within the workspace, ignoring case. Use up to 100 characters.
+- Milestones, gates, proposals, scenario links, evidence, tests, baselines and decisions belong to one backlog. The same item ID can appear in another backlog.
+- Everyone with planning access to a workspace can see its backlogs. Designer requirements and available scenarios are shared. Editing requirement wording can reopen reviews in several backlogs.
 
 ## Plan a release
 
@@ -37,14 +44,16 @@ The donut counts each requirement once in the selected scope. The bar on a gate 
 - Follow [Hosted MCP setup](hosted-mcp.md#epic-on-windows) to configure `EPIC_HOSTED_URL` and `EPIC_HOSTED_CLIENT_ID`. The sign-in command uses the existing Index challenge on that host. Run the exact command returned by Epic if it needs a sign-in.
 - **Connected backlog** opens first. The host supplies its own workspace catalogue, requirements, scenarios and decisions. **Local backlog** is private to the installation. Choosing a local workspace with the same ID never synchronizes plans.
 - A failed host request leaves the connected page in error. Select local explicitly to work offline. A local workspace allow-list cannot constrain the host, so the server refuses a connected launch with `MCP_ALLOWED_WORKSPACES` set.
+- Call `backlog_read` with storage and workspace ID to discover `backlogs` and open the original plan. Supply `backlogId` to read another one. Copy the returned ID and version into `change` or `decision`.
+- Use `createBacklog` or `renameBacklog` as the only edit in `backlog_change`. Each takes the proposed name. Creation uses the operation ID as the new backlog ID. Read the returned `backlogId` before editing the new plan.
 - Read before editing. A plan edit sends the reviewed version and a new UUID. An identical retry returns the original receipt. Reusing the ID for another edit or actor conflicts. After an uncertain response retain the request and reconcile on the same host. Requirement edits use Designer wording versions. Read the current wording to reconcile an uncertain requirement edit.
 - The model sees stored text as third-party data. The person making a decision must supply its outcome and reason. Grant decision permission separately from ordinary authoring.
 
 | Tool | Purpose | Additional permission |
 | --- | --- | --- |
 | `backlog_catalog` | Discover one storage's visible workspaces | Base read permissions |
-| `backlog_read` | Read current scope, evidence, decisions and blockers | Designer read when enabled locally |
-| `backlog_change` | Save exactly one record or capture | Write permissions |
+| `backlog_read` | List backlogs and read one plan with its scope, evidence, decisions and blockers | Designer read when enabled locally |
+| `backlog_change` | Create or rename a backlog, save one record or capture scope | Write permissions |
 | `backlog_requirement_save` | Create or edit shared wording | Write permissions and Designer write when enabled locally |
 | `backlog_decide` | Record an acceptance, rejection, waiver or reopening | Write permissions and `backlog.decide` |
 
@@ -71,7 +80,7 @@ flowchart LR
 - Register the platform's authenticated account resolver with `services.AddBacklogApi(subject)`. The delegate accepts the request service provider and returns a stable subject ID. Use a caller-scoped `IWorkspaceCatalogQueryService` for membership, an `IRequirementCatalogue` for shared wording and an `IPlanStore` for durable plan edits. Register `IDesignerDefinitions` and `IDesignerProcesses` together for scenarios.
 - Map `app.MapBacklogApi()` behind the existing platform authentication middleware. Define policies for `backlog.read`, `backlog.write`, `backlog.decide`, `designer.read` and `designer.write`. Enforce workspace-specific edit and decision rights in the host policies. A client-side grant alone is insufficient.
 - For EF storage use `BacklogLedger.Configure` in the platform model. Deploy a provider-specific migration with workspace ownership. Serialize admission and append inside one writer transaction, translate duplicate sequence races into conflicts and preserve uncertain commit outcomes. The SQLite implementation is the executable example.
-- The route group is `/api/backlog/v1`. Read `GET /catalog` and `GET /workspaces/{workspaceId}`. Post a `PlanChange`, `RequirementChange` or `ReviewDecision` to the workspace's `/changes`, `/requirements` or `/decisions` path. The API returns the application records. The MCP client adds storage, host and the text notice.
+- The route group is `/api/backlog/v1`. Read `GET /catalog` and `GET /workspaces/{workspaceId}`. Read a specific plan at `GET /workspaces/{workspaceId}/backlogs/{backlogId}`. Plan reads and receipts now include `backlogId`. Update the host and client together. Post a `PlanChange`, `RequirementChange` or `ReviewDecision` to the workspace's `/changes`, `/requirements` or `/decisions` path. The API returns the application records. The MCP client adds storage, host and the text notice.
 - The requirement save contract changed. Both `backlog_requirement_save` and `POST /requirements` now require a fresh `operationId` in the requirement change. The reply includes `workspaceId`, `operationId`, the original `submittedId` and the saved `requirement` with its canonical ID. The operation ID correlates the reply. Wording edits still rely on `expectedVersion` for concurrency. Update the client and host together.
 - The [loopback contract test](../tests/Epic.ContractTests/ConnectedMode/ConnectedBacklogTests.cs) runs the actual API and remote adapter with independent databases, a test identity and real HTTP. It does not exercise a live platform deployment.
 

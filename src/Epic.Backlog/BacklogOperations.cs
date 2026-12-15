@@ -42,7 +42,8 @@ public sealed record ScenarioChoice(string DomainId, string DomainName, string S
 /// A single review snapshot. Version covers both planning revisions and the current requirement wording.
 /// </summary>
 public sealed record BacklogView(Guid WorkspaceId, string Version, Plan Plan, RequirementDetail[] Requirements,
-    ScenarioChoice[] Scenarios, Progress[] Progress, Readiness[] Readiness, Baseline[] CurrentScope);
+    ScenarioChoice[] Scenarios, Progress[] Progress, Readiness[] Readiness, Baseline[] CurrentScope,
+    Guid BacklogId, BacklogChoice[] Backlogs);
 
 /// <summary>
 /// A named capture of the live obligations of one milestone.
@@ -54,13 +55,13 @@ public sealed record CaptureBaseline(string MilestoneId, string Name);
 /// </summary>
 public sealed record PlanChange(Guid OperationId, string ExpectedVersion, BacklogItem? Item = null, Milestone? Milestone = null,
     Gate? Gate = null, AcceptanceTest? Test = null, Observation? Evidence = null, ScenarioLink? Scenario = null,
-    CaptureBaseline? Baseline = null);
+    CaptureBaseline? Baseline = null, Guid? BacklogId = null, string? CreateBacklog = null, string? RenameBacklog = null);
 
 /// <summary>
 /// A separate permission and operation protect acceptance, rejection and waivers.
 /// </summary>
 public sealed record ReviewDecision(Guid OperationId, string ExpectedVersion, string MilestoneId, string ExpectedScope,
-    string Outcome, string Reason, string? GateId = null);
+    string Outcome, string Reason, string? GateId = null, Guid? BacklogId = null);
 
 /// <summary>
 /// Omitting the wording version permits creation or exact reuse only.
@@ -75,7 +76,7 @@ public sealed record RequirementReceipt(Guid WorkspaceId, Guid OperationId, stri
 /// <summary>
 /// The durable identity of a successful planning edit, also returned for exact retries.
 /// </summary>
-public sealed record PlanReceipt(Guid WorkspaceId, Guid OperationId, long Revision);
+public sealed record PlanReceipt(Guid WorkspaceId, Guid OperationId, long Revision, Guid BacklogId);
 
 /// <summary>
 /// The public application boundary shared by an installation and its remote adapter. Attribution belongs to the executing host.
@@ -90,7 +91,7 @@ public interface IBacklogOperations
     /// <summary>
     /// Reads the current plan and assessment together.
     /// </summary>
-    Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken);
+    Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null);
 
     /// <summary>
     /// Applies a scoped change once.
@@ -116,7 +117,7 @@ public sealed class BacklogConflictException(string message, Exception? inner = 
 /// <summary>
 /// Hides the difference between a missing workspace and one outside the caller's catalogue.
 /// </summary>
-public sealed class BacklogNotFoundException() : Exception("The requested Backlog workspace is unavailable.");
+public sealed class BacklogNotFoundException() : Exception("The requested workspace or backlog is unavailable.");
 
 /// <summary>
 /// Keeps a refused hosted read distinct from an empty plan.

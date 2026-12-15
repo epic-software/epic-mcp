@@ -43,6 +43,8 @@ public static class BacklogEndpoints
         plan.RequireAuthorization("designer.read");
         plan.MapGet("", (Guid workspaceId, [FromServices] IBacklogOperations service, CancellationToken token) =>
             Invoke(() => service.ReadAsync(workspaceId, token)));
+        plan.MapGet("/backlogs/{backlogId:guid}", (Guid workspaceId, Guid backlogId, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(() => service.ReadAsync(workspaceId, token, backlogId)));
         plan.MapPost("/changes", (Guid workspaceId, [FromBody] PlanChange request, [FromServices] IBacklogOperations service, CancellationToken token) =>
             Invoke(() => service.SaveAsync(workspaceId, request, token))).RequireAuthorization("backlog.write");
         plan.MapPost("/requirements", (Guid workspaceId, [FromBody] RequirementChange request, [FromServices] IBacklogOperations service, CancellationToken token) =>

@@ -16,6 +16,10 @@
       "suite": "browser",
       "description": "Backlog opens the connected workspace first. The verification chart uses the Epic accent color. Details and editors share a full-height sheet on the right, with a fluid width that grows from 896 pixels at a 1536-pixel viewport to 992 at 1920 with the default text size. It uses at most 80 percent on tablets and fills a phone screen. The sheet fits narrow screens, focuses Close on entry and restores the opening record on Escape. After an uncertain change the draft is held for an identical retry. Switching storage keeps private and shared items separate, including when both workspaces have the same ID. Back and Forward protect drafts and uncertain saves, including untouched prefilled follow-ups. An editor opened during refresh keeps the version and values it started with. Returning to the launch workspace after a catalogue refresh directs reads and writes to that workspace. Back restores expanded sections and keeps the originating link visible and focused. A lost wording reply is reconciled against the same workspace before retrying."
     },
+    "backlog-multiple-plans": {
+      "suite": "contract",
+      "description": "An upgrade preserves existing revisions in the original plan. Connected MCP callers can list, create, select and rename distinct backlogs in one workspace. Record IDs may repeat across backlogs. Versions, decisions and exact retries stay with the selected plan. Duplicate names, unknown plans and redirected writes fail."
+    },
     "REQ-BLG01": {
       "suite": "contract",
       "description": "The signed-in host owns its catalogue, wording, observations, scoped decisions and named baselines. Exact replay returns the same receipt. Stale edits and conflicting replays fail. Acceptance requires verified obligations and finished blockers. Changed wording invalidates dependent evidence and approvals."
@@ -54,7 +58,7 @@
     },
     "backlog-wire": {
       "suite": "contract",
-      "description": "All five planning tools have a connected response captured from the host and parsed with the same functions as the app. A response must identify its storage, workspace and submitted operation before the app treats an edit as saved. The wording receipt returns the exact submitted ID alongside the canonical ID, including when Unicode casing differs between runtimes."
+      "description": "All five planning tools have a connected response captured from the host and parsed with the same functions as the app. A response must identify its storage, workspace, backlog for planning edits and submitted operation before the app treats an edit as saved. The wording receipt returns the exact submitted ID alongside the canonical ID, including when Unicode casing differs between runtimes."
     },
     "backlog-published": {
       "suite": "published",

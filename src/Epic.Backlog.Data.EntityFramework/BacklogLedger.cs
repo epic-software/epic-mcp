@@ -9,7 +9,7 @@ namespace Epic.Backlog.Data.EntityFramework;
 /// One immutable edit and its receipt share a key so a retry never writes a second revision.
 /// </summary>
 public sealed record BacklogRevision(Guid WorkspaceId, long Sequence, Guid OperationId, string Fingerprint,
-    string Actor, DateTimeOffset RecordedAt, string Payload);
+    string Actor, DateTimeOffset RecordedAt, string Payload, Guid BacklogId, string? BacklogName);
 
 /// <summary>
 /// The host can map the same ledger as SQLite while owning its provider, transaction and workspace key.
@@ -17,13 +17,14 @@ public sealed record BacklogRevision(Guid WorkspaceId, long Sequence, Guid Opera
 public static class BacklogLedger
 {
     /// <summary>
-    /// The sequence is scoped to a workspace. A concurrent insert at the same sequence must conflict.
+    /// The sequence is scoped to one backlog. A concurrent insert at the same sequence must conflict.
     /// </summary>
     public static void Configure(ModelBuilder model)
     {
         EntityTypeBuilder<BacklogRevision> row = model.Entity<BacklogRevision>();
         row.ToTable("BacklogRevisions");
-        row.HasKey(r => new { r.WorkspaceId, r.Sequence });
+        row.HasKey(r => new { r.WorkspaceId, r.BacklogId, r.Sequence });
+        row.Property(r => r.BacklogName).HasMaxLength(100);
         row.HasIndex(r => new { r.WorkspaceId, r.OperationId }).IsUnique();
         row.Property(r => r.Fingerprint).HasMaxLength(64);
         row.Property(r => r.Actor).HasMaxLength(500);
@@ -32,7 +33,29 @@ public static class BacklogLedger
     /// <summary>
     /// Reconstructs current scope in one ordered read while preserving every observation, decision and baseline.
     /// </summary>
-    public static Plan Read(DbContext db, Guid workspaceId, CancellationToken cancellationToken)
+    public static PlanSnapshot Read(DbContext db, Guid workspaceId, Guid backlogId, CancellationToken cancellationToken)
+    {
+        IQueryable<BacklogRevision> workspace = db.Set<BacklogRevision>().AsNoTracking().Where(r => r.WorkspaceId == workspaceId);
+        // The original plan exists even before its first edit. Only naming revisions are needed for the picker.
+        Dictionary<Guid, string> names = new() { [workspaceId] = "Main" };
+        foreach (var row in workspace.Where(r => r.BacklogName != null).OrderBy(r => r.Sequence)
+            .Select(r => new { r.BacklogId, r.BacklogName }))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            names[row.BacklogId] = row.BacklogName!;
+        }
+
+        if (!names.ContainsKey(backlogId))
+        {
+            throw new BacklogNotFoundException();
+        }
+
+        BacklogChoice[] choices = [.. names.Select(n => new BacklogChoice(n.Key, n.Value))
+            .OrderByDescending(b => b.Id == workspaceId).ThenBy(b => b.Name, StringComparer.OrdinalIgnoreCase)];
+        return new(Replay(workspace.Where(r => r.BacklogId == backlogId).OrderBy(r => r.Sequence), cancellationToken), choices);
+    }
+
+    private static Plan Replay(IEnumerable<BacklogRevision> history, CancellationToken cancellationToken)
     {
         Dictionary<string, Milestone> milestones = [];
         Dictionary<string, Gate> gates = [];
@@ -43,7 +66,7 @@ public static class BacklogLedger
         List<Baseline> baselines = [];
         List<Decision> decisions = [];
         long sequence = 0;
-        foreach (BacklogRevision row in db.Set<BacklogRevision>().AsNoTracking().Where(r => r.WorkspaceId == workspaceId).OrderBy(r => r.Sequence))
+        foreach (BacklogRevision row in history)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (++sequence != row.Sequence)
@@ -72,6 +95,7 @@ public static class BacklogLedger
                 case { Evidence: { } record }: evidence.Add(record); break;
                 case { Baseline: { } baseline }: baselines.Add(baseline); break;
                 case { Decision: { } decision }: decisions.Add(decision); break;
+                case { BacklogName: { } name } when row.BacklogName == name: break;
                 default: throw new BacklogStorageException("The planning history contains an unreadable change.");
             }
         }
@@ -83,7 +107,7 @@ public static class BacklogLedger
     /// <summary>
     /// Stages a single revision under the caller's writer transaction. Replay precedes the version check.
     /// </summary>
-    public static PlanReceipt Append(DbContext db, WriteIdentity identity, Func<Plan, Revision> admit, CancellationToken cancellationToken)
+    public static PlanReceipt Append(DbContext db, WriteIdentity identity, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken)
     {
         DbSet<BacklogRevision> rows = db.Set<BacklogRevision>();
         BacklogRevision? prior = rows.AsNoTracking().SingleOrDefault(r =>
@@ -91,14 +115,17 @@ public static class BacklogLedger
         if (prior is not null)
         {
             return prior.Fingerprint == identity.Fingerprint && prior.Actor == identity.Actor
-                ? new(prior.WorkspaceId, prior.OperationId, prior.Sequence)
+                ? new(prior.WorkspaceId, prior.OperationId, prior.Sequence, prior.BacklogId)
                 : throw new BacklogConflictException("This operation ID was already used for a different edit.");
         }
 
-        Plan plan = Read(db, identity.WorkspaceId, cancellationToken);
-        string payload = JsonSerializer.Serialize(admit(plan), JsonSerializerOptions.Web);
-        rows.Add(new(identity.WorkspaceId, plan.Revision + 1, identity.OperationId, identity.Fingerprint,
-            identity.Actor, identity.RecordedAt, payload));
-        return new(identity.WorkspaceId, identity.OperationId, plan.Revision + 1);
+        PlanSnapshot snapshot = Read(db, identity.WorkspaceId, identity.BacklogId, cancellationToken);
+        Revision edit = admit(snapshot);
+        Guid destination = edit.CreatesBacklog ? identity.OperationId : identity.BacklogId;
+        long sequence = edit.CreatesBacklog ? 1 : snapshot.Plan.Revision + 1;
+        string payload = JsonSerializer.Serialize(edit, JsonSerializerOptions.Web);
+        rows.Add(new(identity.WorkspaceId, sequence, identity.OperationId, identity.Fingerprint,
+            identity.Actor, identity.RecordedAt, payload, destination, edit.BacklogName));
+        return new(identity.WorkspaceId, identity.OperationId, sequence, destination);
     }
 }

@@ -40,7 +40,7 @@ public static class BacklogPersistence
             var options = new DbContextOptionsBuilder<BacklogDbContext>();
             EpicDatabase.Configure(options, path);
             await using var context = new BacklogDbContext(options.Options);
-            await SqliteSchemaValidationService.VerifyAsync(context, "CreateBacklog", cancellationToken).ConfigureAwait(false);
+            await SqliteSchemaValidationService.VerifyAsync(context, "ScopeBacklogPlans", cancellationToken).ConfigureAwait(false);
         }, logger);
 }
 
@@ -64,12 +64,12 @@ internal sealed class SqlitePlanStore(IDbContextFactory<BacklogDbContext> factor
     private readonly SqliteUnitOfWork<BacklogDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking, readOnly: true);
 
     /// <inheritdoc />
-    public Plan Read(Guid workspaceId, CancellationToken cancellationToken) =>
-        _work.Read(db => BacklogLedger.Read(db, workspaceId, cancellationToken),
+    public PlanSnapshot Read(Guid workspaceId, Guid backlogId, CancellationToken cancellationToken) =>
+        _work.Read(db => BacklogLedger.Read(db, workspaceId, backlogId, cancellationToken),
             error => Translate(error, SqliteOperationPhase.BeforeCommit), cancellationToken);
 
     /// <inheritdoc />
-    public PlanReceipt Append(WriteIdentity identity, Func<Plan, Revision> admit, CancellationToken cancellationToken) =>
+    public PlanReceipt Append(WriteIdentity identity, Func<PlanSnapshot, Revision> admit, CancellationToken cancellationToken) =>
         _work.Write(db =>
         {
             PlanReceipt receipt = BacklogLedger.Append(db, identity, admit, cancellationToken);

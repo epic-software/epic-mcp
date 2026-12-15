@@ -10,6 +10,31 @@ namespace Epic.Backlog.Domain;
 public sealed class PlanningException(string message) : Exception(message);
 
 /// <summary>
+/// A workspace can rename its plans without changing references to their history.
+/// </summary>
+public sealed record BacklogChoice(Guid Id, string Name)
+{
+    /// <summary>
+    /// Reserve distinct names within the workspace so a picker can identify the intended destination.
+    /// </summary>
+    public static string ValidateName(string name, IEnumerable<BacklogChoice> existing, Guid? renaming)
+    {
+        string clean = Planning.Text(name.Trim(), "Backlog name", 100).Normalize();
+        if (clean.Any(char.IsControl) || clean.Length > 100)
+        {
+            throw new PlanningException("Use a single line of up to 100 characters for the backlog name.");
+        }
+
+        if (existing.Any(b => b.Id != renaming && string.Equals(b.Name, clean, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new PlanningException("Choose a different backlog name in this workspace.");
+        }
+
+        return clean;
+    }
+}
+
+/// <summary>
 /// Places an outcome on the roadmap. Scope is defined by the gates attached to this identity.
 /// </summary>
 public sealed record Milestone(string Id, string Title, string? Due = null, string? Outcome = null, string? Owner = null,
