@@ -4,7 +4,7 @@ This page is for maintainers. To install Epic, start with the [quick start](../R
 
 ## Package checks
 
-- The [beta workflow](../.github/workflows/beta-release.yml) builds and smoke-tests Windows x64, Linux x64, and Apple Silicon packages on pushes to main. It signs the Windows bundle before publishing. Bundles include the runtime and database tool.
+- The [beta workflow](../.github/workflows/beta-release.yml) builds and smoke-tests Windows x64, Linux x64, and Apple Silicon packages on pushes to main. It signs the Windows bundle before publishing. Packages marked `ASP.NET-CORE-RUNTIME` require ASP.NET Core Runtime 11 for the package architecture. Run the packaged database tool with `--check-runtime` before database preparation. See [Windows and Linux](client-setup.md#check-the-runtime) or [Apple Silicon](macos-package.md#check-the-runtime). Older self-contained archives need no runtime check. Promotion preserves the selected beta’s runtime requirement.
 - Start the [stable promotion workflow](../.github/workflows/production-release.yml) manually from main to promote packages from an immutable beta whose commit is reachable from main. Older betas may predate the Apple Silicon archive.
 - Use the separate [Apple Silicon package check](macos-package.md) to verify macOS packaging before a release.
 - Use the published checksum to verify the downloaded archive. A checksum distributed alongside a file detects corruption but does not, on its own, authenticate the publisher.

@@ -63,7 +63,15 @@ Copy the JSON printed by `-Client junie` (Windows) or `--client junie` (Linux). 
 
 Once Epic is connected, ask Junie to call `workspace_catalog`. The same stdio settings can also be adapted for clients such as [VS Code](https://code.visualstudio.com/docs/agent-customization/mcp-servers).
 
+### Check the runtime
+
+For a Windows or Linux x64 release, including a beta, look for `ASP.NET-CORE-RUNTIME` in the extracted directory. If present, install or reuse the x64 [ASP.NET Core Runtime 11](https://dotnet.microsoft.com/download/dotnet/11.0). The base .NET runtime alone is insufficient. Run `./Epic.Database.Migrations --check-runtime` (Windows PowerShell uses `.\Epic.Database.Migrations.exe --check-runtime`) from that directory before copying or preparing a database. Stop if the check fails. Older release archives without the marker include the runtime and skip this check.
+
+If the runtime is outside the system location, set `DOTNET_ROOT_X64` to its absolute directory in the terminal and in the Epic server’s environment in your client. For Codex or Claude Code, add `--env "DOTNET_ROOT_X64=/absolute/path/to/dotnet"` before `--` in the registration command. For Junie or an existing registration, add the variable alongside `EPIC_DATABASE` in the server’s `env` settings. Restart the client. On [Apple Silicon](macos-package.md#check-the-runtime), use `DOTNET_ROOT_ARM64`.
+
 ### Prepare a fresh database
+
+[Check the runtime](#check-the-runtime) for your extracted release first.
 
 Use an absolute database path. These first-run commands refuse to touch an existing database; choose another path if the file already exists. For an upgrade, stop all Epic clients and [copy the database before preparing it](../ONBOARDING.md#update-or-recover-an-installation).
 
@@ -75,6 +83,10 @@ The examples prepare a database and register it with Codex. Claude Code and Juni
 & {
     $ErrorActionPreference = 'Stop'
     $epicHome = 'C:\absolute\path\to\extracted\epic'
+    if (Test-Path -LiteralPath (Join-Path $epicHome 'ASP.NET-CORE-RUNTIME')) {
+        & (Join-Path $epicHome 'Epic.Database.Migrations.exe') --check-runtime
+        if ($LASTEXITCODE -ne 0) { throw 'Check the x64 ASP.NET Core Runtime 11 installation.' }
+    }
     $database = Join-Path $env:LOCALAPPDATA 'Epic/alpha-first-run.db'
     if (Test-Path -LiteralPath $database) { throw "Choose a fresh database: $database" }
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $database) | Out-Null
@@ -93,6 +105,9 @@ The examples prepare a database and register it with Codex. Claude Code and Juni
   set -e
   umask 077
   epic_home="/absolute/path/to/extracted/epic"
+  if [ -f "$epic_home/ASP.NET-CORE-RUNTIME" ]; then
+    "$epic_home/Epic.Database.Migrations" --check-runtime
+  fi
   database="$HOME/.local/share/Epic/alpha-first-run.db"
   if [ -e "$database" ] || [ -L "$database" ]; then
     printf 'Choose a fresh database: %s\n' "$database" >&2

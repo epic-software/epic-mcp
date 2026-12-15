@@ -1,10 +1,11 @@
 import assert from "node:assert/strict"
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
-import { spawnSync } from "node:child_process"
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { DatabaseSync } from "node:sqlite"
+import { verifyMcp } from "../dev/Test-EpicMcp.mjs"
 
 const writeText = (path, text) => writeFileSync(path, text.replace(/\r\n|\r|\n/g, "\r\n"))
 const hash = path => createHash("sha256").update(readFileSync(path)).digest("hex")
@@ -96,7 +97,7 @@ function run(extra = {}, expected, args = [], source = installer) {
   return output
 }
 
-function checkClientSetup() {
+async function checkClientSetup() {
   const claudeConfig = join(root, ".claude.json")
   const junieConfig = join(root, ".junie", "mcp", "mcp.json")
   const codexConfig = join(root, ".codex", "config.toml")
@@ -133,6 +134,19 @@ function checkClientSetup() {
   assert.equal(run({}, undefined, ["--client", "junie"]), junie)
   const json = junie.slice(junie.indexOf("{"), junie.lastIndexOf("}") + 1)
   assert.deepEqual(JSON.parse(json), { mcpServers: { epic: { command: host, args: [], env: { EPIC_DATABASE: posix(database), MCP_MODULES: modules } } } })
+
+  if (process.platform === "linux" && existsSync(join(current, "ASP.NET-CORE-RUNTIME"))) {
+    const dotnet = execFileSync(shell, ["-c", "command -v dotnet"], { encoding: "utf8" }).trim()
+    const runtimeRoot = join(root, "custom runtime")
+    symlinkSync(dirname(realpathSync(dotnet)), runtimeRoot, "dir")
+    const output = run({ DOTNET_ROOT: runtimeRoot, DOTNET_ROOT_X64: "" }, undefined, ["--client", "junie"])
+    const setting = output.match(/^DOTNET_ROOT_X64=(.+)$/m)
+    assert.equal(setting?.[1], runtimeRoot, output)
+    assert(output.includes(json))
+    const server = JSON.parse(json).mcpServers.epic
+    // A desktop client starts with the registration and the suggested setting, outside the installer shell.
+    await verifyMcp({ ...server, env: { ...server.env, HOME: root, DOTNET_ROOT_X64: setting[1] } })
+  }
   for (const [config, contents] of configs) assert.equal(readFileSync(config, "utf8"), contents)
 }
 
@@ -300,7 +314,7 @@ try {
   assert(existsSync(database))
   privateToUser(base, current, dirname(database), database)
   if (checksModes) assert.equal(statSync(join(current, "Epic.Mcp.Host")).mode & 0o100, 0o100, "The host is not executable.")
-  checkClientSetup()
+  await checkClientSetup()
   if (process.platform === "linux") checkClientMenu()
   const alternate = join(root, "alternate.db")
   writeText(alternate, "not a database\n")

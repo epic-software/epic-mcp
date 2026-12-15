@@ -314,6 +314,16 @@ done
 # Client tools run below with the caller's own umask.
 umask "$user_umask"
 printf 'Database: %s\n' "$database"
+if [ -f "$current/ASP.NET-CORE-RUNTIME" ]; then
+  case "$rid" in
+    linux-x64) runtime_root=${DOTNET_ROOT_X64:-${DOTNET_ROOT:-}}; runtime_key=DOTNET_ROOT_X64 ;;
+    osx-arm64) runtime_root=${DOTNET_ROOT_ARM64:-${DOTNET_ROOT:-}}; runtime_key=DOTNET_ROOT_ARM64 ;;
+  esac
+  if [ -n "$runtime_root" ]; then
+    echo 'A separately launched MCP client may not inherit the terminal runtime. Set this in the Epic server environment and restart the client:'
+    printf '%s=%s\n' "$runtime_key" "$runtime_root"
+  fi
+fi
 modules=reviews,index,workspace-catalog
 host=$current/Epic.Mcp.Host
 clients=$client

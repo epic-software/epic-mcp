@@ -367,6 +367,13 @@ try {
     if ($databaseMoved) { Write-Host "Previous database: $databaseBackup" }
   }
   Write-Host "Database: $Database"
+  if (Test-Path -LiteralPath (Join-Path $current 'ASP.NET-CORE-RUNTIME') -PathType Leaf) {
+    $runtimeRoot = if ($env:DOTNET_ROOT_X64) { $env:DOTNET_ROOT_X64 } else { $env:DOTNET_ROOT }
+    if ($runtimeRoot) {
+      Write-Host 'A separately launched MCP client may not inherit the terminal runtime. Set this in the Epic server environment and restart the client:'
+      Write-Host "DOTNET_ROOT_X64=$runtimeRoot"
+    }
+  }
   $modules = 'reviews,index,workspace-catalog'
   $hostPath = Join-Path $current 'Epic.Mcp.Host.exe'
   $codex = $null

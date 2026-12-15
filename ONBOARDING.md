@@ -1,6 +1,6 @@
 # Set up Epic MCP
 
-Start with the [quick start](README.md#quick-start). Release packages include the .NET runtime. For Apple Silicon, use the [manual macOS setup](docs/macos-package.md).
+Start with the [quick start](README.md#quick-start). For manual Windows and Linux installs, [check the archive’s runtime requirement](docs/client-setup.md#check-the-runtime) before preparing a database. For Apple Silicon, use the [manual macOS setup](docs/macos-package.md).
 
 ## Get an approved package
 
@@ -66,7 +66,7 @@ Stop all Epic clients before updating. Use the route that matches your registrat
 
 - **Release installer:** Rerun it only for the installation it manages.
 - **Source launcher set up with `epic.ps1 setup`:** Run `./epic.ps1 update -Name epic` (or use your configured name). This does not update a direct DLL registration.
-- **Manual archive or direct DLL:** Keep the old build and its database. Download and verify the replacement in a separate directory. Use the new build’s database tool to `copy <old-absolute-db> <new-absolute-db>` and then `prepare <new-absolute-db>`. Stop if either command fails. Point the client at the new host and prepared copy, and verify a tool call before retiring the old configuration.
+- **Manual archive or direct DLL:** Keep the old build and its database. Download and verify the replacement in a separate directory. [Check the replacement archive’s runtime](docs/client-setup.md#check-the-runtime) before copying the database. Use the new build’s database tool to `copy <old-absolute-db> <new-absolute-db>` and then `prepare <new-absolute-db>`. Stop if either command fails. Point the client at the new host and prepared copy, and verify a tool call before retiring the old configuration.
 
 To recover an older version, restore its matching pre-upgrade database. To uninstall, remove the MCP registration and the installed binaries. Decide separately whether to retain or delete the database. See [update and recovery](scripts/README.md#update-guarantees-and-recovery).
 
