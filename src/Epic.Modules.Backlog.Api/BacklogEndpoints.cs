@@ -43,10 +43,11 @@ public static class BacklogEndpoints
             Invoke(context, () => service.CatalogAsync(token)));
         RouteGroupBuilder plan = api.MapGroup("/workspaces/{workspaceId:guid}");
         plan.RequireAuthorization("designer.read");
-        plan.MapGet("", (Guid workspaceId, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(context, () => service.ReadAsync(workspaceId, token)));
-        plan.MapGet("/backlogs/{backlogId:guid}", (Guid workspaceId, Guid backlogId, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(context, () => service.ReadAsync(workspaceId, token, backlogId)));
+        plan.MapGet("", (Guid workspaceId, [FromQuery] string? cursor, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.ReadPageAsync(workspaceId, token, cursor: cursor)));
+        plan.MapGet("/backlogs/{backlogId:guid}", (Guid workspaceId, Guid backlogId, [FromQuery] string? cursor,
+            HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.ReadPageAsync(workspaceId, token, backlogId, cursor)));
         plan.MapPost("/changes", (Guid workspaceId, [FromBody] PlanChange request, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
             Invoke(context, () => service.SaveAsync(workspaceId, request, token))).RequireAuthorization("backlog.write");
         plan.MapPost("/requirements", (Guid workspaceId, [FromBody] RequirementChange request, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>

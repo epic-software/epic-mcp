@@ -1,4 +1,4 @@
-import { flag, list, nullable, number, oneOf, PayloadMismatch, shape, text, type Parser } from "@epic/web-ui/payload"
+import { flag, list, nullable, number, oneOf, optional, PayloadMismatch, shape, text, type Parser } from "@epic/web-ui/payload"
 import { createToolClient, ToolError, type ToolBridge } from "@epic/web-ui/tools"
 
 const note = nullable(text)
@@ -22,7 +22,9 @@ const decision = shape({ ...recorded, milestoneId: text, gateId: note, outcome: 
 const baseline = shape({ ...recorded, milestoneId: text, name: text, scope: list(shape({ key: text, text })) })
 const progress = shape({ ...target, implementation: text, verification: text })
 const readiness = shape({ milestoneId: text, gateId: note, state: text, blockers: list(text), scope: text })
-const view = shape({ workspaceId: text, backlogId: text, backlogs: list(shape({ id: text, name: text })), version: text, plan: shape({
+const fragment = shape({ section: oneOf("edit", "requirements", "baselines", "currentScope"), offset: number, length: number, base64: text })
+const page = shape({ snapshot: text, offset: number, total: number, next: nullable(text), fragment: nullable(fragment) })
+const view = shape({ page: optional(page), workspaceId: text, backlogId: text, backlogs: list(shape({ id: text, name: text })), version: text, plan: shape({
   revision: number, milestones: list(milestone), gates: list(gate), items: list(item), scenarios: list(link), tests: list(test),
   evidence: list(evidence), decisions: list(decision), baselines: list(baseline),
 }), requirements: list(requirement), progress: list(progress), readiness: list(readiness), currentScope: list(baseline),
@@ -58,6 +60,83 @@ export function refused(failure: unknown) {
   return failure instanceof ToolError && (failure.writeOutcome === "NotCommitted" || failure.writeOutcome === "Rejected")
 }
 
+// The bridge returns the editing summary, catalogue rows, saved baselines and live comparisons in that order.
+// A single obligation can include the wording of hundreds of requirements and need several messages.
+async function completeReview(first: View, follow: (cursor: string) => Promise<View>): Promise<View> {
+  if (!first.page) return first
+  const { snapshot, total } = first.page
+  function invalid(): never { throw new PayloadMismatch("Backlog returned inconsistent pages. Refresh the plan.") }
+  if (!snapshot || !Number.isSafeInteger(total) || total < 1) invalid()
+  let edit: View | undefined
+  const requirements: View["requirements"] = []
+  const baselines: View["plan"]["baselines"] = []
+  const currentScope: View["currentScope"] = []
+  let row = first
+  let offset = 0
+  let position = 0
+  let piece: NonNullable<NonNullable<View["page"]>["fragment"]> | undefined
+  const chunks: Uint8Array[] = []
+  for (;;) {
+    const page = row.page
+    if (!page || page.snapshot !== snapshot || page.total !== total || page.offset !== offset ||
+        row.plan.revision !== first.plan.revision || row.version !== first.version) invalid()
+    const { fragment } = page
+    if ((offset || fragment) && (row.backlogs.length || row.progress.length || row.readiness.length || row.scenarios.length ||
+        row.plan.milestones.length || row.plan.items.length || row.plan.gates.length || row.plan.tests.length ||
+        row.plan.scenarios.length || row.plan.evidence.length || row.plan.decisions.length)) invalid()
+    const details = row.requirements.length + row.plan.baselines.length + row.currentScope.length
+    if (fragment) {
+      if (details || row.backlogs.length || fragment.offset !== position || !Number.isSafeInteger(fragment.length) ||
+          (fragment.section === "edit") !== (offset === 0) ||
+          (piece && (piece.section !== fragment.section || piece.length !== fragment.length))) invalid()
+      piece = fragment
+      try {
+        const bytes = Uint8Array.from(atob(fragment.base64), c => c.charCodeAt(0))
+        if (!bytes.length || position + bytes.length > fragment.length) invalid()
+        chunks.push(bytes)
+        position += bytes.length
+        if (position === fragment.length) {
+          const decoder = new TextDecoder("utf-8", { fatal: true })
+          const json = chunks.map(chunk => decoder.decode(chunk, { stream: true })).join("") + decoder.decode()
+          const value: unknown = JSON.parse(json)
+          switch (fragment.section) {
+            case "edit":
+              edit = view(value, "edit")
+              if (edit.page || edit.workspaceId !== first.workspaceId || edit.backlogId !== first.backlogId ||
+                  edit.version !== first.version || edit.plan.revision !== first.plan.revision ||
+                  edit.requirements.length || edit.plan.baselines.length || edit.currentScope.length) invalid()
+              break
+            case "requirements": requirements.push(requirement(value, "requirements")); break
+            case "baselines": baselines.push(baseline(value, "baselines")); break
+            case "currentScope": currentScope.push(baseline(value, "currentScope")); break
+          }
+          chunks.length = 0
+          piece = undefined
+          position = 0
+          offset++
+        }
+      } catch {
+        invalid()
+      }
+    } else {
+      if (piece || (offset > 0 && (row.backlogs.length || !details))) invalid()
+      if (offset === 0) {
+        edit = row
+        offset++
+      }
+      requirements.push(...row.requirements)
+      baselines.push(...row.plan.baselines)
+      currentScope.push(...row.currentScope)
+      offset += details
+    }
+    if (offset > total || page.next !== (offset === total ? null : `${snapshot}.${offset}.${position}`)) invalid()
+    if (page.next === null) break
+    row = await follow(page.next)
+  }
+  if (!edit || position !== 0) invalid()
+  return { ...edit, page: undefined, requirements, currentScope, plan: { ...edit.plan, baselines } }
+}
+
 export function backlogGateway(bridge: ToolBridge) {
   const client = createToolClient(bridge)
   async function call<K extends keyof typeof backlogParsers>(name: K, args: Record<string, unknown>, signal?: AbortSignal) {
@@ -67,14 +146,21 @@ export function backlogGateway(bridge: ToolBridge) {
     return result
   }
   async function read(workspaceId: string, signal?: AbortSignal, backlogId = workspaceId) {
-    const result = await call("backlog_read", { workspaceId, backlogId }, signal)
-    if (result.data.workspaceId !== workspaceId || !result.data.version) throw new PayloadMismatch("Backlog returned a different workspace or no version.")
-    const { backlogs } = result.data
-    if (result.data.backlogId !== backlogId || !backlogs.some(b => b.id === backlogId) ||
+    async function readPage(cursor?: string) {
+      signal?.throwIfAborted()
+      const args = cursor ? { workspaceId, backlogId, cursor } : { workspaceId, backlogId }
+      const { data } = await call("backlog_read", args, signal)
+      if (data.workspaceId !== workspaceId || !data.version) throw new PayloadMismatch("Backlog returned a different workspace or no version.")
+      if (data.backlogId !== backlogId) throw new PayloadMismatch("Epic returned a different backlog.")
+      return data
+    }
+    const result = await completeReview(await readPage(), readPage)
+    const { backlogs } = result
+    if (!backlogs.some(b => b.id === backlogId) ||
       backlogs.some(b => !b.id || !b.name.trim()) || new Set(backlogs.map(b => b.id)).size !== backlogs.length) {
       throw new PayloadMismatch("Epic returned a different backlog or an invalid list of backlogs.")
     }
-    return result.data
+    return result
   }
 
   // Wording versions change on save. Replaying a committed edit with its old version would conflict.

@@ -41,6 +41,127 @@ public sealed class ConnectedBacklogTests : IDisposable
     public void Dispose() => _directory.Dispose();
 
     /// <summary>
+    /// The browser transport has to carry both the structured result and its escaped text representation.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG01")]
+    [EpicRequirement("backlog-wire")]
+    public async Task ConnectedRead_PagesEveryRecordAndRejectsChangedSnapshots(CancellationToken cancellationToken)
+    {
+        string shared = Path.Combine(_directory.Path, "pages.db");
+        await Prepare(shared, cancellationToken);
+        await Prepare(Local, cancellationToken);
+        await using WebApplication host = Server(shared);
+        await host.StartAsync(cancellationToken);
+        using var transport = new HostTransport(new Loopback(new Uri(host.Urls.Single())), TimeSpan.FromSeconds(30));
+        using IServiceScope scope = host.Services.CreateScope();
+        IBacklogOperations service = scope.ServiceProvider.GetRequiredService<IBacklogOperations>();
+        Task<CallToolResult> Read(string? cursor) => Invoke(transport, "backlog_read",
+            new { storage = "connected", workspaceId = Workspace, cursor }, cancellationToken);
+        async Task Save(Func<string, PlanChange> change)
+        {
+            BacklogView current = await service.ReadAsync(Workspace, cancellationToken);
+            _ = await service.SaveAsync(Workspace, change(current.Version), cancellationToken);
+        }
+
+        string[] ids = [.. Enumerable.Range(1, 12).Select(i => "R" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
+        foreach (string id in ids)
+        {
+            _ = await service.RequirementAsync(Workspace, new(Guid.NewGuid(), id, new string('x', 100_000)), cancellationToken);
+        }
+
+        await Save(v => new(Guid.NewGuid(), v, Milestone: new("m1", "Pilot")));
+        await Save(v => new(Guid.NewGuid(), v, Item: new("large", "Export", State: "Planned", MilestoneId: "m1", RequirementIds: ids)));
+        await Save(v => new(Guid.NewGuid(), v, Baseline: new("m1", "Reviewed")));
+        BacklogView expected = await service.ReadAsync(Workspace, cancellationToken);
+        string? cursor = null;
+        string? firstNext = null;
+        var catalogue = new List<string>();
+        var captures = new List<Baseline>();
+        using var pieces = new MemoryStream();
+        int reads = 0;
+        do
+        {
+            CallToolResult answer = await Read(cursor);
+            await Assert.That(JsonSerializer.SerializeToUtf8Bytes(answer, ModuleContract.Json).Length).IsLessThan(10 * 1024 * 1024);
+            BacklogView view = Data<BacklogView>(answer);
+            await Assert.That(view.Version).IsEqualTo(expected.Version);
+            catalogue.AddRange(view.Requirements.Select(r => r.Id));
+            BacklogPage page = view.Page ?? throw new InvalidOperationException("The read did not return a continuation.");
+            if (page.Fragment is { } fragment)
+            {
+                await Assert.That(fragment.Offset).IsEqualTo((int)pieces.Length);
+                pieces.Write(Convert.FromBase64String(fragment.Base64));
+                if (pieces.Length == fragment.Length)
+                {
+                    captures.Add(JsonSerializer.Deserialize<Baseline>(pieces.ToArray(), ModuleContract.Json)!);
+                    pieces.SetLength(0);
+                }
+            }
+
+            cursor = page.Next;
+            firstNext ??= cursor;
+            await Assert.That(++reads).IsLessThan(20);
+        }
+        while (cursor is not null);
+
+        await Assert.That(catalogue).IsEquivalentTo(ids);
+        await Assert.That(captures.Count).IsEqualTo(2);
+        await Assert.That(captures[0].Scope).IsEquivalentTo(expected.Plan.Baselines.Single().Scope);
+        await Assert.That(captures[1].Scope).IsEquivalentTo(expected.CurrentScope.Single().Scope);
+        await Assert.That(ConnectedIndexServer.FailureOf(await Read("invalid")).Kind).IsEqualTo("Validation");
+        // Creating a sibling leaves the edit version unchanged but invalidates the directory in this review.
+        await Save(v => new(Guid.NewGuid(), v, CreateBacklog: "Second"));
+        await Assert.That((await service.ReadAsync(Workspace, cancellationToken)).Version).IsEqualTo(expected.Version);
+        await Assert.That(ConnectedIndexServer.FailureOf(await Read(firstNext)).Kind).IsEqualTo("Conflict");
+        string? beforeEdit = Data<BacklogView>(await Read(null)).Page!.Next;
+        _ = await service.RequirementAsync(Workspace, new(Guid.NewGuid(), "NEW", "Review again"), cancellationToken);
+        await Assert.That(ConnectedIndexServer.FailureOf(await Read(beforeEdit)).Kind).IsEqualTo("Conflict");
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// A connector must reject interrupted or redirected sequences before exposing a partial edit version.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG01")]
+    [Arguments("missing")]
+    [Arguments("repeat")]
+    [Arguments("different")]
+    [Arguments("overlap")]
+    public async Task Connector_InconsistentPages_RejectsTheRead(string fault, CancellationToken cancellationToken)
+    {
+        var summary = new BacklogView(Workspace, "version", Plan.Empty, [], [], [], [], [], Workspace,
+            [new(Workspace, "Main")], new("review", 0, 2, "review.1.0", null));
+        BacklogView detail = summary with
+        {
+            Backlogs = [],
+            Requirements = [new("R1", "Export", "v1")],
+            Page = new("review", 1, 2, null, null)
+        };
+        BacklogView bad = fault switch
+        {
+            "missing" => summary with { Page = null },
+            "repeat" => summary,
+            "different" => detail with { Version = "another" },
+            "overlap" => detail with { Plan = Plan.Empty with { Milestones = [new("m", "New")] } },
+            _ => throw new ArgumentOutOfRangeException(nameof(fault))
+        };
+        ScriptedHost remote = new ScriptedHost()
+            .Answer(200, JsonSerializer.Serialize(summary, ModuleContract.Json))
+            .Answer(200, JsonSerializer.Serialize(bad, ModuleContract.Json));
+        using var transport = new HostTransport(remote, TimeSpan.FromSeconds(10));
+        var services = new ServiceCollection();
+        ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
+        LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue, ConnectedIndex.Settings).ConfigureServices(services);
+        await using ServiceProvider client = services.BuildServiceProvider();
+        IBacklogOperations connector = client.GetRequiredKeyedService<IBacklogOperations>(BacklogStorage.Connected);
+
+        await Assert.That(() => connector.ReadAsync(Workspace, cancellationToken)).ThrowsExactly<BacklogStorageException>();
+        await Assert.That(remote.AnswersLeft).IsEqualTo(0);
+    }
+
+    /// <summary>
     /// Private plans need the shared catalogue even when Designer is absent from the module selection.
     /// </summary>
     [Test]

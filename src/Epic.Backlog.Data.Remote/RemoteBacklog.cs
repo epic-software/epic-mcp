@@ -32,6 +32,11 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
         RespectRequiredConstructorParameters = true
     };
 
+    /// <summary>
+    /// Embedded review records use the same required members and nullability as top-level responses.
+    /// </summary>
+    internal static JsonSerializerOptions Json => s_json;
+
     // A reply authorizing a retry must be unambiguous. Keep these constraints local to the failure contract.
     private static readonly JsonSerializerOptions s_failureJson = new(s_json)
     {
@@ -47,18 +52,30 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
             catalog.Workspaces.DistinctBy(w => w.Id).Count() == catalog.Workspaces.Length, cancellationToken);
 
     /// <inheritdoc />
-    public Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null) =>
-        Exchange<BacklogView>(Path(workspaceId) + (backlogId is null ? "" : $"/backlogs/{backlogId:D}"), null,
-            view => view.WorkspaceId == workspaceId && !string.IsNullOrWhiteSpace(view.Version)
-            && view.BacklogId == (backlogId ?? workspaceId) && view.Backlogs.Any(b => b?.Id == view.BacklogId)
-            && view.Backlogs.All(b => b is not null && b.Id != Guid.Empty && !string.IsNullOrWhiteSpace(b.Name))
-            && view.Backlogs.DistinctBy(b => b.Id).Count() == view.Backlogs.Length
-            && view.Plan.Revision >= 0 && Valid(view.Plan.Items) && Valid(view.Plan.Milestones) && Valid(view.Plan.Gates)
-            && Valid(view.Plan.Tests) && Valid(view.Plan.Evidence) && Valid(view.Plan.Scenarios) && Valid(view.Plan.Baselines)
-            && Valid(view.Plan.Decisions) && Valid(view.Requirements) && Valid(view.Readiness) && Valid(view.Progress)
-            && Valid(view.Scenarios) && Valid(view.CurrentScope), cancellationToken);
+    public async Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null)
+    {
+        BacklogView view = await ReadPageAsync(workspaceId, cancellationToken, backlogId).ConfigureAwait(false);
+        if (view.Page is null)
+        {
+            return view;
+        }
 
-    private static bool Valid<T>(T[] items) => Array.TrueForAll(items, item => item is not null);
+        var pages = new ReviewPages(view);
+        pages.Add(view);
+        while (view.Page?.Next is { } cursor)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            view = await ReadPageAsync(workspaceId, cancellationToken, backlogId, cursor).ConfigureAwait(false);
+            pages.Add(view);
+        }
+
+        return pages.Complete();
+    }
+
+    /// <inheritdoc />
+    public Task<BacklogView> ReadPageAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null, string? cursor = null) =>
+        Exchange<BacklogView>(Path(workspaceId) + (backlogId is null ? "" : $"/backlogs/{backlogId:D}"), null,
+            view => ReviewPages.Matches(view, workspaceId, backlogId ?? workspaceId, cursor), cancellationToken, cursor);
 
     /// <inheritdoc />
     public Task<PlanReceipt> SaveAsync(Guid workspaceId, PlanChange change, CancellationToken cancellationToken) =>
@@ -101,14 +118,15 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
         }
     }
 
-    private async Task<T> Exchange<T>(string path, object? body, Func<T, bool> matches, CancellationToken cancellationToken) where T : class
+    private async Task<T> Exchange<T>(string path, object? body, Func<T, bool> matches, CancellationToken cancellationToken, string? cursor = null) where T : class
     {
         bool write = body is not null;
         HostAnswer answer;
         try
         {
             answer = body is null
-                ? await host.ReadAsync(path, "application/json", MaximumBytes, cancellationToken).ConfigureAwait(false)
+                ? await host.ReadAsync(path, cursor is null ? [] : [new("cursor", cursor)], "application/json", MaximumBytes, cancellationToken)
+                    .ConfigureAwait(false)
                 : await host.WriteAsync(HttpMethod.Post, path, JsonSerializer.SerializeToUtf8Bytes(body, s_json), MaximumBytes, cancellationToken).ConfigureAwait(false);
         }
         catch (HostSignInRequiredException error)

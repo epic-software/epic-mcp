@@ -69,13 +69,15 @@ internal sealed partial class BacklogTools(BacklogStores stores, ICapabilityAuth
     /// <param name="storage">Storage returned by backlog_catalog.</param>
     /// <param name="workspaceId">Workspace ID from that catalogue.</param>
     /// <param name="backlogId">Omit to open the original backlog and list all names. Pass an ID from backlogs to open that plan.</param>
+    /// <param name="cursor">Omit on the first read. Pass page.next unchanged for the next records of the same review.</param>
     /// <param name="cancellationToken">Cancels the read.</param>
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpServerTool(Name = ReadName, Title = "Review a backlog", ReadOnly = true, Destructive = false, Idempotent = true,
         OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(BacklogResult<BacklogView>))]
-    [Description("Lists workspace backlogs and reads the selected plan, including proposals, milestones, gates, tests, shared requirements, scenarios, progress and readiness. " + ThirdPartyText.ToolDescription)]
-    public partial Task<CallToolResult> Read(BacklogStorage storage, Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null) =>
-        Run(storage, ReadName, service => service.ReadAsync(workspaceId, cancellationToken, backlogId));
+    [Description("Lists workspace backlogs and reads the selected plan, including proposals, milestones, gates, tests, shared requirements, scenarios, progress and readiness. Follow page.next until absent before editing. Restart after a conflict. " + ThirdPartyText.ToolDescription)]
+    public partial Task<CallToolResult> Read(BacklogStorage storage, Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null,
+        string? cursor = null) =>
+        Run(storage, ReadName, service => service.ReadPageAsync(workspaceId, cancellationToken, backlogId, cursor));
 
     /// <summary>
     /// Keeps retries tied to the exact edit that was reviewed.

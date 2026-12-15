@@ -85,6 +85,86 @@ requirement("backlog-gateway", "a different backlog cannot confirm a read, chang
     outcome: "Rejected", expectedScope: "scope", reason: "Unfinished" } }), /not confirmed/)
 })
 
+requirement("backlog-gateway", "a complete review joins versioned wording pages and a baseline split within a character", async () => {
+  const response = fixture()
+  const { workspaceId, backlogId, plan, requirements, currentScope } = response.data
+  const baseline = { ...currentScope[0], name: "Reviewed 🌿" }
+  const bytes = Buffer.from(JSON.stringify(baseline))
+  const split = bytes.indexOf("🌿") + 1
+  const summary = { ...response.data, requirements: [], currentScope: [], plan: { ...plan, baselines: [] } }
+  const empty = { ...summary, backlogs: [], scenarios: [], progress: [], readiness: [],
+    plan: { revision: plan.revision, milestones: [], gates: [], items: [], scenarios: [], tests: [], evidence: [], decisions: [], baselines: [] } }
+  const page = { snapshot: "review", offset: 0, total: 4, fragment: null, next: "review.1.0" }
+  const fragment = (offset: number, end?: number) => ({
+    section: "baselines", offset, length: bytes.length, base64: bytes.subarray(offset, end).toString("base64"),
+  })
+  const pages = [
+    { ...summary, page },
+    { ...empty, requirements: [requirements[0]], page: { ...page, offset: 1, next: "review.2.0" } },
+    { ...empty, page: { ...page, offset: 2, next: `review.2.${split}`, fragment: fragment(0, split) } },
+    { ...empty, page: { ...page, offset: 2, next: "review.3.0", fragment: fragment(split) } },
+    { ...empty, currentScope: [currentScope[0]], page: { ...page, offset: 3, next: null } },
+  ]
+  let index = 0
+  const gateway = backlogGateway({ async callServerTool({ name, arguments: args }) {
+    assert.equal(name, "backlog_read")
+    assert.equal(args?.cursor, pages[index - 1]?.page.next)
+    return { content: [], structuredContent: { ...response, data: pages[index++] } }
+  } })
+  const result = await gateway.read(workspaceId, undefined, backlogId)
+  assert.equal(index, 5)
+  assert.equal(result.version, response.data.version)
+  assert.deepEqual(result.plan.baselines, [baseline])
+  assert.deepEqual(result.requirements, [requirements[0]])
+  assert.deepEqual(result.currentScope, [currentScope[0]])
+  assert.equal(result.page, undefined)
+})
+
+requirement("backlog-gateway", "an interrupted or inconsistent page sequence cannot replace the selected plan", async () => {
+  const response = fixture()
+  const { data } = response
+  const count = 1 + data.requirements.length + data.plan.baselines.length + data.currentScope.length
+  const page = { snapshot: "review", offset: 0, total: count + 1, fragment: null, next: `review.${count}.0` }
+  for (const change of [{ page: undefined }, { page }, { version: "wrong" }, { page: { ...page, snapshot: "different" } },
+    { page: { ...page, offset: count, next: "repeat" } }]) {
+    let calls = 0
+    const gateway = backlogGateway({ async callServerTool() {
+      assert.ok(++calls <= 2)
+      const row = calls === 1 ? { ...data, page } : { ...data, page: { ...page, offset: count, next: null }, ...change }
+      return { content: [], structuredContent: { ...response, data: row } }
+    } })
+    await assert.rejects(gateway.read(data.workspaceId, undefined, data.backlogId), /inconsistent pages/)
+    assert.equal(calls, 2)
+  }
+  const controller = new AbortController()
+  let calls = 0
+  const gateway = backlogGateway({ async callServerTool() {
+    calls++
+    controller.abort()
+    return { content: [], structuredContent: { ...response, data: { ...data, page } } }
+  } })
+  await assert.rejects(gateway.read(data.workspaceId, controller.signal, data.backlogId))
+  assert.equal(calls, 1)
+})
+
+requirement("backlog-gateway", "a fragmented editing summary cannot silently overwrite a detail collection", async () => {
+  const response = fixture()
+  const { data } = response
+  const editing = { ...data, currentScope: [], plan: { ...data.plan, baselines: [] } }
+  const empty = { ...editing, requirements: [], backlogs: [], scenarios: [], progress: [], readiness: [],
+    plan: { revision: data.plan.revision, milestones: [], gates: [], items: [], scenarios: [], tests: [], evidence: [], decisions: [], baselines: [] } }
+  const gateway = backlogGateway({ async callServerTool() {
+    const bytes = Buffer.from(JSON.stringify(editing))
+    const fragment = { section: "edit", offset: 0, length: bytes.length, base64: bytes.toString("base64") }
+    const page = { snapshot: "review", offset: 0, total: 1, fragment, next: null }
+    return { content: [], structuredContent: { ...response, data: { ...empty, page } } }
+  } })
+  await assert.rejects(gateway.read(data.workspaceId, undefined, data.backlogId), /inconsistent pages/)
+  editing.requirements = []
+  const result = await gateway.read(data.workspaceId, undefined, data.backlogId)
+  assert.deepEqual(result.plan, editing.plan)
+})
+
 requirement("backlog-gateway", "wording receipts match the submitted ID even when Unicode casing differs", async () => {
   const response = fixture()
   const { workspaceId } = response.data

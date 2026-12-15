@@ -43,7 +43,19 @@ public sealed record ScenarioChoice(string DomainId, string DomainName, string S
 /// </summary>
 public sealed record BacklogView(Guid WorkspaceId, string Version, Plan Plan, RequirementDetail[] Requirements,
     ScenarioChoice[] Scenarios, Progress[] Progress, Readiness[] Readiness, Baseline[] CurrentScope,
-    Guid BacklogId, BacklogChoice[] Backlogs);
+    Guid BacklogId, BacklogChoice[] Backlogs,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] BacklogPage? Page = null);
+
+/// <summary>
+/// Identifies one slice of an editing summary, shared wording and baseline details.
+/// The summary counts once. Each requirement, historical baseline and live scope counts once.
+/// </summary>
+public sealed record BacklogPage(string Snapshot, int Offset, int Total, string? Next, BacklogFragment? Fragment);
+
+/// <summary>
+/// Splits a single record too large for the transport, including a baseline with many copies of shared wording.
+/// </summary>
+public sealed record BacklogFragment(string Section, int Offset, int Length, string Base64);
 
 /// <summary>
 /// A named capture of the live obligations of one milestone.
@@ -96,6 +108,12 @@ public interface IBacklogOperations
     /// Reads the current plan and assessment together.
     /// </summary>
     Task<BacklogView> ReadAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null);
+
+    /// <summary>
+    /// Reads one bounded page under the same visibility and version checks as a complete review.
+    /// </summary>
+    async Task<BacklogView> ReadPageAsync(Guid workspaceId, CancellationToken cancellationToken, Guid? backlogId = null, string? cursor = null) =>
+        BacklogPages.Project(await ReadAsync(workspaceId, cancellationToken, backlogId).ConfigureAwait(false), cursor, cancellationToken);
 
     /// <summary>
     /// Applies a scoped change once.
