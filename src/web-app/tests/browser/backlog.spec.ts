@@ -34,16 +34,42 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
         }
       }, true)
     })
+    await page.setViewportSize({ width: 1440, height: 860 })
     await page.goto("/epic-app.html?view=backlog&connected&initial=research")
     const app = page.frameLocator("iframe[title=Epic]")
     await expect(app.getByText(/Connected · https:.*Research team/)).toBeVisible()
     await app.getByRole("button", { name: "New proposal" }).click()
     const dialog = app.getByRole("dialog")
+    const viewport = app.locator("html")
+    await expect.poll(() => dialog.evaluate(element => {
+      const box = element.getBoundingClientRect()
+      const frame = element.ownerDocument.documentElement
+      return [box.top, box.right - frame.clientWidth, box.height - frame.clientHeight, box.width]
+    })).toEqual([0, 0, 0, 1120])
     await dialog.getByLabel("Title").fill("Export customer history")
     await dialog.getByRole("button", { name: "Save work item" }).click()
     await expect(dialog.getByLabel("Title")).toBeDisabled()
     await dialog.getByRole("button", { name: "Retry same request" }).click()
     await expect(app.getByText("Export customer history")).toBeVisible()
+    const chart = app.getByRole("region", { name: "Verification summary" }).locator("div").first()
+    const accent = await chart.evaluate(element => {
+      const probe = element.ownerDocument.createElement("span")
+      probe.style.backgroundColor = "var(--accent)"
+      element.append(probe)
+      const color = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return color
+    })
+    await expect(chart).toHaveCSS("background-color", accent)
+    const row = app.getByRole("button", { name: /Export customer history/ })
+    await row.click()
+    await expect(dialog.getByRole("button", { name: "Close details" })).toBeFocused()
+    await page.setViewportSize({ width: 390, height: 780 })
+    await expect.poll(() => dialog.evaluate(el => el.getBoundingClientRect().width)).toBe(await viewport.evaluate(el => el.clientWidth))
+    await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    await page.keyboard.press("Escape")
+    await expect(row).toBeFocused()
+    await page.setViewportSize({ width: 1440, height: 860 })
     await app.getByRole("link", { name: "Local backlog" }).click()
     await expect(app.getByText(/Local · This PC · Private research/)).toBeVisible()
     await expect(app.getByText("Export customer history")).toHaveCount(0)

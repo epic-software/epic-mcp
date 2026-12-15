@@ -1,13 +1,13 @@
 import { useMemo, useState } from "react"
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Circle, CircleCheck, CircleDashed, Download, Plus, Search } from "lucide-react"
-import { Badge } from "@epic/web-ui/components/badge"
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Plus, Search } from "lucide-react"
 import { Button } from "@epic/web-ui/components/button"
 import { Input } from "@epic/web-ui/components/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@epic/web-ui/components/tabs"
 import type { Mutation, View } from "./gateway"
-import { PlanningDialog } from "./planning-dialog"
+import { PlanningSheet } from "./planning-dialog"
 import { bucket, planningRows, statuses, tabs, type Panel, type Row, type Tab } from "./rows"
+import { Status } from "./status"
 import { Summary, Coverage } from "./summary"
 
 const columns = {
@@ -20,16 +20,6 @@ const columns = {
 }
 const action = { milestone: "New milestone", gate: "New gate", requirement: "New requirement", test: "New test", evidence: "Record evidence", item: "New item" }
 const selectClass = "h-9 max-w-full rounded-md border border-input bg-background px-2 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring"
-
-function Status({ value }: { value: string }) {
-  const complete = ["Verified", "Accepted", "Completed", "Implemented"].includes(value)
-  const missing = ["Open", "Absent", "Blocked", "Failed", "Rejected"].includes(value)
-  const Icon = complete ? CircleCheck : missing ? Circle : CircleDashed
-  return <Badge variant="secondary" className={complete ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-    : missing ? "bg-rose-500/10 text-rose-700 dark:text-rose-300" : "bg-amber-500/10 text-amber-800 dark:text-amber-300"}>
-    <Icon aria-hidden />{value}
-  </Badge>
-}
 
 type Props = { data: View; destination: string; pending: boolean; save: (edit: Mutation) => Promise<void>; reload: () => void }
 
@@ -57,7 +47,7 @@ export function Planner(props: Props) {
         <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">{destination} · Revision {data.plan.revision}</p>
       </div>
       <div className="flex min-w-0 flex-wrap gap-2">
-        <select className={selectClass + " sm:max-w-56"} aria-label="Milestone scope" value={milestone}
+        <select className={selectClass + " sm:max-w-72"} aria-label="Milestone scope" value={milestone}
           onChange={event => { setMilestone(event.target.value); show("gate") }}>
           <option value="">All milestones</option>
           {data.plan.milestones.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}
@@ -72,9 +62,9 @@ export function Planner(props: Props) {
       <Button variant="outline" size="sm" onClick={() => setPanel({ kind: "milestone", id: selected.id })}>Review milestone</Button>
     </div>}
     {!empty && <Summary rows={rows} show={show} />}
-    {empty && <section className="rounded-xl bg-[#12285a] p-6 text-white">
+    {empty && <section className="rounded-xl border bg-accent p-6 text-accent-foreground">
       <h2 className="text-lg font-semibold">What should we work on next?</h2>
-      <p className="mt-2 max-w-xl text-sm leading-6 text-blue-100">Capture an idea with just a title, or define a milestone and the conditions it must meet. Proposals stay in the inbox until you schedule them.</p>
+      <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">Capture an idea with just a title, or define a milestone and the conditions it must meet. Proposals stay in the inbox until you schedule them.</p>
     </section>}
     <Tabs value={tab} onValueChange={next => show(next as Tab)}>
       <TabsList aria-label="Backlog views" className="h-auto w-full flex-wrap justify-start gap-1 rounded-xl p-1.5">
@@ -88,7 +78,7 @@ export function Planner(props: Props) {
       </TabsContent>
     </Tabs>
     <p className="text-xs leading-5 text-muted-foreground">Verification measures evidence. A milestone needs a separate decision on each required gate. Failed, stale and unchecked results count as open.</p>
-    {panel && <PlanningDialog {...props} panel={panel} open={setPanel} close={() => setPanel(undefined)}
+    {panel && <PlanningSheet {...props} panel={panel} close={() => setPanel(undefined)}
       saved={kind => { setPanel(undefined); setMilestone(""); show(kind); props.reload() }} />}
   </>
 }
@@ -158,9 +148,12 @@ function Listing({ tab, rows, filter, open, create, clear, pending }: {
       })}</TableRow></TableHeader>
       <TableBody>{matches.slice(current * 10, current * 10 + 10).map(row => {
         const inspect = () => open({ kind: tab, id: row.id })
-        return <TableRow key={row.id} className="cursor-pointer [&_td]:px-4 [&_td]:py-4 [&_td]:text-[13px] [&_td]:wrap-anywhere [&_td]:whitespace-normal" onClick={inspect}>
+        return <TableRow key={row.id} className="cursor-pointer [&_td]:px-4 [&_td]:py-4 [&_td]:text-[13px] [&_td]:wrap-anywhere [&_td]:whitespace-normal" onClick={event => {
+          event.currentTarget.querySelector("button")?.focus({ preventScroll: true })
+          inspect()
+        }}>
           <TableCell><button type="button" onClick={e => { e.stopPropagation(); inspect() }} className="block cursor-pointer text-left hover:underline">
-            <span className="block text-xs font-medium text-blue-700 dark:text-blue-300">{row.id}</span>
+            <span className="block text-xs font-medium text-primary">{row.id}</span>
             <strong className="line-clamp-2 font-semibold">{row.title}</strong>
             <span className="text-xs text-muted-foreground">{row.subtitle}</span>
           </button></TableCell>

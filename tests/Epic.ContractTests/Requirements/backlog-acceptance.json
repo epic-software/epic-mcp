@@ -14,7 +14,7 @@
     },
     "backlog-connected-planning": {
       "suite": "browser",
-      "description": "Backlog opens the connected workspace first. After an uncertain change the draft is held for an identical retry. Switching storage keeps private and shared items separate, including when both workspaces have the same ID. Back and Forward keep an open draft in its original storage until the user chooses to discard it."
+      "description": "Backlog opens the connected workspace first. The verification chart uses the Epic accent color. Details and editors share a full-height sheet on the right, up to 1120 pixels wide. The sheet fits narrow screens, focuses Close on entry and restores the opening record on Escape. After an uncertain change the draft is held for an identical retry. Switching storage keeps private and shared items separate, including when both workspaces have the same ID. Back and Forward keep an open draft in its original storage until the user chooses to discard it."
     },
     "REQ-BLG01": {
       "suite": "contract",
@@ -46,7 +46,7 @@
     },
     "backlog-published": {
       "suite": "published",
-      "description": "The published app persists proposals, milestone gates, Designer requirement mappings, evidence and decisions through the real MCP bridge and reloads them from a prepared database. A required mapping keeps a verified gate blocked until its own evidence is verified. A signed-out connected launch shows the host sign-in command and requires explicit local selection."
+      "description": "The published app persists proposals, milestone gates, Designer requirement mappings, evidence and decisions through the real MCP bridge and reloads them from a prepared database. Following a related record starts at the top of the sheet. Back restores the previous link and scroll position. A required mapping keeps a verified gate blocked until its own evidence is verified. A signed-out connected launch shows the host sign-in command and requires explicit local selection."
     }
   }
 }

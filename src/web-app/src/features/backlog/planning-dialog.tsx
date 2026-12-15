@@ -1,36 +1,83 @@
-import { useState, type FormEvent } from "react"
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
+import { ArrowLeft, X } from "lucide-react"
 import { useReportedDraft } from "@epic/web-ui/chrome/leave-guard"
 import { Button } from "@epic/web-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/ui/sheet"
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { errorMessage, ToolError } from "@epic/web-ui/tools"
 import { afterSave, Editor, prepare } from "./editor"
 import type { Mutation, View } from "./gateway"
 import { Details } from "./details"
-import type { Panel, Tab } from "./rows"
+import { tabs, type Panel, type Tab } from "./rows"
 
 const titles = { gate: "gate", requirement: "requirement", item: "work item", evidence: "evidence", test: "acceptance test", milestone: "milestone",
   mapping: "gate mapping", scenario: "business scenario", baseline: "baseline", decision: "decision" }
 
 type Props = {
-  panel: Panel; data: View; destination: string; pending: boolean; open: (panel: Panel) => void; close: () => void
+  panel: Panel; data: View; destination: string; pending: boolean; close: () => void
   save: (edit: Mutation) => Promise<void>; saved: (kind: Tab) => void
 }
 
-export function PlanningDialog({ panel, destination, open, close, ...props }: Props) {
+type Position = { panel: Panel; offset: number; link?: string }
+
+export function PlanningSheet({ panel: first, destination, close, ...props }: Props) {
+  const [panel, setPanel] = useState(first)
+  const [trail, setTrail] = useState<Position[]>([])
+  const restore = useRef<Position | undefined>(undefined)
+  const opener = useRef<HTMLElement | null>(null)
+  const body = useRef<HTMLElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const [busy, setBusy] = useState(false)
   const [dirty, setDirty] = useState(false)
-  const [discard, setDiscard] = useState(false)
+  const [discard, setDiscard] = useState<"back" | "close">()
   const [error, setError] = useState("")
   const [uncertain, setUncertain] = useState<Mutation>()
   useReportedDraft("Backlog", dirty || busy)
   useModelContext("detail", panel.id ? { items: [{ kind: panel.kind, ids: { id: panel.id } }] } : undefined)
   const title = titles[panel.kind]
   const prefix = panel.edit ? panel.id ? "Edit " : panel.kind === "decision" || panel.kind === "evidence" ? "Record " : "New " : ""
-  const requestClose = () => {
+  function open(next: Panel) {
+    const existing = trail.findIndex(entry => entry.panel.kind === next.kind && entry.panel.id === next.id && !next.edit)
+    if (existing >= 0) {
+      restore.current = trail[existing]
+      setTrail(trail.slice(0, existing))
+    } else {
+      const active = document.activeElement
+      setTrail([...trail, { panel, offset: body.current?.scrollTop ?? 0, link: active instanceof HTMLElement ? active.dataset.backlogLink : undefined }])
+    }
+    setPanel(next)
+  }
+
+  // Related records share a sheet. Back must take the reader to the same link in a long list.
+  useLayoutEffect(() => {
+    const area = body.current
+    if (!area || (panel === first && !restore.current)) return
+    const previous = restore.current
+    restore.current = undefined
+    const link = previous?.link ? area.querySelector<HTMLElement>('[data-backlog-link="' + CSS.escape(previous.link) + '"]') : null
+    const disclosure = link?.closest("details")
+    if (disclosure) disclosure.open = true
+    area.scrollTop = previous?.offset ?? 0
+    const target = link || closeButton.current
+    target?.focus({ preventScroll: true })
+  }, [panel, first])
+
+  function leave(direction: "back" | "close") {
+    const previous = direction === "back" && trail.at(-1)
+    if (!previous) return close()
+    setTrail(trail.slice(0, -1))
+    restore.current = previous
+    setPanel(previous.panel)
+    setDirty(false)
+    setDiscard(undefined)
+    setError("")
+    setUncertain(undefined)
+  }
+
+  function requestClose(direction: "back" | "close") {
     if (busy) return
-    if (dirty || uncertain) setDiscard(true)
-    else close()
+    if (dirty || uncertain) setDiscard(direction)
+    else leave(direction)
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -49,30 +96,57 @@ export function PlanningDialog({ panel, destination, open, close, ...props }: Pr
       setError(errorMessage(failure, "The save could not be confirmed."))
     } finally { setBusy(false) }
   }
-  return <Dialog open onOpenChange={value => { if (!value) requestClose() }}>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto wrap-anywhere sm:max-w-2xl" showCloseButton={!busy}
-      onInteractOutside={e => { if (panel.edit) e.preventDefault() }}>
-      <DialogHeader>
-        <DialogTitle className="pr-6 leading-snug first-letter:uppercase">{prefix}{title}{panel.id && " · " + panel.id}</DialogTitle>
-        <DialogDescription>{destination}{panel.edit && " · Required fields are marked *"}</DialogDescription>
-      </DialogHeader>
-      {panel.edit ? <form key={panel.kind} onSubmit={submit} onChange={() => { setDirty(true); setDiscard(false) }} className="min-w-0 space-y-4">
-        <fieldset disabled={busy || !!uncertain} className="min-w-0 space-y-4">
-          <Editor panel={panel} data={props.data} />
-        </fieldset>
-        <div className="sticky -bottom-6 space-y-3 border-t bg-background py-4">
+  const group = panel.edit ? prefix + title : tabs[panel.kind as Tab]
+  return <Sheet open onOpenChange={value => { if (!value) requestClose("close") }}>
+    <SheetContent side="right" showCloseButton={false}
+      overlayClassName="bg-slate-950/35 backdrop-blur-[2px]"
+      className="h-dvh w-full gap-0 overflow-hidden bg-card text-card-foreground shadow-2xl sm:max-w-[1120px] motion-reduce:animate-none"
+      onOpenAutoFocus={event => {
+        if (document.activeElement instanceof HTMLElement) opener.current = document.activeElement
+        event.preventDefault()
+        closeButton.current?.focus({ preventScroll: true })
+      }}
+      onCloseAutoFocus={event => {
+        if (opener.current?.isConnected) {
+          event.preventDefault()
+          opener.current.focus({ preventScroll: true })
+        }
+      }}
+      onInteractOutside={event => { if (panel.edit) event.preventDefault() }}>
+      <SheetHeader className="shrink-0 flex-row items-center gap-3 border-b px-3 py-2.5 sm:px-[22px] sm:py-3">
+        {trail.length > 0 && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => requestClose("back")}>
+          <ArrowLeft aria-hidden />Back
+        </Button>}
+        <SheetTitle className="min-w-0 text-sm text-muted-foreground">{group}</SheetTitle>
+        <SheetDescription className="min-w-0 flex-1 truncate text-right text-xs max-sm:sr-only">{destination}</SheetDescription>
+        <Button ref={closeButton} type="button" className="ml-auto shrink-0" variant="ghost" size="icon" aria-label="Close details"
+          disabled={busy} onClick={() => requestClose("close")}><X aria-hidden /></Button>
+      </SheetHeader>
+      {panel.edit ? <form key={panel.kind} onSubmit={submit} onChange={() => { setDirty(true); setDiscard(undefined) }}
+        className="flex min-h-0 flex-1 flex-col wrap-anywhere">
+        <section ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 sm:px-7 sm:py-6">
+          <h2 className="text-2xl font-bold tracking-tight">{prefix}{title}{panel.id && " · " + panel.id}</h2>
+          <p className="mt-2 mb-6 text-sm text-muted-foreground">{destination} · Required fields are marked *</p>
+          <fieldset disabled={busy || !!uncertain} className="min-w-0 space-y-4">
+            <Editor panel={panel} data={props.data} />
+          </fieldset>
+        </section>
+        <div className="max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto border-t px-5 py-4 sm:px-7">
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {uncertain && <p className="text-sm">The save may have succeeded. Retry the same request or close and refresh before creating another edit.</p>}
           {discard ? <div className="flex flex-wrap items-center justify-end gap-2">
             <span className="mr-auto text-sm">Discard this draft?</span>
-            <Button type="button" variant="outline" onClick={() => setDiscard(false)}>Keep editing</Button>
-            <Button type="button" variant="destructive" onClick={close}>Discard draft</Button>
-          </div> : <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={requestClose} disabled={busy}>Cancel</Button>
+            <Button type="button" variant="outline" onClick={() => setDiscard(undefined)}>Keep editing</Button>
+            <Button type="button" variant="destructive" onClick={() => leave(discard)}>Discard draft</Button>
+          </div> : <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => requestClose(trail.length ? "back" : "close")} disabled={busy}>Cancel</Button>
             <Button type="submit" disabled={busy || props.pending}>{busy ? "Saving…" : uncertain ? "Retry same request" : "Save " + title}</Button>
           </div>}
         </div>
-      </form> : <Details key={panel.kind + panel.id} panel={panel} data={props.data} open={open} />}
-    </DialogContent>
-  </Dialog>
+      </form> : <section ref={body} aria-label="Record details"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 wrap-anywhere outline-offset-[-4px] sm:px-7 sm:pt-[25px] sm:pb-[34px]">
+        <Details key={panel.kind + panel.id} panel={panel} data={props.data} open={open} />
+      </section>}
+    </SheetContent>
+  </Sheet>
 }

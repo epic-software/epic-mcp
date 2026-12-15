@@ -1,10 +1,11 @@
 import { ChevronRight, Layers, ListChecks } from "lucide-react"
+import { stripes } from "./status"
 import { countStatus, statuses, type Row, type Tab } from "./rows"
 
 // The planning list's wave pattern stays decorative. Counts and percentages are also available as text.
 function Lines() {
-  return <svg className="pointer-events-none absolute inset-0 size-full" viewBox="0 0 640 190" preserveAspectRatio="none" fill="none" aria-hidden="true">
-  <defs><linearGradient id="planningLines"><stop stopColor="#719bff" stopOpacity=".42"/><stop offset=".23" stopColor="#558eff" stopOpacity=".18"/><stop offset=".54" stopColor="#548fff" stopOpacity=".045"/><stop offset=".83" stopColor="#6896ff" stopOpacity=".15"/><stop offset="1" stopColor="#679aff" stopOpacity=".48"/></linearGradient></defs>
+  return <svg className="pointer-events-none absolute inset-0 size-full text-primary/55" viewBox="0 0 640 190" preserveAspectRatio="none" fill="none" aria-hidden="true">
+  <defs><linearGradient id="planningLines"><stop stopColor="currentColor" stopOpacity=".42"/><stop offset=".23" stopColor="currentColor" stopOpacity=".18"/><stop offset=".54" stopColor="currentColor" stopOpacity=".045"/><stop offset=".83" stopColor="currentColor" stopOpacity=".15"/><stop offset="1" stopColor="currentColor" stopOpacity=".48"/></linearGradient></defs>
   <g stroke="url(#planningLines)" strokeWidth=".85">
     <path d="M-90 95 C64 290 201 80 336 165 S530 184 690 48"/>
     <path d="M-90 100 C64 288.4 201 86 336 168 S530 179 690 52"/>
@@ -42,8 +43,7 @@ function Lines() {
     <path d="M-90 260 C64 237.2 201 278 336 264 S530 19 690 180"/></g></svg>
 }
 
-const colors = ["#38d8ad", "#ffc361", "#ff8488"]
-const stripes = ["bg-emerald-500", "bg-amber-400", "bg-rose-400"]
+const colors = ["var(--color-emerald-500)", "var(--color-amber-400)", "var(--color-rose-400)"]
 
 export function Coverage({ results }: { results: string[] }) {
   const values = countStatus(results.map(status => ({ status })))
@@ -59,12 +59,12 @@ export function Summary({ rows, show }: { rows: Record<Tab, Row[]>; show: (tab: 
   const counts = countStatus(rows.requirement)
   const total = rows.requirement.length
   return <section aria-label="Verification summary" className="grid gap-4 md:grid-cols-[1.14fr_1fr]">
-    <div className="relative flex items-center justify-evenly gap-4 overflow-hidden rounded-xl border border-[#1e3978] px-4 py-5 text-white sm:px-[6%]"
-      style={{ background: "radial-gradient(ellipse at 2% 110%,#2448a1 0%,transparent 55%),linear-gradient(115deg,#11234e,#12285a 67%,#1a377c)" }}>
+    <div className="relative flex items-center justify-evenly gap-4 overflow-hidden rounded-xl border bg-accent px-4 py-5 text-accent-foreground shadow-xs sm:px-[6%]"
+      style={{ backgroundImage: "radial-gradient(ellipse at 2% 110%,color-mix(in srgb,var(--primary) 16%,transparent),transparent 60%),linear-gradient(115deg,var(--accent),color-mix(in srgb,var(--accent) 55%,var(--card)))" }}>
       <Lines />
       <div className="relative aspect-square w-[34%] max-w-36 shrink-0">
         <svg viewBox="0 0 150 150" fill="none" aria-hidden className="size-full -rotate-90">
-          <circle cx="75" cy="75" r="66" stroke="#ffffff22" strokeWidth="12" />
+          <circle cx="75" cy="75" r="66" stroke="var(--primary)" strokeOpacity=".12" strokeWidth="12" />
           {statuses.map((status, i) => {
             const amount = 100 * counts[i] / (total || 1)
             const start = 100 * counts.slice(0, i).reduce((a, b) => a + b, 0) / (total || 1)
@@ -74,15 +74,15 @@ export function Summary({ rows, show }: { rows: Record<Tab, Row[]>; show: (tab: 
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <strong className="text-2xl tracking-tight sm:text-4xl">{total}</strong>
-          <span className="text-[10px] text-blue-100 sm:text-xs">Requirements</span>
+          <span className="text-[10px] text-accent-foreground/80 sm:text-xs">Requirements</span>
         </div>
       </div>
       <div className="relative w-[56%] max-w-64 text-xs tabular-nums sm:text-sm">
         {statuses.map((status, i) => <button key={status} type="button" onClick={() => show("requirement", status)}
-          className="flex w-full cursor-pointer items-center justify-between gap-1 border-b border-white/15 py-3 last:border-none hover:bg-white/10">
+          className="flex w-full cursor-pointer items-center justify-between gap-1 border-b border-primary/15 py-3 last:border-none hover:bg-primary/10">
           <span className="flex items-center gap-2"><span className="size-2.5 rounded-full" style={{ background: colors[i] }} />{status}</span>
           <strong className="ml-auto sm:text-lg">{counts[i]}</strong>
-          <span className="w-12 text-right text-blue-100 sm:w-16">{(100 * counts[i] / (total || 1)).toFixed(1)}%</span>
+          <span className="w-12 text-right text-accent-foreground/80 sm:w-16">{(100 * counts[i] / (total || 1)).toFixed(1)}%</span>
         </button>)}
       </div>
     </div>
@@ -93,7 +93,7 @@ export function Summary({ rows, show }: { rows: Record<Tab, Row[]>; show: (tab: 
         const Icon = tab === "gate" ? Layers : ListChecks
         return <button key={tab} type="button" onClick={() => show(tab)}
           className="group flex cursor-pointer items-center gap-3 py-4 text-left sm:gap-4">
-          <span className={tab === "gate" ? "rounded-xl bg-blue-500/10 p-2.5 text-blue-500" : "rounded-xl bg-violet-500/10 p-2.5 text-violet-500"}><Icon className="size-5" aria-hidden /></span>
+          <span className={tab === "gate" ? "rounded-xl bg-accent p-2.5 text-primary" : "rounded-xl bg-violet-500/10 p-2.5 text-violet-500"}><Icon className="size-5" aria-hidden /></span>
           <span className="min-w-0 flex-1 space-y-3">
             <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
               <strong className="text-sm font-semibold group-hover:underline">{tab === "gate" ? "Milestone gates" : "Acceptance tests"}</strong>

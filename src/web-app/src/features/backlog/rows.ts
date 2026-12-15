@@ -40,7 +40,7 @@ export function bucket(status: string) {
 }
 
 // A requirement can be verified at one gate and still be due at another. Count it once within the selected scope.
-function combined(checks: Progress[]) {
+export function combined(checks: Progress[]) {
   if (!checks.length) return "Open"
   const first = checks[0].verification
   if (checks.every(row => row.verification === first)) return first

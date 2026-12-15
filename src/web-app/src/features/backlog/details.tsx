@@ -1,7 +1,9 @@
+import { ChevronRight } from "lucide-react"
 import { useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
 import type { Progress, View } from "./gateway"
-import { scopeChanges, type Panel } from "./rows"
+import { combined, countStatus, scopeChanges, statuses, type Panel } from "./rows"
+import { Status, stripes } from "./status"
 
 function Facts({ fields }: { fields: Record<string, string | undefined | null> }) {
   return <dl className="grid gap-3 text-sm sm:grid-cols-2">
@@ -39,34 +41,67 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
   const item = kind === "item" && plan.items.find(i => i.id === id)
   const requirement = kind === "requirement" && data.requirements.find(r => r.id === id)
   const evidence = kind === "evidence" && plan.evidence.find(e => e.observation.id === id)
+  const criterion = gate ? gate.criterion : test ? test.criterion : undefined
   const title = milestone ? milestone.title : gate ? gate.title : test ? test.title : item ? item.title : requirement ? requirement.description
     : evidence ? evidence.observation.summary : undefined
   const milestoneId = gate ? gate.milestoneId : milestone ? milestone.id : undefined
   const gateId = gate ? gate.id : undefined
-  const review = milestoneId && data.readiness.find(r => r.milestoneId === milestoneId && r.gateId === (gateId ?? null))
+  const review = milestoneId !== undefined ? data.readiness.find(r => r.milestoneId === milestoneId && r.gateId === (gateId ?? null)) : undefined
   const checks = data.progress.filter(p => p.targetId === id && p.target.toLowerCase() === kind)
   const applicable = plan.gates.filter(g => g.requirements?.some(r => r.requirementId === id))
-  function link(label: string, destination: Panel) {
-    return <Button type="button" size="sm" variant="outline" className="h-auto max-w-full py-2 text-left whitespace-normal" onClick={() => open(destination)}>{label}</Button>
+  const relatedItems = plan.items.filter(i => (gate && i.gateId === id) || (milestone && i.milestoneId === id) || (requirement && i.requirementIds?.includes(requirement.id)))
+  const acceptance = plan.tests.filter(t => (gate && t.gateId === gate.id) || (requirement && t.requirementId === requirement.id))
+  const supporting = gate ? data.progress.filter(p => p.gateId === gate.id && p.target === "Requirement") : []
+  const counts = countStatus(supporting.map(p => ({ status: p.verification })))
+  const status = item ? item.state : evidence ? evidence.observation.result : milestone ? review?.state : combined(checks)
+
+  function link(label: string, destination: Panel, result?: string) {
+    return <button type="button" className="flex w-full cursor-pointer items-center gap-3 border-t py-3 text-left text-[13px] hover:text-primary"
+      data-backlog-link={JSON.stringify(destination)} onClick={() => open(destination)}>
+      <span className="min-w-0 flex-1">
+        <span className="mb-1 block text-xs text-muted-foreground">{destination.id}</span>
+        <span className="font-semibold">{label}</span>
+      </span>
+      {result && <Status value={result} />}
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    </button>
   }
-  const action = (label: string, destination: Panel) => link(label, { ...destination, edit: true })
+  function action(label: string, destination: Panel) {
+    return <Button type="button" size="sm" variant="outline" className="h-auto max-w-full py-2 text-left whitespace-normal"
+      data-backlog-link={JSON.stringify(destination)} onClick={() => open({ ...destination, edit: true })}>{label}</Button>
+  }
   function progress(p: Progress) {
     const history = plan.evidence.filter(({ observation: o }) => o.target === p.target && o.targetId === id && o.gateId === p.gateId)
-    return <div key={p.gateId} className="space-y-3 rounded-lg border p-3">
+    return <section key={p.gateId} className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <strong>{p.gateId}</strong>{action("Record evidence", { kind: "evidence", target: p })}
+        <h3 className="text-[15px] font-bold">Evidence{checks.length > 1 && " · " + p.gateId}</h3>
+        {action("Record evidence", { kind: "evidence", target: p })}
       </div>
-      <Facts fields={{ Implementation: p.implementation, Verification: p.verification }} />
-      {history.length > 0 && <details>
-        <summary className="cursor-pointer">Evidence history ({history.length})</summary>
-        {history.reverse().map(e => <div key={e.observation.id} className="mt-2">
-          {link(e.observation.result + " · " + e.observation.summary, { kind: "evidence", id: e.observation.id })}
-        </div>)}
-      </details>}
-    </div>
+      {!history.length && <p className="text-muted-foreground">No evidence recorded.</p>}
+      {(["Verification", "Implementation"] as const).map(stage => {
+        const records = history.filter(e => e.observation.stage === stage).reverse()
+        const latest = records[0]?.observation
+        if (!latest) return null
+        return <div key={stage}>
+          <div className="text-xs font-medium text-muted-foreground">{stage} · {latest.environment}</div>
+          {link(latest.summary, { kind: "evidence", id: latest.id }, stage === "Verification" ? p.verification : p.implementation)}
+          {records.length > 1 && <details>
+            <summary className="cursor-pointer">Earlier {stage.toLowerCase()} ({records.length - 1})</summary>
+            {records.slice(1).map(({ observation: o }) => <div key={o.id}>{link(o.summary, { kind: "evidence", id: o.id }, o.result)}</div>)}
+          </details>}
+        </div>
+      })}
+    </section>
   }
-  return <div className="min-w-0 space-y-4 text-sm">
-    <h2 className="text-lg font-semibold whitespace-pre-wrap">{title}</h2>
+  return <div className="min-w-0 space-y-6 text-sm [&_h3]:text-[15px] [&_h3]:font-bold">
+    <div>
+      <div className="flex flex-wrap items-center gap-2">
+        {status && <Status value={status} />}
+        <span className="text-xs text-muted-foreground">{id}</span>
+      </div>
+      <h2 className="mt-3.5 text-2xl leading-snug font-bold tracking-[-.035em] whitespace-pre-wrap text-pretty">{title}</h2>
+      {criterion && <p className="mt-2 leading-relaxed whitespace-pre-wrap text-muted-foreground">{criterion}</p>}
+    </div>
     <div className="flex flex-wrap gap-2">
       {!evidence && action("Edit", panel)}
       {milestone && action("New gate", { kind: "gate", milestoneId })}
@@ -85,18 +120,19 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
         Description: item.description, "Acceptance criteria": item.acceptance, Prerequisite: item.prerequisite, Source: item.source,
         "Depends on": item.dependsOn?.join(", "), "Superseded by": item.supersededBy, Blocking: item.blocking ? "Yes" : "No" }} />
       <div className="flex flex-wrap gap-2">
-        {item.milestoneId && link(item.milestoneId, { kind: "milestone", id: item.milestoneId })}
-        {item.gateId && link(item.gateId, { kind: "gate", id: item.gateId })}
-        {item.requirementIds?.map(r => <span key={r}>{link(r, { kind: "requirement", id: r })}</span>)}
+        {item.milestoneId && link(plan.milestones.find(m => m.id === item.milestoneId)?.title ?? item.milestoneId, { kind: "milestone", id: item.milestoneId })}
+        {item.gateId && link(plan.gates.find(g => g.id === item.gateId)?.title ?? item.gateId, { kind: "gate", id: item.gateId })}
+        {item.requirementIds?.map(r => <span key={r}>{link(data.requirements.find(q => q.id === r)?.description ?? r, { kind: "requirement", id: r })}</span>)}
       </div>
     </>}
     {milestone && <Facts fields={{ Outcome: milestone.outcome, Owner: milestone.owner, Due: milestone.due, "Depends on": milestone.dependsOn?.join(", ") }} />}
-    {gate && <Facts fields={{ "Gate criterion": gate.criterion, Owner: gate.owner, Milestone: gate.milestoneId, Acceptance: gate.required ? "Required" : "Optional" }} />}
-    {test && <Facts fields={{ "Pass criteria": test.criterion, "Test code": test.code, Requirement: test.requirementId, Acceptance: test.required ? "Required" : "Optional" }} />}
+    {gate && <Facts fields={{ Owner: gate.owner, Milestone: gate.milestoneId, Acceptance: gate.required ? "Required" : "Optional" }} />}
+    {test && <Facts fields={{ "Test code": test.code, Requirement: test.requirementId, Acceptance: test.required ? "Required" : "Optional" }} />}
     {evidence && <Facts fields={{ Stage: evidence.observation.stage, Target: evidence.observation.target + " · " + evidence.observation.targetId,
       Result: evidence.observation.result, Gate: evidence.observation.gateId, Source: evidence.observation.source, Environment: evidence.observation.environment,
       Revision: evidence.observation.revision, "Observed on": evidence.observation.observedOn, "Valid through": evidence.observation.expires,
       "Recorded by": evidence.actor, "Recorded at": new Date(evidence.recordedAt).toLocaleString() }} />}
+    {checks.map(progress)}
     {review && <section className="space-y-2 rounded-lg bg-muted/60 p-4">
       <h3 className="font-semibold">Readiness · {review.state}</h3>
       <ul className="list-disc space-y-1 pl-4">{review.blockers.map((b, i) => <li key={i}>{b}</li>)}</ul>
@@ -106,32 +142,46 @@ export function Details({ data, panel, open }: { data: View; panel: Panel; open:
           <p>{d.reason}</p>
         </div>)}
     </section>}
-    {checks.map(progress)}
     {milestone && <>
       <h3 className="font-semibold">Gates</h3>
-      {plan.gates.filter(g => g.milestoneId === id).map(g => <div key={g.id}>{link(g.id + " · " + g.title, { kind: "gate", id: g.id })}</div>)}
+      {plan.gates.filter(g => g.milestoneId === id).map(g => <div key={g.id}>{link(g.title, { kind: "gate", id: g.id })}</div>)}
       <Comparison data={data} id={milestone.id} />
     </>}
-    {gate && <>
-      <h3 className="font-semibold">Supporting requirements</h3>
-      {gate.requirements?.map(r => <div key={r.requirementId} className="space-y-2 rounded-lg border p-3">
-        <div className="flex flex-wrap gap-2">{link(r.requirementId, { kind: "requirement", id: r.requirementId })}
-          {action("Edit mapping", { kind: "mapping", gateId: gate.id, requirementId: r.requirementId })}</div>
-        <p>{data.requirements.find(req => req.id === r.requirementId)?.description}</p>
-        <Facts fields={{ Basis: r.basis, Coverage: r.required ? "Required" : "Supporting", Source: r.source, Rationale: r.rationale }} />
+    {acceptance.length > 0 && <section>
+      <h3 className="mb-2">Acceptance tests</h3>
+      {acceptance.map(t => <div key={t.id}>{link(t.title, { kind: "test", id: t.id },
+        data.progress.find(p => p.target === "Test" && p.targetId === t.id)?.verification)}</div>)}
+    </section>}
+    {gate && <section>
+      <h3>Supporting requirements ({gate.requirements?.length ?? 0})</h3>
+      <div className="my-3 flex flex-wrap gap-4 text-[13px]">
+        {statuses.map((value, i) => <span className="flex items-center gap-1.5" key={value}>
+          <span className={stripes[i] + " size-2 rounded-full"} />{counts[i]} {value.toLowerCase()}
+        </span>)}
+      </div>
+      {gate.requirements?.map(r => <div key={r.requirementId}>
+        {link(data.requirements.find(req => req.id === r.requirementId)?.description ?? r.requirementId,
+          { kind: "requirement", id: r.requirementId }, supporting.find(p => p.targetId === r.requirementId)?.verification)}
+        <details className="mb-3 space-y-3">
+          <summary className="cursor-pointer text-xs text-muted-foreground">
+            {r.basis} · {r.required ? "Required" : "Supporting"} · Mapping details
+          </summary>
+          <Facts fields={{ Source: r.source, Rationale: r.rationale }} />
+          {action("Edit mapping", { kind: "mapping", gateId: gate.id, requirementId: r.requirementId })}
+        </details>
       </div>)}
-      {plan.tests.filter(t => t.gateId === id).map(t => <div key={t.id}>{link("Test · " + t.title, { kind: "test", id: t.id })}</div>)}
-    </>}
+    </section>}
     {requirement && <>
       <h3 className="font-semibold">Related gates and business scenarios</h3>
-      {applicable.map(g => <div key={g.id}>{link(g.id + " · " + g.title, { kind: "gate", id: g.id })}</div>)}
+      {applicable.map(g => <div key={g.id}>{link(g.title, { kind: "gate", id: g.id })}</div>)}
       {plan.scenarios.filter(s => s.requirementId === id).map(s => {
         const scenario = data.scenarios.find(c => s.domainId === c.domainId && s.scenarioId === c.scenarioId)
         return <p key={JSON.stringify([s.domainId, s.scenarioId])}>{scenario ? scenario.domainName + " / " + scenario.title : s.scenarioId + " (unavailable)"}</p>
       })}
       {!data.scenarios.length && <p className="text-muted-foreground">No Designer scenarios available in this workspace.</p>}
     </>}
-    {plan.items.filter(i => (gate && i.gateId === id) || (milestone && i.milestoneId === id) || (requirement && i.requirementIds?.includes(requirement.id)))
-      .map(i => <div key={i.id}>{link(i.state + " · " + i.title, { kind: "item", id: i.id })}</div>)}
+    {relatedItems.length > 0 && <section><h3 className="mb-2">Follow-up</h3>
+      {relatedItems.map(i => <div key={i.id}>{link(i.title, { kind: "item", id: i.id }, i.state)}</div>)}
+    </section>}
   </div>
 }
