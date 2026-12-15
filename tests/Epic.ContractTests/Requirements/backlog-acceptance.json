@@ -26,7 +26,7 @@
     },
     "REQ-BLG02": {
       "suite": "contract",
-      "description": "Refused actions, unsupported hosts and invalid receipts do not write locally. Connected writes require permission to share. A malformed success leaves the outcome unknown."
+      "description": "Refused actions, unsupported hosts and invalid receipts do not write locally. Connected writes require permission to share. HTTP 413 rejects the edit as a validation failure before it can commit. A malformed success leaves the outcome unknown."
     },
     "backlog-catalogue-startup": {
       "suite": "contract",

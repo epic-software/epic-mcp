@@ -195,18 +195,20 @@ public sealed class ConnectedBacklogTests : IDisposable
     [EpicRequirement("REQ-BLG02")]
     public async Task ConnectedFailures_RefuseFallbackAndKeepUnknownOutcomes(CancellationToken cancellationToken)
     {
-        ScriptedHost remote = new ScriptedHost().Answer(404).Answer(403).Answer(200, "{}");
+        ScriptedHost remote = new ScriptedHost().Answer(404).Answer(403).Answer(413).Answer(200, "{}");
         using var transport = new HostTransport(remote, TimeSpan.FromSeconds(10));
         var args = new { workspaceId = Workspace, storage = "connected", change = new PlanChange(Guid.NewGuid(), "v", new("one", "New idea")) };
         CallToolResult absent = await Invoke(transport, "backlog_catalog", new { }, cancellationToken);
         CallToolResult denied = await Invoke(transport, "backlog_change", args, cancellationToken, "workspace.read,workspace.write,backlog.read,backlog.write");
         CallToolResult refused = await Invoke(transport, "backlog_change", args, cancellationToken);
+        CallToolResult oversized = await Invoke(transport, "backlog_change", args, cancellationToken);
         CallToolResult damaged = await Invoke(transport, "backlog_change", args, cancellationToken);
         await Assert.That(ConnectedIndexServer.FailureOf(absent).Kind).IsEqualTo("Unavailable");
         await Assert.That(ConnectedIndexServer.FailureOf(denied).Kind).IsEqualTo("Forbidden");
         await Assert.That(ConnectedIndexServer.FailureOf(refused).Kind).IsEqualTo("Forbidden");
+        await Assert.That(ConnectedIndexServer.FailureOf(oversized).Kind).IsEqualTo("Validation");
         await Assert.That(ConnectedIndexServer.FailureOf(damaged).Kind).IsEqualTo("OutcomeUnknown");
-        await Assert.That(remote.Requests.Count).IsEqualTo(3);
+        await Assert.That(remote.Requests.Count).IsEqualTo(4);
         await Assert.That(File.Exists(Local)).IsFalse();
     }
 

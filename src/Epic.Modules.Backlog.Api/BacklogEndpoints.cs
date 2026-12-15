@@ -34,26 +34,31 @@ public static class BacklogEndpoints
     /// <summary>
     /// Maps the v1 contract. Every write also requires permission to read the affected workspace.
     /// </summary>
-    public static void MapBacklogApi(this IEndpointRouteBuilder endpoints)
+    /// <param name="endpoints">Routes of the hosting application.</param>
+    /// <param name="onStorageFailure">Lets the host record a cause before the HTTP response drops it.</param>
+    public static void MapBacklogApi(this IEndpointRouteBuilder endpoints, Action<HttpContext, Exception>? onStorageFailure = null)
     {
         RouteGroupBuilder api = endpoints.MapGroup("/api/backlog/v1").RequireAuthorization("backlog.read");
-        api.MapGet("/catalog", ([FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(() => service.CatalogAsync(token)));
+        api.MapGet("/catalog", (HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.CatalogAsync(token)));
         RouteGroupBuilder plan = api.MapGroup("/workspaces/{workspaceId:guid}");
         plan.RequireAuthorization("designer.read");
-        plan.MapGet("", (Guid workspaceId, [FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(() => service.ReadAsync(workspaceId, token)));
-        plan.MapGet("/backlogs/{backlogId:guid}", (Guid workspaceId, Guid backlogId, [FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(() => service.ReadAsync(workspaceId, token, backlogId)));
-        plan.MapPost("/changes", (Guid workspaceId, [FromBody] PlanChange request, [FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(() => service.SaveAsync(workspaceId, request, token))).RequireAuthorization("backlog.write");
-        plan.MapPost("/requirements", (Guid workspaceId, [FromBody] RequirementChange request, [FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(() => service.RequirementAsync(workspaceId, request, token))).RequireAuthorization("backlog.write", "designer.write");
-        plan.MapPost("/decisions", (Guid workspaceId, [FromBody] ReviewDecision request, [FromServices] IBacklogOperations service, CancellationToken token) =>
-            Invoke(() => service.DecideAsync(workspaceId, request, token))).RequireAuthorization("backlog.write", "backlog.decide");
+        plan.MapGet("", (Guid workspaceId, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.ReadAsync(workspaceId, token)));
+        plan.MapGet("/backlogs/{backlogId:guid}", (Guid workspaceId, Guid backlogId, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.ReadAsync(workspaceId, token, backlogId)));
+        plan.MapPost("/changes", (Guid workspaceId, [FromBody] PlanChange request, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.SaveAsync(workspaceId, request, token))).RequireAuthorization("backlog.write");
+        plan.MapPost("/requirements", (Guid workspaceId, [FromBody] RequirementChange request, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.RequirementAsync(workspaceId, request, token))).RequireAuthorization("backlog.write", "designer.write");
+        plan.MapPost("/decisions", (Guid workspaceId, [FromBody] ReviewDecision request, HttpContext context, [FromServices] IBacklogOperations service, CancellationToken token) =>
+            Invoke(context, () => service.DecideAsync(workspaceId, request, token))).RequireAuthorization("backlog.write", "backlog.decide");
+
+        Task<IResult> Invoke<T>(HttpContext context, Func<Task<T>> execute) =>
+            ExecuteAsync(execute, context, onStorageFailure);
     }
 
-    private static async Task<IResult> Invoke<T>(Func<Task<T>> execute)
+    private static async Task<IResult> ExecuteAsync<T>(Func<Task<T>> execute, HttpContext context, Action<HttpContext, Exception>? onStorageFailure)
     {
         try
         {
@@ -61,13 +66,18 @@ public static class BacklogEndpoints
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
+            if (error is BacklogStorageException or WorkspaceStorageException or DesignerStorageException)
+            {
+                onStorageFailure?.Invoke(context, error);
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            }
+
             IResult? result = error switch
             {
                 PlanningException or DesignerValidationException => Results.BadRequest(),
                 BacklogNotFoundException or DesignerNotFoundException => Results.NotFound(),
                 BacklogConflictException or DesignerConflictException => Results.Conflict(),
                 BacklogAccessException => Results.StatusCode(StatusCodes.Status403Forbidden),
-                BacklogStorageException or WorkspaceStorageException or DesignerStorageException => Results.StatusCode(StatusCodes.Status503ServiceUnavailable),
                 _ => null
             };
             if (result is null)

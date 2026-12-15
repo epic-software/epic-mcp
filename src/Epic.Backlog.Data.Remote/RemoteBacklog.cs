@@ -103,6 +103,8 @@ internal sealed class RemoteBacklog(HostConnection host) : IBacklogOperations
         {
             case 400 or 422:
                 throw new PlanningException("The host rejected the planning data. Check the required fields and linked records.");
+            case 413:
+                throw new PlanningException("The planning request exceeds the host's size limit. Reduce the change before submitting it again.");
             case 403:
                 throw new BacklogAccessException("Access to the connected Backlog was refused.");
             case 404 when path.EndsWith("/catalog", StringComparison.Ordinal):
