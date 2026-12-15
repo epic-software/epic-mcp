@@ -34,7 +34,7 @@ The donut counts each requirement once in the selected scope. The bar on a gate 
 
 ## Connected storage
 
-- Configure `EPIC_HOSTED_URL` and `EPIC_HOSTED_CLIENT_ID` as for [connected Index](connected-mode-technical-design.md). The sign-in command uses the existing Index challenge on that host. Run the exact command returned by Epic if it needs a sign-in.
+- Follow [Hosted MCP setup](hosted-mcp.md#epic-on-windows) to configure `EPIC_HOSTED_URL` and `EPIC_HOSTED_CLIENT_ID`. The sign-in command uses the existing Index challenge on that host. Run the exact command returned by Epic if it needs a sign-in.
 - **Connected backlog** opens first. The host supplies its own workspace catalogue, requirements, scenarios and decisions. **Local backlog** is private to the installation. Choosing a local workspace with the same ID never synchronizes plans.
 - A failed host request leaves the connected page in error. Select local explicitly to work offline. A local workspace allow-list cannot constrain the host, so the server refuses a connected launch with `MCP_ALLOWED_WORKSPACES` set.
 - Read before editing. A plan edit sends the reviewed version and a new UUID. An identical retry returns the original receipt. Reusing the ID for another edit or actor conflicts. After an uncertain response retain the request and reconcile on the same host. Requirement edits use Designer wording versions. Read the current wording to reconcile an uncertain requirement edit.

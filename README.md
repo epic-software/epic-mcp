@@ -30,6 +30,7 @@ To check a download before you run it, use a tagged release asset and follow the
 
 | I want to… | Start here |
 | --- | --- |
+| Connect to hosted Epic MCP or use shared Backlog | [Hosted MCP setup](docs/hosted-mcp.md) |
 | Configure a client, select modules, or open the browser UI | [Client setup](docs/client-setup.md) |
 | Review a hosted pull request or read work items | [Provider access](docs/provider-access.md) |
 | Install from source, update, or recover an installation | [Setup options](ONBOARDING.md) |

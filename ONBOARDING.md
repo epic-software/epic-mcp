@@ -2,6 +2,10 @@
 
 Start with the [quick start](README.md#quick-start). Release packages include the .NET runtime. For Apple Silicon, use the [manual macOS setup](docs/macos-package.md).
 
+## Connect to a hosted Epic instance
+
+Follow [Hosted MCP setup](docs/hosted-mcp.md) for a direct remote connector or the Windows app with shared Index and Backlog. The standard installer registers a standalone server.
+
 ## Get an approved package
 
 For the internal Alpha, check the [Alpha handoff](https://github.com/epic-software/epic-mcp/issues/45) for the exact tag. The tested Designer candidate is [`main-45-1`](https://github.com/epic-software/epic-mcp/releases/tag/main-45-1); the older `main-42-1` package does not include Designer. Use the tag, not the asset filename alone.

@@ -16,6 +16,8 @@
 
 ## Connect a client
 
+For the hosted endpoint or shared Index and Backlog, use [Hosted MCP setup](hosted-mcp.md). It covers both the remote connector and the local program with browser sign-in.
+
 The release installer can register Epic with Codex, Claude Code, or Junie CLI after you choose the client from its menu. It also offers manual setup. When using an extracted package, [prepare a fresh database](#prepare-a-fresh-database) before registering the packaged host over stdio.
 
 | Setting | Packaged build | Source publish |
