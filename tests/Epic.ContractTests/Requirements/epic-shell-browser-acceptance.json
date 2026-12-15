@@ -2,7 +2,7 @@
   "requirements": {
     "connected-live-review": {
       "suite": "browser",
-      "description": "In connected Reviews a reviewer can select a Designer scenario, inspect the resolved rule and source scope, queue two checks, view frozen intent, start a separate rerun, keep a confirmed Finding private and approve its exact projection before it appears in Workspace findings."
+      "description": "In connected Reviews a reviewer can select a Designer scenario, inspect the resolved rule and source scope, expand the enrollment with the keyboard to copy a short setting name and full account, device and repository value, queue two checks, view frozen intent, start a separate rerun, keep a confirmed Finding private and approve its exact projection before it appears in Workspace findings."
     },
     "epic-shell-browser-header-navigation": {
       "suite": "browser",

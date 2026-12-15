@@ -312,7 +312,7 @@ function LiveReview({ context }: { context: PageContext }) {
             <p>Epic receives the scan identity, repository fingerprint, branch, commit and progress. Your private brief and Flags stay off the workspace.</p>
             <p>Queueing sends the selected files and brief to OpenAI ({preview.manifest.model}) for up to {preview.manifest.agents + 1} paid requests, including one independent code review. No tests are executed.</p>
             <details><summary>Device and repository enrollment</summary>
-              <code className="break-all text-xs">Reviews__Devices__{state?.account.owner}__{preview.fingerprint}__{preview.manifest.repository}=true</code>
+              <code className="break-all text-xs">Reviews__Devices__{state?.account.owner.slice(0, 8)}_{preview.fingerprint.slice(0, 12)}_{preview.manifest.repository.slice(0, 12)}={state?.account.owner}:{preview.fingerprint}:{preview.manifest.repository}</code>
             </details>
             {!state?.available && <p>Set OPENAI_API_KEY for the local Epic host and restart it before queueing.</p>}
           </div>
