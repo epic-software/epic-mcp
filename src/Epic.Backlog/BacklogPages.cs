@@ -72,7 +72,7 @@ internal static class BacklogPages
             Requirements = requirements,
             Plan = result.Plan with { Baselines = history },
             CurrentScope = current,
-            Page = start == 0 && next is null ? null : new(snapshot, start, total, next, fragment)
+            Page = cursor is null && next is null ? null : new(snapshot, start, total, next, fragment)
         };
 
         T[] Take<T>(T[] rows, int first, string section, Func<T, T>? normalize = null)

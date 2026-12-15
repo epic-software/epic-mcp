@@ -121,6 +121,43 @@ public sealed class ConnectedBacklogTests : IDisposable
     }
 
     /// <summary>
+    /// A large editing summary may be the only record. Its last fragment still has record offset zero.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-BLG01")]
+    public async Task Connector_LargePlanWithoutDetails_KeepsTheLastSummaryFragment(CancellationToken cancellationToken)
+    {
+        string shared = Path.Combine(_directory.Path, "items.db");
+        await Prepare(shared, cancellationToken);
+        await using WebApplication host = Server(shared);
+        await host.StartAsync(cancellationToken);
+        using IServiceScope scope = host.Services.CreateScope();
+        IBacklogOperations service = scope.ServiceProvider.GetRequiredService<IBacklogOperations>();
+        string description = new('é', 4_000);
+        for (int i = 0; i < 11; i++)
+        {
+            BacklogView current = await service.ReadAsync(Workspace, cancellationToken);
+            string id = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _ = await service.SaveAsync(Workspace, new(Guid.NewGuid(), current.Version,
+                Item: new(id, "Proposal", Description: description, Source: description, Acceptance: description, Prerequisite: description)), cancellationToken);
+        }
+
+        using var transport = new HostTransport(new Loopback(new Uri(host.Urls.Single())), TimeSpan.FromSeconds(30));
+        await using ServiceProvider client = ConnectedClient(transport);
+        IBacklogOperations connector = client.GetRequiredKeyedService<IBacklogOperations>(BacklogStorage.Connected);
+        BacklogView start = await connector.ReadPageAsync(Workspace, cancellationToken);
+        await Assert.That(start.Page?.Fragment?.Section).IsEqualTo("edit");
+        await Assert.That(start.Page?.Total).IsEqualTo(1);
+        BacklogView complete = await connector.ReadAsync(Workspace, cancellationToken);
+        await Assert.That(complete.Plan.Items.Length).IsEqualTo(11);
+        await Assert.That(complete.Plan.Items[^1].Description).IsEqualTo(description);
+        PlanReceipt saved = await connector.SaveAsync(Workspace, new(Guid.NewGuid(), complete.Version,
+            Item: new("last", "Next proposal")), cancellationToken);
+        await Assert.That(saved.Revision).IsEqualTo(12L);
+        await host.StopAsync(cancellationToken);
+    }
+
+    /// <summary>
     /// A connector must reject interrupted or redirected sequences before exposing a partial edit version.
     /// </summary>
     [Test]
@@ -151,10 +188,7 @@ public sealed class ConnectedBacklogTests : IDisposable
             .Answer(200, JsonSerializer.Serialize(summary, ModuleContract.Json))
             .Answer(200, JsonSerializer.Serialize(bad, ModuleContract.Json));
         using var transport = new HostTransport(remote, TimeSpan.FromSeconds(10));
-        var services = new ServiceCollection();
-        ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
-        LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue, ConnectedIndex.Settings).ConfigureServices(services);
-        await using ServiceProvider client = services.BuildServiceProvider();
+        await using ServiceProvider client = ConnectedClient(transport);
         IBacklogOperations connector = client.GetRequiredKeyedService<IBacklogOperations>(BacklogStorage.Connected);
 
         await Assert.That(() => connector.ReadAsync(Workspace, cancellationToken)).ThrowsExactly<BacklogStorageException>();
@@ -449,6 +483,14 @@ public sealed class ConnectedBacklogTests : IDisposable
     {
         await TestDatabase.CreateAsync(path, token);
         await CatalogSeed.EnsureRepositoryAsync(path, cancellationToken: token);
+    }
+
+    private ServiceProvider ConnectedClient(HostTransport transport)
+    {
+        var services = new ServiceCollection();
+        ConnectedIndex.Register(services, transport, new FixedHostTokens(ConnectedIndex.Token));
+        LocalBacklogModule.Create(Local, DesignerModule.AddCatalogue, ConnectedIndex.Settings).ConfigureServices(services);
+        return services.BuildServiceProvider();
     }
 
     private Task<CallToolResult> Invoke(HostTransport transport, string name, object args, CancellationToken token, string? allowed = null)
