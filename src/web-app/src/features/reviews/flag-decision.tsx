@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Button } from "@epic/web-ui/components/button"
+import { belowPageHeader } from "@epic/web-ui/chrome/page"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@epic/web-ui/components/dialog"
 
 import { canDecideFlag } from "./finding-navigation"
@@ -30,7 +31,7 @@ function focusDecisionResult(retry: HTMLButtonElement | null) {
   ;(retry ?? title)?.focus()
 }
 
-/** The verdict state of an open Flag. Its controls sit in the page header and its messages in the Flag article. */
+/** The verdict state of an open Flag. Its verdicts sit in the page header, and its messages and status check in the Flag article. */
 export function useFlagDecision(flag: ReviewRowViewModel | null, detailStatus: ReadStatus, attempt: Readonly<FlagDecisionAttempt> | undefined,
   onDecide: (id: string, verdict: FlagVerdict, expectedRevisionId: string) => Promise<FlagDecisionReceipt>) {
   const [state, setState] = useState(() => freshState(flag))
@@ -76,7 +77,7 @@ export type FlagDecisionState = ReturnType<typeof useFlagDecision>
 
 /** The verdict controls of a raised Flag. They sit in the page header, so they stay in reach at any scroll position. */
 export function FlagDecision({ decision }: { decision: FlagDecisionState }) {
-  const { flag, disabled, unconfirmed, saving, decide } = decision
+  const { flag, disabled, decide } = decision
   if (!flag) return null
 
   return <div role="group" aria-label="Flag decision" className="flex min-w-0 flex-wrap items-center gap-2">
@@ -102,19 +103,21 @@ export function FlagDecision({ decision }: { decision: FlagDecisionState }) {
       </DialogContent>
     </Dialog>
     <Button type="button" size="sm" disabled={disabled} onClick={() => void decide("Accepted")}>Accept</Button>
-    {unconfirmed && <Button ref={decision.retry} type="button" size="sm" variant="outline" disabled={saving !== undefined}
-      onClick={() => void decide(unconfirmed.verdict)}>
-      {saving ? "Checking..." : "Check decision status"}
-    </Button>}
   </div>
 }
 
-/** The status and error of a Flag decision. They sit in the Flag article, so they never cover its evidence. */
+/** The status, status check and error of a Flag decision. They sit in the Flag article, so the page header stays short and never covers its evidence. */
 export function FlagDecisionMessages({ decision }: { decision: FlagDecisionState }) {
-  const { unconfirmed, error } = decision
+  const { unconfirmed, error, saving, decide } = decision
   if (!unconfirmed && !error) return null
   return <div className="space-y-2 text-sm">
-    {unconfirmed && <p role="status">Decision unconfirmed. Check its status before choosing another verdict.</p>}
+    {unconfirmed && <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <p role="status">Decision unconfirmed. Check its status before choosing another verdict.</p>
+      <Button ref={decision.retry} type="button" size="sm" variant="outline" className={belowPageHeader} disabled={saving !== undefined}
+        onClick={() => void decide(unconfirmed.verdict)}>
+        {saving ? "Checking..." : "Check decision status"}
+      </Button>
+    </div>}
     {error && <p role="alert" className="wrap-anywhere text-destructive">{error}</p>}
   </div>
 }

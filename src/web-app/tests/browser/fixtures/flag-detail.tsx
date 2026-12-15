@@ -1,7 +1,10 @@
 import { resolveReviewLocation } from "../../review-route-fixture"
 import { EpicChrome } from "@epic/web-ui/chrome/epic-chrome"
+import { PageHeaderControls } from "@epic/web-ui/chrome/page"
+import { Button } from "@epic/web-ui/components/button"
 import { useRef, useState } from "react"
 import { ReviewProvider, ReviewsView } from "../../../src/features/reviews/reviews-view"
+import { WorkspaceControls } from "../../../src/shell/workspace-controls"
 import { useHash } from "@epic/web-ui/router"
 import type { WorkspaceReviewGateway } from "../../../src/features/reviews/review-gateway"
 import type { FlagSummary, FlagVerdict } from "../../../src/features/reviews/review-contracts"
@@ -24,12 +27,21 @@ export interface FlagDetailOptions {
   blockedLink: boolean
   /** The evidence holds a code excerpt and a run output that are each one long line, and a reproduction plan with a long URL. */
   longEvidence: boolean
+  /** The page header holds the project controls of a chat on its project default workspace, in a host that offers fullscreen. */
+  projectControls: boolean
 }
+
+type Selection = Parameters<typeof WorkspaceControls>[0]["selection"]
+
+const projectControls = <WorkspaceControls workspace={workspace} linkContext={{ authority: "test", threadId: "thread", projectId: "project" }}
+  canLinkWorkspaces showWorkspaceLinks blocked={false} selection={{ source: "project", transition: { phase: "idle" } } as unknown as Selection}
+  displayControl={<Button variant="ghost" size="sm">Fullscreen</Button>} />
 
 export function flagDetailOptions(params: URLSearchParams): FlagDetailOptions {
   return { readError: params.has("readError"), decisionLost: params.has("decisionLost"),
     groupOrder: params.has("groupOrder"), legacyArchive: params.has("legacyArchive"),
-    hostedCommit: params.has("hostedCommit"), blockedLink: params.has("blockedLink"), longEvidence: params.has("longEvidence") }
+    hostedCommit: params.has("hostedCommit"), blockedLink: params.has("blockedLink"), longEvidence: params.has("longEvidence"),
+    projectControls: params.has("projectControls") }
 }
 
 const flagRevision = { ...revision, id: "flag-revision", title: "Retry drops the payload" }
@@ -101,10 +113,10 @@ export function FlagDetails({ options }: { options: FlagDetailOptions }) {
     }
   })
   return <>
-    <EpicChrome home="#/workspace/review" navigation={[]}>
+    <PageHeaderControls.Provider value={options.projectControls ? projectControls : null}><EpicChrome home="#/workspace/review" navigation={[]}>
       <ReviewProvider hash={hash || "#/workspace/review"} gateway={gateway} workspace={workspace}
         location={resolveReviewLocation(hash || "#/workspace/review")}><ReviewsView /></ReviewProvider>
-    </EpicChrome>
+    </EpicChrome></PageHeaderControls.Provider>
     <output aria-label="Decision requests" hidden>{JSON.stringify(requests)}</output>
     <output aria-label="Opened link" hidden>{openedLink}</output>
   </>

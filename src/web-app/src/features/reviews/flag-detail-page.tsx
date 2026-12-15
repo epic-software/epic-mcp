@@ -6,6 +6,8 @@ import { ProviderLink } from "@epic/web-ui/components/provider-link"
 import { ChainDetails, CitationDetails, ReproductionDetails } from "./review-evidence"
 import { SeverityBadge } from "./review-primitives"
 import { Badge } from "@epic/web-ui/components/badge"
+import { belowPageHeader } from "@epic/web-ui/chrome/page"
+import { cn } from "@epic/web-ui/utils"
 import { Button } from "@epic/web-ui/components/button"
 import { Card, CardContent, CardHeader } from "@epic/web-ui/components/card"
 import { Separator } from "@epic/web-ui/components/separator"
@@ -57,7 +59,7 @@ export function FlagDetailPage({ flag, detailStatus, decisionMessages, openLink,
           <SeverityBadge severity={content.severity} />
           <Badge variant="outline">{flag.flagState}</Badge>
         </div>
-        <h1 id="flag-title" tabIndex={-1} className="wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl">{content.title}</h1>
+        <h1 id="flag-title" tabIndex={-1} className={cn("wrap-anywhere text-3xl leading-tight font-semibold tracking-tight sm:text-4xl", belowPageHeader)}>{content.title}</h1>
       </header>
       {decisionMessages}
 

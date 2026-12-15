@@ -171,24 +171,40 @@ test("Dismiss names the Flag and asks before it records the verdict", async ({ p
   ])
 })
 
-test("a lost Dismiss response keeps its messages in the Flag article and focuses the status check", async ({ page }) => {
+test("a lost Dismiss response puts the status check beside its message in the Flag article, below the page header", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 220 })
   await page.emulateMedia({ reducedMotion: "reduce" })
-  await page.goto("/?mode=flag-detail&decisionLost&longEvidence" + flagRoute)
-  await page.getByRole("button", { name: "Dismiss", exact: true }).click()
+  await page.goto("/?mode=flag-detail&decisionLost&longEvidence&projectControls" + flagRoute)
+  const decision = page.getByRole("group", { name: "Flag decision" })
+  const header = page.locator("header").filter({ has: page.getByRole("navigation", { name: "breadcrumb" }) })
+  const headerBottom = () => header.evaluate(node => node.getBoundingClientRect().bottom)
+  await expect(page.getByRole("button", { name: "Set project default", exact: true })).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await decision.getByRole("button", { name: "Dismiss", exact: true }).click()
   await page.getByRole("dialog").getByRole("button", { name: "Dismiss Flag", exact: true }).click()
-  const check = page.getByRole("button", { name: "Check decision status", exact: true })
-  await expect(check).toBeFocused()
+
+  // A browser centers what it focuses, which at this size is under the header.
   const article = page.getByRole("article")
+  const check = article.getByRole("button", { name: "Check decision status", exact: true })
+  await expect(check).toBeFocused()
+  await expect(check).toBeInViewport({ ratio: 1 })
+  expect((await check.boundingBox())?.y).toBeGreaterThanOrEqual(await headerBottom())
   await expect(article.getByRole("status").filter({ hasText: "Decision unconfirmed." })).toHaveText("Decision unconfirmed. Check its status before choosing another verdict.")
   await expect(article.getByRole("alert")).toHaveText("Decision response lost")
-  await expect(page.getByRole("group", { name: "Flag decision" }).getByRole("status")).toHaveCount(0)
+  await expect(decision.getByRole("status")).toHaveCount(0)
+  await expect(decision.getByRole("button", { name: "Check decision status", exact: true })).toHaveCount(0)
 
   // At the end of the page, the sticky header leaves the last evidence in view.
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-  const header = await page.getByRole("group", { name: "Flag decision" }).evaluate(node => node.closest("header")?.getBoundingClientRect().bottom ?? Infinity)
   const sources = await article.locator("section").last().evaluate(node => node.getBoundingClientRect().bottom)
-  expect(sources).toBeGreaterThan(header + 16)
+  expect(sources).toBeGreaterThan(await headerBottom() + 16)
+
+  // The settled check moves focus to the Flag title, which also lands below the header.
+  await check.click()
+  const title = page.locator("#flag-title")
+  await expect(title).toBeFocused()
+  await expect(title).toBeInViewport({ ratio: 1 })
+  expect((await title.boundingBox())?.y).toBeGreaterThanOrEqual(await headerBottom())
 })
 
 for (const width of [320, 390, 1440]) {

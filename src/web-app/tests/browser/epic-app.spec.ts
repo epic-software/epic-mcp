@@ -2097,7 +2097,8 @@ test("a Finding opened from a scrolled list starts at the top and keeps its reco
   await frame.evaluate(() => window.scrollTo(0, 200))
   const navigation = app.getByRole("navigation", { name: "Finding navigation" })
   expect(await navigation.evaluate(element => element.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0)
-  await expect(app.getByRole("complementary", { name: "Finding record" })).toHaveCSS("top", "64px")
+  // 1rem below the page header, which is 49 px tall with its border.
+  await expect(app.getByRole("complementary", { name: "Finding record" })).toHaveCSS("top", "65px")
 })
 
 test("a paused uncertain Index upload stays recoverable when keeping drafts", async ({ page }) => {
