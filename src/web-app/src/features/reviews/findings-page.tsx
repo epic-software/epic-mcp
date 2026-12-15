@@ -1,6 +1,7 @@
 import { DraftGuard, followPage, PageNavigation } from "@epic/web-ui/chrome/leave-guard"
 import { WorkspaceDialogSelect } from "@epic/web-ui/components/app-breadcrumbs"
 import { navigateHash } from "@epic/web-ui/router"
+import { WorkspaceFindingsAction } from "./live-review"
 import { FindingQuickviewComment } from "./finding-quickview-comment"
 import type { CommentAttempt } from "./comment-attempt"
 import type { FindingCommentReceipt, PostFindingComment } from "./review-contracts"
@@ -257,6 +258,7 @@ export function FindingsPage({
             Repository review
           </p>
         </div>
+        <WorkspaceFindingsAction />
       </div>
       <Tabs
         value={collection}

@@ -27,6 +27,7 @@ const scan = shape({
 })
 const preview = shape({ manifest, intent, fingerprint: text })
 const liveResult = shape({
+  excerpt: optional(nullable(shape({ firstLine: number, line: number, lines: list(text) }))),
   account, repositories: list(shape({ id: text, name: text })), model: text, available: flag,
   scans: optional(nullable(list(scan))), sources: optional(nullable(list(pin))), preview: optional(nullable(preview)),
   shared: optional(nullable(list(shape({ finding, publishedAt: text })))),
@@ -39,7 +40,7 @@ export const liveParsers = { reviews_live_read: liveResult, reviews_live_apply: 
 
 export function liveTools(bridge: ToolBridge, workspaceId: string) {
   const { scoped } = workspaceToolClient(bridge, liveParsers, workspaceId)
-  return (action: "read" | "shared" | "sources" | "preview" | "queue" | "stop" | "publish", args: Record<string, unknown> = {}, signal?: AbortSignal) => {
+  return (action: "read" | "excerpt" | "shared" | "sources" | "preview" | "queue" | "stop" | "publish", args: Record<string, unknown> = {}, signal?: AbortSignal) => {
     const input = { request: { ...args, action } }
     return action === "queue" || action === "stop" || action === "publish"
       ? scoped("reviews_live_apply", input, signal)

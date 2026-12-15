@@ -22,7 +22,7 @@
     },
     "connected-review-execution": {
       "suite": "contract",
-      "description": "Connected Reviews resolve versioned Designer, Index and Backlog references, freeze a clean Git snapshot without consuming MCP input, and keep flags and independent verification private until explicit approval. A configured Codex CLI uses a fresh read-only session per check without API keys. Only completed, attributable turns without tool events qualify. Dirty or changed source prevents verification. Local scan history retains the acknowledged start, independent verification start and end times for the activity monitor, including failed runs. The live controls are app-only."
+      "description": "Connected Reviews resolve versioned Designer, Index and Backlog references, freeze a clean Git snapshot without consuming MCP input, and keep flags and independent verification private until explicit approval. A configured Codex CLI uses a fresh read-only session per check without API keys. Only completed, attributable turns without tool events qualify. Dirty or changed source prevents verification. Local scan history retains the acknowledged start, independent verification start and end times for the activity monitor, including failed runs. The app-only controls resolve up to two local lines on each side of the reported line from a private confirmed or approved workspace finding, using its proof hash, repository identity and pinned Git revision. A different repository, missing source or stale proof never substitutes current file contents. No excerpt is part of the approval or shared record."
     },
     "designer-scenario-flows": {
       "suite": "contract",

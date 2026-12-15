@@ -14,11 +14,11 @@ internal sealed partial class LiveReviewTools(LiveReviews live, ICapabilityAutho
 {
     /// <summary>Reads the current owner's private state or an authorized source preview.</summary>
     /// <param name="workspaceId">The local workspace holding the checkout.</param>
-    /// <param name="request">A read, shared, sources or preview command.</param>
+    /// <param name="request">A read, shared, excerpt, sources or preview command.</param>
     /// <param name="cancellationToken">Ends the read.</param>
     [McpServerTool(Name = "reviews_live_read", Title = "Read Live review", ReadOnly = true, Destructive = false,
         Idempotent = true, OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(LiveResult))]
-    [Description("Reads private review scans, approved workspace findings, available sources or a resolved intent preview.")]
+    [Description("Reads private review scans, approved workspace findings, local committed excerpts, available sources or a resolved intent preview.")]
     public partial Task<CallToolResult> ReadAsync(Guid workspaceId, LiveCommand request, CancellationToken cancellationToken) =>
         InvokeAsync(workspaceId, request, false, cancellationToken);
 

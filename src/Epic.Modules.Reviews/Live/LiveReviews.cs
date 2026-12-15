@@ -23,7 +23,12 @@ internal sealed record PreparedScan(ScanManifest Manifest, ReviewIntent Intent, 
 
 /// <summary>Live state comes from private checkpoints and the separately authorized workspace list.</summary>
 internal sealed record LiveResult(ReviewAccount Account, CheckoutChoice[] Repositories, string Model, bool Available,
-    ReviewScan[]? Scans = null, ContextPin[]? Sources = null, PreparedScan? Preview = null, PublishedReview[]? Shared = null);
+    ReviewScan[]? Scans = null, ContextPin[]? Sources = null, PreparedScan? Preview = null, PublishedReview[]? Shared = null)
+{
+    /// <summary>Source is returned only to an explicit local read. The signed projection stays unchanged.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ReviewExcerpt? Excerpt { get; init; }
+}
 
 /// <summary>One initiating PC owns execution. The connected service owns queue acceptance and promotion receipts.</summary>
 internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSources sources, ReviewCheckout checkout,
@@ -49,6 +54,15 @@ internal sealed class LiveReviews(ReviewHost host, ReviewDevice device, ReviewSo
                 return Read();
             case "shared":
                 return result with { Shared = await host.SharedAsync(account, token) };
+            case "excerpt":
+                SharedReview? recorded = journal.Read(scope, id).SingleOrDefault()?.Finding ??
+                    (await host.SharedAsync(account, token)).SingleOrDefault(entry => entry.Finding.ScanId == id)?.Finding;
+                if (recorded == null || recorded.WorkspaceId != account.WorkspaceId || recorded.ProofHash != request.Digest)
+                {
+                    throw new ReviewValidationException("The selected finding is no longer available.");
+                }
+
+                return result with { Excerpt = await checkout.ExcerptAsync(workspace, recorded, token) };
             case "sources":
                 return result with { Sources = await sources.ResolveAsync(request.Source!, workspace, account.WorkspaceId, token) };
             case "preview" or "queue":

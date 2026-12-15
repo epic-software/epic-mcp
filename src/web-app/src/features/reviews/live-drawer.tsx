@@ -1,10 +1,11 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react"
-import { ArrowRight, ChevronRight, GitBranch, RotateCcw } from "lucide-react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { ArrowRight, BadgeCheck, Bot, ChevronRight, CircleCheck, CircleHelp, CloudUpload, FileCode2, Flag, GitBranch, Quote, RotateCcw, ShieldCheck } from "lucide-react"
+import { Badge } from "@epic/web-ui/components/badge"
 import { Button } from "@epic/web-ui/components/button"
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "../../components/ui/sheet"
 import { ActivityLog, RunStatus } from "./live-activity"
 import { inProgress } from "./live-timeline"
-import type { Pin, Preview, Scan } from "./live-tools"
+import type { LiveState, liveTools, Pin, Preview, Scan } from "./live-tools"
 
 const moment = (value: string) => new Date(value).toLocaleString("en-GB", {
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "UTC",
@@ -120,57 +121,131 @@ export function RunDetails({ scan, inspect }: { scan: Scan; inspect: () => void 
   </>
 }
 
-export function Evidence({ scan, index, proceed }: { scan: Scan; index: number; proceed: () => void }) {
+type Finding = NonNullable<Scan["finding"]>
+type LiveApi = ReturnType<typeof liveTools>
+
+function Summary({ title, impact, status, caption }: { title: string; impact: string; status: string; caption: ReactNode }) {
+  const Icon = status === "Promoted" ? CloudUpload : status === "Verified" ? BadgeCheck :
+    status === "Flag" ? Flag : status === "Inconclusive" ? CircleHelp : CircleCheck
+  return <section className="finding-summary">
+    <div className="finding-eyeline">
+      <Badge variant="ghost" className="outcome" data-status={status}><Icon aria-hidden="true" />{status}</Badge>
+      {caption}
+    </div>
+    <h3>{title}</h3>
+    {impact && impact !== title && <ShortText text={impact} />}
+  </section>
+}
+
+function ShortText({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false)
+  const long = text.length > 230 || text.split("\n").length > 4
+  return <div className="short-text">
+    <p className={long && !expanded ? "line-clamp-3" : undefined}>{text}</p>
+    {long && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+      {expanded ? "Show less" : "Show more"}
+    </button>}
+  </div>
+}
+
+function SourceLocation({ value }: { value: string }) {
+  return <div className="source-location"><FileCode2 size={16} aria-hidden="true" /><code>{value}</code></div>
+}
+
+function LocalExcerpt({ api, finding, showLocation = true }: { api: LiveApi; finding: Finding; showLocation?: boolean }) {
+  const [excerpt, setExcerpt] = useState<LiveState["excerpt"]>()
+  useEffect(() => {
+    const controller = new AbortController()
+    void api("excerpt", { scanId: finding.scanId, digest: finding.proofHash }, controller.signal).then(result => {
+      if (!controller.signal.aborted) setExcerpt(result.excerpt ?? null)
+    }).catch(() => { if (!controller.signal.aborted) setExcerpt(null) })
+    return () => controller.abort()
+  }, [api, finding.scanId, finding.proofHash])
+  if (!excerpt) return <div>
+    {showLocation && <SourceLocation value={finding.location} />}
+    <small className="code-note">{excerpt === null ?
+      "Code unavailable on this PC at the reviewed commit." : "Reading committed code…"}</small>
+  </div>
+  return <figure className="local-code">
+    <figcaption>{showLocation ? <SourceLocation value={finding.location} /> : <span>Reviewed code</span>}<span>Local only</span></figcaption>
+    <pre tabIndex={0} aria-label="Local code at the reviewed commit"><code>{excerpt.lines.map((line, i) => {
+      const n = excerpt.firstLine + i
+      return <span key={n} className="source-line" data-selected={n === excerpt.line}>
+        <span aria-hidden="true">{n}</span>{line}
+      </span>
+    })}</code></pre>
+  </figure>
+}
+
+export function Evidence({ scan, index, proceed, api }: { scan: Scan; index: number; proceed: () => void; api: LiveApi }) {
   const report = scan.assignments[index]
   if (!report) return null
   const selected = index === scan.assignments.findIndex(item => item?.verdict === "flag")
   const proof = selected ? scan.verification : null
   const finding = selected && scan.finding
-  const label = report.verdict !== "flag" ? "Agent report · no Flag" : finding ?
-    scan.publishedAt ? "Promoted Finding · evidence stays private" : "Local Finding · independently confirmed" :
-    proof?.result.verdict === "refuted" ? "Local Flag · ruled out" : "Unverified local Flag"
+  const status = report.verdict !== "flag" ? "No flag" : finding ? scan.publishedAt ? "Promoted" : "Verified" :
+    proof?.result.verdict === "refuted" ? "Ruled out" : proof ? "Inconclusive" : "Flag"
   return <>
-    <span className="notice">{label}</span>
-    <section><h3>Review question</h3><p>{scan.intent.question}</p></section>
-    <section><h3>Observation</h3><p>{report.title}</p>{report.impact && <p>{report.impact}</p>}</section>
-    {report.file && <section><h3>Source on this PC</h3><p>{report.file} · Line {report.line}</p></section>}
-    <section><h3>Investigator evidence</h3>
-      <p>{report.evidence || "No violation reported."}</p>
-      <p>Agent {index + 1} · {report.model} · {moment(report.finished)}</p>
-    </section>
-    {report.control && <section><h3>Counterexample</h3><p>{report.control}</p></section>}
-    {proof && <>
-      <section><h3>Independent check · {proof.result.verdict}</h3><p>{proof.result.evidence}</p></section>
-      {proof.result.control && <section><h3>Control</h3><p>{proof.result.control}</p></section>}
-      <Facts rows={[
-        ["Verifier", proof.result.model], ["Checked", moment(proof.result.finished)],
-        ["Branch", <Branch name={proof.branch} />], ["Execution", "Clean before and after · committed files only"],
-        ["HEAD", <code className="commit-sha">{proof.head}</code>], ["Tree", proof.tree],
-      ]} />
-    </>}
-    {!selected && report.verdict === "flag" && <p>Only the first flag in assignment order gets an independent check in this pilot.</p>}
+    <Summary title={report.title || "Agent report"} impact={report.impact} status={status}
+      caption={<span><Bot size={15} aria-hidden="true" /> Agent {index + 1} · {report.model}</span>} />
+    {finding ? <LocalExcerpt key={finding.findingId} api={api} finding={finding} /> :
+      report.file && <SourceLocation value={report.file + ":" + report.line} />}
+    {proof ? <section className="verification" data-verdict={proof.result.verdict}>
+      <h3><ShieldCheck size={16} aria-hidden="true" />Independent check · {proof.result.verdict}</h3>
+      <ShortText text={proof.result.evidence} />
+      <small>{proof.result.model} · {moment(proof.result.finished)}</small>
+    </section> : report.verdict === "flag" && <p className="code-note">
+      {inProgress(scan) ? "Awaiting independent verification." : selected ?
+        "No independent result recorded." : "Only the first flag in assignment order gets an independent check in this pilot."}
+    </p>}
+    <blockquote className="review-question">
+      <strong><Quote size={14} aria-hidden="true" />Your review question</strong>
+      <ShortText text={scan.intent.question} />
+    </blockquote>
+    <div className="evidence-folds">
+      <details>
+        <summary>Investigator evidence</summary>
+        <p>{report.evidence || "No violation reported."}</p>
+        {report.control && <p><b>Control</b> · {report.control}</p>}
+        <small>{report.model} · {moment(report.finished)}</small>
+      </details>
+      {proof && <details>
+        <summary>Verification record</summary>
+        {proof.result.control && <p><b>Control</b> · {proof.result.control}</p>}
+        <Facts rows={[
+          ["Verifier", proof.result.model], ["Checked", moment(proof.result.finished)],
+          ["Branch", <Branch name={proof.branch} />], ["Execution", "Clean before and after · committed files only"],
+          ["HEAD", <code className="commit-sha">{proof.head}</code>], ["Tree", proof.tree],
+        ]} />
+      </details>}
+    </div>
     {finding && <Button className="primary" onClick={proceed}>{scan.publishedAt ? "Workspace receipt" : "Preview promotion"} <ArrowRight /></Button>}
   </>
 }
 
-export function Projection({ finding, workspace, publishedAt }: {
-  finding: NonNullable<Scan["finding"]>; workspace: string; publishedAt?: string
+export function Projection({ finding, workspace, publishedAt, api, owner }: {
+  finding: Finding; workspace: string; publishedAt?: string; api: LiveApi; owner?: string
 }) {
   return <>
-    {publishedAt ? <span role="status" className="notice">Shared in {workspace} · {moment(publishedAt)}</span> :
-      <span className="notice">Everyone with Reviews access in {workspace} can read this Finding once you approve it.</span>}
-    <h3>{finding.title}</h3>
-    <p>{finding.impact}</p>
+    <Summary title={finding.title} impact={finding.impact} status={publishedAt ? "Promoted" : "Verified"}
+      caption={publishedAt ? <span role="status">Shared in {workspace} · {moment(publishedAt)}</span> :
+        <span>Private · Awaiting approval</span>} />
+    {!publishedAt && <p className="notice">Members with Reviews access in {workspace} can read this Finding once you approve it.</p>}
     <Facts rows={[
-      ["Destination", workspace + " · " + finding.workspaceId],
-      ["Source", finding.location], ["Branch", <Branch name={finding.branch} />], ["HEAD", <code className="commit-sha">{finding.head}</code>],
-      ["Initiated by", finding.owner], ["Investigator", finding.investigator],
-      ["Verification", finding.verifier + " · " + moment(finding.verifiedAt)],
-      ["Origin", "Scan " + finding.scanId], ["Proof", finding.proofHash],
+      ["Source", <SourceLocation value={finding.location} />],
+      ["Branch", <Branch name={finding.branch} />],
+      ["HEAD", <code className="commit-sha">{finding.head}</code>],
+      ["Investigator", finding.investigator],
+      ["Initiated by", finding.owner === owner ? "You" : "Workspace member"],
     ]} />
+    {publishedAt && <LocalExcerpt showLocation={false} key={finding.findingId} api={api} finding={finding} />}
+    <section className="verification">
+      <h3><ShieldCheck size={16} aria-hidden="true" />Independently verified</h3>
+      <p>{finding.verifier} · {moment(finding.verifiedAt)}</p>
+    </section>
     <details><summary>All fields sent to Epic</summary><pre>{JSON.stringify(finding, null, 2)}</pre></details>
     {!publishedAt && <section><h3>Stays private</h3>
-      <p>Your review question, pinned context, other observations, full evidence and source files stay out of the shared record.</p>
+      <p>Your question, context, other observations, full evidence and source code.</p>
     </section>}
   </>
 }

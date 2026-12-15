@@ -12,6 +12,10 @@ export function liveReviewTools(follow = false, failed = false): Record<string, 
   const reply: Tool = args => {
     const command = args?.request as { action: string; digest?: string; scanId?: string }
     const ok = (structuredContent: Record<string, unknown>) => ({ content: [], structuredContent })
+    if (command.action === "excerpt" && command.scanId === scan.manifest.scanId && command.digest === scan.finding.proofHash)
+      return ok({ ...empty, excerpt: follow ? null : { firstLine: 1, line: 1, lines: [
+        "bool Allow(bool dispatched) => true;", "bool IsPending(Order order) => !order.Dispatched;",
+      ] } })
     if (command.action === "sources") return ok({ ...empty, sources: scan.intent.context })
     if (command.action === "preview") return ok({ ...empty, preview: { manifest: scan.manifest, intent: scan.intent, fingerprint: "key" } })
     if (command.action === "queue" && command.digest === scan.manifest.digest) queued = true
@@ -29,7 +33,7 @@ export function liveReviewTools(follow = false, failed = false): Record<string, 
       const n = ++reads
       if (n > 3) return ok(completed)
       const phase = n === 1 ? "Running" : n === 2 ? "Investigating" : "Verifying"
-      return ok({ ...completed, scans: [{ ...scan, step: { sequence: n, phase, completed: n - 1 },
+      return ok({ ...completed, scans: [{ ...scan, manifest: { ...scan.manifest, model: "review-latest" }, step: { sequence: n, phase, completed: n - 1 },
         timing: { running: scan.queuedAt, verifying: n === 3 ? scan.verification.result.started : null },
         assignments: [n > 2 ? scan.assignments[0] : null, n > 1 ? scan.assignments[1] : null], verification: null, finding: null }] })
     }

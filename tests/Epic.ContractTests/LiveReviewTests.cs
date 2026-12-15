@@ -74,10 +74,7 @@ public sealed class LiveReviewTests
         await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "bool Allow(bool dispatched) => true;\r\n", cancellationToken);
         await GitAsync(folder, cancellationToken, "add", "Rules.cs");
         await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-m", "Seed");
-        foreach (string file in Directory.EnumerateFiles(Path.Combine(folder, ".git", "objects"), "*", SearchOption.AllDirectories))
-        {
-            File.SetAttributes(file, FileAttributes.Normal);
-        }
+        MakeGitObjectsWritable(folder);
 
         await using ServiceProvider services = new ServiceCollection().AddReviewsPersistence(database).BuildServiceProvider();
         ScanJournal journal = services.GetRequiredService<ScanJournal>();
@@ -159,9 +156,41 @@ public sealed class LiveReviewTests
         LiveResult repeated = await live.ExecuteAsync(local, publish, cancellationToken);
         await Assert.That(repeated.Scans!.Single().PublishedAt.HasValue).IsTrue();
         await Assert.That(api.Promotions).IsEqualTo(1);
+        var excerpt = new LiveCommand("excerpt", scanId, Digest: scan.Finding!.ProofHash);
+        await Assert.That(async () => await live.ExecuteAsync(local, excerpt with { Digest = "other" }, cancellationToken))
+            .Throws<ReviewValidationException>();
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "changed since verification\r\n", cancellationToken);
+        LiveResult localResult = await live.ExecuteAsync(local, excerpt, cancellationToken);
+        await Assert.That(localResult.Excerpt!.Lines.Single()).IsEqualTo("bool Allow(bool dispatched) => true;");
+        await Assert.That(localResult.Excerpt.FirstLine).IsEqualTo(1);
+        await Assert.That(localResult.Excerpt.Line).IsEqualTo(1);
+        await Assert.That(localResult.Scans).IsNull();
+        await Assert.That(localResult.Shared).IsNull();
+        await Assert.That(api.Leaked).IsFalse();
+        await GitAsync(folder, cancellationToken, "restore", "--", "Rules.cs");
         LiveResult rerun = await live.ExecuteAsync(local, draft with { ScanId = Guid.NewGuid(), ParentId = scanId, Question = "Changed" }, cancellationToken);
         await Assert.That(rerun.Preview!.Manifest.ParentId).IsEqualTo(scanId);
         await Assert.That(rerun.Preview.Intent.Question).IsEqualTo("Changed");
+
+        await File.WriteAllTextAsync(Path.Combine(folder, "Rules.cs"), "first\r\nsecond\r\nthird\r\nchanged after promotion\r\nfifth\r\nsixth\r\nlast\r\n", cancellationToken);
+        await GitAsync(folder, cancellationToken, "-c", "user.name=Review", "-c", "user.email=review@example.test", "commit", "-am", "New head");
+        MakeGitObjectsWritable(folder);
+        await Assert.That(await checkout.ExcerptAsync(local, scan.Finding with { Location = "Rules.cs:999" }, cancellationToken)).IsNull();
+        await Assert.That(await checkout.ExcerptAsync(local, scan.Finding with { Location = "../Rules.cs:1" }, cancellationToken)).IsNull();
+        SourceTree newer = await checkout.CaptureAsync(local, repository, ["Rules.cs"], cancellationToken);
+        ReviewExcerpt? middle = await checkout.ExcerptAsync(local, scan.Finding with { Head = newer.Head, Location = "Rules.cs:4" }, cancellationToken);
+        await Assert.That(middle!.FirstLine).IsEqualTo(2);
+        await Assert.That(middle.Line).IsEqualTo(4);
+        await Assert.That(string.Join("|", middle.Lines)).IsEqualTo("second|third|changed after promotion|fifth|sixth");
+        api.Reader = "another member";
+        LiveResult sharedResult = await live.ExecuteAsync(local, excerpt, cancellationToken);
+        await Assert.That(sharedResult.Excerpt!.Lines.Single()).IsEqualTo("bool Allow(bool dispatched) => true;");
+        await Assert.That(sharedResult.Scans).IsNull();
+        await Assert.That(sharedResult.Account.Owner).IsEqualTo(api.Reader);
+        await GitAsync(folder, cancellationToken, "remote", "set-url", "origin", "https://example.test/other/repo.git");
+        await Assert.That((await live.ExecuteAsync(local, excerpt, cancellationToken)).Excerpt).IsNull();
+        await Assert.That(api.Promotions).IsEqualTo(1);
+        await Assert.That(model.Calls).IsEqualTo(3);
     }
 
     /// <summary>Live tools are registered only for a connected app.</summary>
@@ -173,6 +202,14 @@ public sealed class LiveReviewTests
         module.AttachToApp(WorkspaceModule.AppUri);
         IReadOnlyList<ModelContextProtocol.Protocol.Tool> tools = await ToolSurface.ListAsync(module, cancellationToken: cancellationToken);
         await Assert.That(tools.Count(x => x.Name.StartsWith("reviews_live_", StringComparison.Ordinal))).IsEqualTo(2);
+    }
+
+    private static void MakeGitObjectsWritable(string folder)
+    {
+        foreach (string file in Directory.EnumerateFiles(Path.Combine(folder, ".git", "objects"), "*", SearchOption.AllDirectories))
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
     }
 
     private static async Task GitAsync(string folder, CancellationToken token, params string[] args)
@@ -301,6 +338,10 @@ public sealed class LiveReviewTests
     {
         private readonly ReviewAccount _account = new(new Guid("50000000-0000-0000-0000-000000000005"), "owner");
         private Guid _id;
+        private PublishedReview? _published;
+
+        /// <summary>A second member cannot read the first member's journal.</summary>
+        internal string Reader { get; set; } = "owner";
 
         /// <summary>Approval is the only request allowed to contain a Finding.</summary>
         internal int Promotions { get; private set; }
@@ -314,13 +355,21 @@ public sealed class LiveReviewTests
             string path = request.RequestUri!.AbsolutePath;
             if (path == "/api/reviews/v1/catalog")
             {
-                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_account) };
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(_account with { Owner = Reader }) };
             }
 
-            string body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            string body = request.Content == null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
             ScanStep step;
             if (path.EndsWith("/findings", StringComparison.Ordinal))
             {
+                if (request.Method == HttpMethod.Get)
+                {
+                    return new(HttpStatusCode.OK) { Content = JsonContent.Create(_published == null ? Array.Empty<PublishedReview>() : new[] { _published }) };
+                }
+
+                Approval approval = JsonSerializer.Deserialize<Approval>(body, JsonSerializerOptions.Web)!;
+                _published = new(approval.Finding, DateTimeOffset.UtcNow);
+                Leaked |= body.Contains("bool Allow", StringComparison.Ordinal) || body.Contains("True for dispatched", StringComparison.Ordinal);
                 Promotions++;
                 step = new(6, "Published", 2);
             }
