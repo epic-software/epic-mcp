@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react"
-import { Activity, ArrowRight, BadgeCheck, ChevronRight, CircleCheck, Clock3, FileLock2, Flag, GitBranch, GitCommitHorizontal, LockKeyhole, Plus, RefreshCw, RotateCcw, Square, Users } from "lucide-react"
+import { Activity, ArrowRight, BadgeCheck, ChevronRight, CircleCheck, CloudUpload, Clock3, FileLock2, Flag, GitBranch, GitCommitHorizontal, LockKeyhole, Plus, RefreshCw, RotateCcw, Square, Users } from "lucide-react"
 import { Monitor } from "./live-monitor"
-import { checkpoints, inProgress, utc } from "./live-timeline"
+import { inProgress } from "./live-timeline"
 import { page, type EpicFeature, type PageContext } from "@epic/web-ui/contracts"
 import { Page } from "@epic/web-ui/chrome/page"
 import { Button } from "@epic/web-ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@epic/web-ui/components/dialog"
+import { Evidence, Intent, Projection, ReviewDrawer, RunDetails, Source } from "./live-drawer"
 import { href, route } from "@epic/web-ui/router"
 import { errorMessage } from "@epic/web-ui/tools"
 import { liveTools, type LiveState, type Pin, type Preview, type Scan } from "./live-tools"
@@ -32,39 +32,22 @@ const date = (value: string) => new Date(value).toLocaleString()
 const same = (a: Pin, b: Pin) => a.source === b.source && a.key === b.key
 const id = (pin: Pin) => `${pin.source}/${pin.key}`
 
-function Brief({ intent }: { intent: Scan["intent"] }) {
-  return <div className="space-y-3 text-sm">
-    <strong>{intent.question}</strong>
-    {intent.checks.map((check, index) => <p key={check}>Agent {index + 1} · {check}</p>)}
-    <div className="rounded-lg bg-muted p-3 font-mono text-xs">{intent.files.map(file => <div key={file}>{file}</div>)}</div>
-    {intent.context.map(pin => <details key={id(pin)} open>
-      <summary>{pin.source} · {pin.title}</summary>
-      <small>{pin.key} · {pin.revision}</small>
-      <p className="mt-2 whitespace-pre-wrap">{pin.text}</p>
-    </details>)}
-  </div>
+type ScanView = "run" | "intent" | "stop" | "promotion" | number
+type Panel = { view: ScanView; scan: Scan } | { view: "draft"; edit: Draft } |
+  { view: "receipt"; finding: NonNullable<Scan["finding"]>; publishedAt: string } | { view: "about" }
+
+const titles = {
+  run: "Run details", intent: "Frozen review intent", stop: "Stop active work?", promotion: "Promote this Finding?",
+  receipt: "Workspace Finding", about: "Connected Live review",
 }
 
-function Projection({ finding }: { finding: NonNullable<Scan["finding"]> }) {
-  return <div className="space-y-2 text-sm">
-    <h2 className="font-semibold">{finding.title}</h2><p>{finding.impact}</p>
-    <p>{finding.location} · {finding.branch} · {finding.head}</p>
-    <p>{finding.investigator} / {finding.verifier} · {date(finding.verifiedAt)}</p>
-    <details><summary>All fields sent to Epic</summary>
-      <pre className="mt-2 whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">{JSON.stringify(finding, null, 2)}</pre>
-    </details>
-  </div>
-}
-
-function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, onSelect, stop, rerun, promote }: {
+function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, onSelect, open, rerun }: {
   scan: Scan; scans: Scan[]; repository: string; workspace: string; paused: boolean; pause: (value: boolean) => void; busy: boolean
-  onSelect: (id: string) => void; stop: () => void; rerun: () => void; promote: () => void
+  onSelect: (id: string) => void; open: (view: ScanView) => void; rerun: () => void
 }) {
-  const [detail, setDetail] = useState<number | "run">()
   const first = scan.assignments.findIndex(item => item?.verdict === "flag")
   const flags = scan.assignments.flatMap((item, index) => item?.verdict === "flag" ? [{ item, index }] : [])
-  const show = (index?: number) => setDetail(index ?? "run")
-  const result = typeof detail === "number" ? scan.assignments[detail] : undefined
+  const show = (index?: number) => open(index ?? "run")
   const proof = scan.verification
   const title = scan.intent.context.find(pin => pin.source === "Designer" && pin.title.length < 60)?.title
     ?? (scan.intent.question.length <= 56 ? scan.intent.question : repository + " review")
@@ -88,14 +71,14 @@ function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, 
       </div>
       <div className="row actions">
         <Button variant="outline" onClick={() => show()}><Clock3 />Run details</Button>
-        {pending && <Button disabled={busy} variant="outline" onClick={stop}><Square />Stop</Button>}
+        {pending && <Button disabled={busy} variant="outline" onClick={() => open("stop")}><Square />Stop</Button>}
         <Button disabled={busy} className="primary" onClick={rerun}><RotateCcw />Re-run</Button>
       </div>
     </div>
-    <details className="brief"><summary>
+    <button type="button" className="brief" aria-haspopup="dialog" onClick={() => open("intent")}>
       <FileLock2 size={20} /><span><small>Frozen intent · {count(scan.intent.context.length, "source")}</small>
         <strong>{scan.intent.question}</strong></span><ChevronRight size={17} />
-    </summary><div className="brief-body"><Brief intent={scan.intent} /></div></details>
+    </button>
     <Monitor scan={scan} paused={paused} pause={pause} show={show} />
     {scan.notice && <p className="mb-4" role="alert">{scan.notice}</p>}
     <section aria-label="Review queue">
@@ -123,38 +106,12 @@ function ReviewBoard({ scan, scans, repository, workspace, paused, pause, busy, 
         <span>Private evidence on this PC</span>
         <div className="row actions">
           <Button variant="outline" onClick={() => show(first)}>View evidence <ArrowRight /></Button>
-          {scan.finding && !scan.publishedAt && <Button disabled={busy} className="primary" onClick={promote}>Preview promotion <ArrowRight /></Button>}
+          {scan.finding && <Button disabled={busy} className="primary" onClick={() => open("promotion")}>
+            {scan.publishedAt ? "Workspace receipt" : "Preview promotion"} <ArrowRight />
+          </Button>}
         </div>
       </div>}
     </section>
-    <Dialog open={detail !== undefined} onOpenChange={open => { if (!open) setDetail(undefined) }}>
-      <DialogContent className="reviews-dialog max-h-[88vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader><DialogTitle>{result?.title || (result ? "Agent report" : "Run details")}</DialogTitle>
-          <DialogDescription>{result ? "Private evidence on this PC" : scan.manifest.branch + " · " + scan.manifest.head}</DialogDescription>
-        </DialogHeader>
-        {result ? <div className="space-y-3 text-sm">
-          <p>{result.impact}</p>
-          <p>{result.file && result.file + " · Line " + result.line + " · "}{result.model}</p>
-          <h3 className="font-semibold">Investigator evidence</h3><p>{result.evidence || "No violation reported."}</p>
-          {result.control && <p>Control · {result.control}</p>}
-          {detail === first && proof && <>
-            <h3 className="font-semibold">Independent check · {proof.result.verdict}</h3>
-            <p>{proof.result.evidence}</p><p>Control · {proof.result.control}</p>
-            <p>{proof.result.model} · {date(proof.result.finished)}</p>
-          </>}
-          {detail !== first && result.verdict === "flag" && <p>Only the first flag in assignment order gets an independent check in this pilot.</p>}
-        </div> : <div className="space-y-4 text-sm">
-          <p>{scan.manifest.model} · Queued {date(scan.queuedAt)} · {scan.step.phase}</p>
-          <p>Initiated by {scan.account.owner}</p>
-          <Brief intent={scan.intent} />
-          <p>Each agent gets one step for starting and one for reporting. The independent result adds a third step to the selected flag. Checked counts completed agent reports.</p>
-          <ol className="space-y-2">{checkpoints(scan).map(e => <li key={e.title}><time>{utc(e.at)} UTC</time> · {e.title}<p>{e.detail}</p></li>)}</ol>
-          {scan.publishedAt && <p>Promoted {date(scan.publishedAt)}</p>}
-          <details><summary>Audit record</summary><pre className="whitespace-pre-wrap break-all">{JSON.stringify(scan, null, 2)}</pre></details>
-        </div>}
-        <DialogFooter><Button variant="outline" onClick={() => setDetail(undefined)}>Close</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
   </>
 }
 
@@ -164,16 +121,33 @@ function LiveReview({ context }: { context: PageContext }) {
   const [state, setState] = useState<LiveState>()
   const [selected, select] = useState<string>()
   const [shared, setShared] = useState<LiveState["shared"]>()
-  const [edit, setEdit] = useState<Draft>()
+  const [panel, setPanel] = useState<Panel>()
+  const edit = panel?.view === "draft" ? panel.edit : undefined
+  const setEdit = (edit: Draft) => setPanel({ view: "draft", edit })
   const [preview, setPreview] = useState<Preview>()
   const [pins, setPins] = useState<Pin[]>()
-  const [approve, setApprove] = useState<Scan>()
   const [busy, setBusy] = useState(false)
   const [paused, setPaused] = useState(false)
   const [error, setError] = useState("")
   const scans = state?.scans ?? []
   const scan = scans.find(s => s.manifest.scanId === selected) ?? scans[0]
-  const following = !busy && !paused && !edit && !approve && !shared
+  const approve = panel?.view === "promotion" ? panel.scan : undefined
+  const following = !busy && !paused && !edit && !approve && !shared && panel?.view !== "receipt"
+  const workspaceName = workspace?.name ?? "Workspace"
+  // Another worker can queue a scan while this panel is open. Keep following the record the user chose.
+  const target = panel && "scan" in panel ? scans.find(s => s.manifest.scanId === panel.scan.manifest.scanId) ?? panel.scan : undefined
+  const label = (id: string) => {
+    const position = scans.findIndex(s => s.manifest.scanId === id)
+    return "Scan " + (position < 0 ? id : scans.length - position)
+  }
+  const repoName = (id: string) => state?.repositories.find(r => r.id === id)?.name ?? "Private review"
+  const title = !panel ? undefined : typeof panel.view === "number" ? "Review evidence" :
+    panel.view === "draft" ? preview ? "Review the frozen brief" : edit?.parentId ? "Prepare a rerun" : "New scan" : titles[panel.view]
+  const description = [workspaceName,
+    edit ? repoName(edit.repositoryId) : target ? repoName(target.repositoryId) : undefined,
+    edit ? edit.parentId ? "Based on " + label(edit.parentId) : "Editable draft" :
+      target ? label(target.manifest.scanId) : panel?.view === "receipt" ? "Scan " + panel.finding.scanId : "Reviews",
+  ].filter(Boolean).join(" · ")
   const working = scans.some(inProgress)
   useEffect(() => {
     if (!following) return
@@ -220,8 +194,9 @@ function LiveReview({ context }: { context: PageContext }) {
     setError("")
   }
   function close() {
-    setEdit(undefined)
-    setApprove(undefined)
+    setPanel(undefined)
+    setPreview(undefined)
+    setPins(undefined)
     setError("")
   }
   function review(action: "queue" | "preview", input: Draft) {
@@ -243,13 +218,23 @@ function LiveReview({ context }: { context: PageContext }) {
       }
     })
   }
-  const alert = error && <div role="alert" className="rounded-lg border border-destructive p-3 text-sm">{error}</div>
-  const repository = state?.repositories.find(r => r.id === scan?.repositoryId)
+  const alert = error && <div role="alert" ref={element => { if (panel) element?.scrollIntoView({ block: "nearest" }) }} className="rounded-lg border border-destructive p-3 text-sm">{error}</div>
+  function showShared() {
+    void act(async () => {
+      setShared((await api("shared")).shared ?? [])
+      close()
+    })
+  }
+  function showFinding(item: Scan) {
+    if (!item.finding) return
+    setPanel(item.publishedAt ? { view: "receipt", finding: item.finding, publishedAt: item.publishedAt } :
+      { view: "promotion", scan: item })
+  }
   return <div className="reviews-live"><div className="review-wrap">
     <div className="review-nav row between">
       <div className="row tabs">
         <Button aria-pressed={!shared} variant="ghost" onClick={() => { setShared(undefined); setPaused(false) }}><Activity />Live review</Button>
-        <Button aria-pressed={Boolean(shared)} disabled={busy} variant="ghost" onClick={() => void act(async () => setShared((await api("shared")).shared ?? []))}><Users />Workspace findings</Button>
+        <Button aria-pressed={Boolean(shared)} disabled={busy} variant="ghost" onClick={showShared}><Users />Workspace findings</Button>
       </div>
       <div className="row actions">
         <Button disabled={busy} aria-label="Refresh" title="Refresh" variant="outline" size="icon" onClick={() => void act(async () => {
@@ -259,12 +244,17 @@ function LiveReview({ context }: { context: PageContext }) {
         {!shared && <Button variant="outline" disabled={busy || !state?.repositories.length} onClick={() => start()}><Plus />New scan</Button>}
       </div>
     </div>
-    {!edit && !approve && alert}
+    {!panel && alert}
     {shared ? <section className="space-y-4"><h1>Workspace findings</h1>
       <p className="meta">Only approved Findings are visible here. Showing the latest 100.</p>
-      {!shared.length && <div className="panel">No Findings have been promoted to this workspace.</div>}
-      {shared.map(({ finding, publishedAt }) => <article key={finding.findingId} className="panel space-y-3">
-        <div className="row"><BadgeCheck color="var(--positive)" size={18} />Promoted · {date(publishedAt)}</div><Projection finding={finding} /></article>)}
+      <div className="queue-list">
+        {!shared.length && <div className="empty-queue"><LockKeyhole className="mx-auto mb-4" />No Findings have been promoted to this workspace.</div>}
+        {shared.map(({ finding, publishedAt }) =>
+          <button key={finding.findingId} className="drow entry" onClick={() => setPanel({ view: "receipt", finding, publishedAt })}>
+            <strong className="observation">{finding.title}</strong><span>{finding.location}</span>
+            <span className="confirmed">Shared · {date(publishedAt)}</span><ChevronRight className="chev" size={16} />
+          </button>)}
+      </div>
     </section> : !scan ? <section className="panel space-y-4">
       <p className="eyebrow">{workspace?.name} / Connected reviews</p>
       <h1>Which behavior should hold?</h1>
@@ -272,79 +262,98 @@ function LiveReview({ context }: { context: PageContext }) {
       <div className="row"><LockKeyhole size={16} />Flags and evidence stay on this PC. Only you can promote a confirmed Finding.</div>
       {state && !state.repositories.length && <p>Map a repository checkout in Workspace to start a scan.</p>}
       {state && !state.available && <p>Configure the signed-in Codex CLI or API access on this PC and restart Epic to run a review.</p>}
-    </section> : <ReviewBoard key={scan.manifest.scanId} scan={scan} scans={scans} workspace={workspace?.name ?? "Workspace"}
-      repository={repository?.name ?? "Private review"} paused={paused} pause={setPaused} busy={busy}
-      onSelect={id => { select(id === scans[0]?.manifest.scanId ? undefined : id); setPaused(false) }} rerun={() => start(scan)} promote={() => setApprove(scan)}
-      stop={() => void act(async () => { setPaused(false); setState(await api("stop", { scanId: scan.manifest.scanId })) })} />}
+    </section> : <ReviewBoard key={scan.manifest.scanId} scan={scan} scans={scans} workspace={workspaceName}
+      repository={repoName(scan.repositoryId)} paused={paused} pause={setPaused} busy={busy}
+      onSelect={id => { select(id === scans[0]?.manifest.scanId ? undefined : id); setPaused(false) }} rerun={() => start(scan)}
+      open={view => view === "promotion" ? showFinding(scan) : setPanel({ view, scan })} />}
+      <footer className="row between review-help">
+        <span className="row"><LockKeyhole size={14} />Only approved Findings are shared</span>
+        <button className="row" onClick={() => setPanel({ view: "about" })}>How this works <ChevronRight size={14} /></button>
+      </footer>
     </div>
-    <Dialog open={Boolean(edit || approve)} onOpenChange={open => { if (!open && !busy) close() }}>
-      <DialogContent className="reviews-dialog max-h-[88vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{approve ? "Preview promotion" : preview ? "Review the frozen brief" : edit?.parentId ? "Re-run review" : "New review scan"}</DialogTitle>
-          <DialogDescription>{approve ? "Everyone admitted to this connected workspace can read the following Finding." :
-            preview ? "Queueing freezes this intent. Re-run to change it later." : "Choose the behavior to review and the source files that implement it."}</DialogDescription>
-        </DialogHeader>
-        {alert}
-        {approve?.finding && <>
-          <Projection finding={approve.finding} />
-          <p className="text-sm">Workspace · {approve.account.workspaceId}</p>
-          <DialogFooter><Button variant="outline" disabled={busy} onClick={close}>Keep private</Button>
-            <Button disabled={busy} onClick={() => void act(async () => {
-              setState(await api("publish", { scanId: approve.manifest.scanId, digest: approve.step.projectionHash }))
-              close()
-            })}><BadgeCheck />Approve and promote</Button>
-          </DialogFooter>
-        </>}
-        {edit && !preview && <>
-          <label>Repository<select className="field" disabled={Boolean(edit.parentId)} value={edit.repositoryId}
-            onChange={event => setEdit({ ...edit, repositoryId: event.target.value })}>
-            {state?.repositories.map(repo => <option key={repo.id} value={repo.id}>{repo.name}</option>)}
-          </select></label>
-          <label>Review question<textarea className="field" maxLength={3000} placeholder="Can any entry point cancel a dispatched order?"
-            value={edit.question} onChange={event => setEdit({ ...edit, question: event.target.value })} /></label>
-          <label>Tracked files, one path per line<textarea className="field" placeholder="src/Orders/Cancel.cs"
-            value={edit.files} onChange={event => setEdit({ ...edit, files: event.target.value })} /></label>
-          <label>First check<input className="field" value={edit.first} onChange={event => setEdit({ ...edit, first: event.target.value })} /></label>
-          <label>Parallel check (optional)<input className="field" placeholder="Trace alternative entry points" value={edit.second}
-            onChange={event => setEdit({ ...edit, second: event.target.value })} /></label>
-          <fieldset className="space-y-2"><legend className="mb-2 font-semibold">Add context · {edit.pins.length} selected</legend>
-            <div className="flex flex-wrap gap-2">{["Designer", "Index", "Backlog"].map(source =>
-              <Button key={source} variant="outline" disabled={busy} onClick={() => void act(async () => {
-                setPins((await api("sources", { source })).sources ?? [])
-              })}>{source}</Button>)}</div>
-            {pins && <div className="max-h-44 space-y-3 overflow-y-auto rounded-lg border p-3">
-              {!pins.length && <span>No sources available.</span>}
-              {pins.map(pin => <label key={id(pin)}>
-                <input type="checkbox" className="mr-2" checked={edit.pins.some(p => same(p, pin) && p.revision === pin.revision)}
-                  onChange={event => {
-                    const remaining = edit.pins.filter(p => !same(p, pin))
-                    setEdit({ ...edit, pins: event.target.checked ? [...remaining, pin] : remaining })
-                  }} />{pin.title}
-              </label>)}
-            </div>}
-            {edit.pins.map(pin => <div key={id(pin)} className="flex items-center justify-between gap-2 text-sm">
-              {pin.source} · {pin.title}<Button variant="ghost" onClick={() => setEdit({ ...edit, pins: edit.pins.filter(p => !same(p, pin)) })}>Remove</Button></div>)}
-          </fieldset>
-          <DialogFooter><Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>
-            <Button disabled={busy || !edit.files.trim() || !edit.question.trim() || !edit.first.trim()} onClick={() => review("preview", edit)}>Preview intent <ArrowRight /></Button>
-          </DialogFooter>
-        </>}
-        {edit && preview && <>
-          <p className="font-mono text-xs">{preview.manifest.branch} · {preview.manifest.head}</p>
-          <Brief intent={preview.intent} />
-          <div className="space-y-2 rounded-lg border p-3 text-sm">
-            <strong>Connected workspace · {state?.account.workspaceId}</strong>
-            <p>Epic receives the scan identity, repository fingerprint, branch, commit and progress. Your private brief and Flags stay off the workspace.</p>
-            <p>Queueing sends the selected files and brief to OpenAI ({preview.manifest.model}) for up to {preview.manifest.agents + 1} model calls, including one independent verification. Usage counts toward your plan or API billing. No tests are executed.</p>
-            <details><summary>Device and repository enrollment</summary>
-              <code className="break-all text-xs">Reviews__Devices__{state?.account.owner.slice(0, 8)}_{preview.fingerprint.slice(0, 12)}_{preview.manifest.repository.slice(0, 12)}={state?.account.owner}:{preview.fingerprint}:{preview.manifest.repository}</code>
-            </details>
-            {!state?.available && <p>Configure the signed-in Codex CLI or API access on this PC and restart Epic before queueing.</p>}
-          </div>
-          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setPreview(undefined)}>Edit brief</Button>
-            <Button disabled={busy || !state?.available} onClick={() => review("queue", edit)}><CircleCheck />Queue scan</Button></DialogFooter>
-        </>}
-      </DialogContent>
-    </Dialog>
+    <ReviewDrawer title={title} description={description} busy={busy} dismiss={close}>
+      {alert}
+      {panel?.view === "about" && <>
+        <p>Queue a scan to lock its question, selected sources and commit. A rerun starts with a separate editable copy.</p>
+        <p>Open Run details to see the timeline in UTC. Pause following to read the chart while checks continue. Replay uses recorded events.</p>
+        <p>Agents report private Flags. Only the first Flag in assignment order gets an independent check. Preview a confirmed Finding to decide what you share with the workspace.</p>
+      </>}
+      {target && panel?.view === "run" && <RunDetails scan={target} inspect={() => setPanel({ view: "intent", scan: target })} />}
+      {target && panel?.view === "intent" && <Intent scan={target} parent={target.manifest.parentId ? label(target.manifest.parentId) : "Original"}
+        rerun={() => start(target)} />}
+      {target && typeof panel?.view === "number" && <Evidence scan={target} index={panel.view} proceed={() => showFinding(target)} />}
+      {target && panel?.view === "stop" && <>
+        <p>{inProgress(target) ? "Stop the current work and keep partial evidence locally? A stopped verification cannot create a Finding." :
+          "The work has already finished."}</p>
+        <Button variant="outline" disabled={busy || !inProgress(target)} onClick={() => void act(async () => {
+          setState(await api("stop", { scanId: target.manifest.scanId }))
+          setPaused(false)
+          close()
+        })}>Stop work</Button>
+      </>}
+      {panel?.view === "receipt" && <>
+        <Projection finding={panel.finding} workspace={workspaceName} publishedAt={panel.publishedAt} />
+        <Button variant="outline" disabled={busy} onClick={shared ? close : showShared}>Workspace findings <ArrowRight /></Button>
+      </>}
+      {approve?.finding && <>
+        <Projection finding={approve.finding} workspace={workspaceName} />
+        <Button className="primary" disabled={busy} onClick={() => void act(async () => {
+          const result = await api("publish", { scanId: approve.manifest.scanId, digest: approve.step.projectionHash })
+          setState(result)
+          const published = result.scans?.find(item => item.manifest.scanId === approve.manifest.scanId)
+          if (published?.finding && published.publishedAt) showFinding(published)
+          else close()
+        })}><CloudUpload />Approve and promote</Button>
+        <Button variant="outline" disabled={busy} onClick={close}>Keep private</Button>
+      </>}
+      {edit && !preview && <>
+        <p className="notice">Choose a clean checkout and the files that implement the behavior. Preview the intent before queueing.</p>
+        <label>Repository<select className="field" disabled={Boolean(edit.parentId)} value={edit.repositoryId}
+          onChange={event => setEdit({ ...edit, repositoryId: event.target.value })}>
+          {state?.repositories.map(repo => <option key={repo.id} value={repo.id}>{repo.name}</option>)}
+        </select></label>
+        <label>Review question<textarea className="field" maxLength={3000} placeholder="Can any entry point cancel a dispatched order?"
+          value={edit.question} onChange={event => setEdit({ ...edit, question: event.target.value })} /></label>
+        <label>Tracked files, one path per line<textarea className="field" placeholder="src/Orders/Cancel.cs"
+          value={edit.files} onChange={event => setEdit({ ...edit, files: event.target.value })} /></label>
+        <label>First check<input className="field" value={edit.first} onChange={event => setEdit({ ...edit, first: event.target.value })} /></label>
+        <label>Parallel check (optional)<input className="field" placeholder="Trace alternative entry points" value={edit.second}
+          onChange={event => setEdit({ ...edit, second: event.target.value })} /></label>
+        <fieldset><legend>Choose sources · {edit.pins.length}</legend>
+          <div className="mb-3 flex flex-wrap gap-2">{["Designer", "Index", "Backlog"].map(source =>
+            <Button key={source} variant="outline" disabled={busy} onClick={() => void act(async () => {
+              setPins((await api("sources", { source })).sources ?? [])
+            })}>{source}</Button>)}</div>
+          {pins && !pins.length && <p>No sources available.</p>}
+          {[
+            ...edit.pins.filter(item => !pins?.some(p => same(p, item) && p.revision === item.revision)),
+            ...(pins ?? []),
+          ].map(pin =>
+            <Source key={id(pin) + "/" + pin.revision} pin={pin}>
+              <input type="checkbox" aria-label={pin.title} checked={edit.pins.some(p => same(p, pin) && p.revision === pin.revision)}
+                onChange={event => {
+                  const remaining = edit.pins.filter(p => !same(p, pin))
+                  setEdit({ ...edit, pins: event.target.checked ? [...remaining, pin] : remaining })
+                }} />
+            </Source>)}
+        </fieldset>
+        <Button className="primary" disabled={busy || !edit.files.trim() || !edit.question.trim() || !edit.first.trim()} onClick={() => review("preview", edit)}>Preview intent <ArrowRight /></Button>
+        <Button variant="outline" onClick={close} disabled={busy}>Cancel</Button>
+      </>}
+      {edit && preview && <>
+        <Intent scan={preview} parent={edit.parentId ? label(edit.parentId) : "Original"} />
+        <section>
+          <h3>Connected workspace · {state?.account.workspaceId}</h3>
+          <p>Epic receives the scan identity, repository fingerprint, branch, commit and progress. Your private brief and Flags stay off the workspace.</p>
+          <p>Queueing sends the selected files and brief to OpenAI ({preview.manifest.model}) for up to {preview.manifest.agents + 1} model calls, including one independent verification. Usage counts toward your plan or API billing. No tests are executed.</p>
+          <details><summary>Device and repository enrollment</summary>
+            <code className="break-all text-xs">Reviews__Devices__{state?.account.owner.slice(0, 8)}_{preview.fingerprint.slice(0, 12)}_{preview.manifest.repository.slice(0, 12)}={state?.account.owner}:{preview.fingerprint}:{preview.manifest.repository}</code>
+          </details>
+          {!state?.available && <p>Configure the signed-in Codex CLI or API access on this PC and restart Epic before queueing.</p>}
+        </section>
+        <Button className="primary" disabled={busy || !state?.available} onClick={() => review("queue", edit)}><CircleCheck />Queue scan</Button>
+        <Button variant="outline" disabled={busy} onClick={() => setPreview(undefined)}>Edit brief</Button>
+      </>}
+    </ReviewDrawer>
   </div>
 }

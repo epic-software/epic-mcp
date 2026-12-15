@@ -32,6 +32,13 @@ Use a review to challenge a rule that matters to users. For example, can any ent
 - Checked counts agent reports. Open flags exclude confirmed or refuted observations. An inconclusive result stays open. The [timeline tests](../src/web-app/tests/live-timeline.test.ts) cover both outcomes, parallel checks and a stopped worker. Selecting a feed entry or queue row opens its evidence.
 - Replay updates and the arrow keys on the chart move through recorded checkpoints. They never queue a scan. The review queue keeps its current state. Re-run opens a new brief.
 
+## Inspecting a review
+
+- Run details opens a right-hand sheet with agent outcomes and the UTC activity log. Inspect immutable intent shows the question, checks, files, commit and frozen source revisions. Prepare a rerun copies them into an editable draft.
+- The sheet follows the selected scan even when a different scan starts. Escape closes it. Stop needs a separate confirmation so a misclick cannot cancel a worker.
+- Review evidence separates the investigator's observation from the verifier's control and checkout facts. Preview promotion shows the exact shared record. Keep private dismisses it. Approval opens the same receipt available from Workspace findings.
+- The pilot uses recorded agent models, checks and selected files in place of the prototype's example agent names, policy and scope. The audit record and enrollment details remain available in the private views.
+
 ## Acceptance and limits
 
 - **connected-review-execution** requires an app-only tool surface, an authenticated queue receipt, one frozen target and at most two concurrent assignments. Only a fresh independent response for the same location with evidence and a control can confirm the first Flag in assignment order. A dirty or changed checkout creates no verification row. Each promotion must match the exact preview. See [client contract tests](../tests/Epic.ContractTests/LiveReviewTests.cs) and [published host checks](../tests/Epic.Process.Tests/CompositionTests.cs).
