@@ -28,18 +28,19 @@ internal sealed record LocalCopyThing(
     [property: Description("For a document, the name of the folder that holds it; otherwise null.")] string? Folder,
     [property: Description("For a clash, what clashes, in one sentence; otherwise null.")] string? Note,
     [property: Description("The same key for the two documents of a filename clash, otherwise null.")] string? ClashKey,
-    [property: Description("For an index or a document that is only on this PC, the title that a publish would send along; null for anything else, and for a document whose title is its filename without the ending.")] string? Title,
-    [property: Description("For an index or a document that is only on this PC, the description that a publish would send along; null for anything else and for none.")] string? Description)
+    [property: Description("The outgoing title for an index or document in wouldSend. Null for an inferred document title and for everything else.")] string? Title,
+    [property: Description("The outgoing description for an index or document in wouldSend. Null when absent and for everything else.")] string? Description)
 {
     /// <summary>
     /// Projects one thing of a comparison.
     /// </summary>
     /// <param name="thing">The thing as the pairing reports it.</param>
+    /// <param name="outgoing">Whether the plan includes this item in the transfer.</param>
     /// <returns>The thing as the view reads it.</returns>
-    internal static LocalCopyThing From(PairedThing thing)
+    internal static LocalCopyThing From(PairedThing thing, bool outgoing)
     {
         ArgumentNullException.ThrowIfNull(thing);
-        ThingDetails? sent = thing.State == PairedState.OnlyLocal ? thing.Details : null;
+        ThingDetails? sent = outgoing ? thing.Details : null;
         return new(LocalCopyWire.KindOf(thing.Kind), thing.Id, thing.Name, LocalCopyWire.StateOf(thing.State), thing.LocalRevision,
             thing.HostRevision, thing.Folder, thing.Note, thing.ClashKey, sent?.Title,
             string.IsNullOrEmpty(sent?.Description) ? null : sent.Description);

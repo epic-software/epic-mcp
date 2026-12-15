@@ -18,7 +18,7 @@ internal static class DocumentStager
     /// <param name="digest">The SHA-256 digest of the bytes, as uppercase hexadecimal.</param>
     /// <param name="cancellationToken">Cancels the queries.</param>
     /// <returns>The decision of the rules of the index.</returns>
-    internal static async Task<DocumentAdmissionDecision> DecideAsync(IIndexSession session, string shortKey, FolderChoice folder,
+    internal static async Task<DocumentAdmissionDecision> DecideAsync(IIndexReadSession session, string shortKey, FolderChoice folder,
         MarkdownDocument document, string digest, CancellationToken cancellationToken)
     {
         IndexEntry? index = await session.Indexes.FindAsync(shortKey, cancellationToken).ConfigureAwait(false);
@@ -29,6 +29,12 @@ internal static class DocumentStager
         }
 
         RetainedDocument? retained = await session.Documents.FindAsync(shortKey, document.Id.Value, cancellationToken).ConfigureAwait(false);
+        if (retained is not null)
+        {
+            // The immutable ID settles a repeat even when its requested folder is unavailable.
+            return DocumentAdmission.Decide(new(index, retained, null, FileNameTaken: false), digest, folder);
+        }
+
         Guid? folderId = folder switch
         {
             FolderChoice.ById chosen => await session.Folders.ExistsAsync(shortKey, chosen.FolderId, cancellationToken).ConfigureAwait(false)
@@ -38,7 +44,7 @@ internal static class DocumentStager
         };
         bool fileNameTaken = folderId is { } retainedFolder && await session.Documents
             .IsFileNameTakenAsync(retainedFolder, document.OriginalFileName, cancellationToken).ConfigureAwait(false);
-        return DocumentAdmission.Decide(new(index, retained, folderId, fileNameTaken), digest, folder);
+        return DocumentAdmission.Decide(new(index, null, folderId, fileNameTaken), digest, folder);
     }
 
     /// <summary>

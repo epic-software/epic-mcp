@@ -36,6 +36,7 @@ public sealed class IndexApiReplayTests : IDisposable
     [EpicRequirement("REQ-C12")]
     [Arguments("the first slice")]
     [Arguments("original bytes")]
+    [Arguments("dossier listings")]
     [Arguments("dossiers")]
     [Arguments("original bytes and dossiers")]
     [Arguments("admission")]
@@ -80,6 +81,7 @@ public sealed class IndexApiReplayTests : IDisposable
     {
         "the first slice" => IndexContractOperations.FirstSlice,
         "original bytes" => [.. IndexContractOperations.FirstSlice, IndexContractOperations.ReadDocumentOriginal],
+        "dossier listings" => [.. IndexContractOperations.FirstSlice, IndexContractOperations.ListDossiers],
         "dossiers" => [.. IndexContractOperations.All.Except([IndexContractOperations.AdmitDocument, IndexContractOperations.ReadDocumentOriginal])],
         "original bytes and dossiers" => [.. IndexContractOperations.All.Except([IndexContractOperations.AdmitDocument])],
         "admission" => [.. IndexContractOperations.FirstSlice, IndexContractOperations.AdmitDocument],
@@ -88,20 +90,34 @@ public sealed class IndexApiReplayTests : IDisposable
         _ => throw new InvalidOperationException($"No host is known with {parts}.")
     };
 
-    // The operations that a host must state to replay a fixture: the one that the request is for, and for a request
-    // about the admitted document its admission. Every host that states anything answers the question what it offers.
+    // A read can depend on writes from earlier fixtures even when the host offers the read independently.
     private static IEnumerable<string> OperationsOf(string name)
     {
         JsonNode request = IndexApiExchange.Read(name)["request"]!;
         string path = request["path"]!.GetValue<string>();
-        if (name != ContractFixture)
+        if (name == ContractFixture)
         {
-            yield return OperationOf(request["method"]!.GetValue<string>(), path);
+            yield break;
         }
 
-        if (path.Contains(AdmittedDocument, StringComparison.Ordinal))
+        string operation = OperationOf(request["method"]!.GetValue<string>(), path);
+        yield return operation;
+        if (operation == IndexContractOperations.ReadDocument && path.Contains(AdmittedDocument, StringComparison.Ordinal))
         {
             yield return IndexContractOperations.AdmitDocument;
+        }
+
+        if (operation is IndexContractOperations.UploadDossierSource or IndexContractOperations.ReadDossierPage
+            or IndexContractOperations.ReadDossierSource)
+        {
+            yield return IndexContractOperations.SaveDossier;
+        }
+        else if (operation is IndexContractOperations.ReadDossier or IndexContractOperations.ReadDossierDraft
+            or IndexContractOperations.ReadDossierActivity
+            || operation == IndexContractOperations.ListDossiers && name != "33-dossiers-empty")
+        {
+            yield return IndexContractOperations.SaveDossier;
+            yield return IndexContractOperations.UploadDossierSource;
         }
     }
 

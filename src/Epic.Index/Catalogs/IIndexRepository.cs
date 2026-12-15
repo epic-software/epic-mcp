@@ -3,13 +3,13 @@ using Epic.Index.Domain;
 namespace Epic.Index;
 
 /// <summary>
-/// Finds and keeps the indexes of the workspace of one unit of work.
+/// Queries the workspace by the key that identifies an index.
 /// </summary>
 /// <remarks>
 /// A key is compared exactly, character by character. A storage whose database compares text otherwise, such as one
 /// that ignores a space at the end, answers as if it compared exactly.
 /// </remarks>
-public interface IIndexRepository
+public interface IIndexQueries
 {
     /// <summary>
     /// Finds the index under a key.
@@ -18,7 +18,13 @@ public interface IIndexRepository
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The index as it is retained, or null when the workspace has none under that key.</returns>
     Task<IndexEntry?> FindAsync(string shortKey, CancellationToken cancellationToken);
+}
 
+/// <summary>
+/// Stages new indexes in the workspace transaction.
+/// </summary>
+public interface IIndexRepository : IIndexQueries
+{
     /// <summary>
     /// Stages a new index.
     /// </summary>

@@ -3,13 +3,13 @@ using Epic.Index.Domain;
 namespace Epic.Index;
 
 /// <summary>
-/// Finds the saved revisions of the dossiers of one unit of work and keeps new ones.
+/// Queries saved revisions within one workspace snapshot.
 /// </summary>
 /// <remarks>
 /// A revision, a page revision and a statement revision never change after they are kept. The repository answers
 /// what is retained and writes what a plan names. Whether a save is allowed is decided by the use case.
 /// </remarks>
-public interface IDossierRepository
+public interface IDossierQueries
 {
     /// <summary>
     /// Lists the current revision of every dossier of an index, without page bodies.
@@ -36,7 +36,7 @@ public interface IDossierRepository
     /// <returns>One entry for each dossier whose identity follows <paramref name="after"/>, at most <paramref name="count"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than 1.</exception>
     /// <remarks>
-    /// It pages as <see cref="IIndexFolderRepository.ListAsync(string, Guid?, int, CancellationToken)"/> states. The
+    /// It pages as <see cref="IIndexFolderQueries.ListAsync(string, Guid?, int, CancellationToken)"/> states. The
     /// whole list, <see cref="ListHeadsAsync(string, CancellationToken)"/>, stays for a reader that wants it. The read
     /// relies on every dossier having a revision, as a dossier is stored with its first revision in one unit and no
     /// revision is removed: a dossier without one would make the answer shorter than <paramref name="count"/> and so end
@@ -101,7 +101,13 @@ public interface IDossierRepository
     /// <returns>The retained revisions by identity; an identity the dossier does not retain is absent.</returns>
     Task<IReadOnlyDictionary<Guid, RetainedStatement>> FindStatementsAsync(ISavedDossier head, IReadOnlyCollection<Guid> revisionIds,
         CancellationToken cancellationToken);
+}
 
+/// <summary>
+/// Stages dossier revisions after the caller has validated the plan.
+/// </summary>
+public interface IDossierRepository : IDossierQueries
+{
     /// <summary>
     /// Stages a revision of a dossier, with the dossier itself when the plan has no head.
     /// </summary>

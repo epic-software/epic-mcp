@@ -162,6 +162,7 @@ public sealed record RequestReceipt
                 writer.WriteStartObject();
                 writer.WriteString("kind", effect.Kind);
                 writer.WriteString("address", effect.Address);
+                WriteOptional(writer, "name", effect.Name);
                 WriteOptional(writer, "previousRevision", effect.PreviousRevision);
                 WriteOptional(writer, "revision", effect.Revision);
                 WriteOptional(writer, "reason", effect.Reason);

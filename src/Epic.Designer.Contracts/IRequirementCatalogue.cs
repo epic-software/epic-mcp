@@ -1,6 +1,11 @@
 namespace Epic.Designer.Contracts;
 
 /// <summary>
+/// Lets modules that use shared wording check its availability without starting the Designer module.
+/// </summary>
+public delegate ValueTask VerifyRequirementCatalogue(CancellationToken cancellationToken);
+
+/// <summary>
 /// Publishes workspace wording to planning without requiring an artificial scenario or process step.
 /// </summary>
 public interface IRequirementCatalogue

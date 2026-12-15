@@ -91,7 +91,7 @@ for (const exit of [
     await app.getByRole("button", { name: "Refresh Index", exact: true }).click()
     await expect.poll(async () => (await calls("index_catalog")).length).toBeGreaterThan(reads)
 
-    expect(await calls("index_local_copy_compare")).toEqual([copy])
+    expect(await calls("index_local_copy_compare")).toEqual([{ ...copy, forFetch: true }])
     expect(await calls("index_local_copy_fetch")).toEqual([])
     expect(await hash(app)).toBe(exit.address)
   })

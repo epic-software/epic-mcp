@@ -19,6 +19,7 @@ public sealed class EpicAppTests(ApplicationHost host)
     [Arguments("designer", "designer")]
     [Arguments("backlog", "backlog")]
     [EpicRequirement("designer-module-selection")]
+    [EpicRequirement("backlog-launch")]
     public async Task OpenEpic_OpensTheRequestedOrDefaultViewInSwitcherOrder(string? requested, string expected, CancellationToken cancellationToken)
     {
         // Arrange
@@ -36,6 +37,7 @@ public sealed class EpicAppTests(ApplicationHost host)
 
     [Test]
     [EpicRequirement("designer-module-selection")]
+    [EpicRequirement("backlog-launch")]
     public async Task OpenEpic_NameThatIsNoView_IsRefusedWithTheViews(CancellationToken cancellationToken)
     {
         // Arrange

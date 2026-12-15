@@ -13,20 +13,8 @@ namespace Epic.Index;
 /// of the use case that calls it.
 /// </para>
 /// </remarks>
-public interface IIndexUnitOfWork
+public interface IIndexUnitOfWork : IIndexReader
 {
-    /// <summary>
-    /// Runs the queries of one read on one consistent state of the storage.
-    /// </summary>
-    /// <typeparam name="T">The type of the answer.</typeparam>
-    /// <param name="scope">The workspace the read is bound to.</param>
-    /// <param name="read">The queries. They can run more than once and change nothing.</param>
-    /// <param name="cancellationToken">Ends the read.</param>
-    /// <returns>The answer of <paramref name="read"/>.</returns>
-    /// <exception cref="IndexNotFoundException">The storage does not serve the workspace of <paramref name="scope"/>.</exception>
-    /// <exception cref="IndexStorageException">The storage cannot be read.</exception>
-    Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken);
-
     /// <summary>
     /// Runs one write as the only write of its workspace and commits what it staged.
     /// </summary>
@@ -44,4 +32,22 @@ public interface IIndexUnitOfWork
     /// <exception cref="IndexStorageException">The storage cannot be read or changed.</exception>
     Task<T> WriteAsync<T>(IndexScope scope, string unconfirmed, Func<IIndexSession, Task<IndexWrite<T>>> write,
         CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Allows a caller to read a workspace snapshot without requiring write access.
+/// </summary>
+public interface IIndexReader
+{
+    /// <summary>
+    /// Runs the queries of one read on one consistent state of the storage.
+    /// </summary>
+    /// <typeparam name="T">The type of the answer.</typeparam>
+    /// <param name="scope">The workspace the read is bound to.</param>
+    /// <param name="read">The queries. They can run more than once and change nothing.</param>
+    /// <param name="cancellationToken">Ends the read.</param>
+    /// <returns>The answer of <paramref name="read"/>.</returns>
+    /// <exception cref="IndexNotFoundException">The storage does not serve the workspace of <paramref name="scope"/>.</exception>
+    /// <exception cref="IndexStorageException">The storage cannot be read.</exception>
+    Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexReadSession, Task<T>> read, CancellationToken cancellationToken);
 }

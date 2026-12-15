@@ -54,6 +54,7 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
             writer.WriteStartObject();
             writer.WriteString(KeptKind, effect.Kind);
             writer.WriteString(KeptAddress, effect.Address);
+            RequestJson.WriteOptional(writer, KeptName, effect.Name);
             RequestJson.WriteOptional(writer, KeptPreviousRevision, effect.PreviousRevision);
             RequestJson.WriteOptional(writer, KeptRevision, effect.Revision);
             RequestJson.WriteOptional(writer, KeptReason, effect.Reason);
@@ -69,6 +70,7 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
     private const string KeptDifference = "difference";
     private const string KeptKind = "kind";
     private const string KeptAddress = "address";
+    private const string KeptName = "name";
     private const string KeptPreviousRevision = "previousRevision";
     private const string KeptRevision = "revision";
     private const string KeptReason = "reason";
@@ -119,16 +121,27 @@ public sealed record RequestMade(IReadOnlyList<RequestEffect> Effects, string Di
                 throw new JsonException("An effect in the kept receipt of a request has no kind or no address.");
             }
 
-            read.Add(new(kind, address, Text(effect, KeptPreviousRevision), Text(effect, KeptRevision)) { Reason = Text(effect, KeptReason) });
+            read.Add(new(kind, address, Text(effect, KeptPreviousRevision), Text(effect, KeptRevision))
+            {
+                Name = Text(effect, KeptName),
+                Reason = Text(effect, KeptReason)
+            });
         }
 
         return new(read, difference.GetString()!);
     }
 
-    private static string? Text(JsonElement value, string name) =>
-        value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out JsonElement member) && member.ValueKind == JsonValueKind.String
+    private static string? Text(JsonElement value, string name)
+    {
+        if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(name, out JsonElement member))
+        {
+            return null;
+        }
+
+        return member.ValueKind == JsonValueKind.String
             ? member.GetString()
-            : null;
+            : throw new JsonException($"The kept receipt member '{name}' must be text.");
+    }
 }
 
 /// <summary>

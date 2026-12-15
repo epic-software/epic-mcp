@@ -7,17 +7,17 @@ namespace Epic.UnitTests.IndexPaging;
 /// </summary>
 /// <param name="inner">The session whose repositories answer the calls.</param>
 /// <param name="calls">Where each call of a repository is noted.</param>
-internal sealed class TokenRecordingSession(IIndexSession inner, List<(string Call, CancellationToken Token)> calls) : IIndexSession
+internal sealed class TokenRecordingSession(IIndexReadSession inner, List<(string Call, CancellationToken Token)> calls) : IIndexReadSession
 {
     /// <inheritdoc/>
-    public IIndexRepository Indexes { get; } = TokenRecordingProxy<IIndexRepository>.Wrap(inner.Indexes, calls);
+    public IIndexQueries Indexes { get; } = TokenRecordingProxy<IIndexQueries>.Wrap(inner.Indexes, calls);
 
     /// <inheritdoc/>
-    public IIndexFolderRepository Folders { get; } = TokenRecordingProxy<IIndexFolderRepository>.Wrap(inner.Folders, calls);
+    public IIndexFolderQueries Folders { get; } = TokenRecordingProxy<IIndexFolderQueries>.Wrap(inner.Folders, calls);
 
     /// <inheritdoc/>
-    public IIndexDocumentRepository Documents { get; } = TokenRecordingProxy<IIndexDocumentRepository>.Wrap(inner.Documents, calls);
+    public IIndexDocumentQueries Documents { get; } = TokenRecordingProxy<IIndexDocumentQueries>.Wrap(inner.Documents, calls);
 
     /// <inheritdoc/>
-    public IDossierRepository Dossiers { get; } = TokenRecordingProxy<IDossierRepository>.Wrap(inner.Dossiers, calls);
+    public IDossierQueries Dossiers { get; } = TokenRecordingProxy<IDossierQueries>.Wrap(inner.Dossiers, calls);
 }

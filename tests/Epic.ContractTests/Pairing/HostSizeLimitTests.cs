@@ -2,6 +2,7 @@ using Epic.ContractTests.ConnectedMode;
 using Epic.Index;
 using Epic.Index.Pairing;
 using Epic.Modules.Index.Pairing;
+using Epic.Modules.Index.Publishing;
 using Epic.Testing;
 using Epic.Workspace.Data.Sql;
 
@@ -27,6 +28,7 @@ public sealed class HostSizeLimitTests : IDisposable
     /// </summary>
     /// <param name="cancellationToken">Cancels the calls when the test run stops.</param>
     [Test]
+    [EpicRequirement("REQ-C27")]
     public async Task Plan_ForAHostThatStatesItsLargestWrite_LeavesTheDocumentWhoseRequestDoesNotFit(CancellationToken cancellationToken)
     {
         // Arrange
@@ -36,7 +38,7 @@ public sealed class HostSizeLimitTests : IDisposable
         Guid folder = (await thisPc.Catalogs.CreateFolderAsync(CatalogSeed.Workspace, Key, "Reports", cancellationToken)).Id;
         Task<UploadResult> UploadAsync(string fileName, string description) => thisPc.Documents.UploadAsync(
             new(Guid.NewGuid(), new(CatalogSeed.Workspace, Key), folder, fileName, null, "Title", description, "# Text"), cancellationToken);
-        await UploadAsync("plain.md", "");
+        await UploadAsync("plain.md", "Fits");
         await UploadAsync("described.md", new string('d', 1500));
         var host = new ReferenceIndexHost(onTheHost.Catalogs, onTheHost.Documents, ConnectedIndex.Token, onTheHost.Dossiers)
         {
@@ -49,12 +51,18 @@ public sealed class HostSizeLimitTests : IDisposable
 
         // Act
         PublishPlan plan = await sut.PlanAsync(new(CatalogSeed.Workspace, Key), null, false, cancellationToken);
+        var comparison = LocalCopyComparisonResult.From(new(plan.Comparison, plan));
 
         // Assert
         await Assert.That(plan.WouldSend.Where(static step => step.Kind == PairedKind.Document).Select(static step => step.Name))
             .IsEquivalentTo(["plain.md"]);
         await Assert.That(plan.WouldLeave.Select(static step => $"{step.Name}: {step.Reason}"))
             .IsEquivalentTo(["described.md: It is larger than the host takes."]);
+        LocalCopyThing sent = comparison.Things.Single(thing => thing.Name == "plain.md");
+        LocalCopyThing left = comparison.Things.Single(thing => thing.Name == "described.md");
+        await Assert.That((sent.Title, sent.Description)).IsEqualTo(("Title", "Fits"));
+        await Assert.That(left.Title).IsNull();
+        await Assert.That(left.Description).IsNull();
     }
 
     // A provider can wrap just the declared dossier operations without knowing the document size limit.

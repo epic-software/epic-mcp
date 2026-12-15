@@ -195,7 +195,7 @@ public sealed class IndexDocuments(IIndexUnitOfWork work, IDocumentPayloads payl
     }
 
     // Within one workspace, a repeated upload ID returns its saved receipt only for the same request.
-    private static async Task<UploadStoreResult<UploadResult>?> ReplayAsync(IIndexSession session, AdmittedUpload upload,
+    private static async Task<UploadStoreResult<UploadResult>?> ReplayAsync(IIndexReadSession session, AdmittedUpload upload,
         CancellationToken cancellationToken)
     {
         if (await session.Documents.FindReceiptAsync(upload.UploadId, cancellationToken).ConfigureAwait(false) is not { } retained)

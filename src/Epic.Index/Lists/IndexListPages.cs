@@ -82,7 +82,7 @@ public static class IndexListPages
     {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(request);
-        var indexes = new Listed<IndexEntry>(Indexes, [.. catalog.Indexes.OrderBy(static index => index.WorkspaceId)
+        var indexes = new Listed<IndexEntry>(Indexes, [.. catalog.Indexes.Select(ListEntryBounds.Project).OrderBy(static index => index.WorkspaceId)
             .ThenBy(static index => index.ShortKey, StringComparer.Ordinal)], IndexIdentity);
         var workspaces = new Listed<IndexWorkspace>(Workspaces, [.. catalog.Workspaces.OrderBy(static workspace => workspace.Id)], WorkspaceIdentity);
         Places places = Measure(indexes, workspaces, request, s_emptyCatalogBytes);
@@ -100,9 +100,9 @@ public static class IndexListPages
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(request);
-        var documents = new Listed<IndexDocument>(Documents, [.. sources.Documents.OrderBy(static document => document.Id, StringComparer.Ordinal)],
+        var documents = new Listed<IndexDocument>(Documents, [.. sources.Documents.Select(ListEntryBounds.Project).OrderBy(static document => document.Id, StringComparer.Ordinal)],
             DocumentIdentity);
-        var folders = new Listed<IndexFolder>(Folders, [.. sources.Folders.OrderBy(static folder => folder.Id)], FolderIdentity);
+        var folders = new Listed<IndexFolder>(Folders, [.. sources.Folders.Select(ListEntryBounds.Project).OrderBy(static folder => folder.Id)], FolderIdentity);
         Places places = Measure(documents, folders, request, s_emptySourcesBytes);
         return new(places.Second(folders), places.First(documents), places.Next);
     }
@@ -119,7 +119,7 @@ public static class IndexListPages
         ArgumentNullException.ThrowIfNull(dossiers);
         ArgumentNullException.ThrowIfNull(request);
         // An answer with one list is measured as one whose second list is empty.
-        var listed = new Listed<DossierEntry>(Dossiers, [.. dossiers.Select(DossierAnswerBounds.ListEntry).OrderBy(static dossier => dossier.Id)],
+        var listed = new Listed<DossierEntry>(Dossiers, [.. dossiers.Select(ListEntryBounds.Project).OrderBy(static dossier => dossier.Id)],
             DossierIdentity);
         Places places = Measure(listed, listed with { Entries = [] }, request, s_emptyDossiersBytes);
         return new(places.First(listed), places.Next);
@@ -148,8 +148,8 @@ public static class IndexListPages
             _ => throw Refused(),
         };
         int largest = Largest(request);
-        var first = new Reading<CatalogIndexKey?, IndexEntry>(indexes, Indexes, IndexIdentity, static index => new CatalogIndexKey(index.WorkspaceId, index.ShortKey),
-            after.Index, Count(largest, s_smallestIndexBytes), after.Workspace is not null);
+        var first = new Reading<CatalogIndexKey?, IndexEntry>(Bounded(indexes, ListEntryBounds.Project), Indexes, IndexIdentity,
+            static index => new CatalogIndexKey(index.WorkspaceId, index.ShortKey), after.Index, Count(largest, s_smallestIndexBytes), after.Workspace is not null);
         var second = new Reading<Guid?, IndexWorkspace>(workspaces, Workspaces, WorkspaceIdentity, static workspace => workspace.Id,
             after.Workspace, Count(largest, s_smallestWorkspaceBytes), false);
         Body body = await TakeAsync(first, second, s_emptyCatalogBytes, largest, cancellationToken).ConfigureAwait(false);
@@ -179,9 +179,9 @@ public static class IndexListPages
             _ => throw Refused(),
         };
         int largest = Largest(request);
-        var first = new Reading<string?, IndexDocument>(documents, Documents, DocumentIdentity, static document => document.Id,
+        var first = new Reading<string?, IndexDocument>(Bounded(documents, ListEntryBounds.Project), Documents, DocumentIdentity, static document => document.Id,
             after.Document, Count(largest, s_smallestDocumentBytes), after.Folder is not null);
-        var second = new Reading<Guid?, IndexFolder>(folders, Folders, FolderIdentity, static folder => folder.Id,
+        var second = new Reading<Guid?, IndexFolder>(Bounded(folders, ListEntryBounds.Project), Folders, FolderIdentity, static folder => folder.Id,
             after.Folder, Count(largest, s_smallestFolderBytes), false);
         Body body = await TakeAsync(first, second, s_emptySourcesBytes, largest, cancellationToken).ConfigureAwait(false);
         return new(second.Taken, first.Taken, body.Next);
@@ -208,9 +208,7 @@ public static class IndexListPages
         };
         int largest = Largest(request);
         int count = Count(largest, s_smallestDossierBytes);
-        // An entry is bounded before it is measured, as Cut does; the bounds keep its ID.
-        IndexListReader<Guid?, DossierEntry> bounded = async (key, wanted, token) =>
-            [.. (await dossiers(key, wanted, token).ConfigureAwait(false)).Select(DossierAnswerBounds.ListEntry)];
+        IndexListReader<Guid?, DossierEntry> bounded = Bounded(dossiers, ListEntryBounds.Project);
         var listed = new Reading<Guid?, DossierEntry>(bounded, Dossiers, DossierIdentity, static dossier => dossier.Id, after, count, false);
         // An answer with one list is measured as one whose second list is empty.
         var none = new Reading<Guid?, DossierEntry>(bounded, Dossiers, DossierIdentity, static dossier => dossier.Id, null, count, true);
@@ -218,7 +216,11 @@ public static class IndexListPages
         return new(listed.Taken, body.Next);
     }
 
-    // Takes entries from the start for as long as the body stays within the size. The first entry is taken unmeasured.
+    // Apply the same projections as Cut before measuring a page, including its first entry.
+    private static IndexListReader<TKey, TEntry> Bounded<TKey, TEntry>(IndexListReader<TKey, TEntry> reader, Func<TEntry, TEntry> project) =>
+        async (key, wanted, token) => [.. (await reader(key, wanted, token).ConfigureAwait(false)).Select(project)];
+
+    // The first entry may exceed the requested size so even a one-byte request makes progress.
     private static Places Measure<TFirst, TSecond>(Listed<TFirst> first, Listed<TSecond> second, IndexPageRequest request, int emptyBytes)
     {
         int total = first.Entries.Count + second.Entries.Count;
@@ -305,7 +307,10 @@ public static class IndexListPages
     // whether another follows.
     private static int Count(int largest, int smallest) => Math.Min(MaximumRead, (largest / smallest) + 2);
 
-    private static int Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web).Length;
+    /// <summary>
+    /// Measures the actual wire encoding, including escaped characters.
+    /// </summary>
+    internal static int Bytes<T>(T value) => JsonSerializer.SerializeToUtf8Bytes(value, JsonSerializerOptions.Web).Length;
 
     // One of the two lists of an answer: the letter that names it in a cursor, its entries and the identity of an entry.
     private sealed record Listed<T>(char Tag, IReadOnlyList<T> Entries, Func<T, string> Identity)

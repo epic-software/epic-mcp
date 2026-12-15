@@ -3,10 +3,10 @@ using Epic.Index.Domain;
 namespace Epic.Index;
 
 /// <summary>
-/// Finds and keeps the documents of the indexes of one unit of work, and the receipts of their uploads.
+/// Queries retained documents and upload receipts without staging changes.
 /// </summary>
 /// <remarks>A document never changes after it is kept, and nothing removes one.</remarks>
-public interface IIndexDocumentRepository
+public interface IIndexDocumentQueries
 {
     /// <summary>
     /// Finds the document of an index under an identity.
@@ -45,7 +45,7 @@ public interface IIndexDocumentRepository
     /// <returns>The documents whose identity follows <paramref name="after"/>, at most <paramref name="count"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="count"/> is less than 1.</exception>
     /// <remarks>
-    /// It pages as <see cref="IIndexFolderRepository.ListAsync(string, Guid?, int, CancellationToken)"/> states. The list
+    /// It pages as <see cref="IIndexFolderQueries.ListAsync(string, Guid?, int, CancellationToken)"/> states. The list
     /// by title, <see cref="ListAsync(string, CancellationToken)"/>, stays for a reader that wants the whole list.
     /// </remarks>
     Task<IReadOnlyList<IndexDocument>> ListAsync(string shortKey, string? after, int count, CancellationToken cancellationToken);
@@ -60,6 +60,20 @@ public interface IIndexDocumentRepository
     Task<DossierSource[]> ForDossierAsync(string shortKey, IReadOnlyCollection<string> documentIds, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Finds the receipt of a committed upload by the identity its caller gave it.
+    /// </summary>
+    /// <param name="uploadId">The identity of the upload.</param>
+    /// <param name="cancellationToken">Cancels the query.</param>
+    /// <returns>What is retained of the upload, or null when none was committed under that identity.</returns>
+    Task<RetainedUpload?> FindReceiptAsync(Guid uploadId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Stages documents and their receipts in the same transaction.
+/// </summary>
+public interface IIndexDocumentRepository : IIndexDocumentQueries
+{
+    /// <summary>
     /// Stages a new document.
     /// </summary>
     /// <param name="shortKey">The workspace-relative key of the index, as the index holds it.</param>
@@ -72,14 +86,6 @@ public interface IIndexDocumentRepository
     /// </param>
     /// <returns>The document as callers see it.</returns>
     IndexDocument Add(string shortKey, Guid folderId, MarkdownDocument document, string digest, ReadOnlyMemory<byte> bytes);
-
-    /// <summary>
-    /// Finds the receipt of a committed upload by the identity its caller gave it.
-    /// </summary>
-    /// <param name="uploadId">The identity of the upload.</param>
-    /// <param name="cancellationToken">Cancels the query.</param>
-    /// <returns>What is retained of the upload, or null when none was committed under that identity.</returns>
-    Task<RetainedUpload?> FindReceiptAsync(Guid uploadId, CancellationToken cancellationToken);
 
     /// <summary>
     /// Stages the receipt of an upload that this unit commits.

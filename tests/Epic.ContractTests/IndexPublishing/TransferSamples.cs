@@ -152,6 +152,22 @@ internal static class TransferSamples
         new(Destination, dossierId, publishMine, digest ?? Digest, wouldSend ?? WouldSend, wouldLeave ?? [LeftDocument], Compare(dossierId: dossierId));
 
     /// <summary>
+    /// A replay needs evidence of the original effects even if a different plan is now current.
+    /// </summary>
+    internal static PublishPlan AfterPublish()
+    {
+        PublishPlan plan = Plan([], digest: new string('B', 64));
+        PairedThing[] things =
+        [
+            .. plan.Comparison.Things.Where(thing => thing.Kind != PairedKind.Dossier),
+            new(PairedKind.Folder, "Decisions", "Decisions", PairedState.Same),
+            new(PairedKind.Document, Document, "adr-0042.md", PairedState.Same, Folder: "Decisions"),
+            new(PairedKind.Dossier, Dossier.ToString("D"), "Payment architecture", PairedState.Same, Newest, Newest)
+        ];
+        return plan with { Comparison = plan.Comparison with { Things = things } };
+    }
+
+    /// <summary>
     /// Reports a run over the sample index.
     /// </summary>
     /// <param name="steps">Every thing and what happened to it.</param>

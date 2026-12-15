@@ -109,11 +109,11 @@ internal sealed partial class BacklogTools(BacklogStores stores, ICapabilityAuth
     /// </summary>
     /// <param name="storage">Explicit local or connected destination from backlog_read.</param>
     /// <param name="workspaceId">Workspace ID from the same read.</param>
-    /// <param name="requirement">Shared ID and wording. Supply the previous descriptionVersion as expectedVersion to edit.</param>
+    /// <param name="requirement">New operationId UUID, shared ID and wording. Supply the previous descriptionVersion as expectedVersion to edit. Read back the wording after an uncertain save.</param>
     /// <param name="cancellationToken">Cancels this call.</param>
     [McpAppUi(Visibility = [McpUiToolVisibility.Model, McpUiToolVisibility.App])]
     [McpServerTool(Name = RequirementName, Title = "Save a shared requirement", ReadOnly = false, Destructive = true, Idempotent = false,
-        OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(BacklogResult<RequirementDetail>))]
+        OpenWorld = true, UseStructuredContent = true, OutputSchemaType = typeof(BacklogResult<RequirementReceipt>))]
     [Description("Creates or edits requirement wording shared by all uses in the selected workspace. " + ThirdPartyText.ToolDescription)]
     public partial Task<CallToolResult> Requirement(BacklogStorage storage, Guid workspaceId, RequirementChange requirement, CancellationToken cancellationToken) =>
         Run(storage, RequirementName, service => service.RequirementAsync(workspaceId, requirement, cancellationToken));

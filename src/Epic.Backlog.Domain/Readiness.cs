@@ -140,7 +140,13 @@ public sealed class Assessment(Plan plan, IReadOnlyDictionary<string, string> ca
     {
         foreach (BacklogItem item in plan.Items.Where(i => i.MilestoneId == milestone && i.GateId == gate && i.Blocking))
         {
-            terms.Add(new("Blocker/" + item.Id, item.Title + "\n" + item.State));
+            if (gate is not null)
+            {
+                // Milestone scope already includes the agreed work. A gate reviews only its own blockers.
+                terms.Add(WorkTerms(item));
+            }
+
+            terms.Add(new("Blocker/" + item.Id, item.State));
             if (item.State != "Completed")
             {
                 blockers.Add(item.Title + " · " + item.State);
@@ -198,28 +204,48 @@ public sealed class Assessment(Plan plan, IReadOnlyDictionary<string, string> ca
 
         foreach (BacklogItem item in plan.Items.Where(i => i.MilestoneId == milestoneId && i.State is "Planned" or "In progress" or "Completed"))
         {
-            terms.Add(new("Work/" + item.Id, string.Join("\n", item.Title, item.Description, item.Acceptance, item.GateId,
-                item.Blocking.ToString(), string.Join(", ", item.RequirementIds ?? []))));
+            terms.Add(WorkTerms(item));
         }
 
         return terms;
     }
 
+    // Only field names start at the margin. A line in authored text can never become another field.
+    private static string Terms(params (string Name, string? Value)[] fields) =>
+        string.Join("\n", fields.Where(field => field.Value is not null)
+            .Select(field => field.Name + ": " + field.Value!.Replace("\n", "\n  ", StringComparison.Ordinal)));
+
+    private Obligation WorkTerms(BacklogItem item) =>
+        new("Work/" + item.Id, Terms([
+            ("Title", item.Title), ("Description", item.Description), ("Acceptance", item.Acceptance),
+            ("Gate", item.GateId), ("Blocking", item.Blocking.ToString()),
+            .. (item.RequirementIds ?? []).SelectMany(id => new (string, string?)[]
+            {
+                ("Requirement", id), ("Wording", Plan.Wording(id, catalogue))
+            })
+        ]));
+
     private static List<Obligation> MilestoneTerms(Milestone milestone) =>
-        [new("Milestone/" + milestone.Id, string.Join("\n", milestone.Title, milestone.Outcome, milestone.Due, string.Join(", ", milestone.DependsOn ?? [])))];
+        [new("Milestone/" + milestone.Id, Terms([
+            ("Title", milestone.Title), ("Outcome", milestone.Outcome), ("Due", milestone.Due),
+            .. (milestone.DependsOn ?? []).Select(id => ("Depends on", (string?)id))
+        ]))];
 
     private List<Obligation> GateTerms(Gate gate)
     {
-        List<Obligation> terms = [new("Gate/" + gate.Id, string.Join("\n", gate.Title, gate.Criterion, gate.Required.ToString()))];
+        List<Obligation> terms = [new("Gate/" + gate.Id, Terms(
+            ("Title", gate.Title), ("Criterion", gate.Criterion), ("Required", gate.Required.ToString())))];
         foreach (RequirementMapping link in gate.Requirements ?? [])
         {
-            terms.Add(new($"Requirement/{gate.Id.Length}/{gate.Id}/{link.RequirementId}", string.Join("\n",
-                Plan.Wording(link.RequirementId, catalogue), link.Basis, link.Required.ToString(), link.Source, link.Rationale)));
+            terms.Add(new($"Requirement/{gate.Id.Length}/{gate.Id}/{link.RequirementId}", Terms(
+                ("Wording", Plan.Wording(link.RequirementId, catalogue)), ("Basis", link.Basis),
+                ("Required", link.Required.ToString()), ("Source", link.Source), ("Rationale", link.Rationale))));
         }
 
         foreach (AcceptanceTest test in plan.Tests.Where(t => t.GateId == gate.Id))
         {
-            terms.Add(new("Test/" + test.Id, string.Join("\n", test.GateId, test.Title, test.Code, test.Criterion, test.RequirementId, test.Required.ToString())));
+            terms.Add(new("Test/" + test.Id, Terms(("Gate", test.GateId), ("Title", test.Title), ("Code", test.Code),
+                ("Criterion", test.Criterion), ("Requirement", test.RequirementId), ("Required", test.Required.ToString()))));
         }
 
         return terms;

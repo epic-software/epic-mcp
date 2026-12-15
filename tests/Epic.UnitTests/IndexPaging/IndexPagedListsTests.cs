@@ -273,8 +273,8 @@ public sealed class IndexPagedListsTests
         var sut = new IndexPagedLists(work, _catalog);
         (string, CancellationToken)[] expected =
         [
-            ("ReadAsync", cancellation.Token), ("IndexRepository.FindAsync", cancellation.Token),
-            ("IndexDocumentRepository.ListAsync", cancellation.Token), ("IndexFolderRepository.ListAsync", cancellation.Token)
+            ("ReadAsync", cancellation.Token), ("IndexQueries.FindAsync", cancellation.Token),
+            ("IndexDocumentQueries.ListAsync", cancellation.Token), ("IndexFolderQueries.ListAsync", cancellation.Token)
         ];
 
         // Act
@@ -295,8 +295,8 @@ public sealed class IndexPagedListsTests
         var sut = new IndexPagedLists(work, _catalog);
         (string, CancellationToken)[] expected =
         [
-            ("ReadAsync", cancellation.Token), ("IndexRepository.FindAsync", cancellation.Token),
-            ("DossierRepository.ListHeadsAsync", cancellation.Token)
+            ("ReadAsync", cancellation.Token), ("IndexQueries.FindAsync", cancellation.Token),
+            ("DossierQueries.ListHeadsAsync", cancellation.Token)
         ];
 
         // Act

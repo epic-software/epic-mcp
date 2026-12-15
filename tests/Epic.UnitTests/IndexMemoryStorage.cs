@@ -65,7 +65,14 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
 
     public IIndexRepository Indexes => this;
 
-    public IIndexFolderRepository Folders => this;
+    /// <summary>
+    /// A replay or identity conflict must survive an unavailable folder reader.
+    /// </summary>
+    internal bool FailOnFolderRead { get; set; }
+
+    public IIndexFolderRepository Folders => FailOnFolderRead
+        ? throw new InvalidOperationException("The retained ID already settles this copy.")
+        : this;
 
     public IIndexDocumentRepository Documents => this;
 
@@ -86,7 +93,7 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
     internal void AddRevision(string shortKey, DossierEntry entry, int sequence, string requestHash) =>
         _revisions.Add((shortKey, new SavedRevision(entry, sequence, requestHash)));
 
-    public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken)
+    public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexReadSession, Task<T>> read, CancellationToken cancellationToken)
     {
         Calls.Add("ReadAsync");
         Scopes.Add(scope);
@@ -119,24 +126,24 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
         }
     }
 
-    Task<IndexEntry?> IIndexRepository.FindAsync(string shortKey, CancellationToken cancellationToken) =>
+    Task<IndexEntry?> IIndexQueries.FindAsync(string shortKey, CancellationToken cancellationToken) =>
         Task.FromResult(_indexes.GetValueOrDefault(shortKey));
 
     void IIndexRepository.Add(KnowledgeIndex index) => throw new InvalidOperationException("No tested path makes an index.");
 
-    Task<bool> IIndexFolderRepository.ExistsAsync(string shortKey, Guid folderId, CancellationToken cancellationToken) =>
+    Task<bool> IIndexFolderQueries.ExistsAsync(string shortKey, Guid folderId, CancellationToken cancellationToken) =>
         Task.FromResult(_folders.TryGetValue(folderId, out (string ShortKey, string Name) folder) && folder.ShortKey == shortKey);
 
-    Task<Guid?> IIndexFolderRepository.FindAsync(string shortKey, string name, CancellationToken cancellationToken) =>
+    Task<Guid?> IIndexFolderQueries.FindAsync(string shortKey, string name, CancellationToken cancellationToken) =>
         Task.FromResult<Guid?>(_folders
             .Where(folder => folder.Value.ShortKey == shortKey && string.Equals(folder.Value.Name, name, StringComparison.OrdinalIgnoreCase))
             .Select(static folder => (Guid?)folder.Key)
             .FirstOrDefault());
 
-    Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
+    Task<IReadOnlyList<IndexFolder>> IIndexFolderQueries.ListAsync(string shortKey, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path lists folders.");
 
-    Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken)
+    Task<IReadOnlyList<IndexFolder>> IIndexFolderQueries.ListAsync(string shortKey, Guid? after, int count, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
         Guid workspace = _indexes.GetValueOrDefault(shortKey)?.WorkspaceId ?? Guid.Empty;
@@ -150,16 +157,16 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
     void IIndexFolderRepository.Add(string shortKey, Folder folder) =>
         Stage("Folders.Add", () => AddFolder(shortKey, folder.Id, folder.Name));
 
-    Task<RetainedDocument?> IIndexDocumentRepository.FindAsync(string shortKey, string documentId, CancellationToken cancellationToken) =>
+    Task<RetainedDocument?> IIndexDocumentQueries.FindAsync(string shortKey, string documentId, CancellationToken cancellationToken) =>
         Task.FromResult(_documents.GetValueOrDefault((shortKey, documentId)));
 
-    Task<bool> IIndexDocumentRepository.IsFileNameTakenAsync(Guid folderId, string fileName, CancellationToken cancellationToken) =>
+    Task<bool> IIndexDocumentQueries.IsFileNameTakenAsync(Guid folderId, string fileName, CancellationToken cancellationToken) =>
         Task.FromResult(_takenFileNames.Contains((folderId, IndexNameKey.Write(fileName))));
 
-    Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
+    Task<IReadOnlyList<IndexDocument>> IIndexDocumentQueries.ListAsync(string shortKey, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path lists documents.");
 
-    Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, string? after, int count,
+    Task<IReadOnlyList<IndexDocument>> IIndexDocumentQueries.ListAsync(string shortKey, string? after, int count,
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
@@ -171,7 +178,7 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
             .Select(static document => document.Value.Document)]);
     }
 
-    Task<DossierSource[]> IIndexDocumentRepository.ForDossierAsync(string shortKey, IReadOnlyCollection<string> documentIds,
+    Task<DossierSource[]> IIndexDocumentQueries.ForDossierAsync(string shortKey, IReadOnlyCollection<string> documentIds,
         CancellationToken cancellationToken) =>
         Task.FromResult<DossierSource[]>([.. documentIds
             .Where(id => _documents.ContainsKey((shortKey, id)))
@@ -188,7 +195,7 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
         return added;
     }
 
-    Task<RetainedUpload?> IIndexDocumentRepository.FindReceiptAsync(Guid uploadId, CancellationToken cancellationToken) =>
+    Task<RetainedUpload?> IIndexDocumentQueries.FindReceiptAsync(Guid uploadId, CancellationToken cancellationToken) =>
         Task.FromResult(_receipts.GetValueOrDefault(uploadId));
 
     void IIndexDocumentRepository.AddReceipt(UploadReceipt receipt, string requestHash)
@@ -198,16 +205,16 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
             new RetainedUpload(receipt.Destination.ShortKey, receipt.DocumentId, requestHash, () => receipt)));
     }
 
-    Task<IReadOnlyList<DossierEntry>> IDossierRepository.ListHeadsAsync(string shortKey, CancellationToken cancellationToken) =>
+    Task<IReadOnlyList<DossierEntry>> IDossierQueries.ListHeadsAsync(string shortKey, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path lists dossiers.");
 
-    Task<IReadOnlySet<DossierVersion>> IDossierRepository.RetainedAsync(string shortKey, IReadOnlyCollection<DossierVersion> versions,
+    Task<IReadOnlySet<DossierVersion>> IDossierQueries.RetainedAsync(string shortKey, IReadOnlyCollection<DossierVersion> versions,
         CancellationToken cancellationToken) => Task.FromResult<IReadOnlySet<DossierVersion>>(_revisions
             .Where(saved => saved.ShortKey == shortKey)
             .Select(saved => new DossierVersion(saved.Revision.Entry.Id, saved.Revision.Entry.RevisionId))
             .Where(versions.Contains).ToHashSet());
 
-    Task<IReadOnlyList<DossierEntry>> IDossierRepository.ListHeadsAsync(string shortKey, Guid? after, int count,
+    Task<IReadOnlyList<DossierEntry>> IDossierQueries.ListHeadsAsync(string shortKey, Guid? after, int count,
         CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
@@ -219,7 +226,7 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
             .Select(static dossier => dossier.MaxBy(static saved => saved.Revision.Sequence).Revision.Entry)]);
     }
 
-    Task<ISavedDossier?> IDossierRepository.FindAsync(string shortKey, Guid dossierId, Guid? revisionId, CancellationToken cancellationToken) =>
+    Task<ISavedDossier?> IDossierQueries.FindAsync(string shortKey, Guid dossierId, Guid? revisionId, CancellationToken cancellationToken) =>
         Task.FromResult<ISavedDossier?>(_revisions
             .Where(saved => saved.ShortKey == shortKey && saved.Revision.Entry.Id == dossierId
                 && (revisionId is null || saved.Revision.Entry.RevisionId == revisionId))
@@ -227,19 +234,19 @@ internal sealed class IndexMemoryStorage : IIndexUnitOfWork, IIndexSession, IInd
             .OrderByDescending(static revision => revision.Sequence)
             .FirstOrDefault());
 
-    Task<bool> IDossierRepository.IsDossierUsedAsync(Guid dossierId, CancellationToken cancellationToken) =>
+    Task<bool> IDossierQueries.IsDossierUsedAsync(Guid dossierId, CancellationToken cancellationToken) =>
         Task.FromResult(_revisions.Any(saved => saved.Revision.Entry.Id == dossierId));
 
-    Task<bool> IDossierRepository.IsRevisionUsedAsync(Guid revisionId, CancellationToken cancellationToken) =>
+    Task<bool> IDossierQueries.IsRevisionUsedAsync(Guid revisionId, CancellationToken cancellationToken) =>
         Task.FromResult(_revisions.Any(saved => saved.Revision.Entry.RevisionId == revisionId));
 
-    Task<Guid?> IDossierRepository.FindPageOwnerAsync(Guid pageId, CancellationToken cancellationToken) =>
+    Task<Guid?> IDossierQueries.FindPageOwnerAsync(Guid pageId, CancellationToken cancellationToken) =>
         Task.FromResult<Guid?>(null);
 
-    Task<Guid?> IDossierRepository.FindUnchangedPageAsync(ISavedDossier head, DossierPage page, CancellationToken cancellationToken) =>
+    Task<Guid?> IDossierQueries.FindUnchangedPageAsync(ISavedDossier head, DossierPage page, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path pins a page of a dossier that has one.");
 
-    Task<IReadOnlyDictionary<Guid, RetainedStatement>> IDossierRepository.FindStatementsAsync(ISavedDossier head,
+    Task<IReadOnlyDictionary<Guid, RetainedStatement>> IDossierQueries.FindStatementsAsync(ISavedDossier head,
         IReadOnlyCollection<Guid> revisionIds, CancellationToken cancellationToken) =>
         throw new InvalidOperationException("No tested path saves statements over a head.");
 

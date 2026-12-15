@@ -49,19 +49,32 @@ public sealed class PublishQuestionTests
     }
 
     /// <summary>
-    /// The choice for a dossier that changed in both places is part of the question, because the person says yes to it.
+    /// The same choice can send a new, newer or divergent dossier. Only the last needs a conflict warning.
     /// </summary>
     [Test]
-    public async Task Of_APlanThatPublishesMine_SaysThatTheLocalVersionBecomesTheNewest()
+    [Arguments(PairedState.OnlyLocal, false)]
+    [Arguments(PairedState.LocalAhead, false)]
+    [Arguments(PairedState.ChangedInBoth, true)]
+    [EpicRequirement("REQ-C27")]
+    public async Task Of_APlanThatPublishesMine_WarnsOnlyAboutAnOutgoingConflict(PairedState state, bool warning)
     {
         // Arrange
         PublishPlan plan = TransferSamples.Plan([TransferSamples.OfDossier()], [], dossierId: TransferSamples.Dossier, publishMine: true);
+        PairedThing dossier = plan.Comparison.Things.Single(thing => thing.Kind == PairedKind.Dossier);
+        plan = plan with
+        {
+            Comparison = plan.Comparison with
+            {
+                Things = [dossier with { State = state, HostRevision = state == PairedState.OnlyLocal ? null : dossier.HostRevision }]
+            }
+        };
 
         // Act
         string actual = PublishQuestion.Of(plan);
 
         // Assert
-        await Assert.That(actual).Contains("The local version of a dossier that changed in both places becomes its newest revision on the host.");
+        const string Warning = "The local version of a dossier that changed in both places becomes its newest revision on the host.";
+        await Assert.That(actual.Contains(Warning, StringComparison.Ordinal)).IsEqualTo(warning);
         await Assert.That(actual).DoesNotContain("Not sent");
     }
 

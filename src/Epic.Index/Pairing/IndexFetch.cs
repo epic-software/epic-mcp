@@ -48,14 +48,15 @@ internal sealed class IndexFetch(IPairedPlace local, IPlaceReads host, PairedLis
     {
         IndexComparison comparison = places.Comparison;
         bool documents = comparison.Things.Any(thing => thing is { Kind: PairedKind.Document, State: PairedState.OnlyOnHost });
-        PairedThing[] dossiers = [.. comparison.Things.Where(ShouldFetchDossier)];
-        await NeededOperations.RequireAsync(host, NeededOperations.OfFetch(documents, dossiers.Length > 0), cancellationToken);
-        if (documents)
+        // A dossier can pin a document we are bringing even when its own conflict stays unresolved.
+        PairedThing[] evidence = documents
+            ? [.. comparison.Things.Where(thing => thing is { Kind: PairedKind.Dossier, HostRevision: not null })]
+            : [];
+        await NeededOperations.RequireAsync(host, NeededOperations.OfFetch(documents, comparison.Things.Any(ShouldFetchDossier),
+            evidence.Length > 0), cancellationToken);
+        foreach (PairedThing dossier in evidence)
         {
-            foreach (PairedThing dossier in dossiers)
-            {
-                await places.HostReader.SourceIdsOfAsync(comparison.Index, places.Host.Dossier(Guid.Parse(dossier.Id)), cancellationToken);
-            }
+            await places.HostReader.SourceIdsOfAsync(comparison.Index, places.Host.Dossier(Guid.Parse(dossier.Id)), cancellationToken);
         }
 
         List<TransferStep> left = [];

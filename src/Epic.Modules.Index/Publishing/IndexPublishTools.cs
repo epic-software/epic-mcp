@@ -149,8 +149,8 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     /// The order of the steps is the body of this method, and a step that moves, moves here. It reads the plan. It
     /// demands the permissions to read and to write and checks that the installation allows a write to the host, which
     /// draws nothing from the budget of such writes. It refuses a workspace that this installation may not serve. It
-    /// computes the plan again. When either place changed, it returns the receipt that is kept under the plan and asks
-    /// nobody, and it refuses when none is kept. It asks the person once. After the yes it makes sure that the plan
+    /// computes the plan again. When either place changed, it returns a kept receipt only if the host still holds
+    /// its effects. Otherwise the person needs a new preview. After the yes it makes sure that the plan
     /// still holds, because either place can change while the question is open, and ends as before when it does not.
     /// Only then it sends, and each write to the host demands its permission and draws on its budget. A run that
     /// reached its end keeps its receipt under the plan.
@@ -196,7 +196,7 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
             switch (outcome)
             {
                 case PublishOutcome.Changed changed:
-                    return Changed(requestId, changed.Receipt);
+                    return Changed(requestId, changed);
                 case PublishOutcome.Declined:
                     return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.Declined, Declined,
                         next: "Do not publish this again unless the person asks for it.");
@@ -229,17 +229,21 @@ internal sealed partial class IndexPublishTools(IIndexPairing pairing, IndexStor
     private void Record(TransferVocabulary words, Guid requestId, RequestOutcome outcome, RequestCode? code, bool confirmed) =>
         recorder.Record(new(words.Type, TransferVocabulary.Version, requestId, outcome, code, RequestDoor.ModelTool, confirmed, Fingerprint: null));
 
-    private static RequestReceipt Changed(Guid requestId, IndexPublishReceipt? kept)
+    private static RequestReceipt Changed(Guid requestId, PublishOutcome.Changed changed)
     {
-        if (kept is null)
-        {
-            return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
-                next: "Run " + PreviewName + " again and show the person what would be sent now.", member: PairingRefusals.Plan);
-        }
-
         try
         {
-            return TransferReceipts.Repeat(requestId, RequestMade.Read(kept.Text));
+            if (changed.Receipt is { } kept)
+            {
+                var made = RequestMade.Read(kept.Text);
+                if (TransferReceipts.Confirmed(made, changed.Comparison))
+                {
+                    return TransferReceipts.Repeat(requestId, made);
+                }
+            }
+
+            return TransferReceipts.Refuse(TransferVocabulary.Publish, requestId, RequestCode.HeadChanged, PlanChanged,
+                next: "Run " + PreviewName + " again and show the person what would be sent now.", member: PairingRefusals.Plan);
         }
         catch (JsonException damaged)
         {

@@ -277,6 +277,35 @@ public sealed class HostConnectionRefusalTests
         await Assert.That(host.Requests.Select(request => (request.Method, request.Token ?? ""))).IsEquivalentTo([("PUT", Token), ("PUT", Renewed)]);
     }
 
+    /// <summary>
+    /// A definitive refusal protects callers from treating an unsent change as a possibly committed write.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C15")]
+    [Arguments(413, true)]
+    [Arguments(413, false)]
+    [Arguments(429, true)]
+    [Arguments(429, false)]
+    public async Task WriteAsync_RefusalWithUnreadableDetails_PreservesStatusAndHeaders(int status, bool oversized,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        ScriptedHost host = new ScriptedHost().Answer((_, _) => Task.FromResult(new HttpResponseMessage((HttpStatusCode)status)
+        {
+            Headers = { RetryAfter = new(TimeSpan.FromSeconds(7)) },
+            Content = oversized ? new ByteArrayContent(new byte[101]) : new StreamContent(new BrokenStream())
+        }));
+        using HostTransport transport = Transport(host);
+        HostConnection connection = Sut(transport, new FixedHostTokens(Token, Renewed));
+
+        // Act
+        HostAnswer answer = await connection.WriteAsync(HttpMethod.Put, Path, s_body, 100, cancellationToken);
+
+        // Assert
+        await Assert.That((answer.Status, answer.RetryAfter, answer.Body.Length, host.Requests.Count))
+            .IsEqualTo((status, (TimeSpan?)TimeSpan.FromSeconds(7), 0, 1));
+    }
+
     private static ScriptedHost Transient(ScriptedHost host, string failure) => failure == "status 503"
         ? host.Answer(503)
         : host.Fail(new IOException("The connection was closed."));

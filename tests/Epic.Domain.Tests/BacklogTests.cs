@@ -75,6 +75,45 @@ public sealed class BacklogTests
     }
 
     /// <summary>
+    /// A completed blocker can carry the only link to wording the reviewer agreed to.
+    /// </summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    [EpicRequirement("backlog-review")]
+    public async Task CompletedBlocker_RequiresReviewWhenWordingOrFieldBoundariesChange(bool changeWording)
+    {
+        var item = new BacklogItem("work", "Keep rows", State: "Completed", Description: "Export\nAll rows",
+            Acceptance: "Valid dates", GateId: "g", MilestoneId: "m", Blocking: true, RequirementIds: ["R"]);
+        Plan plan = Pilot with
+        {
+            Gates = [Pilot.Gates.Single() with { Requirements = [] }],
+            Items = [item],
+            Evidence = [Pilot.Record(new("pass", "g", "Gate", "g", "Verification",
+                "Verified", "Passed", "Run log", "Pilot"), s_catalogue, "reviewer", s_today)]
+        };
+        foreach (string? gate in new string?[] { "g", null })
+        {
+            var assessment = new Assessment(plan, s_catalogue, s_today);
+            Readiness target = assessment.Evaluate().Single(row => row.GateId == gate);
+            Decision decision = assessment.Decide("m", gate, "Accepted", "Reviewed", target.Scope, "owner");
+            plan = plan with { Decisions = [.. plan.Decisions, decision] };
+        }
+
+        var approved = new Assessment(plan, s_catalogue, s_today);
+        await Assert.That(approved.Evaluate().All(row => row.State == "Accepted")).IsTrue();
+        Baseline before = approved.Capture("m", "Approved", "owner");
+        Assessment revised = changeWording
+            ? new Assessment(plan, new Dictionary<string, string> { ["R"] = "Keep the original file and metadata" }, s_today)
+            : new Assessment(plan with { Items = [item with { Description = "Export", Acceptance = "All rows\nValid dates" }] },
+                s_catalogue, s_today);
+
+        await Assert.That(revised.Capture("m", "Current", "owner").Scope.Last()).IsNotEqualTo(before.Scope.Last());
+        await Assert.That(revised.Evaluate().Select(row => row.State))
+            .IsEquivalentTo(new[] { "Review again", "Blocked" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
     /// A test code recurring at different gates does not give the second occurrence a pass.
     /// </summary>
     [Test]

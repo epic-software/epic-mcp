@@ -113,12 +113,14 @@ public sealed class HostedModeTests
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C24")]
-    [Arguments(WorkspaceLimit)]
-    [Arguments("")]
-    public async Task ReadForServer_ConnectedWhileTheWorkspaceLimitIsSet_StopsTheStartAndNamesBothSettings(string limit)
+    [Arguments("index", WorkspaceLimit)]
+    [Arguments("index", "")]
+    [Arguments("backlog", WorkspaceLimit)]
+    [Arguments("backlog", "")]
+    public async Task ReadForServer_ConnectedWhileTheWorkspaceLimitIsSet_StopsTheStartAndNamesBothSettings(string module, string limit)
     {
         // Act
-        Action act = () => HostedMode.ReadForServer(Variables("https://epic.test", "client-one", limit), s_program, s_withIndex);
+        Action act = () => HostedMode.ReadForServer(Variables("https://epic.test", "client-one", limit), s_program, ["workspace", module]);
 
         // Assert
         ModuleException failure = (await Assert.That(act).ThrowsExactly<ModuleException>())!;
@@ -138,14 +140,13 @@ public sealed class HostedModeTests
     }
 
     /// <summary>
-    /// Only the Index module reaches the host. A server without it, connected or not, serves local workspaces only,
-    /// which the limit narrows, so it starts.
+    /// Workspace and Designer use only local workspaces, where the workspace limit applies.
     /// </summary>
     [Test]
     [EpicRequirement("REQ-C24")]
     [Arguments(WorkspaceLimit)]
     [Arguments("")]
-    public async Task ReadForServer_ConnectedWithoutTheIndexModuleWhileTheWorkspaceLimitIsSet_GivesTheSettings(string limit)
+    public async Task ReadForServer_ConnectedWithOnlyLocalModulesWhileTheWorkspaceLimitIsSet_GivesTheSettings(string limit)
     {
         // Act
         HostSettings? settings = HostedMode.ReadForServer(Variables("https://epic.test", "client-one", limit), s_program, ["workspace", "designer"]);

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Epic.Backlog.Data.Sql;
 using Epic.Database.Migrations;
 using Epic.Designer.Data.Sql;
 using Epic.Index;
@@ -44,12 +45,13 @@ public sealed class ModulePersistenceBoundaryTests : IDisposable
         services.AddDesignerPersistence(path);
         services.AddIndexDataSql(path);
         services.AddReviewsPersistence(path);
+        services.AddBacklogPersistence(path);
         await using ServiceProvider provider = services.BuildServiceProvider();
         await using EpicDbContext deployment = Sut;
         Type[] factories = services.Select(descriptor => descriptor.ServiceType)
             .Where(type => type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IDbContextFactory<>))
             .Distinct().ToArray();
-        await Assert.That(factories.Length).IsEqualTo(4);
+        await Assert.That(factories.Length).IsEqualTo(5);
 
         foreach (Type factory in factories)
         {

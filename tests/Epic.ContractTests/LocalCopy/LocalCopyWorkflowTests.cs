@@ -312,6 +312,27 @@ public sealed class LocalCopyWorkflowTests
     }
 
     /// <summary>
+    /// A caller must choose whether to check a fetch or prepare an outgoing dossier.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C11")]
+    public async Task Compare_FetchWithPublishMine_RefusesTheConflictingChoice(CancellationToken cancellationToken)
+    {
+        // Arrange
+        await using PairedInstallation sut = await PairedInstallation.StartAsync(Accept, cancellationToken);
+
+        // Act
+        CallToolResult result = await sut.Server.CallAsync("index_local_copy_compare",
+            new { workspaceId = CatalogSeed.Workspace, shortKey = Key, dossierId = s_dossier, forFetch = true, publishMine = true }, cancellationToken);
+
+        // Assert
+        await Assert.That(result.IsError ?? false).IsTrue();
+        await Assert.That(ConnectedIndexServer.FailureOf(result).Kind).IsEqualTo("Validation");
+        await Assert.That(result.Content.OfType<TextContentBlock>().Single().Text).IsEqualTo("A fetch cannot plan a publish.");
+        await Assert.That(sut.Network.Writes).IsEqualTo(0);
+    }
+
+    /// <summary>
     /// An older sign-in without an identifier can still fetch but cannot establish who will confirm a publish.
     /// </summary>
     [Test]
@@ -327,8 +348,15 @@ public sealed class LocalCopyWorkflowTests
         CallToolResult fetch = await sut.Server.CallAsync("index_fetch", new { address = Index }, cancellationToken);
         CallToolResult preview = await sut.Server.CallAsync("index_publish_preview", new { address = Index }, cancellationToken);
         CallToolResult comparison = await CompareAsync(sut, cancellationToken);
+        var scope = new { workspaceId = CatalogSeed.Workspace, shortKey = Key };
+        CallToolResult preflight = await sut.Server.CallAsync("index_local_copy_compare",
+            new { scope.workspaceId, scope.shortKey, forFetch = true }, cancellationToken);
+        CallToolResult repeat = await sut.Server.CallAsync("index_local_copy_fetch", scope, cancellationToken);
 
         // Assert
+        await Assert.That(preflight.StructuredContent!.Value.GetProperty("onThisPc").GetBoolean()).IsTrue();
+        await Assert.That(preflight.StructuredContent!.Value.GetProperty("plan").ValueKind).IsEqualTo(JsonValueKind.Null);
+        await Assert.That(repeat.IsError ?? false).IsFalse();
         await Assert.That(fetch.IsError ?? false).IsFalse();
         await Assert.That(ConnectedIndexServer.FailureOf(preview).Kind).IsEqualTo("Forbidden");
         await Assert.That(ConnectedIndexServer.FailureOf(comparison).Kind).IsEqualTo("Forbidden");

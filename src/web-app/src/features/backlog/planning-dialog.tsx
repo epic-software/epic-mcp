@@ -6,7 +6,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { useModelContext } from "@epic/web-ui/components/model-context"
 import { errorMessage, ToolError } from "@epic/web-ui/tools"
 import { afterSave, Editor, prepare } from "./editor"
-import type { Mutation, View } from "./gateway"
+import { refused, type Mutation, type View } from "./gateway"
 import { Details } from "./details"
 import { tabs, type Panel, type Tab } from "./rows"
 
@@ -15,12 +15,14 @@ const titles = { gate: "gate", requirement: "requirement", item: "work item", ev
 
 type Props = {
   panel: Panel; data: View; destination: string; pending: boolean; close: () => void
-  save: (edit: Mutation) => Promise<void>; saved: (kind: Tab) => void
+  save: (edit: Mutation, retry: boolean) => Promise<void>; saved: (kind: Tab) => void
 }
 
-type Position = { panel: Panel; offset: number; link?: string }
+type Position = { panel: Panel; offset: number; expanded: boolean[]; link?: string }
 
 export function PlanningSheet({ panel: first, destination, close, ...props }: Props) {
+  // A refresh may finish after the sheet opens. Keep the reviewed values and version together.
+  const [data] = useState(props.data)
   const [panel, setPanel] = useState(first)
   const [trail, setTrail] = useState<Position[]>([])
   const restore = useRef<Position | undefined>(undefined)
@@ -32,7 +34,8 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
   const [discard, setDiscard] = useState<"back" | "close">()
   const [error, setError] = useState("")
   const [uncertain, setUncertain] = useState<Mutation>()
-  useReportedDraft("Backlog", dirty || busy)
+  const checkingWording = uncertain && "requirement" in uncertain && !!uncertain.requirement.expectedVersion
+  useReportedDraft("Backlog", dirty || busy || !!uncertain)
   useModelContext("detail", panel.id ? { items: [{ kind: panel.kind, ids: { id: panel.id } }] } : undefined)
   const title = titles[panel.kind]
   const prefix = panel.edit ? panel.id ? "Edit " : panel.kind === "decision" || panel.kind === "evidence" ? "Record " : "New " : ""
@@ -43,7 +46,8 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
       setTrail(trail.slice(0, existing))
     } else {
       const active = document.activeElement
-      setTrail([...trail, { panel, offset: body.current?.scrollTop ?? 0, link: active instanceof HTMLElement ? active.dataset.backlogLink : undefined }])
+      const expanded = Array.from(body.current?.querySelectorAll("details") ?? [], detail => detail.open)
+      setTrail([...trail, { panel, expanded, offset: body.current?.scrollTop ?? 0, link: active instanceof HTMLElement ? active.dataset.backlogLink : undefined }])
     }
     setPanel(next)
   }
@@ -55,11 +59,15 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
     const previous = restore.current
     restore.current = undefined
     const link = previous?.link ? area.querySelector<HTMLElement>('[data-backlog-link="' + CSS.escape(previous.link) + '"]') : null
-    const disclosure = link?.closest("details")
-    if (disclosure) disclosure.open = true
+    if (previous) area.querySelectorAll("details").forEach((detail, i) => { detail.open = previous.expanded[i] ?? false })
     area.scrollTop = previous?.offset ?? 0
     const target = link || closeButton.current
     target?.focus({ preventScroll: true })
+    if (link) {
+      const bounds = area.getBoundingClientRect()
+      const rect = link.getBoundingClientRect()
+      if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) link.scrollIntoView({ block: "nearest" })
+    }
   }, [panel, first])
 
   function leave(direction: "back" | "close") {
@@ -85,13 +93,12 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
     setError("")
     let request: Mutation | undefined
     try {
-      request = uncertain ?? prepare(new FormData(event.currentTarget), panel, props.data)
+      request = uncertain ?? prepare(new FormData(event.currentTarget), panel, data)
       setBusy(true)
-      await props.save(request)
+      await props.save(request, !!uncertain)
       props.saved(afterSave(panel))
     } catch (failure) {
-      const confirmedRefusal = failure instanceof ToolError && (failure.writeOutcome === "NotCommitted" || failure.writeOutcome === "Rejected")
-      if (request && !confirmedRefusal) setUncertain(request)
+      if (request && !refused(failure)) setUncertain(request)
       if (failure instanceof ToolError && failure.writeOutcome === "NotCommitted") setUncertain(undefined)
       setError(errorMessage(failure, "The save could not be confirmed."))
     } finally { setBusy(false) }
@@ -128,24 +135,26 @@ export function PlanningSheet({ panel: first, destination, close, ...props }: Pr
           <h2>{prefix}{title}{panel.id && " · " + panel.id}</h2>
           <p className="mt-2 mb-6 text-sm text-muted-foreground">{destination} · Required fields are marked *</p>
           <fieldset disabled={busy || !!uncertain} className="min-w-0 space-y-4">
-            <Editor panel={panel} data={props.data} />
+            <Editor panel={panel} data={data} />
           </fieldset>
         </section>
         <div className="max-h-[45dvh] shrink-0 space-y-3 overflow-y-auto border-t px-5 py-4 sm:px-7">
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          {uncertain && <p className="text-sm">The save may have succeeded. Retry the same request or close and refresh before creating another edit.</p>}
+          {uncertain && <p className="text-sm">{checkingWording
+            ? "We’ll check the current wording before retrying this edit."
+            : "The save may have succeeded. Retry the same request or close and refresh before creating another edit."}</p>}
           {discard ? <div className="flex flex-wrap items-center justify-end gap-2">
             <span className="mr-auto text-sm">Discard this draft?</span>
             <Button type="button" variant="outline" onClick={() => setDiscard(undefined)}>Keep editing</Button>
             <Button type="button" variant="destructive" onClick={() => leave(discard)}>Discard draft</Button>
           </div> : <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={() => requestClose(trail.length ? "back" : "close")} disabled={busy}>Cancel</Button>
-            <Button type="submit" disabled={busy || props.pending}>{busy ? "Saving…" : uncertain ? "Retry same request" : "Save " + title}</Button>
+            <Button type="submit" disabled={busy || props.pending}>{busy ? "Saving…" : checkingWording ? "Check and retry" : uncertain ? "Retry same request" : "Save " + title}</Button>
           </div>}
         </div>
       </form> : <section ref={body} aria-label="Record details"
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 wrap-anywhere outline-offset-[-4px] sm:px-7 sm:pt-[25px] sm:pb-[34px]">
-        <Details key={panel.kind + panel.id} panel={panel} data={props.data} open={open} />
+        <Details key={panel.kind + panel.id} panel={panel} data={data} open={open} />
       </section>}
     </SheetContent>
   </Sheet>

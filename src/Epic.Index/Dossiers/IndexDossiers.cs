@@ -1,5 +1,6 @@
 using System.Text;
 using Epic.Index.Domain;
+using Epic.Index.Lists;
 
 namespace Epic.Index;
 
@@ -55,7 +56,7 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
             IndexEntry index = await IndexCatalogs.RequireAsync(session, shortKey, cancellationToken).ConfigureAwait(false);
             return await session.Dossiers.ListHeadsAsync(index.ShortKey, cancellationToken).ConfigureAwait(false);
         }, cancellationToken).ConfigureAwait(false);
-        return DossierEntry.InTitleOrder(heads.Select(DossierAnswerBounds.ListEntry));
+        return DossierEntry.InTitleOrder(heads.Select(ListEntryBounds.Project));
     }
 
     /// <summary>
@@ -352,17 +353,17 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
             return await head.HistoryAsync(beforeSequence, limit, cancellationToken).ConfigureAwait(false);
         }, cancellationToken);
 
-    private static async Task<ISavedDossier> RequireSavedAsync(IIndexSession session, string shortKey, Guid dossierId, Guid? revisionId,
+    private static async Task<ISavedDossier> RequireSavedAsync(IIndexReadSession session, string shortKey, Guid dossierId, Guid? revisionId,
         CancellationToken cancellationToken) =>
         await session.Dossiers.FindAsync(shortKey, dossierId, revisionId, cancellationToken).ConfigureAwait(false)
         ?? throw new IndexNotFoundException(DossierSaveRules.UnavailableRevision);
 
     // What the retained state settles for a save: the earlier result of the same request, or the head the save follows.
-    private static async Task<(DossierEntry? Replay, ISavedDossier? Head)> DecideSaveAsync(IIndexSession session, string shortKey,
+    private static async Task<(DossierEntry? Replay, ISavedDossier? Head)> DecideSaveAsync(IIndexReadSession session, string shortKey,
         DossierRevision revision, string requestHash, CancellationToken cancellationToken)
     {
         Guid dossierId = revision.Dossier.Id;
-        IDossierRepository dossiers = session.Dossiers;
+        IDossierQueries dossiers = session.Dossiers;
         ISavedDossier? same = await dossiers.FindAsync(shortKey, dossierId, revision.RevisionId, cancellationToken).ConfigureAwait(false);
         bool used = same is null && await dossiers.IsRevisionUsedAsync(revision.RevisionId, cancellationToken).ConfigureAwait(false);
         switch (DossierSaveRules.Replay(same?.RequestHash, used, requestHash,
@@ -381,10 +382,10 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
     }
 
     // Decides, inside the write, which statements and page revisions the save keeps and which retained ones it pins again.
-    private static async Task<DossierRevisionPlan> PlanAsync(IIndexSession session, DossierRevision revision, ISavedDossier? head,
+    private static async Task<DossierRevisionPlan> PlanAsync(IIndexReadSession session, DossierRevision revision, ISavedDossier? head,
         string requestHash, CancellationToken cancellationToken)
     {
-        IDossierRepository dossiers = session.Dossiers;
+        IDossierQueries dossiers = session.Dossiers;
         IReadOnlyDictionary<Guid, RetainedStatement> retained = head is null || revision.Statements.IsEmpty
             ? new Dictionary<Guid, RetainedStatement>()
             : await dossiers.FindStatementsAsync(head, [.. revision.Statements.Select(static statement => statement.RevisionId)],
@@ -414,10 +415,10 @@ public sealed partial class IndexDossiers(IIndexUnitOfWork work, IDocumentPayloa
     }
 
     // What the retained state settles for a source upload before its document is judged.
-    private static async Task<SourceDecision> DecideSourceAsync(IIndexSession session, SourceUpload source, string requestHash,
+    private static async Task<SourceDecision> DecideSourceAsync(IIndexReadSession session, SourceUpload source, string requestHash,
         CancellationToken cancellationToken)
     {
-        IDossierRepository dossiers = session.Dossiers;
+        IDossierQueries dossiers = session.Dossiers;
         ISavedDossier? same = await dossiers.FindAsync(source.ShortKey, source.DossierId, source.RevisionId, cancellationToken).ConfigureAwait(false);
         bool used = same is null && await dossiers.IsRevisionUsedAsync(source.RevisionId, cancellationToken).ConfigureAwait(false);
         switch (DossierSaveRules.Replay(same?.RequestHash, used, requestHash))

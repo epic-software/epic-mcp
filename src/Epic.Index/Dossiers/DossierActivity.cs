@@ -127,7 +127,7 @@ public sealed partial class IndexDossiers
         foreach (DossierActivityChange change in entry.Changes)
         {
             DossierActivityChange detail = change.Subject is { } subject
-                ? change with { Subject = DossierAnswerBounds.DisplayText(subject) }
+                ? change with { Subject = ListEntryBounds.DisplayText(subject) }
                 : change;
             int size = DossierAnswerBounds.Bytes(detail) + 1;
             if (size > ActivityEntryBytes - bytes)

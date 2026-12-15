@@ -1,6 +1,7 @@
 using Epic.Mcp;
 using Epic.Mcp.Host;
 using Epic.Mcp.Hosting;
+using Epic.Testing;
 
 namespace Epic.UnitTests;
 
@@ -122,6 +123,7 @@ public sealed class ModuleCompositionTests
     /// Keeps the supported release inventory independent of its configuration parser.
     /// </summary>
     [Test]
+    [EpicRequirement("backlog-registration")]
     public async Task BuiltInCatalog_ContainsTheSupportedFeatureIds()
     {
         // Arrange
@@ -131,6 +133,24 @@ public sealed class ModuleCompositionTests
 
         // Assert
         await Assert.That(actual).IsEquivalentTo(new[] { "workspace", "index", "workspace-catalog", "reviews", "designer", "backlog" }, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Local planning needs Workspace even when neither Designer nor Index is selected.
+    /// </summary>
+    [Test]
+    [EpicRequirement("backlog-registration")]
+    public async Task Create_BacklogAlone_LoadsOnlyWorkspaceAndBacklog()
+    {
+        // Arrange
+        IReadOnlyList<string> selection = ModuleSelection.Parse("backlog");
+        IReadOnlyList<ModuleRegistration> registrations = ModuleCatalog.Registrations(NoDatabase.Path);
+
+        // Act
+        IReadOnlyList<IMcpModule> modules = Sut(selection, registrations);
+
+        // Assert
+        await Assert.That(modules.Select(module => module.Id)).IsEquivalentTo(["workspace", "backlog"], CollectionOrdering.Matching);
     }
 
     private static IMcpModule Make(string id, List<string> calls)

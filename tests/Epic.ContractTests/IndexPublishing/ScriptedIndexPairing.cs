@@ -66,7 +66,7 @@ internal sealed class ScriptedIndexPairing : IIndexPairing
     /// Makes a pairing over a host that holds what the sample plan sent, so a plan computed now is another one.
     /// </summary>
     /// <returns>The pairing.</returns>
-    internal static ScriptedIndexPairing AfterThePublish() => new() { Plan = () => TransferSamples.Plan([], digest: new string('B', 64)) };
+    internal static ScriptedIndexPairing AfterThePublish() => new() { Plan = TransferSamples.AfterPublish };
 
     /// <summary>
     /// Gets or sets how a publish is answered.
@@ -174,7 +174,7 @@ internal sealed class ScriptedIndexPairing : IIndexPairing
                 stopped = refusal;
             }
 
-            steps.Add(stopped is null ? step : step with { Fate = TransferFate.Left, Reason = "The run stopped before it.", Revision = null });
+            steps.Add(stopped is null ? step : step.Left(PairingTexts.RunStopped));
         }
 
         return new(plan.Index, plan.DossierId, [.. steps, .. plan.WouldLeave], stopped);

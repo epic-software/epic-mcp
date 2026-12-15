@@ -114,7 +114,7 @@ public sealed class IndexCatalogs(IIndexUnitOfWork work, IIndexCatalogReader cat
     /// <param name="cancellationToken">Cancels the query.</param>
     /// <returns>The index as it is retained.</returns>
     /// <exception cref="IndexNotFoundException">The workspace has no index under the key.</exception>
-    internal static async Task<IndexEntry> RequireAsync(IIndexSession session, string shortKey, CancellationToken cancellationToken) =>
+    internal static async Task<IndexEntry> RequireAsync(IIndexReadSession session, string shortKey, CancellationToken cancellationToken) =>
         await session.Indexes.FindAsync(shortKey, cancellationToken).ConfigureAwait(false)
         ?? throw new IndexNotFoundException(IndexFailures.IndexUnavailable);
 

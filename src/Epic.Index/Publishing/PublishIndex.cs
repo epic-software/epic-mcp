@@ -48,9 +48,10 @@ public closed record class PublishOutcome
     private PublishOutcome() { }
 
     /// <summary>
-    /// The plan changed. A concurrent or completed publication may account for the difference.
+    /// A changed digest alone cannot distinguish an earlier publish from a restore. The comparison lets the
+    /// receipt reader verify each effect before acknowledging a repeat.
     /// </summary>
-    public sealed record Changed(IndexPublishReceipt? Receipt) : PublishOutcome;
+    public sealed record Changed(IndexPublishReceipt? Receipt, IndexComparison Comparison) : PublishOutcome;
 
     /// <summary>
     /// The person declined the plan.
@@ -105,10 +106,10 @@ public sealed class PublishIndex(IIndexPairing pairing, IIndexAccess access, ICa
             authorization.RequireBudget(IndexActions.Share);
         }
 
-        PublishPlan? current = await CompareAsync().ConfigureAwait(false);
-        if (current is null)
+        PublishPlan current = await CompareAsync().ConfigureAwait(false);
+        if (!Matches(current))
         {
-            return new PublishOutcome.Changed(await ReceiptAsync().ConfigureAwait(false));
+            return new PublishOutcome.Changed(await ReceiptAsync().ConfigureAwait(false), current.Comparison);
         }
 
         if (current.WouldSend.Count == 0)
@@ -124,9 +125,9 @@ public sealed class PublishIndex(IIndexPairing pairing, IIndexAccess access, ICa
             case PublishDecision.Approved:
                 authorization.RequireBudget(IndexActions.Share);
                 current = await CompareAsync().ConfigureAwait(false);
-                if (current is null)
+                if (!Matches(current))
                 {
-                    return new PublishOutcome.Changed(await ReceiptAsync().ConfigureAwait(false));
+                    return new PublishOutcome.Changed(await ReceiptAsync().ConfigureAwait(false), current.Comparison);
                 }
 
                 break;
@@ -155,12 +156,10 @@ public sealed class PublishIndex(IIndexPairing pairing, IIndexAccess access, ICa
             throw;
         }
 
-        async Task<PublishPlan?> CompareAsync()
-        {
-            PublishPlan plan = await pairing.PlanAsync(reference.Index, reference.DossierId, reference.PublishMine, cancellationToken)
-                .ConfigureAwait(false);
-            return string.Equals(plan.Digest, reference.Digest, StringComparison.OrdinalIgnoreCase) ? plan : null;
-        }
+        Task<PublishPlan> CompareAsync() =>
+            pairing.PlanAsync(reference.Index, reference.DossierId, reference.PublishMine, cancellationToken);
+
+        bool Matches(PublishPlan plan) => string.Equals(plan.Digest, reference.Digest, StringComparison.OrdinalIgnoreCase);
 
         Task<IndexPublishReceipt?> ReceiptAsync() => history is null
             ? Task.FromResult<IndexPublishReceipt?>(null)

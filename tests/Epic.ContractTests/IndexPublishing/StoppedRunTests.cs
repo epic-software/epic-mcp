@@ -4,6 +4,7 @@ using Epic.Index.Pairing;
 using Epic.Mcp;
 using Epic.Modules.Index.Publishing;
 using Epic.Requests;
+using Epic.Testing;
 
 namespace Epic.ContractTests.IndexPublishing;
 
@@ -127,7 +128,37 @@ public sealed class StoppedRunTests
     }
 
     /// <summary>
-    /// A folder has no address and so no effect in a receipt. When the answer to its write is lost, the message names it.
+    /// A count of two remaining folders cannot tell the caller where the host stopped.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C28")]
+    public async Task Of_ThrottledFolder_DistinguishesTheFailedAndUnattemptedWrites()
+    {
+        var run = new TransferRun(PairingTexts.IndexNotMadeOnTheHost, CancellationToken.None);
+        TransferStep first = TransferSamples.OfFolder();
+        TransferStep second = first with { Id = "Evidence", Name = "Evidence" };
+        TransferStep third = first with { Id = "Notes", Name = "Notes" };
+        await run.StepAsync(first, null, () => Task.FromResult(first));
+        await run.StepAsync(second, null, () => throw new IndexThrottledException(AboutOneRequest, null));
+        await run.StepAsync(third, null, () => throw new InvalidOperationException("The run should have stopped."));
+        IndexTransfer transfer = TransferSamples.Run(run.Steps, run.Stopped);
+
+        RequestReceipt receipt = TransferReceipts.Of(TransferVocabulary.Publish, Guid.NewGuid(), transfer);
+        var view = LocalCopyTransferResult.From(transfer, receipt.Message);
+
+        await Assert.That(receipt.Outcome).IsEqualTo(RequestOutcome.PartlyApplied);
+        await Assert.That(receipt.Effects.Select(effect => (effect.Kind, effect.Name, effect.Reason))).IsEquivalentTo(new[]
+        {
+            ("sent_folder", (string?)"Decisions", (string?)null),
+            ("left_folder", "Evidence", PairingTexts.StepFailed),
+            ("left_folder", "Notes", PairingTexts.RunStopped)
+        }, CollectionOrdering.Matching);
+        await Assert.That(receipt.Effects.Select(effect => (effect.Name, effect.Reason))).IsEquivalentTo(
+            view.Steps.Select(step => ((string?)step.Name, step.Reason)), CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// A lost reply can leave the folder on the host. The message names it.
     /// </summary>
     [Test]
     public async Task Of_ARunWhoseAnswerForAFolderWasLost_NamesTheFolder()

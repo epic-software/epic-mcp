@@ -179,31 +179,31 @@ public sealed class IndexDocumentUploadTests
         public IIndexDocumentRepository Documents => this;
         public IDossierRepository Dossiers => throw new InvalidOperationException("An upload must not read dossiers.");
 
-        public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken) => read(this);
+        public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexReadSession, Task<T>> read, CancellationToken cancellationToken) => read(this);
 
         public async Task<T> WriteAsync<T>(IndexScope scope, string unconfirmed, Func<IIndexSession, Task<IndexWrite<T>>> write,
             CancellationToken cancellationToken) => (await write(this)).Value;
 
-        Task<IndexEntry?> IIndexRepository.FindAsync(string shortKey, CancellationToken cancellationToken) =>
+        Task<IndexEntry?> IIndexQueries.FindAsync(string shortKey, CancellationToken cancellationToken) =>
             Task.FromResult<IndexEntry?>(new(Guid.Empty, shortKey, "Research", ""));
 
         void IIndexRepository.Add(KnowledgeIndex index) => throw new InvalidOperationException("An upload must not create an index.");
 
         public Task<bool> ExistsAsync(string shortKey, Guid folderId, CancellationToken cancellationToken) => Task.FromResult(true);
 
-        Task<Guid?> IIndexFolderRepository.FindAsync(string shortKey, string name, CancellationToken cancellationToken) =>
+        Task<Guid?> IIndexFolderQueries.FindAsync(string shortKey, string name, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An upload names its folder by ID.");
 
-        Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
+        Task<IReadOnlyList<IndexFolder>> IIndexFolderQueries.ListAsync(string shortKey, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An upload must not list folders.");
 
-        Task<IReadOnlyList<IndexFolder>> IIndexFolderRepository.ListAsync(string shortKey, Guid? after, int count,
+        Task<IReadOnlyList<IndexFolder>> IIndexFolderQueries.ListAsync(string shortKey, Guid? after, int count,
             CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An upload must not list folders.");
 
         void IIndexFolderRepository.Add(string shortKey, Folder folder) => throw new InvalidOperationException("An upload must not make a folder.");
 
-        Task<RetainedDocument?> IIndexDocumentRepository.FindAsync(string shortKey, string documentId, CancellationToken cancellationToken)
+        Task<RetainedDocument?> IIndexDocumentQueries.FindAsync(string shortKey, string documentId, CancellationToken cancellationToken)
         {
             // An upload that passes asks for its identity again inside the write.
             if (Candidates.LastOrDefault() != documentId)
@@ -219,10 +219,10 @@ public sealed class IndexDocumentUploadTests
 
         public Task<bool> IsFileNameTakenAsync(Guid folderId, string fileName, CancellationToken cancellationToken) => Task.FromResult(false);
 
-        Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, CancellationToken cancellationToken) =>
+        Task<IReadOnlyList<IndexDocument>> IIndexDocumentQueries.ListAsync(string shortKey, CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An upload must not list documents.");
 
-        Task<IReadOnlyList<IndexDocument>> IIndexDocumentRepository.ListAsync(string shortKey, string? after, int count,
+        Task<IReadOnlyList<IndexDocument>> IIndexDocumentQueries.ListAsync(string shortKey, string? after, int count,
             CancellationToken cancellationToken) =>
             throw new InvalidOperationException("An upload must not list documents.");
 

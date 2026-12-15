@@ -60,15 +60,12 @@ public sealed class HostTransport : IDisposable
     /// <param name="maximumAnswerBytes">The largest body that is read.</param>
     /// <param name="read">Makes the result from the answer and its body, while the answer is still open.</param>
     /// <param name="cancellationToken">Cancels the exchange.</param>
-    /// <param name="statusWithoutBody">
-    /// A status that tells the caller all it needs. An answer with this status reaches <paramref name="read"/> with an
-    /// empty body, and nothing of its body is read, so a body that is too large or that breaks off cannot turn that
-    /// answer into one that is missing.
-    /// </param>
+    /// <param name="omitBody">Identifies refusals that need only the response headers.</param>
+    /// <param name="optionalBodyStatus">A status whose headers remain conclusive if its details cannot be read.</param>
     /// <returns>What <paramref name="read"/> made.</returns>
     /// <exception cref="HostUnavailableException">No usable answer arrived, or the answer is a redirect.</exception>
     internal async Task<T> ExchangeAsync<T>(HttpRequestMessage request, int maximumAnswerBytes, Func<HttpResponseMessage, byte[], T> read,
-        CancellationToken cancellationToken, int? statusWithoutBody = null)
+        CancellationToken cancellationToken, Func<int, bool>? omitBody = null, int? optionalBodyStatus = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumAnswerBytes);
         Uri target = request.RequestUri ?? throw new ArgumentException("A request needs an address.", nameof(request));
@@ -86,9 +83,22 @@ public sealed class HostTransport : IDisposable
                 throw new HostUnavailableException(HostUnavailableReason.Redirected);
             }
 
-            byte[] body = status == statusWithoutBody
-                ? []
-                : await ReadBodyAsync(response.Content, maximumAnswerBytes, budget.Token).ConfigureAwait(false);
+            byte[] body = [];
+            if (omitBody?.Invoke(status) != true)
+            {
+                try
+                {
+                    body = await ReadBodyAsync(response.Content, maximumAnswerBytes, budget.Token).ConfigureAwait(false);
+                }
+                catch (Exception failure) when (status == optionalBodyStatus &&
+                    failure is IOException or HttpRequestException or OperationCanceledException
+                        or HostUnavailableException { Reason: HostUnavailableReason.AnswerTooLarge })
+                {
+                    // A missing detail cannot make the already received refusal uncertain.
+                }
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
             return read(response, body);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)

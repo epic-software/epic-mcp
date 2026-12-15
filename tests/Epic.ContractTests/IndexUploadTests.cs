@@ -380,7 +380,7 @@ public sealed class IndexUploadTests : IDisposable
 
         internal List<object> Answers { get; } = [];
 
-        public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken) =>
+        public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexReadSession, Task<T>> read, CancellationToken cancellationToken) =>
             store.ReadAsync(scope, read, cancellationToken);
 
         public async Task<T> WriteAsync<T>(IndexScope scope, string unconfirmed, Func<IIndexSession, Task<IndexWrite<T>>> write,

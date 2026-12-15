@@ -72,14 +72,14 @@ export type IndexTransfer = {
   question: string | null
 }
 
-export type CompareRequest = IndexScope & { dossierId?: string; publishMine?: boolean }
+export type CompareRequest = IndexScope & { dossierId?: string; publishMine?: boolean; forFetch?: boolean }
 export type FetchRequest = IndexScope & { dossierId?: string; takeHost?: boolean }
 
 /** The three tools of a local copy, as the pages call them. */
 export interface LocalCopyTools {
   compare(request: CompareRequest, signal?: AbortSignal): Promise<IndexComparison>
   fetch(request: FetchRequest): Promise<IndexTransfer>
-  publish(plan: string, confirmed?: boolean): Promise<IndexTransfer>
+  publish(request: CompareRequest, plan: string, confirmed?: boolean): Promise<IndexTransfer>
 }
 
 /** What a row of the Local indexes page says about a thing that differs from the host. */

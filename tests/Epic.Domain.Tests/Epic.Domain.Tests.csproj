@@ -2,6 +2,8 @@
   <PropertyGroup><IsTestProject>true</IsTestProject><IsPackable>false</IsPackable></PropertyGroup>
   <Import Project="../TestProject.props" />
   <ItemGroup>
+    <Compile Include="../Fixtures/BacklogRequirementCoverageTests.cs" Link="Fixtures/BacklogRequirementCoverageTests.cs" />
+    <Compile Include="../Fixtures/RepositoryPaths.cs" Link="Fixtures/RepositoryPaths.cs" />
     <ProjectReference Include="../../src/Epic.Backlog.Domain/Epic.Backlog.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Reviews.Domain/Epic.Reviews.Domain.csproj" />
     <ProjectReference Include="../../src/Epic.Workspace.Domain/Epic.Workspace.Domain.csproj" />

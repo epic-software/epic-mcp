@@ -21,7 +21,7 @@ internal sealed class SqliteIndexUnitOfWork(IDbContextFactory<IndexDbContext> fa
     private readonly SqliteUnitOfWork<IndexDbContext> _work = new(factory, QueryTrackingBehavior.NoTracking);
 
     /// <inheritdoc/>
-    public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexSession, Task<T>> read, CancellationToken cancellationToken)
+    public Task<T> ReadAsync<T>(IndexScope scope, Func<IIndexReadSession, Task<T>> read, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(read);
         return _work.ReadAsync(db => read(new IndexSession(db, catalog.RequireWorkspace(scope.WorkspaceId, cancellationToken), scope.Actor)),

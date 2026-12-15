@@ -78,21 +78,23 @@ internal static class TransferReceipts
     {
         ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(step);
-        return step.Kind switch
-        {
-            PairedKind.Index => IndexAddress.OfIndex(index.WorkspaceId, index.ShortKey),
-            PairedKind.Document => IndexAddress.OfDocument(index.WorkspaceId, index.ShortKey, step.Id),
-            PairedKind.Dossier => IndexAddress.OfDossier(index.WorkspaceId, index.ShortKey, Guid.ParseExact(step.Id, "D")),
-            _ => null
-        };
+        return step.Kind == PairedKind.Folder ? null : EffectAddress(index, step.Kind, step.Id);
     }
+
+    private static string EffectAddress(IndexDestination index, PairedKind kind, string id) => kind switch
+    {
+        PairedKind.Index or PairedKind.Folder => IndexAddress.OfIndex(index.WorkspaceId, index.ShortKey),
+        PairedKind.Document => IndexAddress.OfDocument(index.WorkspaceId, index.ShortKey, id),
+        PairedKind.Dossier => IndexAddress.OfDossier(index.WorkspaceId, index.ShortKey, Guid.ParseExact(id, "D")),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind))
+    };
 
     /// <summary>
     /// Gets what a run made, in the form that a receipt names it and that is kept under the plan of a publish.
     /// </summary>
     /// <remarks>
-    /// The index, each document and each dossier is one effect. A folder has no address, so the folders are counted
-    /// in the difference and are no effects. A thing whose write was sent and not answered is neither stored nor left:
+    /// Folders share the index address, so their names distinguish a failed write from later skipped writes.
+    /// A thing whose write was sent and not answered is neither stored nor left:
     /// it has a kind of its own and is counted apart.
     /// </remarks>
     /// <param name="words">The words of the fetch or of the publish.</param>
@@ -105,12 +107,13 @@ internal static class TransferReceipts
         var effects = new List<RequestEffect>();
         foreach (TransferStep step in transfer.Steps)
         {
-            if (AddressOf(transfer.Index, step) is { } address)
+            string address = EffectAddress(transfer.Index, step.Kind, step.Id);
+            effects.Add(new($"{FateOf(words, step.Fate)}_{TransferWords.NameOf(step.Kind)}", address,
+                step.PreviousRevision?.ToString("D"), step.Revision?.ToString("D"))
             {
-                effects.Add(new($"{FateOf(words, step.Fate)}_{TransferWords.NameOf(step.Kind)}", address, step.PreviousRevision?.ToString("D"),
-                    step.Revision?.ToString("D"))
-                { Reason = step.Reason });
-            }
+                Name = step.Kind == PairedKind.Folder ? step.Name : null,
+                Reason = step.Reason
+            });
         }
 
         return new(effects, Difference(words, transfer.Steps));
@@ -224,7 +227,6 @@ internal static class TransferReceipts
         };
     }
 
-    // A folder has no address and so no effect, so the sentence names the one thing whose answer was lost.
     private static string AnswerLost(IndexTransfer transfer)
     {
         TransferStep? lost = transfer.Steps.FirstOrDefault(step => step.Fate == TransferFate.Unconfirmed);
@@ -281,6 +283,50 @@ internal static class TransferReceipts
             Next = words.AfterLeft,
             Failure = ToolFailure.Create(RequestCode.RuleViolated.Failure(), message)
         };
+    }
+
+    /// <summary>
+    /// A restored host can have the same index with only part of the earlier publication.
+    /// </summary>
+    internal static bool Confirmed(RequestMade made, IndexComparison comparison)
+    {
+        if (!comparison.OnTheHost || !comparison.WorkspaceOnTheHost)
+        {
+            return false;
+        }
+
+        var held = new Dictionary<(string Address, string? Name), (string Kind, string? Revision)>();
+        foreach (PairedThing thing in comparison.Things)
+        {
+            if (thing.State is PairedState.OnlyLocal or PairedState.Clash)
+            {
+                continue;
+            }
+
+            string address = EffectAddress(comparison.Index, thing.Kind, thing.Id);
+            string? name = thing.Kind == PairedKind.Folder ? IndexNameKey.Write(thing.Name) : null;
+            held[(address, name)] = (TransferWords.NameOf(thing.Kind), thing.HostRevision?.ToString("D"));
+        }
+
+        bool confirmed = false;
+        foreach (RequestEffect effect in made.Effects)
+        {
+            if (effect.Kind.StartsWith(Left + "_", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            string? name = effect.Name is null ? null : IndexNameKey.Write(effect.Name);
+            if (!held.TryGetValue((effect.Address, name), out (string Kind, string? Revision) item) || item.Revision != effect.Revision
+                || (effect.Kind != $"{TransferVocabulary.Publish.Done}_{item.Kind}" && effect.Kind != $"{AlreadyThere}_{item.Kind}"))
+            {
+                return false;
+            }
+
+            confirmed = true;
+        }
+
+        return confirmed;
     }
 
     /// <summary>

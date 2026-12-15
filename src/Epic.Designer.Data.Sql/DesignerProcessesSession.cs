@@ -3,6 +3,7 @@ using Epic.Designer.Data.Sql.StoredFormats;
 using Epic.Designer.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using ScenarioReference = Epic.Designer.Contracts.ScenarioReference;
 
 namespace Epic.Designer.Data.Sql;
 
@@ -16,13 +17,17 @@ internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : I
         db.Set<DomainRow>().Any(row => row.WorkspaceId == workspaceId && row.Id == id);
 
     /// <inheritdoc />
-    public Scenario[] Scenarios(Guid workspaceId, string domainId) => InCatalogueOrder(db.Set<ScenarioRow>()
-        .Where(row => row.WorkspaceId == workspaceId && row.DomainId == domainId));
+    public Scenario[] Scenarios(Guid workspaceId, string domainId) =>
+        Catalogue(workspaceId, domainId).ToArray().Select(DesignerRows.ToScenario).ToArray();
 
     /// <inheritdoc />
-    public Scenario[] ScenariosInSection(Guid workspaceId, string domainId, string section) => InCatalogueOrder(db.Set<ScenarioRow>()
-        .Where(row => row.WorkspaceId == workspaceId && row.DomainId == domainId
-            && (row.Section == section || (section == "" && row.Section == null))));
+    public ScenarioReference[] ScenarioChoices(Guid workspaceId, string domainId) =>
+        Catalogue(workspaceId, domainId).Select(row => new ScenarioReference(row.Id, row.Title)).ToArray();
+
+    /// <inheritdoc />
+    public Scenario[] ScenariosInSection(Guid workspaceId, string domainId, string section) => Catalogue(workspaceId, domainId)
+        .Where(row => row.Section == section || (section == "" && row.Section == null))
+        .ToArray().Select(DesignerRows.ToScenario).ToArray();
 
     /// <inheritdoc />
     public Scenario? Scenario(Guid workspaceId, string domainId, string id) =>
@@ -135,9 +140,9 @@ internal sealed partial class DesignerProcessesSession(DesignerDbContext db) : I
 
     // Sections by their order, the unnamed section and the scenarios without a placement last, then the
     // position inside the section. The title and the ID settle equal positions that were retained earlier.
-    private static Scenario[] InCatalogueOrder(IQueryable<ScenarioRow> rows) => rows
+    private IQueryable<ScenarioRow> Catalogue(Guid workspaceId, string domainId) => db.Set<ScenarioRow>()
+        .Where(row => row.WorkspaceId == workspaceId && row.DomainId == domainId)
         .OrderBy(row => row.Section == null || row.Section == "")
         .ThenBy(row => row.SectionOrder ?? ScenarioPlacement.UnfiledSectionOrder).ThenBy(row => row.Section ?? "")
-        .ThenBy(row => row.Position ?? 0).ThenBy(row => row.Title).ThenBy(row => row.Id)
-        .ToArray().Select(DesignerRows.ToScenario).ToArray();
+        .ThenBy(row => row.Position ?? 0).ThenBy(row => row.Title).ThenBy(row => row.Id);
 }

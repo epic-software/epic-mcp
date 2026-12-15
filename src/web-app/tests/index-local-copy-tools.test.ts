@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { ToolError } from "@epic/web-ui/tools"
 import { asksToCompareAgain, refusedWithoutHost } from "../src/features/index/local-copy/local-copy.ts"
 import { createLocalCopyTools, localCopyParsers } from "../src/features/index/local-copy/local-copy-tools.ts"
+import { createPublishFlow } from "../src/features/index/local-copy/publish-flow.ts"
 import { comparison, index, step, thing, transfer } from "./index-local-copy-fixtures.ts"
 
 const dossierId = "20000000-0000-0000-0000-000000000001"
@@ -52,15 +53,15 @@ test("each tool gets the index by name, a choice only when one was made, and nev
   const app = bridge(comparison(), comparison({ dossierId }), transfer(), transfer({ dossierId }), transfer(), transfer())
   const tools = createLocalCopyTools(app as never)
 
-  await tools.compare(index)
+  await tools.compare({ ...index, forFetch: true })
   await tools.compare({ ...index, dossierId, publishMine: true })
   await tools.fetch(index)
   await tools.fetch({ ...index, dossierId, takeHost: true })
-  await tools.publish("plan")
-  await tools.publish("plan", true)
+  await tools.publish(index, "plan")
+  await tools.publish(index, "plan", true)
 
   assert.deepEqual(app.sent, [
-    { name: "index_local_copy_compare", arguments: { ...index } },
+    { name: "index_local_copy_compare", arguments: { ...index, forFetch: true } },
     { name: "index_local_copy_compare", arguments: { ...index, dossierId, publishMine: true } },
     { name: "index_local_copy_fetch", arguments: { ...index } },
     { name: "index_local_copy_fetch", arguments: { ...index, dossierId, takeHost: true } },
@@ -85,6 +86,23 @@ test("a refusal brings what local Epic named in the failure metadata, and a mess
   assert.deepEqual([connection.member, plan.member, unnamed.member], ["connection", "plan", undefined])
   assert.deepEqual([connection, plan, unnamed].map(refusedWithoutHost), [true, false, false])
   assert.deepEqual([connection, plan, unnamed].map(asksToCompareAgain), [false, true, false])
+})
+
+test("a mismatched publish question or receipt forces a new comparison", async () => {
+  for (const answer of [
+    transfer({ index: { ...index, shortKey: "handbook" } }),
+    transfer({ index: { ...index, workspaceId: "another" } }),
+    transfer({ dossierId, requiresConfirmation: true, question: "Send?" }),
+  ]) {
+    const app = bridge(comparison({ plan: "first" }), answer, comparison({ plan: "second" }))
+    const flow = createPublishFlow(createLocalCopyTools(app as never), index, () => {})
+    await flow.start()
+    await flow.publish()
+    const result = flow.getSnapshot()
+    assert.ok(result.phase === "review")
+    assert.equal(result.comparison.plan, "second")
+    assert.match(result.lost ?? "", /different index or dossier/)
+  }
 })
 
 test("an answer for another index or another dossier is refused", async () => {

@@ -1,5 +1,6 @@
 using Epic.Backlog.Data.Remote;
 using Epic.Backlog.Data.Sql;
+using Epic.Designer.Contracts;
 using Epic.Infra.Hosted.Addressing;
 using Epic.Infra.Hosted.Http;
 using Epic.Infra.Sqlite;
@@ -34,7 +35,12 @@ public static class LocalBacklogModule
             }
         }
 
-        public ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken) =>
-            BacklogPersistence.VerifySchemaAsync(path, services.GetService<ILogger<BacklogModule>>(), cancellationToken);
+        public async ValueTask InitializeAsync(IServiceProvider services, CancellationToken cancellationToken)
+        {
+            ILogger<BacklogModule>? logger = services.GetService<ILogger<BacklogModule>>();
+            await BacklogPersistence.VerifySchemaAsync(path, logger, cancellationToken).ConfigureAwait(false);
+            VerifyRequirementCatalogue verify = services.GetRequiredService<VerifyRequirementCatalogue>();
+            await SqliteSchemaValidationService.ReportFailureAsync(() => verify(cancellationToken), logger).ConfigureAwait(false);
+        }
     }
 }

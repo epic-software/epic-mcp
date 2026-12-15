@@ -20,7 +20,8 @@ public sealed class DesignerRequirementCoverageTests
         string[] assigned = await DesignerRequirementCoverage.AssignedAsync("process", cancellationToken);
 
         // Act
-        string[][] coverage = Sut.Select(test => test.GetCustomAttributes<EpicRequirementAttribute>().Select(rule => rule.Id).ToArray()).ToArray();
+        string[][] coverage = Sut.Select(test => test.GetCustomAttributes<EpicRequirementAttribute>().Select(rule => rule.Id)
+            .Where(id => id.StartsWith("designer-", StringComparison.Ordinal)).ToArray()).ToArray();
 
         // Assert
         await Assert.That(coverage).DoesNotContain(ids => ids.Length == 0);

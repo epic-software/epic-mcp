@@ -807,6 +807,8 @@ public sealed class DesignerTests
         app.Processes.SaveScenario(new(s_workspace, domain, "sell", "Sell", Narrative()), Cancellation);
         StoredNarrative(app, "sell", "null");
 
+        await Assert.That(app.Processes.ListScenarioChoices(s_workspace, domain, Cancellation).Single())
+            .IsEqualTo(new ScenarioReference("sell", "Sell"));
         await Assert.That(() => app.Processes.ListScenarios(s_workspace, domain, Cancellation)).ThrowsExactly<DesignerStorageException>();
         await Assert.That(() => app.Traces.ReadScenarioTraceAsync(s_workspace, domain, "sell", Cancellation)).ThrowsExactly<DesignerStorageException>();
     }

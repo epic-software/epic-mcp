@@ -72,6 +72,7 @@ flowchart LR
 - Map `app.MapBacklogApi()` behind the existing platform authentication middleware. Define policies for `backlog.read`, `backlog.write`, `backlog.decide`, `designer.read` and `designer.write`. Enforce workspace-specific edit and decision rights in the host policies. A client-side grant alone is insufficient.
 - For EF storage use `BacklogLedger.Configure` in the platform model. Deploy a provider-specific migration with workspace ownership. Serialize admission and append inside one writer transaction, translate duplicate sequence races into conflicts and preserve uncertain commit outcomes. The SQLite implementation is the executable example.
 - The route group is `/api/backlog/v1`. Read `GET /catalog` and `GET /workspaces/{workspaceId}`. Post a `PlanChange`, `RequirementChange` or `ReviewDecision` to the workspace's `/changes`, `/requirements` or `/decisions` path. The API returns the application records. The MCP client adds storage, host and the text notice.
+- The requirement save contract changed. Both `backlog_requirement_save` and `POST /requirements` now require a fresh `operationId` in the requirement change. The reply includes `workspaceId`, `operationId`, the original `submittedId` and the saved `requirement` with its canonical ID. The operation ID correlates the reply. Wording edits still rely on `expectedVersion` for concurrency. Update the client and host together.
 - The [loopback contract test](../tests/Epic.ContractTests/ConnectedMode/ConnectedBacklogTests.cs) runs the actual API and remote adapter with independent databases, a test identity and real HTTP. It does not exercise a live platform deployment.
 
 ## Limits to consider
@@ -79,6 +80,7 @@ flowchart LR
 - Backlog links track intent. They do not update a provider issue or infer deployed behavior from a commit. Evidence quality still needs human review.
 - Review data is append-only. Avoid secrets in evidence and keep large files in their source system. The first version reconstructs a workspace history on reads and has a 16 MiB connected response limit. Large histories will need projections and paged evidence.
 - The workspace version includes shared wording. Unrelated wording edits can invalidate an open draft. Refresh and compare before reapplying a conflict.
+- Review terms now keep multiline fields separate and include the wording linked through committed work. Earlier baselines remain in history. Comparisons against the earlier format show changed terms, and earlier approvals require fresh review.
 - A waiver retains its blockers for audit. There is no separate approver workflow or automatic waiver expiry. Restrict decision rights on shared hosts.
 - There is no implicit HTML import, automatic publishing or two-way synchronization. Exports reflect the filtered list.
 

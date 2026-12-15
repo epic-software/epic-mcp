@@ -22,7 +22,13 @@ public static class SqliteSchemaValidationService
         }
     }
     /// <summary>Checks a module-owned model against a prepared file before it serves requests.</summary>
-    public static async ValueTask VerifyAsync(DbContext db, string requiredMigration, CancellationToken cancellationToken)
+    public static ValueTask VerifyAsync(DbContext db, string requiredMigration, CancellationToken cancellationToken) =>
+        VerifyAsync(db, [requiredMigration], cancellationToken);
+
+    /// <summary>
+    /// Some migrations change only indexes. Column checks alone would accept a partial deployment.
+    /// </summary>
+    public static async ValueTask VerifyAsync(DbContext db, string[] requiredMigrations, CancellationToken cancellationToken)
     {
         var connection = (SqliteConnection)db.Database.GetDbConnection();
         if (!File.Exists(connection.DataSource))
@@ -32,7 +38,7 @@ public static class SqliteSchemaValidationService
 
         await db.Database.OpenConnectionAsync(cancellationToken);
         var applied = await ReadHistoryAsync(connection, cancellationToken);
-        if (!applied.Any(id => id.EndsWith("_" + requiredMigration, StringComparison.Ordinal)))
+        if (!requiredMigrations.All(migration => applied.Any(id => id.EndsWith("_" + migration, StringComparison.Ordinal))))
         {
             throw new SqliteSchemaException();
         }

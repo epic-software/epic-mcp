@@ -1,13 +1,17 @@
 using System.Text.Json;
+using Epic.Database.Migrations;
 using Epic.Index;
 using Epic.Index.Domain;
 using Epic.Index.Lists;
+using Epic.Index.Pairing;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Index.Pairing;
 using Epic.Testing;
 using Epic.Workspace.Contracts;
 using Epic.Workspace.Data.Sql;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace Epic.ContractTests.ConnectedMode;
 
@@ -38,6 +42,37 @@ public sealed class IndexApiPagedHostTests : IDisposable
     /// </summary>
     public void Dispose() => _directory.Dispose();
 
+    /// <summary>
+    /// The original escaped description exceeds the connector limit. Both host readers must reach the next index.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CatalogAsync_OversizedLegacyDescription_ReachesLaterIndexesAndKeepsTheOriginal(bool readByKey,
+        CancellationToken cancellationToken)
+    {
+        await TestDatabase.CreateAsync(Database, cancellationToken);
+        await CatalogSeed.EnsureRepositoryAsync(Database, cancellationToken: cancellationToken);
+        string description = new('é', 1_800_000);
+        await IndexStoreSeed.IndexesAsync(Database, [
+            new KnowledgeIndex(CatalogSeed.Workspace, Key, "First", description),
+            KnowledgeIndex.Create(CatalogSeed.Workspace, "k2", "Second", "Intact")], cancellationToken);
+        var store = new IndexTestStore(Database, new SqliteWorkspaceCatalogQueryService(Database));
+        var local = new IndexTestApplication(store);
+        var host = new ReferenceIndexHost(local.Catalogs, local.Documents, ConnectedIndex.Token,
+            pages: readByKey ? new IndexPagedLists(store, store) : null);
+        await using var index = new ConnectedIndex(host, pageBytes: 1);
+
+        IndexCatalog listed = await index.Catalogs.CatalogAsync(cancellationToken);
+
+        await Assert.That(listed.Indexes).IsEquivalentTo([
+            new IndexEntry(CatalogSeed.Workspace, Key, "First", description[..2047] + "…"),
+            new IndexEntry(CatalogSeed.Workspace, "k2", "Second", "Intact")], CollectionOrdering.Matching);
+        IndexCatalog retained = await local.Catalogs.CatalogAsync(cancellationToken);
+        await Assert.That(retained.Indexes[0].Description).IsEqualTo(description);
+    }
+
     [Test]
     [EpicRequirement("REQ-C16")]
     public async Task CatalogAsync_HostThatReadsItsPagesByKey_ListsWhatALocalReadOfTheSameStoreLists(CancellationToken cancellationToken)
@@ -56,6 +91,46 @@ public sealed class IndexApiPagedHostTests : IDisposable
             .IsEquivalentTo(["Alpha", "Fixture workspace", "Zulu"], CollectionOrdering.Matching);
         await Assert.That(listed.Indexes).IsEquivalentTo(stored.Indexes, CollectionOrdering.Matching);
         await Assert.That(listed.Workspaces).IsEquivalentTo(stored.Workspaces, CollectionOrdering.Matching);
+    }
+
+    /// <summary>
+    /// Fetch leaves incomplete labels on the host while still copying an unrelated document in full.
+    /// </summary>
+    [Test]
+    [EpicRequirement("REQ-C16")]
+    [EpicRequirement("REQ-C14")]
+    public async Task FetchAsync_LegacySourcePreviews_LeavesTheOriginalsReadableAndCopiesOnlyCompleteEntries(CancellationToken cancellationToken)
+    {
+        (IndexTestApplication original, ReferenceIndexHost host) = await StoreAsync(cancellationToken);
+        string text = new('é', 750_000);
+        string fileName = text + ".md";
+        await using (EpicDbContext db = EpicDbContextFactory.Create(Database))
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE IndexFolders SET Name = {text}, NameKey = {IndexNameKey.Write(text)} WHERE Name = 'notes';
+                UPDATE IndexDocuments SET OriginalFileName = {fileName}, FileNameKey = {IndexNameKey.Write(fileName)} WHERE DocumentId = '0123abca';
+                UPDATE IndexDocuments SET Description = {text} WHERE DocumentId = '0123abc0';
+                """, cancellationToken);
+        }
+
+        await using var connected = new ConnectedIndex(host, pageBytes: 1);
+        IndexTestApplication pc = await IndexRequestDoor.CreateWorldAsync(Path.Combine(_directory.Path, "pc.db"), CatalogSeed.Workspace, cancellationToken);
+        var pairing = new IndexPairing(new StoragePlace(new(pc.Catalogs, pc.Documents, pc.Dossiers, Offer: null)), new StoragePlace(connected.Operations));
+
+        IndexTransfer fetched = await pairing.FetchAsync(new(CatalogSeed.Workspace, Key), null, false, cancellationToken);
+
+        await Assert.That(fetched.Stopped).IsNull();
+        await Assert.That(fetched.Steps.Where(step => step.Kind == PairedKind.Document && step.Fate == TransferFate.Left).Select(step => step.Id))
+            .IsEquivalentTo(["0123abca", "0123abcc", "0123abc0"]);
+        IndexSources copied = await pc.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken);
+        await Assert.That(copied.Documents.Select(document => document.Id)).IsEquivalentTo(["0123abcb"]);
+        await Assert.That(copied.Folders.Select(folder => folder.Name)).IsEquivalentTo(["Archive", "Sources"]);
+        IndexSources retained = await original.Catalogs.SourcesAsync(CatalogSeed.Workspace, Key, cancellationToken);
+        await Assert.That(retained.Folders.Single(folder => folder.Id == s_notes).Name).IsEqualTo(text);
+        await Assert.That(retained.Documents.Single(doc => doc.Id == "0123abca").OriginalFileName).IsEqualTo(fileName);
+        await Assert.That(retained.Documents.Single(doc => doc.Id == "0123abc0").Description).IsEqualTo(text);
+        byte[] bytes = await connected.Documents.ReadOriginalAsync(CatalogSeed.Workspace, Key, "0123abca", cancellationToken);
+        await Assert.That(System.Text.Encoding.UTF8.GetString(bytes)).IsEqualTo("# Evidence");
     }
 
     [Test]

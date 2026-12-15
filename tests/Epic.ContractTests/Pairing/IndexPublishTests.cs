@@ -97,6 +97,43 @@ public sealed class IndexPublishTests
     }
 
     /// <summary>
+    /// A missing original or draft invalidates approval for every later write.
+    /// </summary>
+    [Test]
+    [Arguments(PairedKind.Document)]
+    [Arguments(PairedKind.Dossier)]
+    [EpicRequirement("REQ-C27")]
+    public async Task Publish_FirstItemMissingAfterRestore_StopsBeforeTheNextWrite(PairedKind kind, CancellationToken cancellationToken)
+    {
+        var original = new PairedPlaces();
+        var restored = new PairedPlaces();
+        if (kind == PairedKind.Document)
+        {
+            original.Host.HasFolder(s_index, Reports);
+            restored.Host.HasFolder(s_index, Reports);
+            original.ThisPc.HasDocument(s_index, First, Reports, "a.md", PairedPlaces.Bytes("A"));
+            original.ThisPc.HasDocument(s_index, Second, Reports, "b.md", PairedPlaces.Bytes("B"));
+            restored.ThisPc.HasDocument(s_index, Second, Reports, "b.md", PairedPlaces.Bytes("B"));
+        }
+        else
+        {
+            original.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_dossier, s_one, null, "A"));
+            original.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_other, s_otherRevision, null, "B"));
+            restored.ThisPc.HasRevision(s_index, PairedPlaces.Draft(s_other, s_otherRevision, null, "B"));
+        }
+
+        PublishPlan plan = await original.Pairing.PlanAsync(s_index, null, false, cancellationToken);
+        int charges = 0;
+        IndexTransfer transfer = await restored.Pairing.PublishAsync(plan, () => charges++, cancellationToken);
+
+        await Assert.That(transfer.Stopped).IsTypeOf<IndexRuleException>();
+        await Assert.That(transfer.ComparisonPassed).IsTrue();
+        await Assert.That(transfer.Steps.Select(step => step.Reason)).IsEquivalentTo(
+            new string?[] { PairingTexts.ChangedSinceComparison, PairingTexts.RunStopped }, CollectionOrdering.Matching);
+        await Assert.That((restored.Host.Writes, charges)).IsEqualTo((0, 0));
+    }
+
+    /// <summary>
     /// A publish of an index that the host does not hold makes the index there and sends the folders, the documents
     /// under their IDs with their bytes, and one revision of the dossier, however many revisions were saved locally.
     /// </summary>

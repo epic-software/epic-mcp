@@ -220,7 +220,7 @@ internal sealed class PagedReadArrangement : IDisposable
     /// <typeparam name="T">The answer of the read.</typeparam>
     /// <param name="read">The read.</param>
     /// <returns>The answer.</returns>
-    internal Task<T> ReadAsync<T>(Func<IIndexSession, Task<T>> read) => Store().ReadAsync(new IndexScope(Workspace), read, CancellationToken.None);
+    internal Task<T> ReadAsync<T>(Func<IIndexReadSession, Task<T>> read) => Store().ReadAsync(new IndexScope(Workspace), read, CancellationToken.None);
 
     /// <summary>
     /// Removes the temporary directory, with its database.

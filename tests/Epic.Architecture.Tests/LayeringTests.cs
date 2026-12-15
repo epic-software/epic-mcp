@@ -71,6 +71,7 @@ public sealed class LayeringTests
     [Arguments("Epic.Index")]
     [Arguments("Epic.Backlog")]
     [Arguments("Epic.Designer")]
+    [EpicRequirement("backlog-boundaries")]
     public async Task FeatureProjects_DoNotDependOnAdaptersOrOtherFeatureImplementations(string project)
     {
         // Arrange
@@ -100,6 +101,7 @@ public sealed class LayeringTests
     [Arguments("Epic.Backlog")]
     [Arguments("Epic.Backlog.Data.Sql")]
     [Arguments("Epic.Modules.Backlog")]
+    [EpicRequirement("backlog-boundaries")]
     public async Task CatalogConsumers_DoNotReferenceWorkspaceImplementationProjects(string project)
     {
         // Arrange
@@ -233,6 +235,7 @@ public sealed class LayeringTests
     [Arguments("Epic.Workspace.Data.Sql")]
     [Arguments("Epic.Designer.Data.Sql")]
     [Arguments("Epic.Backlog.Data.Sql")]
+    [EpicRequirement("backlog-boundaries")]
     public async Task SqlAdapters_DoNotReferenceAnotherOwnersSqlProject(string project)
     {
         // Arrange

@@ -26,6 +26,17 @@ public sealed class DesignerProcesses(IDesignerStore<IDesignerProcessReader, IDe
     }
 
     /// <inheritdoc />
+    public ScenarioReference[] ListScenarioChoices(Guid workspaceId, string domainId, CancellationToken cancellationToken)
+    {
+        DesignerRules.RequireWorkspace(catalog, workspaceId, cancellationToken);
+        return store.Read(reader =>
+        {
+            DesignerRules.RequireDomain(reader, workspaceId, domainId);
+            return reader.ScenarioChoices(workspaceId, domainId);
+        }, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public ScenarioDetail SaveScenario(SaveScenario request, CancellationToken cancellationToken)
     {
         DesignerRules.RequireWorkspace(catalog, request.WorkspaceId, cancellationToken);

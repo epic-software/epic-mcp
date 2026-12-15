@@ -1,11 +1,15 @@
+using Epic.Database.Migrations;
 using Epic.Infra.Sqlite;
 using Epic.Mcp;
+using Epic.Modules.Backlog.Composition;
 using Epic.Modules.Designer;
 using Epic.Modules.Index;
 using Epic.Modules.Index.Composition;
 using Epic.Modules.Reviews;
 using Epic.Modules.Workspace;
 using Epic.Testing;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Epic.ContractTests;
@@ -63,6 +67,29 @@ public sealed class ModuleDatabaseTests : IDisposable
         await Assert.That(File.Exists(path)).IsFalse();
     }
 
+    /// <summary>
+    /// The actor columns alone leave dossier paging without its workspace and index key lookup.
+    /// </summary>
+    [Test]
+    [EpicRequirement("index-module")]
+    public async Task InitializeAsync_IndexAfterRecordWhoWrote_RequiresDossierPagingMigration(CancellationToken cancellationToken)
+    {
+        string path = Path.Combine(_directory.Path, "epic.db");
+        await TestDatabase.CreateAsync(path, cancellationToken);
+        await using (EpicDbContext db = EpicDbContextFactory.Create(path))
+        {
+            await db.GetService<IMigrator>().MigrateAsync("RecordWhoWrote", cancellationToken);
+        }
+
+        IndexModule module = LocalIndexModule.Create(path);
+        await using ServiceProvider services = new ServiceCollection().BuildServiceProvider();
+        Func<Task> start = () => module.InitializeAsync(services, cancellationToken).AsTask();
+
+        await Assert.That(start).ThrowsExactly<SqliteSchemaException>();
+        await EpicDatabaseMigrator.ApplyAsync(path, cancellationToken);
+        await Assert.That(start).ThrowsNothing();
+    }
+
     [Test]
     [Arguments("")]
     [Arguments("   ")]
@@ -75,7 +102,8 @@ public sealed class ModuleDatabaseTests : IDisposable
             () => _ = new WorkspaceModule(path),
             () => _ = LocalIndexModule.Create(path),
             () => _ = new ReviewsModule(path),
-            () => _ = new DesignerModule(path)
+            () => _ = new DesignerModule(path),
+            () => _ = LocalBacklogModule.Create(path, DesignerModule.AddCatalogue)
         ];
 
         // Act and assert
