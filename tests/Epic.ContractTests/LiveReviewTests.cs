@@ -28,6 +28,32 @@ namespace Epic.ContractTests;
 [Timeout(90_000)]
 public sealed class LiveReviewTests
 {
+    /// <summary>CLI calls must have separate sessions, attribution and no delegated tools.</summary>
+    [Test]
+    [EpicRequirement("connected-review-execution")]
+    public async Task IsolatedCodexTurn(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ProcessStartInfo info = CodexReview.StartInfo("codex", "review-model", "isolated", "answer.json");
+        await Assert.That(info.ArgumentList.Contains("--ephemeral") && info.ArgumentList.Contains("--ignore-user-config")
+            && info.ArgumentList.Contains("read-only") && info.ArgumentList.Contains("review-model")
+            && info.RedirectStandardInput && !info.Environment.ContainsKey("OPENAI_API_KEY")).IsTrue();
+        const string events = """
+            {"type":"thread.started","thread_id":"first"}
+            {"type":"turn.started"}
+            {"type":"item.completed","item":{"type":"agent_message","text":"answer"}}
+            {"type":"turn.completed"}
+            """;
+        await Assert.That(CodexReview.Parse(events, "review-model")).IsEqualTo(("codex:first", "review-model", "answer"));
+        await Assert.That(() => CodexReview.Parse(events.Replace("agent_message", "command_execution", StringComparison.Ordinal), "review-model"))
+            .Throws<ReviewValidationException>();
+        await Assert.That(() => CodexReview.Parse(events.Replace("turn.completed", "turn.failed", StringComparison.Ordinal), "review-model"))
+            .Throws<ReviewValidationException>();
+        await Assert.That(() => CodexReview.Parse("", "review-model")).Throws<ReviewValidationException>();
+        using var missing = new ReviewAgent(new HttpClient(), "synthetic", "model", "relative");
+        await Assert.That(missing.Available).IsFalse();
+    }
+
     /// <summary>Dirty verification creates no proof. A successful one needs a separate, exact approval.</summary>
     [Test]
     [EpicRequirement("connected-review-execution")]

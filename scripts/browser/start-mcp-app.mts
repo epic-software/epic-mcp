@@ -52,7 +52,8 @@ export async function startMcpApp<T extends BrowserTransport>({ publishedHost, t
   }
   // Only a connected Reviews worker needs model access. Keep these values outside the browser bridge.
   if (env.EPIC_HOSTED_URL && modules.split(",").some(name => name.trim() === "reviews")) {
-    for (const key of ["OPENAI_API_KEY", "EPIC_REVIEW_MODEL"]) {
+    const access = process.env.EPIC_REVIEW_CODEX !== undefined ? "EPIC_REVIEW_CODEX" : "OPENAI_API_KEY"
+    for (const key of [access, "EPIC_REVIEW_MODEL"]) {
       const value = process.env[key]
       if (value !== undefined) env[key] = value
     }

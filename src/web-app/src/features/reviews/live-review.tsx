@@ -214,7 +214,7 @@ function LiveReview({ context }: { context: PageContext }) {
       <p>Start with a rule, choose a clean checkout and give one or two agents a specific path to trace.</p>
       <div className="row"><LockKeyhole size={16} />Flags and evidence stay on this PC. Only you can promote a confirmed Finding.</div>
       {state && !state.repositories.length && <p>Map a repository checkout in Workspace to start a scan.</p>}
-      {state && !state.available && <p>Set OPENAI_API_KEY for the local Epic host and restart it to run a review.</p>}
+      {state && !state.available && <p>Configure the signed-in Codex CLI or API access on this PC and restart Epic to run a review.</p>}
     </section> : <>
       <div className="row between">
         <div className="space-y-3"><p className="eyebrow">{workspace?.name} / {repository?.name ?? "Private review"}</p>
@@ -310,11 +310,11 @@ function LiveReview({ context }: { context: PageContext }) {
           <div className="space-y-2 rounded-lg border p-3 text-sm">
             <strong>Connected workspace · {state?.account.workspaceId}</strong>
             <p>Epic receives the scan identity, repository fingerprint, branch, commit and progress. Your private brief and Flags stay off the workspace.</p>
-            <p>Queueing sends the selected files and brief to OpenAI ({preview.manifest.model}) for up to {preview.manifest.agents + 1} paid requests, including one independent code review. No tests are executed.</p>
+            <p>Queueing sends the selected files and brief to OpenAI ({preview.manifest.model}) for up to {preview.manifest.agents + 1} model calls, including one independent verification. Usage counts toward your plan or API billing. No tests are executed.</p>
             <details><summary>Device and repository enrollment</summary>
               <code className="break-all text-xs">Reviews__Devices__{state?.account.owner.slice(0, 8)}_{preview.fingerprint.slice(0, 12)}_{preview.manifest.repository.slice(0, 12)}={state?.account.owner}:{preview.fingerprint}:{preview.manifest.repository}</code>
             </details>
-            {!state?.available && <p>Set OPENAI_API_KEY for the local Epic host and restart it before queueing.</p>}
+            {!state?.available && <p>Configure the signed-in Codex CLI or API access on this PC and restart Epic before queueing.</p>}
           </div>
           <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setPreview(undefined)}>Edit brief</Button>
             <Button disabled={busy || !state?.available} onClick={() => review("queue", edit)}><CircleCheck />Queue scan</Button></DialogFooter>

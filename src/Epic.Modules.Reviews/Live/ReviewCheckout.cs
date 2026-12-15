@@ -94,7 +94,7 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
     {
         ProcessStartInfo info = new("git")
         {
-            WorkingDirectory = path, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = path, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             UseShellExecute = false, StandardOutputEncoding = new UTF8Encoding(false, true), CreateNoWindow = true
         };
         string[] options = ["--no-optional-locks", "--no-replace-objects", "--literal-pathspecs", "-c", "core.fsmonitor=false"];
@@ -104,6 +104,8 @@ internal sealed class ReviewCheckout(IWorkspaceRepositoryAssignments assignments
         }
 
         using Process process = Process.Start(info) ?? throw new ReviewValidationException("Git is unavailable.");
+        // Git must never inherit the pipe on which the host is waiting for its next MCP request.
+        process.StandardInput.Close();
         using CancellationTokenRegistration registration = token.Register(() => { if (!process.HasExited) { process.Kill(true); } });
         Task<string> errors = process.StandardError.ReadToEndAsync(token);
         string result = await process.StandardOutput.ReadToEndAsync(token);

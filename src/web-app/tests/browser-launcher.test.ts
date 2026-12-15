@@ -208,6 +208,7 @@ for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111"
       EPIC_DATABASE: "/test/epic.db", MCP_ALLOWED_ACTIONS: "workspace.read", MCP_ALLOWED_WORKSPACES: restriction,
       EPIC_ADO_PAT: "synthetic-ado-token", EPIC_GITHUB_TOKEN: "synthetic-github-token",
       OPENAI_API_KEY: "synthetic-model-key", EPIC_REVIEW_MODEL: "test-model", EPIC_HOSTED_URL: "https://epic.invalid",
+      EPIC_REVIEW_CODEX: restriction === "" ? "/example/codex" : undefined,
       EPIC_PROVIDER_CREDENTIAL_SCOPES: "11111111-1111-1111-1111-111111111111=https://github.com",
     }
     const previous = Object.fromEntries(Object.keys(values).map(key => [key, process.env[key]]))
@@ -229,6 +230,9 @@ for (const restriction of [undefined, "", "11111111-1111-1111-1111-111111111111"
           if (modules === "workspace") {
             delete expected.OPENAI_API_KEY
             delete expected.EPIC_REVIEW_MODEL
+            delete expected.EPIC_REVIEW_CODEX
+          } else if (expected.EPIC_REVIEW_CODEX) {
+            delete expected.OPENAI_API_KEY
           }
           assert.deepEqual(environment, Object.fromEntries(Object.entries({ MCP_MODULES: modules, ...expected })
             .filter(([, value]) => value !== undefined)))

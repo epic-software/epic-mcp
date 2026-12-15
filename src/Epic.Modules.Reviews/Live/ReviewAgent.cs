@@ -7,13 +7,13 @@ using Epic.Reviews.Live;
 namespace Epic.Modules.Reviews.Live;
 
 /// <summary>One tool-free request per assignment. There is no shared session or continuation ID.</summary>
-internal sealed class ReviewAgent(HttpClient client, string? apiKey, string model) : IDisposable
+internal sealed class ReviewAgent(HttpClient client, string? apiKey, string model, string? codex = null) : IDisposable
 {
     /// <summary>The request model is frozen separately from the model reported on each response.</summary>
     internal string Model => model;
 
     /// <summary>Fail before queueing work that this PC cannot run.</summary>
-    internal bool Available => !string.IsNullOrWhiteSpace(apiKey);
+    internal bool Available => codex is null ? !string.IsNullOrWhiteSpace(apiKey) : Path.IsPathFullyQualified(codex) && File.Exists(codex);
 
     /// <summary>The verifier receives the rule, source and disputed location, without the investigator's diagnosis.</summary>
     internal async Task<Observation> RunAsync(ReviewIntent intent, SourceTree source, string check, Observation? claim, CancellationToken token)
@@ -43,14 +43,37 @@ internal sealed class ReviewAgent(HttpClient client, string? apiKey, string mode
             type = "object", properties, additionalProperties = false,
             required = new[] { "verdict", "title", "impact", "file", "line", "evidence", "control" }
         };
+        string payload = JsonSerializer.Serialize(input, JsonSerializerOptions.Web);
+        DateTimeOffset started = DateTimeOffset.UtcNow;
+        (string id, string usedModel, string output) = codex is null
+            ? await RespondAsync(instructions, payload, schema, token)
+            : await CodexReview.RunAsync(codex, model, instructions, payload, schema, token);
+        using var answer = JsonDocument.Parse(output);
+        string Field(string name) => answer.RootElement.GetProperty(name).GetString()?.Trim() ?? "";
+        var observation = new Observation(id, usedModel, started, DateTimeOffset.UtcNow, Field("verdict"), Field("title"),
+            Field("impact"), Field("file"), answer.RootElement.GetProperty("line").GetInt32(), Field("evidence"), Field("control"));
+        if (!properties.verdict.@enum.Contains(observation.Verdict, StringComparer.Ordinal) ||
+            (observation.Verdict is "flag" or "confirmed" &&
+                (!source.Files.TryGetValue(observation.File, out string? contents) || observation.Line <= 0 ||
+                observation.Line > contents.Split('\n').Length || observation.Evidence.Length == 0)) ||
+            (observation.Verdict == "flag" && (observation.Title.Length is 0 or > 200 || observation.Impact.Length is 0 or > 1600 ||
+                observation.Title.Any(char.IsControl) || observation.Impact.Any(char.IsControl))))
+        {
+            throw new ReviewValidationException("The model returned an invalid location, claim or verdict.");
+        }
+
+        return observation;
+    }
+
+    private async Task<(string Id, string Model, string Output)> RespondAsync(string instructions, string input, object schema, CancellationToken token)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         request.Content = JsonContent.Create(new
         {
-            model, store = false, instructions, input = JsonSerializer.Serialize(input, JsonSerializerOptions.Web),
+            model, store = false, instructions, input,
             text = new { format = new { type = "json_schema", name = "review", strict = true, schema } }
         });
-        DateTimeOffset started = DateTimeOffset.UtcNow;
         using HttpResponseMessage response = await client.SendAsync(request, token);
         if (!response.IsSuccessStatusCode)
         {
@@ -67,21 +90,7 @@ internal sealed class ReviewAgent(HttpClient client, string? apiKey, string mode
 
         string output = result.GetProperty("output").EnumerateArray().Single(x => x.GetProperty("type").GetString() == "message")
             .GetProperty("content").EnumerateArray().Single(x => x.GetProperty("type").GetString() == "output_text").GetProperty("text").GetString()!;
-        using var answer = JsonDocument.Parse(output);
-        string Field(string name) => answer.RootElement.GetProperty(name).GetString()?.Trim() ?? "";
-        var observation = new Observation(Read("id"), Read("model"), started, DateTimeOffset.UtcNow, Field("verdict"), Field("title"),
-            Field("impact"), Field("file"), answer.RootElement.GetProperty("line").GetInt32(), Field("evidence"), Field("control"));
-        if (!properties.verdict.@enum.Contains(observation.Verdict, StringComparer.Ordinal) ||
-            (observation.Verdict is "flag" or "confirmed" &&
-                (!source.Files.TryGetValue(observation.File, out string? contents) || observation.Line <= 0 ||
-                observation.Line > contents.Split('\n').Length || observation.Evidence.Length == 0)) ||
-            (observation.Verdict == "flag" && (observation.Title.Length is 0 or > 200 || observation.Impact.Length is 0 or > 1600 ||
-                observation.Title.Any(char.IsControl) || observation.Impact.Any(char.IsControl))))
-        {
-            throw new ReviewValidationException("The model returned an invalid location, claim or verdict.");
-        }
-
-        return observation;
+        return (Read("id"), Read("model"), output);
     }
 
     /// <inheritdoc />

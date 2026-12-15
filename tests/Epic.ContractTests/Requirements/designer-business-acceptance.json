@@ -22,7 +22,7 @@
     },
     "connected-review-execution": {
       "suite": "contract",
-      "description": "A reviewer can select a Designer scenario before it has a flow. The picker returns a reference. Resolution captures the participant, trigger and expected outcome at that revision. Editing the scenario changes the next resolution and leaves the original pin intact."
+      "description": "Connected Reviews resolve versioned Designer, Index and Backlog references, freeze a clean Git snapshot without consuming MCP input, and keep flags and independent verification private until explicit approval. A configured Codex CLI uses a fresh read-only session per check without API keys. Only completed, attributable turns without tool events qualify. Dirty or changed source prevents verification. The live controls are app-only."
     },
     "designer-scenario-flows": {
       "suite": "contract",

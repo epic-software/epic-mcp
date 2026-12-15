@@ -39,5 +39,6 @@ return await ModuleHost.RunAsync(args, () =>
     string databasePath = LocalDatabase.ReadPath(Environment.GetEnvironmentVariable);
     return ModuleComposition.Create(backend, ModuleCatalog.ForApp(enabled, defaultModule, databasePath,
         HostedMode.ReadForServer(Environment.GetEnvironmentVariable, program, backend),
-        Environment.GetEnvironmentVariable("OPENAI_API_KEY"), Environment.GetEnvironmentVariable("EPIC_REVIEW_MODEL")));
+        Environment.GetEnvironmentVariable("OPENAI_API_KEY"), Environment.GetEnvironmentVariable("EPIC_REVIEW_MODEL"),
+        Environment.GetEnvironmentVariable("EPIC_REVIEW_CODEX")));
 });

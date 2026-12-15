@@ -56,15 +56,18 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
     /// <param name="hosted">Enables the private queue only in connected mode.</param>
     /// <param name="reviewKey">Provider access supplied by the local entry point.</param>
     /// <param name="reviewModel">The model requested on this PC.</param>
-    public ReviewsModule(string databasePath, HostSettings? hosted = null, string? reviewKey = null, string? reviewModel = null)
+    /// <param name="reviewCodex">Optional absolute path to the signed-in Codex CLI. Takes precedence over API access.</param>
+    public ReviewsModule(string databasePath, HostSettings? hosted = null, string? reviewKey = null, string? reviewModel = null, string? reviewCodex = null)
     {
         _databasePath = EpicDatabase.RequirePath(databasePath);
         _hosted = hosted;
-        _reviewKey = reviewKey;
+        _codex = reviewCodex;
+        _reviewKey = reviewCodex is null ? reviewKey : null;
         _model = string.IsNullOrWhiteSpace(reviewModel) ? "gpt-4.1" : reviewModel;
     }
 
     private readonly HostSettings? _hosted;
+    private readonly string? _codex;
     private readonly string? _reviewKey;
     private readonly string _model;
 
@@ -122,7 +125,7 @@ public sealed class ReviewsModule : IMcpModule, IMcpAppIntegration
                     handler.UseCookies = false;
                 });
             services.AddSingleton(provider => new ReviewAgent(provider.GetRequiredService<IHttpClientFactory>().CreateClient("ReviewModel"),
-                _reviewKey, _model));
+                _reviewKey, _model, _codex));
             services.AddSingleton<LiveReviews>();
         }
         services.AddSingleton<IModuleActions, FindingActions>();
