@@ -16,22 +16,15 @@ type Props = {
   reload: () => void
 }
 
-export function BacklogPicker(props: Props) {
-  const { data, select, pending, destination } = props
+export function BacklogHeader(props: Props) {
+  const { data, pending, destination } = props
   const [mode, setMode] = useState<"create" | "rename">()
   const current = data.backlogs.find(b => b.id === data.backlogId)!
   return <div className="min-w-0 max-w-full">
     <div className="flex flex-wrap items-center gap-2">
       <h1 className="text-2xl font-semibold tracking-tight">Backlog</h1>
-      <div className="flex min-w-0 max-w-full items-center gap-1">
-        <select aria-label="Active backlog" value={current.id} title={current.name} disabled={pending}
-          className="h-9 min-w-0 max-w-56 truncate rounded-md border border-input bg-background px-2 text-sm font-medium shadow-xs focus-visible:ring-2 focus-visible:ring-ring"
-          onChange={event => select(event.target.value)}>
-          {data.backlogs.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
-        </select>
-        <Button size="icon-sm" variant="ghost" aria-label="Rename backlog" title="Rename backlog" disabled={pending}
-          onClick={() => setMode("rename")}><Pencil aria-hidden /></Button>
-      </div>
+      <Button size="icon-sm" variant="ghost" aria-label="Rename backlog" title={"Rename " + current.name} disabled={pending}
+        onClick={() => setMode("rename")}><Pencil aria-hidden /></Button>
       <Button size="sm" variant="ghost" disabled={pending} onClick={() => setMode("create")}><Plus aria-hidden />New backlog</Button>
     </div>
     <p className="mt-1 text-xs wrap-anywhere text-muted-foreground">{destination} · Revision {data.plan.revision}</p>

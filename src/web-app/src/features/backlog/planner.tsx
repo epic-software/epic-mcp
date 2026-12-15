@@ -5,7 +5,7 @@ import { Input } from "@epic/web-ui/components/input"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@epic/web-ui/components/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@epic/web-ui/components/tabs"
 import type { Mutation, View } from "./gateway"
-import { BacklogPicker } from "./backlog-picker"
+import { BacklogHeader } from "./backlog-header"
 import { PlanningSheet } from "./planning-dialog"
 import { bucket, planningRows, statuses, tabs, type Panel, type Row, type Tab } from "./rows"
 import { Status } from "./status"
@@ -47,7 +47,7 @@ export function Planner(props: Props) {
   const backlog = data.backlogs.find(b => b.id === data.backlogId)!
   return <>
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <BacklogPicker {...props} />
+      <BacklogHeader {...props} />
       <div className="flex min-w-0 flex-wrap gap-2">
         <select className={selectClass + " sm:max-w-72"} aria-label="Milestone scope" value={milestone}
           onChange={event => { setMilestone(event.target.value); show("gate") }}>

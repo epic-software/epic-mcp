@@ -20,7 +20,7 @@ $env:MCP_MODULES = 'workspace,index,designer,backlog'
 
 ## Choose a backlog
 
-- Select a workspace, then choose its backlog by name. **New backlog** opens an empty plan. **Rename backlog** keeps its ID, history and links.
+- Choose a workspace in the breadcrumb, then open the dropdown beside it to switch backlogs. The dropdown shows the active backlog’s name. **New backlog** opens an empty plan. **Rename backlog** keeps its ID, history and links.
 - A new workspace starts with **Main**. Names must be unique within the workspace, ignoring case. Use up to 100 characters.
 - Milestones, gates, proposals, scenario links, evidence, tests, baselines and decisions belong to one backlog. The same item ID can appear in another backlog.
 - Everyone with planning access to a workspace can see its backlogs. Designer requirements and available scenarios are shared. Editing requirement wording can reopen reviews in several backlogs.

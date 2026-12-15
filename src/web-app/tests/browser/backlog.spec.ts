@@ -4,7 +4,7 @@ import type { View } from "../../src/features/backlog/gateway"
 import { test } from "./fixtures/test"
 
 test("Backlog selects connected storage first and holds an uncertain edit for exact replay",
-  { tag: "@requirement:backlog-connected-planning" }, async ({ page }) => {
+  { tag: "@requirement:backlog-connected-planning" }, async ({ page }, testInfo) => {
     await page.addInitScript(() => {
       if (window !== window.top) return
       let previous: string | undefined
@@ -23,7 +23,7 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
           answer({ workspaces: [{ id: workspaceId, name: connected ? "Research team" : "Private research", code: "R" }] })
         } else if (params.name === "backlog_read" && args.workspaceId === workspaceId) {
           const backlogId = args.backlogId
-          const backlogs = [{ id: workspaceId, name: "Main" }, ...(connected ? [{ id: "mobile", name: "Mobile" }] : [])]
+          const backlogs = [{ id: workspaceId, name: connected ? "Naga" : "Main" }, ...(connected ? [{ id: "mobile", name: "Mobile" }] : [])]
           answer({ workspaceId, backlogId, backlogs, version: "read-version", progress: [], requirements: [], scenarios: [], currentScope: [], readiness: [],
             plan: { revision: item && connected && backlogId === workspaceId ? 1 : 0, items: item && connected && backlogId === workspaceId ? [item] : [], milestones: [], gates: [], tests: [],
               evidence: [], scenarios: [], decisions: [], baselines: [] } })
@@ -84,16 +84,33 @@ test("Backlog selects connected storage first and holds an uncertain edit for ex
     await expect.poll(() => dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
     await page.keyboard.press("Escape")
     await expect(row).toBeFocused()
-    const backlog = app.getByRole("combobox", { name: "Active backlog" })
-    await backlog.selectOption("mobile")
+    const trail = app.getByRole("navigation", { name: "breadcrumb" })
+    const backlog = trail.getByRole("combobox", { name: "Switch backlog" })
+    await expect(trail.getByRole("combobox")).toHaveText(["Research team", "Naga"])
+    await expect(trail.getByText("Backlog", { exact: true })).toHaveCount(0)
+    await expect(app.getByRole("combobox", { name: "Active backlog" })).toHaveCount(0)
+    await backlog.press("Enter")
+    await expect(app.getByRole("option", { name: "Naga" })).toHaveAttribute("aria-selected", "true")
+    await page.keyboard.press("ArrowDown")
+    await expect(app.getByRole("option", { name: "Mobile" })).toBeFocused()
+    await page.keyboard.press("Enter")
     await expect(app.getByText("Export customer history")).toHaveCount(0)
-    await expect(backlog).toHaveValue("mobile")
+    await expect(backlog).toHaveText("Mobile")
+    await expect(backlog).toBeFocused()
     await expect.poll(() => viewport.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
-    await backlog.selectOption("workspace-1")
+    await backlog.click()
+    await app.getByRole("option", { name: "Naga", exact: true }).click()
+    await expect(backlog).toHaveText("Naga")
     await expect(app.getByText("Export customer history")).toBeVisible()
     await resizeView(1440)
+    await backlog.click()
+    await expect(app.getByRole("option", { name: "Mobile" })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath("backlog-dropdown.png"), animations: "disabled" })
+    await page.keyboard.press("Escape")
+    await expect(backlog).toBeFocused()
     await app.getByRole("link", { name: "Local backlog" }).click()
     await expect(app.getByText(/Local · This PC · Private research/)).toBeVisible()
+    await expect(trail.getByRole("combobox")).toHaveText(["Private research", "Main"])
     await expect(app.getByText("Export customer history")).toHaveCount(0)
     await app.getByRole("button", { name: "New proposal" }).click()
     await dialog.getByLabel("Title").fill("Private draft")
@@ -145,7 +162,7 @@ async function openPlan(page: Page, mode: "refresh" | "uncertain" | "mapping" | 
         answer({ workspaces: localCatalogs > 1 ? [research, operations] : [research] })
       } else if (params.name === "backlog_read") {
         data.backlogId = workspaceId
-        data.backlogs = [{ id: workspaceId, name: "Main" }]
+        data.backlogs = [{ id: workspaceId, name: workspaceId === operations.id ? "Rollout" : "Main" }]
         reads++
         if (mode === "refresh" && reads === 2) {
           window.addEventListener("finishRefresh", () => {
@@ -233,6 +250,7 @@ test("choosing the launch workspace after a catalogue refresh restores the write
     await app.getByRole("option", { name, exact: true }).click()
     await expect(picker).toHaveText(name)
     await expect(app.getByText("Local · This PC · " + name)).toBeVisible()
+    await expect(app.getByRole("combobox", { name: "Switch backlog" })).toHaveText(name === "Operations" ? "Rollout" : "Main")
   }
   await app.getByRole("button", { name: "New proposal" }).click()
   await dialog.getByLabel("Title").fill("Research question")
